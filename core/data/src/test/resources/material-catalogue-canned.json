@@ -54,7 +54,27 @@
    "updatedAtMs": null
   },
   "good": "Name,Category,Order unit\nCable,Electrical,Drum\nCable,Electrical,Drum\nGlue,,Each\nTape,Electrical,Crate\n",
-  "empty": "Name,Category\n"
+  "empty": "Name,Category\n",
+  "catalogue": [
+   {
+    "id": "c1",
+    "name": "Cable",
+    "brand": "",
+    "productCode": null,
+    "defaultUnit": "Box",
+    "orderUnit": "Box",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "size": null,
+    "length": null,
+    "lengthUnit": null,
+    "category": "Electrical",
+    "createdAtMs": null,
+    "createdByUserId": "",
+    "createdByName": "",
+    "updatedAtMs": null
+   }
+  ]
  },
  "calls": [
   {
@@ -744,6 +764,109 @@
    "function": "MATERIAL_CATALOGUE_CSV_LIMIT_TEXT",
    "args": [],
    "answer": "max 2 MB · 10,000 items"
+  },
+  {
+   "function": "MATERIAL_CATALOGUE_IMPORT_NOT_LOADED_MESSAGE",
+   "args": [],
+   "answer": "Your catalogue could not be read, so nothing was changed. Check your connection and try again."
+  },
+  {
+   "function": "materialCatalogueDuplicate",
+   "args": [
+    {
+     "name": "Cable",
+     "productCode": ""
+    },
+    []
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialCatalogueDuplicate",
+   "args": [
+    {
+     "name": "Cable",
+     "productCode": ""
+    },
+    [
+     {
+      "id": "c1",
+      "name": "Cable",
+      "brand": "",
+      "productCode": null,
+      "defaultUnit": "Box",
+      "orderUnit": "Box",
+      "contentAmount": null,
+      "contentMeasure": null,
+      "size": null,
+      "length": null,
+      "lengthUnit": null,
+      "category": "Electrical",
+      "createdAtMs": null,
+      "createdByUserId": "",
+      "createdByName": "",
+      "updatedAtMs": null
+     }
+    ]
+   ],
+   "answer": {
+    "id": "c1",
+    "name": "Cable",
+    "brand": "",
+    "productCode": null,
+    "defaultUnit": "Box",
+    "orderUnit": "Box",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "size": null,
+    "length": null,
+    "lengthUnit": null,
+    "category": "Electrical",
+    "createdAtMs": null,
+    "createdByUserId": "",
+    "createdByName": "",
+    "updatedAtMs": null
+   }
+  },
+  {
+   "function": "materialCatalogueDuplicateMessage",
+   "args": [
+    {
+     "name": "Cable",
+     "productCode": ""
+    }
+   ],
+   "answer": "\"Cable\" with code \"\" is already in your catalogue. Add anyway?"
+  },
+  {
+   "function": "materialCategoryChips",
+   "args": [
+    [],
+    ""
+   ],
+   "answer": []
+  },
+  {
+   "function": "materialCategoryChips",
+   "args": [
+    [
+     "Electrical"
+    ],
+    ""
+   ],
+   "answer": [
+    "Electrical"
+   ]
+  },
+  {
+   "function": "materialCategoryChips",
+   "args": [
+    [
+     "Electrical"
+    ],
+    "plum"
+   ],
+   "answer": []
   }
  ]
 }

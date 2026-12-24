@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,15 +16,20 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.LastSeenTimings
+import us.projectplanner.android.rulebook.lastSeenTimings
 
 /** iOS `UserStore.recordCurrentUserLastSeenIfDue` + `ContentView`'s `LastSeenHeartbeat` loop; web `recordLastSeenIfDue` (A79). */
 class LastSeenHeartbeatTest {
     private val minute = 60_000L
 
+    /** `LAST_SEEN_TIMINGS` as packed: 900 and 120 seconds. */
+    private var timings: LastSeenTimings? = LastSeenTimings(intervalMillis = 15 * minute, minGapMillis = 2 * minute)
+
     @Test fun aSecondBeatWithinTwoMinutesWritesNothing() = runTest {
         var clock = 0L
         val writes = mutableListOf<Pair<String, Long>>()
-        val beat = LastSeenHeartbeat({ uid, at -> writes += uid to at }, now = { clock })
+        val beat = LastSeenHeartbeat({ uid, at -> writes += uid to at }, timings = { timings }, now = { clock })
         beat.recordIfDue("u1")
         clock = 2 * minute - 1
         beat.recordIfDue("u1")
@@ -37,7 +43,7 @@ class LastSeenHeartbeatTest {
     @Test fun anotherAccountIsNotHeldBackByThePreviousOnesBeat() = runTest {
         var clock = 0L
         val writes = mutableListOf<Pair<String, Long>>()
-        val beat = LastSeenHeartbeat({ uid, at -> writes += uid to at }, now = { clock })
+        val beat = LastSeenHeartbeat({ uid, at -> writes += uid to at }, timings = { timings }, now = { clock })
         beat.recordIfDue("u1")
         clock = minute
         beat.recordIfDue("u2")
@@ -50,7 +56,7 @@ class LastSeenHeartbeatTest {
 
     @Test fun nobodySignedInWritesNothing() = runTest {
         val writes = mutableListOf<String>()
-        val beat = LastSeenHeartbeat({ uid, _ -> writes += uid })
+        val beat = LastSeenHeartbeat({ uid, _ -> writes += uid }, timings = { timings })
         beat.recordIfDue(null)
         beat.recordIfDue("  ")
         assertTrue(writes.isEmpty())
@@ -60,7 +66,7 @@ class LastSeenHeartbeatTest {
     @Test fun aFailedWriteIsIgnoredAndStillThrottles() = runTest {
         var clock = 0L
         var tries = 0
-        val beat = LastSeenHeartbeat({ _, _ -> tries++; error("offline") }, now = { clock })
+        val beat = LastSeenHeartbeat({ _, _ -> tries++; error("offline") }, timings = { timings }, now = { clock })
         beat.recordIfDue("u1")
         clock = minute
         beat.recordIfDue("u1")
@@ -70,7 +76,7 @@ class LastSeenHeartbeatTest {
     @Test fun aClockSetBackIsDue() = runTest {
         var clock = 10 * minute
         var tries = 0
-        val beat = LastSeenHeartbeat({ _, _ -> tries++ }, now = { clock })
+        val beat = LastSeenHeartbeat({ _, _ -> tries++ }, timings = { timings }, now = { clock })
         beat.recordIfDue("u1")
         clock = minute
         beat.recordIfDue("u1")
@@ -80,7 +86,7 @@ class LastSeenHeartbeatTest {
     /** Once on opening, then every 15 minutes while the app stays open; nothing in the background. */
     @Test fun itBeatsOnOpeningAndEveryFifteenMinutesWhileOpen() = runTest(UnconfinedTestDispatcher()) {
         val writes = mutableListOf<Long>()
-        val beat = LastSeenHeartbeat({ _, at -> writes += at }, now = { testScheduler.currentTime })
+        val beat = LastSeenHeartbeat({ _, at -> writes += at }, timings = { timings }, now = { testScheduler.currentTime })
         val uid = MutableStateFlow<String?>("u1")
         val open = MutableStateFlow(true)
         val ready = MutableStateFlow(true)
@@ -119,7 +125,7 @@ class LastSeenHeartbeatTest {
 
     @Test fun nothingBeatsBeforeTheRulebookRuns() = runTest(UnconfinedTestDispatcher()) {
         val writes = mutableListOf<Long>()
-        val beat = LastSeenHeartbeat({ _, at -> writes += at }, now = { testScheduler.currentTime })
+        val beat = LastSeenHeartbeat({ _, at -> writes += at }, timings = { timings }, now = { testScheduler.currentTime })
         val ready = MutableStateFlow(false)
         beat.start(backgroundScope, MutableStateFlow("u1"), MutableStateFlow(true), ready)
         testScheduler.advanceTimeBy(minute)
@@ -128,6 +134,32 @@ class LastSeenHeartbeatTest {
         ready.value = true
         testScheduler.runCurrent()
         assertEquals(listOf(minute), writes)
+    }
+
+    /** The numbers are the rulebook's: other numbers, other beats; no answer, no beat until the next return to the app. */
+    @Test fun howOftenIsTheRulebooks() = runTest(UnconfinedTestDispatcher()) {
+        val writes = mutableListOf<Long>()
+        val beat = LastSeenHeartbeat({ _, at -> writes += at }, timings = { timings }, now = { testScheduler.currentTime })
+        val open = MutableStateFlow(true)
+        timings = null
+        beat.start(backgroundScope, MutableStateFlow("u1"), open, MutableStateFlow(true))
+        testScheduler.advanceTimeBy(60 * minute)
+        testScheduler.runCurrent()
+        assertTrue(writes.isEmpty())
+        open.value = false
+        timings = LastSeenTimings(intervalMillis = 5 * minute, minGapMillis = minute)
+        open.value = true
+        testScheduler.advanceTimeBy(5 * minute)
+        testScheduler.runCurrent()
+        assertEquals(listOf(60 * minute, 65 * minute), writes)
+    }
+
+    @Test fun theTimingsAreReadFromTheRulebooksConstant() = runTest {
+        fun engine(answer: String) = CannedEngine(mapOf("LAST_SEEN_TIMINGS" to { _: JsonArray -> Json.parseToJsonElement(answer) }))
+        assertEquals(timings, engine("""{"intervalSeconds":900,"minGapSeconds":120}""").lastSeenTimings())
+        assertEquals(null, engine("""{"intervalSeconds":900}""").lastSeenTimings())
+        assertEquals(null, engine("""{"intervalSeconds":0,"minGapSeconds":120}""").lastSeenTimings())
+        assertEquals(null, CannedEngine(emptyMap()).lastSeenTimings())
     }
 
     // The write itself, through the device-owned entry point.

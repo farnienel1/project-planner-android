@@ -268,7 +268,126 @@
     "adminAccess": true
    }
   },
-  "namelessName": ""
+  "namelessName": "",
+  "proofSaved": {
+   "set": {
+    "completionNotes": "Half way",
+    "completionImages": [
+     "https://files.test/proof.jpg"
+    ],
+    "completionFiles": [
+     "https://files.test/cert.pdf"
+    ],
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ]
+   },
+   "remove": [
+    "assignedManagerIds"
+   ]
+  },
+  "createdWithFiles": {
+   "set": {
+    "id": "T9",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "dueDate": "__ANDROID_TASK_DUE_DATE__",
+    "attachedImageURLs": [
+     "https://files.test/one.jpg"
+    ],
+    "attachedFileURL": "https://files.test/spec.pdf",
+    "attachedFileName": "spec.pdf",
+    "attachedSiteAuditId": "SA-1",
+    "attachedSiteAuditTitle": "Riser cupboard",
+    "items": [
+     {
+      "id": "I1",
+      "title": "Isolate supply",
+      "description": ""
+     }
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": "__ANDROID_TASK_NOW__",
+    "organizationId": "org1"
+   },
+   "remove": []
+  },
+  "storedWithPhotos": {
+   "projectId": "J1",
+   "title": "Fix gate",
+   "details": "",
+   "status": "To Do",
+   "priority": "High",
+   "assignedOperativeId": "op1",
+   "assignedOperativeIds": [
+    "op1"
+   ],
+   "assignedManagerIds": [],
+   "dueDate": {
+    "seconds": 1797033600,
+    "nanoseconds": 0
+   },
+   "items": [
+    {
+     "id": "i1",
+     "title": "Isolate supply",
+     "description": ""
+    },
+    {
+     "id": "i2",
+     "title": "Fit new gate",
+     "description": ""
+    }
+   ],
+   "completedItemIds": [
+    "i1"
+   ],
+   "createdBy": "Site Lead",
+   "createdByUserId": "u1",
+   "createdAt": {
+    "seconds": 1796000000,
+    "nanoseconds": 0
+   },
+   "organizationId": "org1",
+   "attachedImageURLs": [
+    "https://files.test/a.jpg",
+    "https://files.test/b.jpg"
+   ]
+  },
+  "editedPhotos": {
+   "set": {
+    "title": "Fix gate now",
+    "status": "In Progress",
+    "attachedImageURLs": [
+     "https://files.test/b.jpg",
+     "https://files.test/c.jpg"
+    ]
+   },
+   "remove": [
+    "assignedManagerIds"
+   ]
+  }
  },
  "calls": [
   {
@@ -2791,6 +2910,886 @@
     }
    ],
    "answer": ""
+  },
+  {
+   "function": "taskProofFields",
+   "args": [
+    {
+     "task": {
+      "completionImages": [],
+      "completionFiles": []
+     },
+     "uploaded": {
+      "images": [],
+      "documents": []
+     },
+     "notes": " Done ",
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    }
+   ],
+   "answer": {
+    "completionImages": [],
+    "completionFiles": [],
+    "completionNotes": "Done",
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ]
+   }
+  },
+  {
+   "function": "taskProofFields",
+   "args": [
+    {
+     "task": {
+      "completionImages": [],
+      "completionFiles": []
+     },
+     "uploaded": {
+      "images": [],
+      "documents": []
+     },
+     "notes": " Half way ",
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    }
+   ],
+   "answer": {
+    "completionImages": [],
+    "completionFiles": [],
+    "completionNotes": "Half way",
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ]
+   }
+  },
+  {
+   "function": "taskProofFields",
+   "args": [
+    {
+     "task": {
+      "completionImages": [],
+      "completionFiles": []
+     },
+     "uploaded": {
+      "images": [
+       "https://files.test/proof.jpg"
+      ],
+      "documents": [
+       "https://files.test/cert.pdf"
+      ]
+     },
+     "notes": " Half way ",
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    }
+   ],
+   "answer": {
+    "completionImages": [
+     "https://files.test/proof.jpg"
+    ],
+    "completionFiles": [
+     "https://files.test/cert.pdf"
+    ],
+    "completionNotes": "Half way",
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ]
+   }
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": null,
+     "createdBy": "Site Lead",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "completedBy": null,
+     "completionNotes": "Half way",
+     "completionImages": [
+      "https://files.test/proof.jpg"
+     ],
+     "completionFiles": [
+      "https://files.test/cert.pdf"
+     ],
+     "attachedImageURLs": [],
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ],
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "createdByUserId": "u1",
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedAt": null,
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": {
+     "seconds": 1797033600,
+     "nanoseconds": 0
+    },
+    "completedBy": null,
+    "completedAt": null,
+    "completionNotes": "Half way",
+    "completionImages": [
+     "https://files.test/proof.jpg"
+    ],
+    "completionFiles": [
+     "https://files.test/cert.pdf"
+    ],
+    "attachedImageURLs": null,
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": {
+     "seconds": 1796000000,
+     "nanoseconds": 0
+    },
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    },
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedBy": null,
+     "completedAt": null,
+     "completionNotes": "Half way",
+     "completionImages": [
+      "https://files.test/proof.jpg"
+     ],
+     "completionFiles": [
+      "https://files.test/cert.pdf"
+     ],
+     "attachedImageURLs": null,
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "completionNotes": "Half way",
+     "completionImages": [
+      "https://files.test/proof.jpg"
+     ],
+     "completionFiles": [
+      "https://files.test/cert.pdf"
+     ],
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    },
+    "remove": [
+     "assignedManagerIds"
+    ]
+   }
+  },
+  {
+   "function": "taskAttachmentFields",
+   "args": [
+    {
+     "imageURLs": [],
+     "file": null,
+     "siteAudit": {
+      "id": "SA-1",
+      "title": "Riser cupboard"
+     },
+     "uploaded": {
+      "images": [
+       "https://files.test/one.jpg"
+      ],
+      "document": {
+       "url": "https://files.test/spec.pdf",
+       "name": "spec.pdf"
+      }
+     }
+    }
+   ],
+   "answer": {
+    "attachedImageURLs": [
+     "https://files.test/one.jpg"
+    ],
+    "attachedFileURL": "https://files.test/spec.pdf",
+    "attachedFileName": "spec.pdf",
+    "attachedSiteAuditId": "SA-1",
+    "attachedSiteAuditTitle": "Riser cupboard"
+   }
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "assignedManagerIds": [],
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerId": null,
+     "assignedOperativeId": "op1",
+     "id": "T9",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "dueDate": "__ANDROID_TASK_DUE_DATE__",
+     "items": [
+      {
+       "id": "I1",
+       "title": "Isolate supply",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": "__ANDROID_TASK_NOW__",
+     "organizationId": "org1",
+     "attachedImageURLs": [
+      "https://files.test/one.jpg"
+     ],
+     "attachedFileURL": "https://files.test/spec.pdf",
+     "attachedFileName": "spec.pdf",
+     "attachedSiteAuditId": "SA-1",
+     "attachedSiteAuditTitle": "Riser cupboard"
+    }
+   ],
+   "answer": {
+    "id": "T9",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": "__ANDROID_TASK_DUE_DATE__",
+    "completedBy": null,
+    "completedAt": null,
+    "completionNotes": null,
+    "completionImages": null,
+    "completionFiles": null,
+    "attachedImageURLs": [
+     "https://files.test/one.jpg"
+    ],
+    "attachedFileURL": "https://files.test/spec.pdf",
+    "attachedFileName": "spec.pdf",
+    "attachedSiteAuditId": "SA-1",
+    "attachedSiteAuditTitle": "Riser cupboard",
+    "items": [
+     {
+      "id": "I1",
+      "title": "Isolate supply",
+      "description": ""
+     }
+    ],
+    "completedItemIds": null,
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": "__ANDROID_TASK_NOW__",
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    null,
+    {
+     "id": "T9",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": "__ANDROID_TASK_DUE_DATE__",
+     "completedBy": null,
+     "completedAt": null,
+     "completionNotes": null,
+     "completionImages": null,
+     "completionFiles": null,
+     "attachedImageURLs": [
+      "https://files.test/one.jpg"
+     ],
+     "attachedFileURL": "https://files.test/spec.pdf",
+     "attachedFileName": "spec.pdf",
+     "attachedSiteAuditId": "SA-1",
+     "attachedSiteAuditTitle": "Riser cupboard",
+     "items": [
+      {
+       "id": "I1",
+       "title": "Isolate supply",
+       "description": ""
+      }
+     ],
+     "completedItemIds": null,
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": "__ANDROID_TASK_NOW__",
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "id": "T9",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "dueDate": "__ANDROID_TASK_DUE_DATE__",
+     "attachedImageURLs": [
+      "https://files.test/one.jpg"
+     ],
+     "attachedFileURL": "https://files.test/spec.pdf",
+     "attachedFileName": "spec.pdf",
+     "attachedSiteAuditId": "SA-1",
+     "attachedSiteAuditTitle": "Riser cupboard",
+     "items": [
+      {
+       "id": "I1",
+       "title": "Isolate supply",
+       "description": ""
+      }
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": "__ANDROID_TASK_NOW__",
+     "organizationId": "org1"
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "parseTaskDocument",
+   "args": [
+    "T1",
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1",
+     "attachedImageURLs": [
+      "https://files.test/a.jpg",
+      "https://files.test/b.jpg"
+     ]
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": null,
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": [],
+    "dueDateMs": 1797033600000,
+    "dueDayKey": "2026-12-12",
+    "completedBy": null,
+    "completedAtMs": null,
+    "completionNotes": null,
+    "completionImages": [],
+    "completionFiles": [],
+    "attachedImageURLs": [
+     "https://files.test/a.jpg",
+     "https://files.test/b.jpg"
+    ],
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "idStored": true,
+      "title": "Isolate supply",
+      "description": null
+     },
+     {
+      "id": "i2",
+      "idStored": true,
+      "title": "Fit new gate",
+      "description": null
+     }
+    ],
+    "completedItemIds": [
+     "i1"
+    ],
+    "organizationId": "org1",
+    "createdAtMs": 1796000000000,
+    "updatedAtMs": 1796000000000
+   }
+  },
+  {
+   "function": "taskAttachmentFields",
+   "args": [
+    {
+     "imageURLs": [
+      "https://files.test/b.jpg"
+     ],
+     "file": null,
+     "siteAudit": null,
+     "uploaded": {
+      "images": [
+       "https://files.test/c.jpg"
+      ],
+      "document": null
+     }
+    }
+   ],
+   "answer": {
+    "attachedImageURLs": [
+     "https://files.test/b.jpg",
+     "https://files.test/c.jpg"
+    ],
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null
+   }
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate now",
+     "details": "",
+     "createdBy": "Site Lead",
+     "status": "In Progress",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "completedBy": null,
+     "completionNotes": null,
+     "completionImages": [],
+     "completionFiles": [],
+     "attachedImageURLs": [
+      "https://files.test/b.jpg",
+      "https://files.test/c.jpg"
+     ],
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "completedItemIds": [
+      "i1"
+     ],
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "createdByUserId": "u1",
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedAt": null,
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate now",
+    "details": "",
+    "status": "In Progress",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": {
+     "seconds": 1797033600,
+     "nanoseconds": 0
+    },
+    "completedBy": null,
+    "completedAt": null,
+    "completionNotes": null,
+    "completionImages": null,
+    "completionFiles": null,
+    "attachedImageURLs": [
+     "https://files.test/b.jpg",
+     "https://files.test/c.jpg"
+    ],
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1"
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": {
+     "seconds": 1796000000,
+     "nanoseconds": 0
+    },
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1",
+     "attachedImageURLs": [
+      "https://files.test/a.jpg",
+      "https://files.test/b.jpg"
+     ]
+    },
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate now",
+     "details": "",
+     "status": "In Progress",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedBy": null,
+     "completedAt": null,
+     "completionNotes": null,
+     "completionImages": null,
+     "completionFiles": null,
+     "attachedImageURLs": [
+      "https://files.test/b.jpg",
+      "https://files.test/c.jpg"
+     ],
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "title": "Fix gate now",
+     "status": "In Progress",
+     "attachedImageURLs": [
+      "https://files.test/b.jpg",
+      "https://files.test/c.jpg"
+     ]
+    },
+    "remove": [
+     "assignedManagerIds"
+    ]
+   }
   }
  ]
 }

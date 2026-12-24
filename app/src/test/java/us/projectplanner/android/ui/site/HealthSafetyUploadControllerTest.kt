@@ -1,0 +1,272 @@
+package us.projectplanner.android.ui.site
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import us.projectplanner.android.data.HsNewDocument
+import us.projectplanner.android.data.HsUploadOutcome
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
+
+/**
+ * The state behind "Upload RAMS", "Add H&S Document" and "Upload Toolbox Talk" (parity A54): what Save hands over, when
+ * the page closes, and what becomes of the picked file's copy. The engine and the writes are fakes; the writes are
+ * core/data `HealthSafetyUploadsTest`'s.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HealthSafetyUploadControllerTest {
+    private class Canned(private val silent: Set<String> = emptySet()) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            fun json(text: String): JsonElement = Json.parseToJsonElement(text)
+            return RuleAnswer.Value(when (function) {
+                "uploadAllowedHint" -> JsonPrimitive("PDF or photo up to 10 MB")
+                "STAFF_TRADE_TYPES" -> json("""[{"value":"Electrician","label":"Electrician"},{"value":"Other","label":"Other"}]""")
+                "toolboxTalkPicker" -> json("""{"countText":"2 talks","trades":["All","General","Electrical","Roofing"],"groups":[],"searchPlaceholder":"Search talks","emptyText":"No talks found"}""")
+                "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
+                "taskDateText" -> JsonPrimitive("day " + args[0].jsonPrimitive.content)
+                else -> return RuleAnswer.NoAnswer("not canned: $function")
+            })
+        }
+    }
+
+    private class FakeUploads : HealthSafetyUploadController.Uploads {
+        val saved = mutableListOf<Pair<HsNewDocument, UploadSource?>>()
+        var checked: UploadCheckResult = UploadCheckResult.Allowed("application/pdf")
+        var outcome: HsUploadOutcome = HsUploadOutcome.Saved
+        /** Holds the save until it completes. */
+        var gate: CompletableDeferred<Unit>? = null
+        /** The row is on its way: cancelling no longer stops it (`HealthSafetyUploads.save`). */
+        var pastStopping = false
+        override suspend fun check(source: UploadSource) = checked
+        override suspend fun isPdf(contentType: String) = contentType == "application/pdf"
+        override suspend fun save(document: HsNewDocument, file: UploadSource?): HsUploadOutcome {
+            saved += document to file
+            if (pastStopping) withContext(NonCancellable) { gate?.await() } else gate?.await()
+            return outcome
+        }
+    }
+
+    private val uploads = FakeUploads()
+    private val discarded = mutableListOf<UploadSource>()
+    private var strip = LocationStrip.Clean
+    private var ids = 0
+
+    private fun file(name: String) = UploadSource(File(name), name, "application/pdf", photo = false)
+
+    private fun TestScope.controller(engine: RulebookEngine = Canned()): HealthSafetyUploadController {
+        val scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        val controller = HealthSafetyUploadController(
+            engine, "Europe/London", scope, uploads, stripLocation = { _, _ -> strip }, discard = { discarded += it }, nowMs = { 0L }, newId = { "ID-${++ids}" },
+        )
+        scope.launch { controller.page.collect {} }
+        return controller
+    }
+
+    private suspend fun HealthSafetyUploadController.pick(source: UploadSource) = picked(pickStarted()!!, source)
+
+    private val HealthSafetyUploadController.ready get() = (page.value as PageState.Ready).value
+
+    @Test fun aRamsStartsOnTodayWithNoTradeAndOffersTheRulebooks() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        assertEquals(listOf("General", "Electrician", "Other"), c.ready.trades.map { it.value })
+        assertEquals("2026-12-24" to "day 2026-12-24", c.ready.reviewDay to c.ready.reviewText)
+        assertEquals("PDF or photo up to 10 MB", c.ready.hint)
+        c.save()
+        assertEquals("no title: nothing is handed over", emptyList<Any>(), uploads.saved)
+        c.edit { it.copy(title = "  Roof RAMS ", reviewDay = "2027-01-04") }
+        assertEquals("day 2027-01-04", c.ready.reviewText)
+        c.save()
+        assertEquals(HsNewDocument.Rams("ID-1", "Roof RAMS", null, "2027-01-04") to null, uploads.saved.single())
+        assertNull("the page closes once saved", c.form.value)
+        assertNull("and says nothing", c.outcome.value)
+    }
+
+    @Test fun anotherDocumentKeepsWhatWasTypedAndSwitched() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Other)
+        assertEquals("its trade is typed", emptyList<Any>(), c.ready.trades)
+        c.edit { it.copy(title = "COSHH", trade = " Electrical ", category = "site_wide", issuableToClient = false) }
+        val pdf = file("coshh.pdf")
+        c.pick(pdf)
+        c.save()
+        assertEquals(HsNewDocument.Other("ID-1", "COSHH", "Electrical", "site_wide", false) to pdf, uploads.saved.single())
+        assertEquals("the copy is deleted once saved", listOf(pdf), discarded)
+    }
+
+    @Test fun aTalkNeedsItsPdfTitleAndDescriptionAndGeneralIsNoTrade() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Talk)
+        assertEquals("the library's groups, without All", listOf("General", "Electrical", "Roofing"), c.ready.trades.map { it.value })
+        c.edit { it.copy(title = "Site rules", purpose = "What to know") }
+        c.save()
+        assertEquals(emptyList<Any>(), uploads.saved)
+        c.pick(file("talk.pdf"))
+        c.save()
+        c.open(HsUploadKind.Talk)
+        c.edit { it.copy(title = "Roof rules", purpose = "What to know", trade = "Roofing") }
+        c.pick(file("roof.pdf"))
+        c.save()
+        assertEquals(
+            listOf(
+                HsNewDocument.Talk("ID-1", "Site rules", "General", null, "What to know"),
+                HsNewDocument.Talk("ID-2", "Roof rules", "Roofing", "Roofing", "What to know"),
+            ),
+            uploads.saved.map { it.first },
+        )
+    }
+
+    @Test fun aFileThatIsNotTakenIsDeletedAndSaysWhy() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Talk)
+        val good = file("talk.pdf").also { c.pick(it) }
+        val photo = file("photo.jpg")
+        uploads.checked = UploadCheckResult.Allowed("image/jpeg")
+        c.pick(photo)
+        assertEquals(HsPickProblem.PdfNeeded, c.form.value!!.problem)
+        assertEquals("the earlier file stays", good, c.form.value!!.file)
+        uploads.checked = UploadCheckResult.Refused("This file is too large.")
+        c.pick(photo)
+        assertEquals(HsPickProblem.Refused("This file is too large."), c.form.value!!.problem)
+        assertEquals(listOf(photo, photo), discarded)
+        c.close()
+        assertEquals("closing deletes the copy too", listOf(photo, photo, good), discarded)
+    }
+
+    @Test fun aPhotoThatKeepsItsLocationIsNeverTakenAndANewPickReplacesTheOld() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        uploads.checked = UploadCheckResult.Allowed("image/jpeg")
+        strip = LocationStrip.Failed
+        val first = file("a.jpg")
+        c.pick(first)
+        assertEquals(HsPickProblem.LocationNotRemoved to null, c.form.value!!.problem to c.form.value!!.file)
+        strip = LocationStrip.Clean
+        val second = file("b.jpg").also { c.pick(it) }
+        assertNull(c.form.value!!.problem)
+        val third = file("c.jpg").also { c.pick(it) }
+        assertEquals(third, c.form.value!!.file)
+        assertEquals(listOf(first, second), discarded)
+    }
+
+    @Test fun aPickThatArrivesAfterThePageClosedIsDeleted() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        val page = c.pickStarted()!!
+        c.close()
+        assertNull("no page takes a pick", c.pickStarted())
+        val late = file("late.pdf").also { c.picked(page, it) }
+        assertEquals(listOf(late), discarded)
+        assertNull(c.form.value)
+        // Nor does the next page: it never asked for this file.
+        c.open(HsUploadKind.Other)
+        val next = c.form.value
+        val later = file("later.pdf").also { c.picked(page, it) }
+        c.pickFailed(page, HsPickProblem.Unreadable)
+        assertEquals(listOf(late, later), discarded)
+        assertEquals(next, c.form.value)
+    }
+
+    @Test fun aSaveThatFailedKeepsThePageAndItsIdSoAnotherPressAddsNothingTwice() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        c.edit { it.copy(title = "Roof RAMS") }
+        val pdf = file("roof.pdf").also { c.pick(it) }
+        val heard = mutableListOf<HsUploadOutcome>()
+        uploads.outcome = HsUploadOutcome.Unconfirmed
+        c.save { heard += it }
+        assertEquals(HsUploadEnd(HsUploadKind.Rams, HsUploadOutcome.Unconfirmed), c.outcome.value)
+        assertNotNull(c.form.value)
+        assertEquals(emptyList<Any>(), discarded)
+        c.dismissOutcome()
+        uploads.outcome = HsUploadOutcome.AlreadySaved
+        c.save { heard += it }
+        assertEquals("the same row and file", listOf("ID-1", "ID-1"), uploads.saved.map { it.first.id })
+        assertNull(c.form.value)
+        assertEquals("it says it was there", HsUploadEnd(HsUploadKind.Rams, HsUploadOutcome.AlreadySaved), c.outcome.value)
+        assertEquals(listOf(pdf), discarded)
+        assertEquals(listOf(HsUploadOutcome.Unconfirmed, HsUploadOutcome.AlreadySaved), heard)
+    }
+
+    @Test fun oneSaveAtATimeAndClosingStopsIt() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        c.edit { it.copy(title = "Roof RAMS") }
+        val pdf = file("roof.pdf").also { c.pick(it) }
+        uploads.gate = CompletableDeferred()
+        c.save()
+        c.save()
+        assertEquals(1 to true, uploads.saved.size to c.saving.value)
+        c.edit { it.copy(title = "Changed while saving") }
+        assertEquals("Roof RAMS", c.form.value!!.title)
+        c.close()
+        assertEquals(null to false, c.form.value to c.saving.value)
+        assertEquals(listOf(pdf), discarded)
+        assertNull(c.outcome.value)
+    }
+
+    @Test fun aSaveThatCancelCannotStopIsToldAndTouchesNoOtherPage() = runTest {
+        val ends = mapOf(HsUploadOutcome.Saved to true, HsUploadOutcome.Unconfirmed to true, HsUploadOutcome.Failed("refused") to false)
+        for ((end, told) in ends) {
+            discarded.clear()
+            uploads.pastStopping = true
+            uploads.outcome = end
+            val gate = CompletableDeferred<Unit>().also { uploads.gate = it }
+            val c = controller()
+            c.open(HsUploadKind.Rams)
+            c.edit { it.copy(title = "Roof RAMS") }
+            val pdf = file("roof.pdf").also { c.pick(it) }
+            c.save()
+            c.close()
+            assertNull(c.form.value)
+            c.open(HsUploadKind.Other)
+            assertNull("no page opens over a save still ending", c.form.value)
+            gate.complete(Unit)
+            assertEquals("$end", if (told) HsUploadEnd(HsUploadKind.Rams, end, closed = true) else null, c.outcome.value)
+            assertEquals("the copy goes with its page", listOf(pdf), discarded)
+            c.open(HsUploadKind.Other)
+            c.edit { it.copy(title = "COSHH") }
+            assertEquals("the next page works", "COSHH", c.form.value!!.title)
+        }
+    }
+
+    @Test fun withoutTheRulesThePageSaysSo() = runTest {
+        for (silent in listOf("uploadAllowedHint", "STAFF_TRADE_TYPES", "dayKeyInOrganizationZone", "taskDateText")) {
+            val c = controller(Canned(setOf(silent)))
+            c.open(HsUploadKind.Rams)
+            assertEquals(silent, PageState.RulesUnavailable, c.page.value)
+            c.edit { it.copy(title = "Roof RAMS") }
+            c.save()
+        }
+        assertEquals(emptyList<Any>(), uploads.saved)
+    }
+}

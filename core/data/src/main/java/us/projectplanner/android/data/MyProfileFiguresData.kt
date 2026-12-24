@@ -34,6 +34,8 @@ import us.projectplanner.android.rulebook.organizationWeekStartDayKeyOf
 import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.leaveAllowanceDaysText
+import us.projectplanner.android.rulebook.leaveDaysTexts
 import us.projectplanner.android.rulebook.myProfileBankHolidayRange
 import us.projectplanner.android.rulebook.myProfileSummary
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
@@ -61,7 +63,13 @@ sealed interface MyProfileFiguresState {
     data object NotShown : MyProfileFiguresState
 
     /** [summary] is `myProfileSummary`'s answer as given; [hoursText] is `formatOverviewHours(summary.hoursThisWeek)`. */
-    data class Ready(val summary: MyProfileSummary, val hoursText: String, val fromCache: Boolean) : MyProfileFiguresState
+    data class Ready(val summary: MyProfileSummary, val hoursText: String, val fromCache: Boolean, val leave: LeaveWords) : MyProfileFiguresState
+
+    /**
+     * The leave figure in the rulebook's words (P160): [remaining] "23 days" and [pending] "1 day" are `leaveDaysText`,
+     * [used] "2.5" is `leaveAllowanceDaysText` (iOS writes the same in Swift, `MyProfileFiguresCard.daysText`).
+     */
+    data class LeaveWords(val remaining: String, val pending: String, val used: String)
 }
 
 /**
@@ -254,7 +262,9 @@ class MyProfileFiguresBuilder(
         ))
         val summary = engine.myProfileSummary(input) ?: return built(MyProfileFiguresState.RulesUnavailable)
         val hours = engine.formatOverviewHours(summary.hoursThisWeek) ?: return built(MyProfileFiguresState.RulesUnavailable)
-        return built(MyProfileFiguresState.Ready(summary, hours, inputs.fromCache))
+        val days = engine.leaveDaysTexts(listOf(summary.leave.remaining ?: 0.0, summary.leave.pending)) ?: return built(MyProfileFiguresState.RulesUnavailable)
+        val used = engine.leaveAllowanceDaysText(summary.leave.usedThisYear) ?: return built(MyProfileFiguresState.RulesUnavailable)
+        return built(MyProfileFiguresState.Ready(summary, hours, inputs.fromCache, MyProfileFiguresState.LeaveWords(days[0], days[1], used)))
     }
 
     /**
@@ -494,20 +504,22 @@ class MyProfileFiguresData(
             return@flow
         }
         emit(LeaveEmploymentRead.Waiting)
-        combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }
+        listener.listenPayProfiles(paths.filterNotNull())
             .mapLatest(::payRecordOf)
             .orAfter(waitMs, LeaveEmploymentRead.PayRecord(null, read = false)) { it !is LeaveEmploymentRead.Waiting }
             .collect { emit(it) }
     }
 
-    private suspend fun payRecordOf(reads: List<PlannedRows>): LeaveEmploymentRead {
-        // A path only the phone's cache has answered is not known yet: a cache miss is never "no pay record".
-        if (reads.any { it.failedSources == 0 && it.fromCache }) return LeaveEmploymentRead.Waiting
-        // Every path failed: iOS `payProfileRead` false (the rulebook decides what that means for the figure).
-        if (reads.none { it.failedSources == 0 }) return LeaveEmploymentRead.PayRecord(null, read = false)
-        val stored = reads.firstNotNullOfOrNull { it.documents.firstOrNull() }
-        val profile = stored?.let { engine.parsePayProfileDocument(it.id, it.data) ?: return LeaveEmploymentRead.RulesUnavailable }
-        return LeaveEmploymentRead.PayRecord(profile, read = true)
+    private suspend fun payRecordOf(reads: List<PlannedRows>): LeaveEmploymentRead = when (val answer = payProfileAnswer(reads)) {
+        PayProfileAnswer.Waiting -> LeaveEmploymentRead.Waiting
+        // iOS `payProfileRead` false (the rulebook decides what that means for the figure).
+        PayProfileAnswer.Unread -> LeaveEmploymentRead.PayRecord(null, read = false)
+        is PayProfileAnswer.Answered -> {
+            val stored = answer.document
+            if (stored == null) LeaveEmploymentRead.PayRecord(null, read = true)
+            else engine.parsePayProfileDocument(stored.id, stored.data)?.let { LeaveEmploymentRead.PayRecord(it, read = true) }
+                ?: LeaveEmploymentRead.RulesUnavailable
+        }
     }
 
     /**

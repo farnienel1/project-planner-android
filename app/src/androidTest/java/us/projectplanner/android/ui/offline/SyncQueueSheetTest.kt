@@ -108,6 +108,13 @@ class SyncQueueSheetTest {
         rule.onNodeWithTag("offlineSyncQueue.row.c.detail").assertDoesNotExist()
     }
 
+    /** Known issue #53: a booking change names its booking, in the rulebook's words; without them, no line. */
+    @Test fun aBookingChangeNamesItsBooking() {
+        show(OfflineSyncUi(changes = listOf(change("a").copy(bookingText = "Mon 24 Nov · J-1042 · Station Road · 07:00–16:00"), change("b"))))
+        rule.onNodeWithTag("offlineSyncQueue.row.a.booking").assertTextEquals("Mon 24 Nov · J-1042 · Station Road · 07:00–16:00")
+        rule.onNodeWithTag("offlineSyncQueue.row.b.booking").assertDoesNotExist()
+    }
+
     /** iOS `.borderless`: "Retry" starts where the row's own words start. */
     @Test fun aShortButtonStartsAtTheRowsTextEdge() {
         show(OfflineSyncUi(changes = listOf(change("a", stuck = true))))
@@ -161,7 +168,7 @@ class SyncQueueSheetTest {
             "d", "booking.delete", "The server did not answer.", stuck = true,
             operation = OutboxOperation.BOOKING_DELETE, collection = BookingCollection.MANAGER_SCHEDULE,
         )
-        val ui = OfflineSyncUi(online = false, changes = listOf(delete, change("a").copy(queuedText = "21 Dec 2026, 14:05")), notSyncedCount = 12, notSyncedTitle = "Not synced")
+        val ui = OfflineSyncUi(online = false, changes = listOf(delete, change("a").copy(queuedText = "21 Dec 2026, 14:05", bookingText = "Mon 24 Nov · J-1042 · Station Road · 07:00–16:00")), notSyncedCount = 12, notSyncedTitle = "Not synced")
         rule.showUnderEachCondition(content = {
             // The sheet's own colour behind it.
             Box(Modifier.fillMaxSize().background(PPSystem.GroupedBackground)) { SyncQueueContent(ui, "Pending sync", {}, {}, {}, {}, {}, {}) }

@@ -27,6 +27,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,6 +40,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -53,10 +57,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -87,6 +93,8 @@ private object LoginBrand {
     val textMuted = Color.White.copy(alpha = 0.25f)
     // iOS draws "New to Project Planner?", the set-up note and the version in white at 25 % / 18 %, and the field
     // placeholder at 28 % (1.7–2.5:1). Here they use [textSecondary] (white at 50 %, 5.3:1): known issue #23.
+    /** iOS `.secondary` in dark mode: the page is always dark. */
+    val offline = Color(0x99EBEBF5)
     val errorText = Color(0xFFFF6B6B)
     val errorBase = Color(0xFFFF3C3C)
     val tileTop = Color(0xFF0D1B2E)
@@ -116,7 +124,6 @@ fun SignInContent(
 ) {
     var showPassword by rememberSaveable { mutableStateOf(false) }
     val passwordFocus = remember { FocusRequester() }
-    val formValid = AuthFormValidation.loginMessages(ui.email, ui.password).isEmpty()
 
     Box(
         Modifier
@@ -143,10 +150,15 @@ fun SignInContent(
                     value = ui.email,
                     onValueChange = onEmail,
                     placeholder = stringResource(R.string.email_placeholder),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
                     keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
                     focused = focused,
-                    modifier = Modifier.testTag("signIn.email"),
+                    modifier = Modifier.semantics { contentType = ContentType.Username }.testTag("signIn.email"),
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -160,7 +172,8 @@ fun SignInContent(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { onSignIn() }),
                         focused = focused,
-                        modifier = Modifier.weight(1f).focusRequester(passwordFocus).testTag("signIn.password"),
+                        modifier = Modifier.weight(1f).focusRequester(passwordFocus).semantics { contentType = ContentType.Password }
+                            .testTag("signIn.password"),
                     )
                     Box(
                         Modifier
@@ -205,7 +218,11 @@ fun SignInContent(
                 LinkText(stringResource(R.string.forgot_password), Modifier.testTag("signIn.forgotPassword"), onForgotPassword)
             }
 
-            SignInButton(busy = ui.busy, formValid = formValid, onClick = onSignIn)
+            SignInButton(busy = ui.busy, formValid = ui.ready, online = ui.offlineMessage == null, onClick = onSignIn)
+            ui.offlineMessage?.let {
+                Spacer(Modifier.height(4.dp))
+                OfflineLine(it)
+            }
             Spacer(Modifier.height(24.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -372,9 +389,9 @@ private fun LoginField(
     )
 }
 
-/** iOS: a blue gradient, dimmed until the form is filled in; a spinner while signing in. */
+/** iOS: a blue gradient, dimmed until the form is filled in; a spinner while signing in; off with no internet. */
 @Composable
-private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit) {
+private fun SignInButton(busy: Boolean, formValid: Boolean, online: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     val bright = formValid && !busy
     val colors = if (bright) listOf(LoginBrand.blue, LoginBrand.blueMid, LoginBrand.blueDark)
@@ -385,10 +402,11 @@ private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit)
         Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .alpha(if (online) 1f else 0.5f)
             .shadow(16.dp, shape, ambientColor = glow, spotColor = glow)
             .clip(shape)
             .background(Brush.horizontalGradient(colors))
-            .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+            .clickable(enabled = !busy && online, role = Role.Button, onClick = onClick)
             // While the spinner stands in for the words, the button keeps its name for TalkBack (it was a nameless
             // "button" then).
             .then(if (busy) Modifier.semantics { contentDescription = label } else Modifier)
@@ -400,6 +418,19 @@ private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit)
         } else {
             Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
         }
+    }
+}
+
+/** iOS `OnlineOnlyModifier`: the rulebook's sentence under a button that needs the internet, with the crossed-out Wi-Fi. */
+@Composable
+private fun OfflineLine(message: String) {
+    Row(
+        Modifier.fillMaxWidth().testTag("signIn.offlineMessage"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = LoginBrand.offline, modifier = Modifier.size(14.dp))
+        Text(message, color = LoginBrand.offline, fontSize = 12.sp)
     }
 }
 

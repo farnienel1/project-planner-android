@@ -43,7 +43,7 @@
     <string name="variation_history_status">%1$s by %2$s on %3$s</string>
     <string name="variation_removed_by">Removed by %1$s</string>
     <string name="variation_removed_by_on">Removed by %1$s on %2$s</string>
-    <!-- Tracker (A52, iOS VariationTrackerView: its read side and Unlock order). -->
+    <!-- Tracker (A52, iOS VariationTrackerView). -->
     <string name="variation_tracker_button">Tracker</string>
     <string name="variation_tracker_title">Tracker</string>
     <plurals name="variation_tracker_count">
@@ -55,6 +55,10 @@
     <string name="variation_tracker_untitled">Untitled</string>
     <string name="variation_tracker_info_managers">Admins and this job\'s managers change the order of the variations.</string>
     <string name="variation_tracker_info_read_only">Read-only tracker. The order and numbering can be managed on the web app.</string>
+    <string name="variation_tracker_info_drag">Drag an open variation to change the order. The numbers follow; Submitted and Closed keep theirs.</string>
+    <string name="variation_tracker_info_tap">Press and hold to drag, or use the arrows. Tap an open variation to change its number.</string>
+    <string name="variation_tracker_move_up">Move %1$s up</string>
+    <string name="variation_tracker_move_down">Move %1$s down</string>
     <string name="variation_tracker_locked">Locked</string>
     <string name="variation_tracker_locked_by">Locked by %1$s</string>
     <string name="variation_tracker_keeps_number">Keeps its number</string>
@@ -76,7 +80,7 @@
     <string name="variations_workbook_line_items" translatable="false">Line items</string>
     <!-- Add, edit and status (A52, iOS VariationEditorSheet, VariationDetailView, VariationsListView). -->
     <string name="variations_add">Add variation</string>
-    <string name="variations_add_no_name">A variation can\'t be added here: this job shows no job number or site name.</string>
+    <string name="variations_add_no_name">A variation can\'t be added yet: this job\'s details have not loaded.</string>
     <string name="variation_edit">Edit</string>
     <string name="variation_status_of">Status of %1$s</string>
     <string name="variation_status_who">An admin, or a manager assigned to this job, can mark it submitted or closed.</string>

@@ -63,3 +63,31 @@ suspend fun RulebookEngine.materialIdentityKeys(items: List<Pair<String, String>
     return batchInTrips(items.map { (name, code) -> RuleCall("materialIdentityKey", args(JsonPrimitive(name), JsonPrimitive(code))) })
         .map { it.valueOrNull().asText() ?: return null }
 }
+
+/**
+ * `materialAddedNotices({ organizationId, job, materialName, addedByName, adder, managers, roster })` (P341): "Material
+ * added" for the job's managers once a new line is saved, never the person who added it; a job with no managers tells
+ * nobody. One `notificationCreateFields` input each; the app makes its `id`. [job] is the job as `parseJobDocument` reads
+ * it, [managers] the company's `managers` rows, [addedByName] the line's stored `addedBy`. iOS:
+ * `NotificationService.notifyMaterialAdded` (words in Swift).
+ */
+suspend fun RulebookEngine.materialAddedNotices(
+    organizationId: String,
+    job: JsonObject,
+    materialName: String,
+    addedByName: String,
+    adderUserId: String,
+    managers: List<JsonObject>,
+    roster: List<JsonObject>,
+): List<JsonObject>? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "job" to JsonObject(job.filterKeys { it in setOf("id", "siteName", "managerIds", "collection") }),
+        "materialName" to JsonPrimitive(materialName),
+        "addedByName" to JsonPrimitive(addedByName),
+        "adder" to JsonPrimitive(adderUserId),
+        "managers" to JsonArray(managers),
+        "roster" to JsonArray(roster),
+    ))
+    return (call("materialAddedNotices", args(input)).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+}

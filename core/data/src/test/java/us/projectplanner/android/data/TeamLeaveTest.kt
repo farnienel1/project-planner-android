@@ -161,18 +161,27 @@ class TeamLeaveTest {
 
     private val switches = flowOf(PlatformConfigSnapshot(obj("privatePay" to true), fromCache = false, failed = false))
 
-    /** Everybody's pay record in one listener: a refusal is that person's only, and a former id's record counts. */
+    /**
+     * Everybody's pay record in one listener: a refusal is that person's only, and a former id's record counts, but never
+     * instead of a current one that could not be read. A former id the rules refuse has none stored.
+     */
     @Test fun payRecordsComeInOneListener() = runTest {
         val listener = Listener { _ ->
-            flowOf(PlannedRows(listOf(StoredDocument("bob-invite", obj())), fromCache = true, failedSources = 0, sources = listOf(SourceAnswer.Server, SourceAnswer.Server, SourceAnswer.Server, SourceAnswer.Refused, SourceAnswer.Waiting)))
+            flowOf(PlannedRows(listOf(StoredDocument("bob-invite", obj()), StoredDocument("fay-old", obj())), fromCache = true, failedSources = 0, sources = listOf(
+                SourceAnswer.Server, SourceAnswer.Server, SourceAnswer.Server, SourceAnswer.Refused, SourceAnswer.Waiting,
+                SourceAnswer.Server, SourceAnswer.Refused, SourceAnswer.Refused, SourceAnswer.Server, SourceAnswer.Server, SourceAnswer.Failed,
+            )))
         }
         val records = LeavePayRecords(payEngine(), listener, "org", switches, backgroundScope, waitMs = 1_000)
-        val people = listOf(listOf("ollie"), listOf("bob", "bob-invite"), listOf("amy"), listOf("dan"))
+        val people = listOf(listOf("ollie"), listOf("bob", "bob-invite"), listOf("amy"), listOf("dan"), listOf("eve", "eve-old"), listOf("fay", "fay-old"), listOf("gus", "gus-old"))
         val first = records.payRecords(people).first { it[0] != LeavePayRecord.Loading }
         assertEquals(LeavePayRecord.On(null), first[0])
         assertEquals("bob-invite", (first[1] as LeavePayRecord.On).profile!!.text("userId"))
         assertEquals(LeavePayRecord.Unavailable, first[2])
         assertEquals(LeavePayRecord.Loading, first[3])
+        assertEquals("an old login's refusal: none there", LeavePayRecord.On(null), first[4])
+        assertEquals("the current one was not read", LeavePayRecord.Unavailable, first[5])
+        assertEquals("the old one failed for another reason", LeavePayRecord.Unavailable, first[6])
         // Still nothing after the wait: could not be had.
         assertEquals(LeavePayRecord.Unavailable, records.payRecords(people).first { it[3] != LeavePayRecord.Loading }[3])
         assertEquals(1, listener.asked.first().size)

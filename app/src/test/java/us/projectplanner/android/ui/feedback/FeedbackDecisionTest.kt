@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
@@ -20,6 +21,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.write.WriteResult
 
@@ -155,11 +157,27 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.LateFailed(null)))
     }
 
+    @Test fun toolboxReminders() {
+        assertEquals(savedHaptic, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Sent(2)))
+        assertEquals(savedHaptic, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Sent(2, notTold = 1)))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Sent(2, notTold = 2)))
+        assertNull(FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.NobodyPending))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Gone))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Offline("offline")))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.RulesUnavailable))
+        assertEquals(refused, FeedbackOutcomes.toolboxRemind(ToolboxRemindOutcome.Failed("x")))
+    }
+
     @Test fun issueRemovals() {
         assertEquals(savedHaptic, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Saved))
         assertNull(FeedbackOutcomes.issueRemove(IssueRemoveOutcome.NothingToRemove))
+        assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.TooLate))
         assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.RulesUnavailable))
         assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Failed("x")))
+        for (it in listOf(HsUploadOutcome.Saved, HsUploadOutcome.AlreadySaved)) assertEquals(savedHaptic, FeedbackOutcomes.healthSafetyUpload(it))
+        for (it in listOf(HsUploadOutcome.Offline("x"), HsUploadOutcome.PdfNeeded, HsUploadOutcome.UploadFailed, HsUploadOutcome.Failed(null), HsUploadOutcome.Unconfirmed)) {
+            assertEquals("$it", refused, FeedbackOutcomes.healthSafetyUpload(it))
+        }
     }
 
     @Test fun otherSaves() {

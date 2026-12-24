@@ -450,11 +450,59 @@ class OutboxStore(
      */
     suspend fun claim(id: String): OutboxEntry? = lock.withLock {
         loadLocked()
-        val entry = state.value.firstOrNull { it.id == id } ?: return@withLock null
-        if (!claimed.add(id)) return@withLock null
+        var entry = state.value.firstOrNull { it.id == id } ?: return@withLock null
+        if (id in claimed) return@withLock null
+        // Saved before it is sent: after this a request the person takes back may already be with the server.
+        if (entry.operation == OutboxOperation.LEAVE_CREATE && !entry.handedOver) {
+            entry = entry.copy(handedOver = true)
+            save(state.value.map { if (it.id == id) entry else it })
+        }
+        claimed.add(id)
         claimedState.value = claimed.toSet()
         entry
     }
+
+    /** What [takeOutLeave] found. */
+    sealed interface TakenLeave {
+        /** Not in the queue (never queued, or already sent). */
+        data object NotQueued : TakenLeave
+
+        /** A pass is sending it right now. */
+        data object BeingSent : TakenLeave
+
+        /** Still in the queue, but a pass has started to send it before: the server may hold it ([OutboxEntry.handedOver]). */
+        data class MaybeStored(val entry: OutboxEntry) : TakenLeave
+
+        /** Taken out of the queue; nothing of it will be sent. */
+        data class TakenOut(val entry: OutboxEntry) : TakenLeave
+    }
+
+    /**
+     * Takes this account's queued leave request [documentId] out of the queue unsent (the person removes their own leave
+     * before it was sent, known issue #382). One a pass has started to send is left in unless [evenIfHandedOver] (the
+     * caller has looked at the server), so a request that may be stored is never just forgotten.
+     */
+    suspend fun takeOutLeave(userId: String, organizationId: String, documentId: String, evenIfHandedOver: Boolean = false): TakenLeave =
+        lock.withLock {
+            loadLocked()
+            val entry = state.value.firstOrNull { it.isLeave(userId, organizationId, documentId) } ?: return@withLock TakenLeave.NotQueued
+            if (entry.id in claimed) return@withLock TakenLeave.BeingSent
+            if (entry.handedOver && !evenIfHandedOver) return@withLock TakenLeave.MaybeStored(entry)
+            save(state.value.filterNot { it.id == entry.id })
+            TakenLeave.TakenOut(entry)
+        }
+
+    /** Waits until no pass is sending this account's leave request [documentId], for at most [timeoutMillis]; false when the wait ran out. */
+    suspend fun awaitLeaveNotInFlight(userId: String, organizationId: String, documentId: String, timeoutMillis: Long): Boolean =
+        withTimeoutOrNull(timeoutMillis) {
+            claimedState.first { ids -> state.value.none { it.id in ids && it.isLeave(userId, organizationId, documentId) } }
+            true
+        } ?: false
+
+    private fun OutboxEntry.isLeave(userId: String, organizationId: String, documentId: String) =
+        operation == OutboxOperation.LEAVE_CREATE && this.userId.trim() == userId.trim() &&
+            this.organizationId.trim().equals(organizationId.trim(), ignoreCase = true) &&
+            entityId.trim().equals(documentId.trim(), ignoreCase = true)
 
     /**
      * Sign-out: everything queued on this phone goes, so nothing replays as the next account (iOS
@@ -511,6 +559,13 @@ class OutboxStore(
         lock.withLock {
             loadLocked()
             state.value.any { it.userId == userId && it.organizationId == organizationId && touchesBooking(it, collection, documentId) }
+        }
+
+    /** [stored] with this account's unsent edits of the booking in it ([withUnsentEdits]), read from the saved queue. */
+    suspend fun bookingWithUnsentEdits(userId: String, organizationId: String, collection: String, documentId: String, stored: JsonObject): JsonObject =
+        lock.withLock {
+            loadLocked()
+            state.value.withUnsentEdits(organizationId, userId, collection, documentId, stored)
         }
 
     companion object {

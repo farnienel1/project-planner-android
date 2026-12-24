@@ -129,10 +129,10 @@ fun SwitchOrganisationContent(
                     .clip(RoundedCornerShape(16.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
             )
         }
-        ui.error?.let { error ->
+        if (ui.refusal != null || ui.error != null) {
             item {
                 Text(
-                    stringResource(error),
+                    ui.refusal ?: ui.error?.let { stringResource(it) }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = PPInk.RedText,

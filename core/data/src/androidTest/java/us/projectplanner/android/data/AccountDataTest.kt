@@ -14,6 +14,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -154,6 +156,18 @@ class AccountDataTest {
         assertEquals("United Kingdom", settings.company.countryTitle)
         assertEquals("GBP", settings.currency.code)
         assertTrue("paid hours are the rulebook's", settings.hours.paidHours > 0)
+    }
+
+    /** A company with no payment runs stored yet: the page opens to be filled in, from the rulebook's defaults. */
+    @Test fun paymentRunsOpenEditableWithNoneStored() = runTest(timeout = 120.seconds) {
+        val (data, session) = account("ada")
+        assertFalse("nothing stored", "invoicing" in stored().getValue("organization").single().data)
+        val runs = ready(settingsOf(data, session)).edit?.payRuns
+        assertNotNull("the page can be edited", runs)
+        assertEquals("date_ranges", runs!!.runMode)
+        assertEquals(listOf("1" to "15", "16" to "31"), runs.ranges)
+        assertEquals("", runs.payePayday)
+        assertEquals("the line manager reminder's default", 2, runs.reminderDays)
     }
 
     private fun withOrganisation(vararg pairs: Pair<String, Any?>) =

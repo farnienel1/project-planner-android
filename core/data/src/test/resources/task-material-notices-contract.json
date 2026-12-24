@@ -1,0 +1,449 @@
+[
+ {
+  "function": "taskCreatedNotices",
+  "name": "never the person who created it",
+  "input": {
+   "task": {
+    "id": "TASK-1",
+    "title": "Fit sockets",
+    "createdBy": "Pat Lee",
+    "createdByUserId": "u-pat",
+    "assignedOperativeIds": [
+     "op-olly",
+     "OP-IAN",
+     "OP-MAX"
+    ],
+    "assignedManagerIds": [
+     "MG-PAT"
+    ]
+   },
+   "actor": {
+    "id": "u-pat",
+    "email": "pat@site.test"
+   },
+   "roster": [
+    {
+     "id": "u-pat",
+     "email": "pat@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Pat",
+     "surname": "Lee",
+     "role": "manager"
+    },
+    {
+     "id": "u-olly",
+     "email": "Olly@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Olly",
+     "surname": "Operative",
+     "role": "operative"
+    },
+    {
+     "id": "u-max",
+     "email": "max@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Max",
+     "surname": "Manager",
+     "role": "manager"
+    },
+    {
+     "id": "u-ian",
+     "email": "ian@site.test",
+     "isActive": false,
+     "passwordSet": true,
+     "firstName": "Ian",
+     "surname": "Inactive",
+     "role": "operative"
+    }
+   ],
+   "operatives": [
+    {
+     "id": "OP-OLLY",
+     "email": "olly@site.test"
+    },
+    {
+     "id": "OP-IAN",
+     "email": "ian@site.test"
+    },
+    {
+     "id": "OP-MAX",
+     "email": "max@site.test"
+    }
+   ],
+   "managers": [
+    {
+     "id": "MG-PAT",
+     "email": "pat@site.test"
+    }
+   ]
+  },
+  "expected": [
+   {
+    "id": "C9BE4FCE-3255-4F23-9A0C-ECCFBBA08891",
+    "title": "New Task Assigned",
+    "message": "Pat Lee assigned you a new task: Fit sockets",
+    "dayKey": null,
+    "relatedId": "TASK-1",
+    "recipientUserId": "u-olly"
+   },
+   {
+    "id": "3FC2977D-6630-4D5C-AD9D-FAC3FB6B51F0",
+    "title": "New Task Assigned",
+    "message": "Pat Lee assigned you a new task: Fit sockets",
+    "dayKey": null,
+    "relatedId": "TASK-1",
+    "recipientUserId": "u-max"
+   }
+  ]
+ },
+ {
+  "function": "taskCompletedNotices",
+  "name": "the creator is told",
+  "input": {
+   "task": {
+    "id": "TASK-1",
+    "title": "Fit sockets",
+    "createdBy": "Pat Lee",
+    "createdByUserId": "u-pat",
+    "assignedOperativeIds": [
+     "op-olly",
+     "OP-IAN",
+     "OP-MAX"
+    ],
+    "assignedManagerIds": [
+     "MG-PAT"
+    ],
+    "completedBy": "Olly Operative"
+   },
+   "actor": {
+    "id": "u-olly",
+    "email": "olly@site.test"
+   },
+   "actorName": {
+    "id": "u-olly",
+    "email": "Olly@site.test",
+    "isActive": true,
+    "passwordSet": true,
+    "firstName": "Olly",
+    "surname": "Operative",
+    "role": "operative"
+   },
+   "roster": [
+    {
+     "id": "u-pat",
+     "email": "pat@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Pat",
+     "surname": "Lee",
+     "role": "manager"
+    },
+    {
+     "id": "u-olly",
+     "email": "Olly@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Olly",
+     "surname": "Operative",
+     "role": "operative"
+    },
+    {
+     "id": "u-max",
+     "email": "max@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Max",
+     "surname": "Manager",
+     "role": "manager"
+    },
+    {
+     "id": "u-ian",
+     "email": "ian@site.test",
+     "isActive": false,
+     "passwordSet": true,
+     "firstName": "Ian",
+     "surname": "Inactive",
+     "role": "operative"
+    }
+   ]
+  },
+  "expected": [
+   {
+    "id": "7C06BC78-7596-4D69-ACA9-87B0BD3B6038",
+    "title": "Task Completed",
+    "message": "Olly Operative completed the task: Fit sockets",
+    "dayKey": null,
+    "relatedId": "TASK-1",
+    "recipientUserId": "u-pat"
+   }
+  ]
+ },
+ {
+  "function": "taskCompletedNotices",
+  "name": "no name stored",
+  "input": {
+   "task": {
+    "id": "TASK-1",
+    "title": "Fit sockets",
+    "createdBy": "Pat Lee",
+    "createdByUserId": "u-pat",
+    "assignedOperativeIds": [
+     "op-olly",
+     "OP-IAN",
+     "OP-MAX"
+    ],
+    "assignedManagerIds": [
+     "MG-PAT"
+    ],
+    "completedBy": ""
+   },
+   "actor": {
+    "id": "u-olly",
+    "email": "olly@site.test"
+   },
+   "actorName": {
+    "id": "u-olly",
+    "email": "Olly@site.test",
+    "isActive": true,
+    "passwordSet": true,
+    "firstName": "Olly",
+    "surname": "Operative",
+    "role": "operative"
+   },
+   "roster": [
+    {
+     "id": "u-pat",
+     "email": "pat@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Pat",
+     "surname": "Lee",
+     "role": "manager"
+    },
+    {
+     "id": "u-olly",
+     "email": "Olly@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Olly",
+     "surname": "Operative",
+     "role": "operative"
+    },
+    {
+     "id": "u-max",
+     "email": "max@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Max",
+     "surname": "Manager",
+     "role": "manager"
+    },
+    {
+     "id": "u-ian",
+     "email": "ian@site.test",
+     "isActive": false,
+     "passwordSet": true,
+     "firstName": "Ian",
+     "surname": "Inactive",
+     "role": "operative"
+    }
+   ]
+  },
+  "expected": [
+   {
+    "id": "7C06BC78-7596-4D69-ACA9-87B0BD3B6038",
+    "title": "Task Completed",
+    "message": "Olly Operative completed the task: Fit sockets",
+    "dayKey": null,
+    "relatedId": "TASK-1",
+    "recipientUserId": "u-pat"
+   }
+  ]
+ },
+ {
+  "function": "taskCompletedNotices",
+  "name": "the creator completed it",
+  "input": {
+   "task": {
+    "id": "TASK-1",
+    "title": "Fit sockets",
+    "createdBy": "Pat Lee",
+    "createdByUserId": "u-pat",
+    "assignedOperativeIds": [
+     "op-olly",
+     "OP-IAN",
+     "OP-MAX"
+    ],
+    "assignedManagerIds": [
+     "MG-PAT"
+    ],
+    "completedBy": "Pat Lee"
+   },
+   "actor": {
+    "id": "u-pat",
+    "email": "pat@site.test"
+   },
+   "roster": [
+    {
+     "id": "u-pat",
+     "email": "pat@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Pat",
+     "surname": "Lee",
+     "role": "manager"
+    },
+    {
+     "id": "u-olly",
+     "email": "Olly@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Olly",
+     "surname": "Operative",
+     "role": "operative"
+    },
+    {
+     "id": "u-max",
+     "email": "max@site.test",
+     "isActive": true,
+     "passwordSet": true,
+     "firstName": "Max",
+     "surname": "Manager",
+     "role": "manager"
+    },
+    {
+     "id": "u-ian",
+     "email": "ian@site.test",
+     "isActive": false,
+     "passwordSet": true,
+     "firstName": "Ian",
+     "surname": "Inactive",
+     "role": "operative"
+    }
+   ]
+  },
+  "expected": []
+ },
+ {
+  "function": "materialAddedNotices",
+  "name": "the job’s managers, never the adder or an inactive one",
+  "input": {
+   "organizationId": "org",
+   "job": {
+    "id": "J1",
+    "siteName": "Station Rd",
+    "managerIds": [
+     "ROW-PAT",
+     "U-1",
+     "U-4"
+    ],
+    "collection": "projects"
+   },
+   "materialName": " Pipe ",
+   "addedByName": "Ada Booked",
+   "adder": "U-1",
+   "managers": [
+    {
+     "id": "row-pat",
+     "email": "Pat@x.test"
+    }
+   ],
+   "roster": [
+    {
+     "id": "U-1",
+     "email": "ada@x.test",
+     "isActive": true,
+     "passwordSet": true,
+     "manager": true
+    },
+    {
+     "id": "U-2",
+     "email": "pat@x.test",
+     "isActive": true,
+     "passwordSet": true,
+     "manager": true
+    },
+    {
+     "id": "U-3",
+     "email": "lee@x.test",
+     "isActive": true,
+     "passwordSet": true,
+     "adminAccess": true
+    },
+    {
+     "id": "U-4",
+     "email": "gone@x.test",
+     "isActive": false,
+     "passwordSet": true,
+     "manager": true
+    }
+   ]
+  },
+  "expected": [
+   {
+    "organizationId": "org",
+    "type": "material_order_placed",
+    "title": "Material added",
+    "message": "Ada Booked added Pipe on Station Rd.",
+    "userId": "U-2",
+    "relatedId": "J1",
+    "catalogue": "projects",
+    "actorUserId": "U-1"
+   }
+  ]
+ },
+ {
+  "function": "materialAddedNotices",
+  "name": "a job with no managers",
+  "input": {
+   "organizationId": "org",
+   "job": {
+    "id": "J1",
+    "siteName": "Station Rd"
+   },
+   "materialName": " Pipe ",
+   "addedByName": "Ada Booked",
+   "adder": "U-1",
+   "managers": [
+    {
+     "id": "row-pat",
+     "email": "Pat@x.test"
+    }
+   ],
+   "roster": [
+    {
+     "id": "U-1",
+     "email": "ada@x.test",
+     "isActive": true,
+     "passwordSet": true,
+     "manager": true
+    },
+    {
+     "id": "U-2",
+     "email": "pat@x.test",
+     "isActive": true,
+     "passwordSet": true,
+     "manager": true
+    },
+    {
+     "id": "U-3",
+     "email": "lee@x.test",
+     "isActive": true,
+     "passwordSet": true,
+     "adminAccess": true
+    },
+    {
+     "id": "U-4",
+     "email": "gone@x.test",
+     "isActive": false,
+     "passwordSet": true,
+     "manager": true
+    }
+   ]
+  },
+  "expected": []
+ }
+]

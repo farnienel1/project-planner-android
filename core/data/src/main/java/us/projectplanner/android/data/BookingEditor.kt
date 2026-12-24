@@ -228,10 +228,19 @@ class BookingEditor(
     // MARK: - Edit
 
     /**
+     * [booking] as this phone last saved it: with this account's unsent edits in it, so Edit booking opens on them (iOS
+     * opens its sheet from the store, which holds the edit; known issue #53).
+     */
+    suspend fun withUnsentEdits(session: Session, booking: EditableBooking): EditableBooking =
+        booking.copy(stored = outbox.bookingWithUnsentEdits(session.uid, session.organizationId, booking.collection, booking.id, booking.stored))
+
+    /**
      * Saves an edit of an existing booking.
      *
      * @param access who is asking; [BookingAccess.job] is the booking's own job now, and [BookingAccess.movedToJob]
      *   must be given when [next] moves it to another job.
+     * @param synced the stored booking as the screen holds it. This account's unsent edits are read in here, whether the
+     *   screen's copy holds them already or not.
      * @param next ONLY the fields the screen changed (BookingEditRules.kt: a `date` / `updatedAt` in it gets written).
      *   A times edit passes the slot group (`timeSlot`, `workStartTime`, `workEndTime`, `isBreakRemoved`); null removes
      *   an optional field. A manager schedule booking takes the slot group only, until web P52.
@@ -244,13 +253,16 @@ class BookingEditor(
     suspend fun saveEdit(
         session: Session,
         access: BookingAccess,
-        booking: EditableBooking,
+        synced: EditableBooking,
         next: JsonObject,
         rate: OvertimeRateChoice? = null,
         summary: SyncSummaryBooking? = null,
         leaveGroup: Boolean = false,
     ): BookingEditResult {
         val zone = session.timeZone
+        // Compared with the booking as this phone last saved it: against the synced copy, an edit back to the synced value
+        // would read as "nothing to save" while the queue still sends the first edit (known issue #53).
+        val booking = withUnsentEdits(session, synced)
         val row = when (val r = read(booking, zone)) {
             Read.NoAnswer -> return BookingEditResult.RulesUnavailable
             Read.Rejected -> return BookingEditResult.Unreadable

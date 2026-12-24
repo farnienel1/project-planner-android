@@ -118,10 +118,19 @@ internal class WriterRulesRig(private val tag: String) {
         seed("organizations", id, rigObj("name" to name, "country" to "GB"))
 
     /**
-     * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
-     * Firebase app and Firestore (memory cache only, so every read is the server's).
+     * The organisation's security switches on, as `platformConfig/app` names them. The document is replaced whole: only
+     * [org] has them, so a class that does not ask is unchanged.
      */
-    suspend fun person(key: String, role: String, organizationId: String = org): Person {
+    fun securitySwitchesOn() = seed("platformConfig", "app", JsonObject(
+        listOf("enforcedReads", "privatePay", "operativeOwnLeave").associate { "${it}OrganizationIds" to rigJson(listOf(org)) },
+    ))
+
+    /**
+     * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
+     * Firebase app and Firestore (memory cache only, so every read is the server's). [extra] fields join the `users`
+     * document, and so the claims (`operatives: true` for a manager with that permission; `formerUserIds`).
+     */
+    suspend fun person(key: String, role: String, organizationId: String = org, extra: JsonObject = JsonObject(emptyMap())): Person {
         if (people.isEmpty()) closeEarlier()
         val uid = "$key-$run"
         val email = "$key-$run@example.test"
@@ -139,6 +148,7 @@ internal class WriterRulesRig(private val tag: String) {
                 put("operativeMode", JsonPrimitive(true))
                 put("permissions", JsonObject(mapOf("operativeMode" to JsonPrimitive(true))))
             }
+            putAll(extra)
         })
         seed("users", uid, document)
         val claims = claimsFor(uid, document, organizationId)
@@ -287,6 +297,13 @@ internal class WriterRulesRig(private val tag: String) {
             "seeding $parent/$id",
         )
     }
+
+    /** Deletes a document with the emulator's admin access, as [seed] writes one. */
+    fun remove(parent: String, id: String) = post(
+        URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents:commit"),
+        JsonObject(mapOf("writes" to JsonArray(listOf(rigObj("delete" to "projects/$PROJECT/databases/(default)/documents/$parent/$id"))))),
+        "removing $parent/$id",
+    )
 
     /** An Auth emulator admin call (`accounts`, `accounts:update`). */
     private fun authAdmin(path: String, body: JsonObject) {

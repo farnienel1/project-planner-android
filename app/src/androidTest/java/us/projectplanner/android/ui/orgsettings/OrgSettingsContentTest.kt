@@ -170,6 +170,12 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.warnings.paymentRun").assertDoesNotExist()
     }
 
+    /** The iPhone's words again, now that this phone reminds managers too (A77). The time is chosen on this page by an admin (#73). */
+    @Test fun theCutOffSaysManagersAreReminded() {
+        rule.setContent { OrgSettingsPageContent(OrgSection.CutOff, AccountLoad.Ready(settings), onBack = {}) }
+        rule.onNodeWithText("Managers are reminded daily at 14:00").assertExists()
+    }
+
     @Test fun noRulesSaysSo() {
         rule.setContent { OrgSettingsPageContent(OrgSection.Company, AccountLoad.RulesUnavailable, onBack = {}) }
         rule.onNodeWithTag("orgSettings.company.rulesUnavailable").assertIsDisplayed()

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.qualifications
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,13 +12,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,41 +42,44 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import us.projectplanner.android.R
-import us.projectplanner.android.data.MyQualifications
-import us.projectplanner.android.data.MyQualificationsData
+import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
 import us.projectplanner.android.data.QualificationChip
+import us.projectplanner.android.data.QualificationLibrary
+import us.projectplanner.android.data.QualificationOutcome
+import us.projectplanner.android.data.QualificationsEditor
 import us.projectplanner.android.data.QualificationRecord
 import us.projectplanner.android.data.QualificationLibraryData
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.ui.components.EmptyCard
-import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 // MARK: - Organisation library
@@ -86,6 +96,36 @@ data class LibraryUi(
     val rows: List<LibraryRowUi>,
 )
 
+/** Deleting from the library ([QualificationsEditor.deleteLibraryEntry]), for whom `canManageOrganisationQualifications` allows. */
+data class LibraryDeleteUi(
+    val allowed: Boolean = false,
+    /** Off while one is being deleted and when the rulebook says not now. */
+    val enabled: Boolean = false,
+    /** The entry the question is about. */
+    val asking: LibraryRowUi? = null,
+    /** Why it can't be done now, or why the last one was not. */
+    val message: String? = null,
+)
+
+/** The library as a page: the "No qualifications match" and "in this list" texts tell a search from an empty list. */
+internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String): PageState<LibraryUi> = when (state) {
+    ReadState.Loading -> PageState.Loading
+    ReadState.RulesUnavailable -> PageState.RulesUnavailable
+    is ReadState.Ready -> {
+        val lib = state.value
+        PageState.Ready(
+            LibraryUi(
+                total = lib.total,
+                chips = lib.chips,
+                section = lib.section,
+                filtered = query.isNotBlank() || lib.section != lib.chips.firstOrNull()?.key,
+                rows = lib.rows.map(::libraryRow),
+            ),
+            offline = state.failedSources > 0,
+        )
+    }
+}
+
 /** A library row keyed by its document id (list keys and test tags), never its position. */
 internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
     val r = row.record
@@ -95,18 +135,55 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class QualificationLibraryViewModel @Inject constructor() : ViewModel() {
+class QualificationLibraryViewModel @Inject constructor(
+    private val editor: QualificationsEditor,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<QualificationLibraryData?>(null)
     val query = MutableStateFlow("")
     private val section = MutableStateFlow<String?>(null)
 
     val ui: StateFlow<PageState<LibraryUi>> = combine(data, query, section) { d, q, s -> Triple(d, q, s) }
-        .flatMapLatest { (d, q, s) -> d?.state(q, s)?.map { present(it, q) } ?: flowOf(PageState.Loading) }
+        .flatMapLatest { (d, q, s) -> d?.state(q, s)?.map { libraryPage(it, q) } ?: flowOf(PageState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        this.session = session
         data.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
+        viewModelScope.launch {
+            val allowed = shared.engine.canManageOrganisationQualifications(session.userDocument) == true
+            if (!allowed) return@launch
+            editor.online.collect {
+                val gate = editor.gate(QUALIFICATIONS_LIBRARY_ACTION)
+                delete.update { now -> now.copy(allowed = gate != ActionGate.RulesUnavailable, enabled = gate == ActionGate.Enabled, message = (gate as? ActionGate.Disabled)?.message) }
+            }
+        }
+    }
+
+    private var session: Session? = null
+    private val delete = MutableStateFlow(LibraryDeleteUi())
+    val deleting: StateFlow<LibraryDeleteUi> = delete.asStateFlow()
+
+    /** The bin on a row, and (null) Cancel on its question. */
+    fun askDelete(row: LibraryRowUi?) = delete.update { it.copy(asking = row) }
+
+    fun confirmDelete() {
+        val session = session ?: return
+        val row = delete.value.asking ?: return
+        delete.update { it.copy(asking = null, enabled = false, message = null) }
+        viewModelScope.launch {
+            val message = when (val outcome = editor.deleteLibraryEntry(session, row.key)) {
+                QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
+                is QualificationOutcome.Offline -> outcome.message
+                is QualificationOutcome.Refused -> outcome.message
+                QualificationOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
+                is QualificationOutcome.Failed -> outcome.message ?: context.getString(R.string.qualifications_edit_try_again)
+            }
+            Feedback.saved(message == null)
+            val gate = editor.gate(QUALIFICATIONS_LIBRARY_ACTION)
+            delete.update { it.copy(enabled = gate == ActionGate.Enabled, message = message) }
+        }
     }
 
     fun search(text: String) {
@@ -116,24 +193,6 @@ class QualificationLibraryViewModel @Inject constructor() : ViewModel() {
     fun choose(key: String) {
         section.value = key
     }
-
-    private fun present(state: ReadState<us.projectplanner.android.data.QualificationLibrary>, q: String): PageState<LibraryUi> = when (state) {
-        ReadState.Loading -> PageState.Loading
-        ReadState.RulesUnavailable -> PageState.RulesUnavailable
-        is ReadState.Ready -> {
-            val lib = state.value
-            PageState.Ready(
-                LibraryUi(
-                    total = lib.total,
-                    chips = lib.chips,
-                    section = lib.section,
-                    filtered = q.isNotBlank() || lib.section != lib.chips.firstOrNull()?.key,
-                    rows = lib.rows.map(::libraryRow),
-                ),
-                offline = state.failedSources > 0,
-            )
-        }
-    }
 }
 
 @Composable
@@ -141,15 +200,26 @@ fun QualificationLibraryScreen(session: Session, shared: SessionDataViewModel, v
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose)
+    val delete by viewModel.deleting.collectAsStateWithLifecycle()
+    QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose, delete, viewModel::askDelete, viewModel::confirmDelete)
 }
 
 /**
- * iOS `QualificationsManagementView` organisation mode with `QualificationLibraryBrowser`, read only: Add, "Create New
- * Qualification", rename and delete come with the write layer, so rows don't open anything.
+ * iOS `QualificationsManagementView` organisation mode with `QualificationLibraryBrowser`. Whoever keeps the library can
+ * delete an entry (iOS: in its edit form). Add, "Create New Qualification" and rename are left out: the rulebook has no
+ * function for what they store (known issue #657, web proposal P673).
  */
 @Composable
-internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String, onBack: () -> Unit, onSearch: (String) -> Unit, onChip: (String) -> Unit) {
+internal fun QualificationLibraryContent(
+    ui: PageState<LibraryUi>,
+    query: String,
+    onBack: () -> Unit,
+    onSearch: (String) -> Unit,
+    onChip: (String) -> Unit,
+    delete: LibraryDeleteUi = LibraryDeleteUi(),
+    onAskDelete: (LibraryRowUi?) -> Unit = {},
+    onDelete: () -> Unit = {},
+) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.qualifications_title),
@@ -186,154 +256,87 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                 }
                 return@stateItems
             }
-            item { SearchField(query, stringResource(R.string.qualifications_search), "qualifications.search", onSearch) }
-            if (lib.chips.size > 1) {
-                item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        lib.chips.forEach { chip ->
-                            val selected = chip.key == lib.section
-                            Text(
-                                stringResource(R.string.qualifications_chip, chip.label, chip.count),
-                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                                color = if (selected) Color.White else PPInk.Ink,
-                                modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BlueFill else PPInk.SlateTint)
-                                    .clickable(role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
-                                    .testTag("qualifications.chip.${chip.key}"),
-                            )
-                        }
-                    }
-                }
-            }
-            if (lib.rows.isEmpty()) {
-                item {
-                    Text(
-                        stringResource(if (lib.filtered) R.string.qualifications_no_match else R.string.qualifications_none_in_list),
-                        style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp).testTag("qualifications.noMatch"),
-                    )
-                }
-            } else {
-                item { Spacer(Modifier.height(6.dp)) }
-                items(lib.rows, key = { it.key }) { row ->
-                    PPCard(tag = "qualifications.row.${row.key}") {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                            row.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - My qualifications
-
-data class MyQualificationUi(val id: String, val name: String, val expires: String?, val hasCertificate: Boolean)
-
-sealed interface MyQualificationsUi {
-    data object NotLinked : MyQualificationsUi
-    data class Listed(val items: List<MyQualificationUi>) : MyQualificationsUi
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class MyQualificationsViewModel @Inject constructor() : ViewModel() {
-    private val data = MutableStateFlow<MyQualificationsData?>(null)
-
-    val ui: StateFlow<PageState<MyQualificationsUi>> = data
-        .flatMapLatest { d -> d?.state ?: flowOf(ReadState.Loading) }
-        .map { state ->
-            when (state) {
-                ReadState.Loading -> PageState.Loading
-                ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> PageState.Ready(
-                    when (val v = state.value) {
-                        MyQualifications.NotLinked -> MyQualificationsUi.NotLinked
-                        is MyQualifications.Listed -> MyQualificationsUi.Listed(
-                            // Display order: by name, as the iPhone's `sortedSelectedQualifications`.
-                            v.items.map { q ->
-                                MyQualificationUi(
-                                    id = q.row.text("id").orEmpty(),
-                                    name = q.row.text("name").orEmpty(),
-                                    expires = q.expiryDayKey?.let { key -> runCatching { LocalDate.parse(key).format(dayFormat) }.getOrNull() },
-                                    hasCertificate = !q.row.text("certificateUrl").isNullOrBlank(),
-                                )
-                            }.sortedBy { it.name },
-                        )
-                    },
-                    offline = state.failedSources > 0,
-                )
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
-
-    fun open(session: Session, shared: SessionDataViewModel) {
-        if (data.value != null) return
-        data.value = MyQualificationsData(shared.engine, shared.organization(session), session)
-    }
-
-    private companion object {
-        val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
-    }
-}
-
-@Composable
-fun MyQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: MyQualificationsViewModel, onBack: () -> Unit) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
-    MyQualificationsContent(ui, onBack)
-}
-
-/**
- * iOS My Qualifications (`OperativeQualificationsEditorView`, `.myQualifications`), read only: adding, the expiry
- * switch and date, certificate upload, view and remove, and Save come with the write layer.
- */
-@Composable
-internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: () -> Unit) {
-    PPPage(plainBar = true, title = stringResource(R.string.my_qualifications_title), tag = "myQualifications", onBack = onBack, subtitle = stringResource(R.string.qualifications_title)) {
-        stateItems(ui, "myQualifications") { mine ->
-            when (mine) {
-                MyQualificationsUi.NotLinked -> item {
-                    PPCard(tag = "myQualifications.notLinked") {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                            Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.my_qualifications_not_linked_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-                is MyQualificationsUi.Listed -> {
-                    item { GroupTitle(stringResource(R.string.my_qualifications_section)) }
-                    if (mine.items.isEmpty()) {
-                        item { EmptyCard(stringResource(R.string.my_qualifications_empty), "myQualifications.empty") }
-                    } else {
-                        item {
-                            PPCard(tag = "myQualifications.list") {
-                                mine.items.forEachIndexed { i, q ->
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("myQualifications.row.${q.id}"), verticalAlignment = Alignment.CenterVertically) {
-                                        IconTile(Icons.Rounded.School, PPFamily.People)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(q.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                            Text(
-                                                q.expires?.let { stringResource(R.string.my_qualifications_expires, it) } ?: stringResource(R.string.my_qualifications_no_expiry),
-                                                style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("myQualifications.row.${q.id}.expiry"),
-                                            )
-                                            Text(
-                                                stringResource(if (q.hasCertificate) R.string.my_qualifications_certificate else R.string.my_qualifications_no_certificate),
-                                                style = MaterialTheme.typography.bodySmall, color = if (q.hasCertificate) PPInk.GreenText else PPInk.Ink2,
-                                                modifier = Modifier.testTag("myQualifications.row.${q.id}.certificate"),
-                                            )
-                                        }
-                                    }
-                                    if (i < mine.items.lastIndex) RowDivider()
-                                }
+            delete.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+            libraryBrowser(lib, query, "qualifications", onSearch, onChip) { row ->
+                PPCard(tag = "qualifications.row.${row.key}") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LibraryRowText(row, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp))
+                        if (delete.allowed) {
+                            IconButton(onClick = { onAskDelete(row) }, enabled = delete.enabled, modifier = Modifier.testTag("qualifications.row.${row.key}.delete")) {
+                                Icon(Icons.Rounded.Delete, stringResource(R.string.qualifications_edit_remove_named, row.name), tint = if (delete.enabled) PPInk.RedText else PPInk.Ink3)
                             }
                         }
                     }
                 }
             }
         }
+    }
+    delete.asking?.let { row ->
+        AlertDialog(
+            onDismissRequest = { onAskDelete(null) },
+            modifier = Modifier.testTag("qualifications.delete"),
+            title = { Text(stringResource(R.string.qualifications_delete_title, row.name)) },
+            text = { Text(stringResource(R.string.qualifications_delete_note) + "\n\n" + stringResource(R.string.qualifications_delete_message)) },
+            confirmButton = {
+                TextButton(onClick = onDelete, modifier = Modifier.testTag("qualifications.delete.confirm")) { Text(stringResource(R.string.qualifications_delete_confirm), color = PPInk.RedText) }
+            },
+            dismissButton = {
+                TextButton(onClick = { onAskDelete(null) }, modifier = Modifier.testTag("qualifications.delete.cancel")) { Text(stringResource(R.string.qualifications_edit_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun LibraryRowText(row: LibraryRowUi, modifier: Modifier) {
+    Column(modifier) {
+        Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        row.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+    }
+}
+
+@Composable
+internal fun QualificationsNote(text: String, tag: String, color: Color = PPInk.Ink2) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
+}
+
+/** iOS `QualificationLibraryBrowser`: the search, the section chips and the rows, for the library page and the picker. */
+internal fun LazyListScope.libraryBrowser(
+    lib: LibraryUi,
+    query: String,
+    tag: String,
+    onSearch: (String) -> Unit,
+    onChip: (String) -> Unit,
+    row: @Composable (LibraryRowUi) -> Unit,
+) {
+    item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", onSearch) }
+    if (lib.chips.size > 1) {
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                lib.chips.forEach { chip ->
+                    val selected = chip.key == lib.section
+                    Text(
+                        stringResource(R.string.qualifications_chip, chip.label, chip.count),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (selected) Color.White else PPInk.Ink,
+                        modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BlueFill else PPInk.SlateTint)
+                            .clickable(role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("$tag.chip.${chip.key}"),
+                    )
+                }
+            }
+        }
+    }
+    if (lib.rows.isEmpty()) {
+        item {
+            Text(
+                stringResource(if (lib.filtered) R.string.qualifications_no_match else R.string.qualifications_none_in_list),
+                style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp).testTag("$tag.noMatch"),
+            )
+        }
+    } else {
+        item { Spacer(Modifier.height(6.dp)) }
+        items(lib.rows, key = { it.key }) { row(it) }
     }
 }

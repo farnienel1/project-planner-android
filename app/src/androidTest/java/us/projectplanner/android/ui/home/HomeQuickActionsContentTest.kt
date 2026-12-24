@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.HomeTaskLimitRow
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -163,6 +164,17 @@ class HomeQuickActionsContentTest {
         rule.onNodeWithTag("homeQuickActionAdd.cancel").performClick()
         assertEquals(listOf("staff-add-user"), picked)
         assertEquals(1, cancels)
+    }
+
+    @Test fun theAddSheetStaysUsableUnderEachCondition() {
+        val picked = mutableListOf<String>()
+        rule.showUnderEachCondition(content = { HomeQuickActionAddContent(ready.addable, onPick = { picked += it }, onCancel = {}) }) {
+            rule.onNodeWithTag("homeQuickActionAdd.cancel").assertUsable()
+            rule.onNodeWithTag("homeQuickActionAdd.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("homeQuickActionAdd.staff-add-user").assertUsable().performClick()
+            rule.assertTextsNotCut("homeQuickActionAdd.staff-add-user")
+        }
+        assertEquals(PhoneCondition.entries.map { "staff-add-user" }, picked)
     }
 
     @Test fun theAddSheetWithNothingLeftSaysNoMoreActions() {

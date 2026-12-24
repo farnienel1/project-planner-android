@@ -126,6 +126,7 @@ class JobEditRulesTest {
         assertEquals("1 St, London, SW7 1DR", engine.formatSiteAddress(objOf("""{"addressLine1":"1 St","addressLine2":"","townCity":"London","postcode":"sw71dr"}""")))
         assertEquals("1 High St, London SW1X 9HR", engine.tidyUkPostcodesInText("1 High St, London sw1× 9hr"))
         assertEquals("1 High Street", engine.tidyUkPostcodesInText("1 High Street"))
+        assertEquals("a list, in order", listOf("1 High St, London SW1X 9HR", "1 High Street"), engine.tidyUkPostcodesInTexts(listOf("1 High St, London sw1x9hr", "1 High Street")))
     }
 
     @Test fun theMapsLinkIsThePinElseAMappableAddress() = runTest {

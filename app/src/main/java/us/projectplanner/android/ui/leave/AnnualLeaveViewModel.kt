@@ -658,7 +658,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 val record = records[row.id]
                 listRow(row, record, pendingSync).copy(
                     canRequestCancellation = record?.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
-                    canRemove = record?.action == OwnLeaveRowAction.REMOVE && !record.pendingSync,
+                    canRemove = record?.action == OwnLeaveRowAction.REMOVE,
                 )
             }
         }

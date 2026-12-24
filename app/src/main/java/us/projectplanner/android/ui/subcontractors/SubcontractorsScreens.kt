@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.subcontractors
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,16 +18,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,13 +81,16 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FirmDocuments
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.SubcontractorFirmEditing
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.firmDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.subcontractorDocumentExpiryDateText
+import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -86,6 +100,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.materials.NavyCircleAction
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -108,11 +123,25 @@ data class FirmUi(
     val website: String?,
     val address: String?,
     val people: List<FirmPersonUi>,
+    /** The reader's own row (`parseSubcontractorDocument`), what the editors open; null in tests of the page alone. */
+    val row: JsonObject? = null,
 )
 
-data class SubcontractorsUi(val firms: List<FirmUi>, val canManage: Boolean)
+/**
+ * The list page: every firm ([firms], what the header counts), and under the trade chips and the search [shown]
+ * (`subcontractorFirmList`). [trades] are `subcontractorTrades`, [trade] the chip picked (null: [allTrades], "All").
+ */
+data class SubcontractorsUi(
+    val firms: List<FirmUi>,
+    val canManage: Boolean,
+    val shown: List<FirmUi> = firms,
+    val trades: List<String> = emptyList(),
+    val trade: String? = null,
+    val allTrades: String = "",
+)
 
 internal fun firmUi(f: JsonObject) = FirmUi(
+    row = f,
     id = f.text("id").orEmpty(),
     name = f.text("name").orEmpty(),
     trade = f.text("subcontractorType").orEmpty(),
@@ -142,14 +171,15 @@ sealed interface FirmDocumentsState {
 }
 
 /**
- * Sub contractors and a firm's details: one session's [WorkCatalogueData], read only, and the firm's Insurance and RAMS
- * documents (wave 6 slice 4a): shown and changed only through the rulebook ([SubcontractorDocumentEditor],
+ * Sub contractors and a firm's details: one session's [WorkCatalogueData], the firm and operative editors
+ * ([SubcontractorFirmEditorController]), and the firm's Insurance and RAMS documents (wave 6 slice 4a): shown and changed only through the rulebook ([SubcontractorDocumentEditor],
  * [firmDocuments]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SubcontractorsViewModel @Inject constructor(
     editor: SubcontractorDocumentEditor,
+    private val firmEditing: SubcontractorFirmEditing,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), ExpiryDays {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
@@ -160,14 +190,52 @@ class SubcontractorsViewModel @Inject constructor(
 
     private val page = data.flatMapLatest { it?.subcontractors ?: flowOf(CatalogueState.Loading) }
 
-    val list: StateFlow<PageState<SubcontractorsUi>> = combine(page, firmId) { state, _ -> state.toPage { SubcontractorsUi(it.firms.map(::firmUi), it.canManage) } }
+    private val _query = MutableStateFlow("")
+    /** The search box as typed (iOS "Search firms or trades…"). */
+    val query: StateFlow<String> = _query
+    private val trade = MutableStateFlow<String?>(null)
+
+    fun search(text: String) {
+        _query.value = text
+    }
+
+    /** A trade chip; null: "All". */
+    fun chooseTrade(value: String?) {
+        trade.value = value
+    }
+
+    /** The firms by name under the chip and the search (`subcontractorFirmList`), with the company's trades (`subcontractorTrades`). */
+    val list: StateFlow<PageState<SubcontractorsUi>> = combine(page, _query, trade) { state, query, trade -> Triple(state, query, trade) }
+        .mapLatest { (state, query, trade) ->
+            val ready = state as? CatalogueState.Ready ?: return@mapLatest state.toPage { SubcontractorsUi(emptyList(), false) }
+            controller.value?.firms = ready.value.firms
+            val shown = engine?.subcontractorFirmsPage(ready.value.firms, trade, query) ?: return@mapLatest PageState.RulesUnavailable
+            ready.toPage {
+                SubcontractorsUi(it.firms.map(::firmUi), it.canManage, shown.firms.map(::firmUi), shown.trades, trade, shown.allTrades)
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    private val _controller = MutableStateFlow<SubcontractorFirmEditorController?>(null)
+    /** The firm and operative sheets of this session. */
+    val controller: StateFlow<SubcontractorFirmEditorController?> = _controller
+
+    /** Whether this person may add and change firms and operatives (`canManageSubcontractors`), on a firm's page. */
+    val mayManage: StateFlow<Boolean> = page.map { state ->
+        val ready = state as? CatalogueState.Ready
+        ready?.let { controller.value?.firms = it.value.firms }
+        ready?.value?.canManage == true
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** The firm, or null when it is not (or no longer) listed. */
     /** While it is not listed and the list is cache-only, waits for the server (then "not found", offline). */
     val firm: StateFlow<PageState<FirmUi?>> = combine(data, firmId) { d, id -> d to id }
         .flatMapLatest { (d, id) -> d?.item(d.subcontractors) { p -> p.firms.firstOrNull { it.text("id") == id } } ?: flowOf(CatalogueState.Loading) }
-        .map { state -> state.toPage { it?.let(::firmUi) } }
+        .mapLatest { state ->
+            // iOS shows the address through `UKPostcodeText.tidyAddress`; as stored without an answer.
+            val address = ((state as? CatalogueState.Ready)?.value)?.text("address")?.let { engine?.tidyUkPostcodesInText(it) }
+            state.toPage { row -> row?.let(::firmUi)?.let { if (address == null) it else it.copy(address = address.trim().ifEmpty { null }) } }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     /**
@@ -215,6 +283,7 @@ class SubcontractorsViewModel @Inject constructor(
             sweepPickFolder()
         }
         if (data.value != null) return
+        _controller.value = SubcontractorFirmEditorController(shared.engine, firmEditing, viewModelScope, session)
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
     }
 
@@ -285,6 +354,41 @@ class SubcontractorsViewModel @Inject constructor(
     }
 }
 
+/** iOS `searchBar`, on the navy header. */
+@Composable
+private fun FirmSearch(query: String, onSearch: (String) -> Unit, tag: String) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onSearch,
+        placeholder = { Text(stringResource(R.string.subcontractors_search)) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPColor.OnNavySecondary) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
+            focusedContainerColor = PPColor.OnNavyFill, unfocusedContainerColor = PPColor.OnNavyFill,
+            focusedBorderColor = PPColor.OnNavyStroke, unfocusedBorderColor = PPColor.OnNavyStroke,
+            focusedPlaceholderColor = PPColor.OnNavySecondary, unfocusedPlaceholderColor = PPColor.OnNavySecondary,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).testTag(tag),
+    )
+}
+
+/** iOS `tradeFilterRow`: "All", then the company's trades. */
+@Composable
+private fun TradeChips(ui: SubcontractorsUi, tag: String, onTrade: (String?) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()).testTag("$tag.trades"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (listOf<String?>(null) + ui.trades).forEach { trade ->
+            val selected = trade == ui.trade
+            Text(
+                trade ?: ui.allTrades, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = if (selected) PPColor.Navy else Color.White,
+                modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
+                    .selectable(selected, role = Role.Tab) { onTrade(trade) }.padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.trade.${trade ?: ui.allTrades}"),
+            )
+        }
+    }
+}
+
 /** iOS trade colours (presentation): electrical, plumbing, carpentry, drylining, bricklaying, mechanical, else violet. */
 private data class TradeColours(val foreground: Color, val background: Color, val gradient: List<Color>)
 
@@ -303,13 +407,20 @@ private fun tradeColours(trade: String): TradeColours = when (trade.trim().lower
 
 private val contactColours = listOf(rgb(0.09, 0.37, 0.65), rgb(0.06, 0.43, 0.34), rgb(0.60, 0.21, 0.34), rgb(0.33, 0.29, 0.72))
 
-// MARK: Sub contractors list (iOS SubcontractorsView), read only
+// MARK: Sub contractors list (iOS SubcontractorsView)
 
 @Composable
 fun SubcontractorsScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, onBack: () -> Unit, onFirm: (String) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.list.collectAsStateWithLifecycle()
-    SubcontractorsContent(ui, onBack, onFirm)
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    if (controller?.let { firmEditorHost(it) } == true) return
+    val mayManage = (ui as? PageState.Ready)?.value?.canManage == true
+    SubcontractorsContent(
+        ui, onBack, onFirm, query = query, onSearch = viewModel::search, onTrade = viewModel::chooseTrade,
+        onAdd = controller?.takeIf { mayManage }?.let { c -> c::openNew },
+    )
 }
 
 @Composable
@@ -323,13 +434,22 @@ private fun NavyStat(value: Int, label: String, tag: String) {
 
 /** The firms list for one state, with no live data (tests). */
 @Composable
-internal fun SubcontractorsContent(ui: PageState<SubcontractorsUi>, onBack: () -> Unit, onFirm: (String) -> Unit) {
+internal fun SubcontractorsContent(
+    ui: PageState<SubcontractorsUi>,
+    onBack: () -> Unit,
+    onFirm: (String) -> Unit,
+    query: String = "",
+    onSearch: (String) -> Unit = {},
+    onTrade: (String?) -> Unit = {},
+    onAdd: (() -> Unit)? = null,
+) {
     val tag = "subcontractors"
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.subcontractors_title),
         tag = tag,
         onBack = onBack,
+        actions = { onAdd?.let { NavyCircleAction(Icons.Rounded.Add, stringResource(R.string.firm_new_title), "$tag.add", it) } },
         header = {
             if (ready != null) {
                 Text(stringResource(R.string.subcontractors_eyebrow), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 12.dp, bottom = 14.dp))
@@ -340,22 +460,24 @@ internal fun SubcontractorsContent(ui: PageState<SubcontractorsUi>, onBack: () -
                     Box(Modifier.padding(end = 12.dp).width(1.dp).height(44.dp).background(PPColor.OnNavyStroke))
                     NavyStat(people, pluralStringResource(R.plurals.subcontractors_operatives, people), "$tag.stat.operatives")
                 }
+                FirmSearch(query, onSearch, "$tag.search")
+                if (ready.trades.isNotEmpty()) TradeChips(ready, tag, onTrade)
             }
         },
     ) {
         stateItems(ui, tag) { value ->
             item { GroupTitle(stringResource(R.string.subcontractors_group)) }
-            if (value.firms.isEmpty()) item {
+            if (value.shown.isEmpty()) item {
                 PPCard(tag = "$tag.empty") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Engineering, null, tint = Color.White)
                         }
                         Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
-                        Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                        Text(stringResource(if (onAdd == null) R.string.subcontractors_empty_body else R.string.subcontractors_empty_add), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
-            } else items(value.firms, key = { it.id }) { firm -> FirmCard(firm, tag) { onFirm(firm.id) } }
+            } else items(value.shown, key = { it.id }) { firm -> FirmCard(firm, tag) { onFirm(firm.id) } }
         }
     }
 }
@@ -405,7 +527,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
     }
 }
 
-// MARK: Firm details (iOS SubcontractorFirmDetailView), read only
+// MARK: Firm details (iOS SubcontractorFirmDetailView)
 
 @Composable
 fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, id: String, onBack: () -> Unit) {
@@ -415,9 +537,15 @@ fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: Subcon
     val docState by viewModel.docs.state.collectAsStateWithLifecycle()
     var viewing by rememberFileViewerRequest()
     val pickFiles = rememberDocumentPicker(viewModel)
+    val mayManage by viewModel.mayManage.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    if (controller?.let { firmEditorHost(it) } == true) return
+    val row = (ui as? PageState.Ready)?.value?.row
+    val edit = controller.takeIf { mayManage && row != null }
     FirmContent(
-        ui, onBack,
-        DocumentsSectionUi(
+        ui, onBack, onEdit = edit?.let { c -> { c.openFirm(row) } }, onAddOperative = edit?.let { c -> { c.openNewOperative(row) } },
+        onOperative = edit?.let { c -> { id -> firmInput(row!!).contacts.firstOrNull { it.text("id") == id }?.let { c.openOperative(row, it) } } },
+        documents = DocumentsSectionUi(
             documents = documents,
             state = docState,
             onUpload = { kind, label -> pickFiles(kind, label) },
@@ -450,13 +578,22 @@ fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: Subcon
 
 /** A firm's details for one state, with no live data (tests). */
 @Composable
-internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: DocumentsSectionUi? = null) {
+internal fun FirmContent(
+    ui: PageState<FirmUi?>,
+    onBack: () -> Unit,
+    documents: DocumentsSectionUi? = null,
+    /** The pencil, "Add" and an operative's row, for whom `canManageSubcontractors` allows; null leaves them out. */
+    onEdit: (() -> Unit)? = null,
+    onAddOperative: (() -> Unit)? = null,
+    onOperative: ((String) -> Unit)? = null,
+) {
     val tag = "firm"
     val firm = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.firm_title),
         tag = tag,
         onBack = onBack,
+        actions = { if (firm != null) onEdit?.let { NavyCircleAction(Icons.Rounded.Edit, stringResource(R.string.firm_edit_title), "$tag.edit", it) } },
         header = {
             if (firm != null) Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
@@ -475,22 +612,33 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: 
                 item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
                 return@stateItems
             }
-            item { GroupTitle(stringResource(R.string.firm_operatives_section, value.people.size)) }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { GroupTitle(stringResource(R.string.firm_operatives_section, value.people.size)) }
+                    onAddOperative?.let {
+                        TextButton(onClick = it, modifier = Modifier.padding(end = 8.dp).testTag("$tag.addOperative")) {
+                            Text(stringResource(R.string.firm_add), fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+                        }
+                    }
+                }
+            }
             item {
                 PPCard(tag = "$tag.operatives") {
                     if (value.people.isEmpty()) {
                         Text(stringResource(R.string.firm_no_operatives), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
                     } else value.people.forEachIndexed { index, person ->
                         if (index > 0) RowDivider()
-                        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp).testTag("$tag.person.${person.id}"), verticalAlignment = Alignment.CenterVertically) {
+                        val open = onOperative?.let { Modifier.clickable(role = Role.Button) { it(person.id) } } ?: Modifier
+                        Row(open.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp).testTag("$tag.person.${person.id}"), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF8B5CF6), Color(0xFF6D3FD6)))), contentAlignment = Alignment.Center) {
                                 Text(firmInitials(person.name), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
                             }
                             Spacer(Modifier.width(13.dp))
-                            Column {
+                            Column(Modifier.weight(1f)) {
                                 Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
                                 person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                             }
+                            if (onOperative != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
                         }
                     }
                 }

@@ -26,7 +26,7 @@ class OwnSheetSigningTest {
     private val request = OwnSignRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs)
     private val sheet = json("""{"revision":0}""")
     private val ready = SheetLabour.Ready(
-        emptyList(), SheetLabourTotals("£510.00", "£12.00", "£522.00", managerSigned = false, priceWork = "£5.00", expenses = "£7.00"), emptyList(), mustSignAgain = false,
+        emptyList(), SheetLabourTotals("£510.00", "£12.00", "£522.00", extrasLabel = "Extras (price work & expenses)", priceWork = "£5.00", expenses = "£7.00"), emptyList(), mustSignAgain = false,
     )
     private val noChanges = json("""{"heading":"Changed by your line manager","summary":"","rows":[],"collapsedCount":0,"showAllLabel":null}""")
     private var changesAsked: JsonObject? = null

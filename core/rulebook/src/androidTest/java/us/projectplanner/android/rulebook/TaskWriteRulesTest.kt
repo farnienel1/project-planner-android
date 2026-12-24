@@ -3,10 +3,13 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,5 +100,30 @@ class TaskWriteRulesTest {
         assertEquals("Delete Fix gate?", engine.taskCopy("delete", "title", mapOf("title" to "Fix gate")))
         assertEquals("Task created", engine.taskCopyGroup("toasts")!!["created"])
         assertEquals("Only an admin can delete a task.", engine.taskCopy("errors", "deleteRefused"))
+    }
+
+    private fun ruleCalls(function: String): List<JsonObject> =
+        TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+
+    private fun JsonObject.list(name: String) = getValue(name).jsonArray.map { it.jsonObject }
+
+    /** Every contract case of the task notices (P239): who is told, the words and the row's id. */
+    @Test fun whoIsToldOfATaskIsTheContracts() = runTest {
+        val created = ruleCalls("taskCreatedNotices")
+        val completed = ruleCalls("taskCompletedNotices")
+        assertTrue(created.isNotEmpty() && completed.size >= 3)
+        for (c in created) {
+            val input = c.getValue("input").jsonObject
+            val rows = engine.taskCreatedNotices(input.getValue("task").jsonObject, input.getValue("actor").jsonObject, input.list("roster"), input.list("operatives"), input.list("managers"))
+            assertEquals(c.getValue("name").jsonPrimitive.content, c["expected"], JsonArray(rows!!))
+        }
+        for (c in completed) {
+            val input = c.getValue("input").jsonObject
+            // The app has one row for the person who completed it: their name is on it.
+            val actor = (input["actorName"] ?: input.getValue("actor")).jsonObject
+            val rows = engine.taskCompletedNotices(input.getValue("task").jsonObject, actor, input.list("roster"))
+            assertEquals(c.getValue("name").jsonPrimitive.content, c["expected"], JsonArray(rows!!))
+        }
     }
 }

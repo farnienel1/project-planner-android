@@ -127,7 +127,7 @@ internal class LeavePayRecords(
                 PayGate.On -> {
                     val paths = ids.distinct().map { engine.payProfilePath(organizationId, it) }
                     if (paths.isEmpty() || paths.any { it == null }) flowOf(LeavePayRecord.RulesUnavailable)
-                    else combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }
+                    else listener.listenPayProfiles(paths.filterNotNull())
                         .mapLatest(::payRecordOf)
                         .orAfter(waitMs, LeavePayRecord.Unavailable) { it !is LeavePayRecord.Loading }
                 }
@@ -135,15 +135,15 @@ internal class LeavePayRecords(
         }
         .onStart { emit(LeavePayRecord.Loading) }
 
-    private suspend fun payRecordOf(reads: List<PlannedRows>): LeavePayRecord {
-        // A path only the phone's cache has answered (the server not heard from, no failure) is not known yet: a
-        // cache miss is never "no pay record".
-        if (reads.any { it.failedSources == 0 && it.fromCache }) return LeavePayRecord.Loading
-        // Every path failed: the read failed (iOS `payProfileRead` false); the balance says so rather than guess.
-        if (reads.none { it.failedSources == 0 }) return LeavePayRecord.Unavailable
-        val stored = reads.firstNotNullOfOrNull { it.documents.firstOrNull() }
-        val profile = stored?.let { engine.parsePayProfileDocument(it.id, it.data) ?: return LeavePayRecord.RulesUnavailable }
-        return LeavePayRecord.On(profile)
+    private suspend fun payRecordOf(reads: List<PlannedRows>): LeavePayRecord = when (val answer = payProfileAnswer(reads)) {
+        PayProfileAnswer.Waiting -> LeavePayRecord.Loading
+        // The read failed (iOS `payProfileRead` false); the balance says so rather than guess.
+        PayProfileAnswer.Unread -> LeavePayRecord.Unavailable
+        is PayProfileAnswer.Answered -> {
+            val stored = answer.document
+            if (stored == null) LeavePayRecord.On(null)
+            else engine.parsePayProfileDocument(stored.id, stored.data)?.let(LeavePayRecord::On) ?: LeavePayRecord.RulesUnavailable
+        }
     }
 
     /**
@@ -168,7 +168,7 @@ internal class LeavePayRecords(
     /**
      * [payRecord] for several people at once, in the order of [people] (each their id, then their former ids): one
      * listener over all their `payProfiles` documents, not one per person (Annual leave → Team). A person whose own
-     * documents were all refused or failed is [LeavePayRecord.Unavailable]; the others are not held up by them.
+     * record could not be read is [LeavePayRecord.Unavailable]; the others are not held up by them.
      */
     fun payRecords(people: List<List<String>>): Flow<List<LeavePayRecord>> = gate
         .flatMapLatest { gate ->
@@ -189,21 +189,25 @@ internal class LeavePayRecords(
         }
         .onStart { emit(people.map { LeavePayRecord.Loading }) }
 
-    /** [people]'s records from one answer; [waited]: what is still not known counts as unavailable. */
+    /**
+     * [people]'s records from one answer, each as [payRecord] reads one ([payProfileAnswer]: a refusal under an old login
+     * means none is stored there, under the current one it is a failed read). [waited]: still not known is unavailable.
+     */
     private suspend fun payRecordsOf(rows: PlannedRows, people: List<List<String>>, ids: List<String>, waited: Boolean): List<LeavePayRecord> {
         val stored = rows.documents.associateBy { it.id }
         val places = ids.withIndex().associate { (i, id) -> id to i }
         return people.map { own ->
-            val answers = own.mapNotNull { places[it]?.let(rows::source) }
-            when {
-                answers.any { it == SourceAnswer.Waiting } -> if (waited) LeavePayRecord.Unavailable else LeavePayRecord.Loading
-                answers.none { it == SourceAnswer.Server } -> LeavePayRecord.Unavailable
-                else -> {
-                    val document = own.firstNotNullOfOrNull(stored::get)
-                    val profile = document?.let { engine.parsePayProfileDocument(it.id, it.data) }
-                    if (document != null && profile == null) LeavePayRecord.RulesUnavailable else LeavePayRecord.On(profile)
-                }
+            if (own.isEmpty()) return@map LeavePayRecord.Unavailable
+            val reads = own.mapIndexed { i, id ->
+                val answer = places[id]?.let(rows::source) ?: SourceAnswer.Failed
+                val unread = answer == SourceAnswer.Failed || (answer == SourceAnswer.Refused && i == 0)
+                PlannedRows(
+                    if (answer == SourceAnswer.Server) listOfNotNull(stored[id]) else emptyList(),
+                    fromCache = answer == SourceAnswer.Waiting, failedSources = if (unread) 1 else 0,
+                )
             }
+            val record = payRecordOf(reads)
+            if (waited && record == LeavePayRecord.Loading) LeavePayRecord.Unavailable else record
         }
     }
 

@@ -16,6 +16,9 @@ import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.Session
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
+import us.projectplanner.android.data.CatalogueUploadOutcome
+import us.projectplanner.android.ui.feedback.Feedback
 
 /** Which file Download gives (iOS `CatalogueDownloadKind`). */
 enum class CsvDownload { Catalogue, Template }
@@ -276,7 +279,15 @@ class CatalogueCsvController(
             return
         }
         lastStart = upload to mode
-        if (!uploads.start(s, upload.rows, upload.unreadRows, upload.duplicates, mode)) _alert.value = CsvAlert.NotStarted(NotStartedReason.AlreadyRunning)
+        if (!uploads.start(s, upload.rows, upload.unreadRows, upload.duplicates, mode)) {
+            _alert.value = CsvAlert.NotStarted(NotStartedReason.AlreadyRunning)
+            return
+        }
+        // iOS `importRows`: `Feedback.saved(true / false)` as the upload ends, for the person still on the page.
+        scope.launch {
+            val finished = uploads.run.first { it !is CatalogueUploadRunner.Run.Running } as? CatalogueUploadRunner.Run.Finished ?: return@launch
+            Feedback.saved(finished.outcome is CatalogueUploadOutcome.Done)
+        }
     }
 
     /** True while an upload runs: the page's buttons and Back wait for it (iOS `isBusy`, Close disabled). */
