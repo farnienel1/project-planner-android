@@ -224,6 +224,18 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskComplete.saveProgress").assertIsEnabled()
     }
 
+    /** iOS `checklistBlockContent`: a line's note under it; TalkBack says which lines are ticked. */
+    @Test fun aChecklistLineShowsItsNoteAndWhetherItIsTicked() {
+        val ui = complete(1)
+        val toggled = mutableListOf<String>()
+        rule.setContent { TaskCompleteContent(ui.copy(items = listOf(ui.items[0].copy(description = "Lock off at the meter"), ui.items[1])), {}, { toggled += it }, {}, {}, {}) }
+        rule.onNodeWithTag("taskComplete.item.0.note", useUnmergedTree = true).assertTextEquals("Lock off at the meter")
+        rule.onNodeWithTag("taskComplete.item.1.note", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("taskComplete.item.0").assertIsOn()
+        rule.onNodeWithTag("taskComplete.item.1").assertIsOff().performClick()
+        assertEquals(listOf("i2"), toggled)
+    }
+
     @Test fun aTickedChecklistLetsTheTaskBeCompleted() {
         var completes = 0
         rule.setContent { TaskCompleteContent(complete(2), {}, {}, {}, {}, { completes++ }) }

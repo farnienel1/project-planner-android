@@ -70,6 +70,8 @@
     <string name="tasks_empty_overdue_body">Overdue tasks also stay under Active. This tab shows only tasks past their due date.</string>
     <string name="tasks_checklist_count">%1$d of %2$d items</string>
     <string name="tasks_no_checklist">No checklist</string>
+    <!-- iOS TasksDetailView.projectLineText and ProjectDetailView.jobLine; web TaskList -->
+    <string name="tasks_unknown_job">Unknown job</string>
 
     <!-- Task page (CompletedTaskDetailView) -->
     <string name="task_title">Task</string>
@@ -81,7 +83,10 @@
     <string name="task_nobody_assigned">Nobody assigned</string>
     <string name="task_checklist_caps">CHECKLIST</string>
     <string name="task_checklist_done">%1$d of %2$d done</string>
-    <string name="task_attachments_caps">ATTACHMENTS · %1$d files</string>
+    <plurals name="task_attachments_caps">
+        <item quantity="one">ATTACHMENTS · %1$d file</item>
+        <item quantity="other">ATTACHMENTS · %1$d files</item>
+    </plurals>
     <string name="task_completion_caps">COMPLETION</string>
     <string name="task_completed_by">Completed by</string>
     <!-- iOS completionSummarySection shows the completion date as its own line, apart from "Completed by" -->

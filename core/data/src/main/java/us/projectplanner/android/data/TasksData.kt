@@ -143,6 +143,8 @@ data class TaskPeople(
     val anyRemoved: Boolean,
     /** Each person on the task once, managers first: their `taskPersonKeys` key and the same name (the "Assigned to" filter). */
     val keyed: List<Pair<String, String>> = emptyList(),
+    /** The same people in the same order: the name, and whether they were removed (iOS `assigneeEntries`, a card's circles). */
+    val assignees: List<Pair<String, Boolean>> = emptyList(),
 )
 
 /** Every visible task with its rulebook answers. */
@@ -395,6 +397,7 @@ class TasksData(
                 operatives = all.filter { !it.first.first }.map { it.second.first },
                 anyRemoved = names.any { it.second },
                 keyed = pickedKeys.zip(names.map { it.first }),
+                assignees = names,
             )
         }
     }
