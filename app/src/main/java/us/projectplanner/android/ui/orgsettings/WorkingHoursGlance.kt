@@ -102,6 +102,8 @@ internal object HoursGlanceText {
     }
 
     /** Minutes after midnight, for drawing only. */
+    fun clockMinutes(clock: String): Int? = minutes(clock)
+
     private fun minutes(clock: String): Int? {
         val match = CLOCK.matchEntire(clock) ?: return null
         return match.groupValues[1].toInt() * 60 + match.groupValues[2].toInt()

@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.OvertimeActions
 import us.projectplanner.android.data.OvertimeChoiceStep
 import us.projectplanner.android.data.OvertimeChoices
@@ -25,6 +27,7 @@ import us.projectplanner.android.data.OvertimeCogStart
 import us.projectplanner.android.data.OvertimeLineItem
 import us.projectplanner.android.data.OvertimePage
 import us.projectplanner.android.data.OvertimeView
+import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.offline.ActionGate
@@ -51,13 +54,19 @@ data class OvertimeCogTarget(
 )
 
 /** The ✕ that removes the whole booking, waiting for "Remove booking" (`OVERTIME_DELETE_WARNING`). */
-data class OvertimeConfirm(val warning: JsonObject, val bookingId: String, val choice: kotlinx.serialization.json.JsonElement?)
+data class OvertimeConfirm(
+    val warning: JsonObject,
+    val bookingId: String,
+    val choice: kotlinx.serialization.json.JsonElement?,
+    /** The line, when "Remove booking" removes it at once ([OvertimeWork.DIRECT]); null for a choice kept until it is sent. */
+    val direct: OvertimeLineItem? = null,
+)
 
 /** A message under the buttons. The screen words the [Kind]s that iOS words in Swift (chrome, `strings_overtime.xml`). */
 sealed interface OvertimeMessage {
     /** The rulebook's words (or the server's). */
     data class Text(val text: String) : OvertimeMessage
-    enum class Kind : OvertimeMessage { Sent, ReportSaved, PendingSync, NothingOutside, RulesUnavailable }
+    enum class Kind : OvertimeMessage { Sent, ReportSaved, PendingSync, NothingOutside, NotAllowed, RulesUnavailable }
 }
 
 /** One overtime page on screen: the rulebook's page and view, the screen's choices and what is running. */
@@ -195,11 +204,13 @@ class OvertimeController(
 
     /** ✓ (iOS `onTick` → `choose(line, .tick)`). */
     override fun tick(item: OvertimeLineItem) {
+        if (item.mode == OvertimeWork.DIRECT) return direct(item, APPROVE)
         scope.launch { marks.withLock { apply(choices.tick(item, personChoices.value)) } }
     }
 
     /** ✕ (iOS `onCross`): a whole-booking delete asks first. */
     override fun cross(item: OvertimeLineItem) {
+        if (item.mode == OvertimeWork.DIRECT) return directCross(item)
         scope.launch {
             val p = ready() ?: return@launch
             marks.withLock { apply(choices.cross(p, item, personChoices.value), item.bookingId) }
@@ -210,6 +221,7 @@ class OvertimeController(
     override fun confirmDelete() {
         val confirm = local.value.confirm ?: return
         local.update { it.copy(confirm = null) }
+        confirm.direct?.let { return direct(it, STRIKE) }
         scope.launch {
             marks.withLock {
                 val choice = confirm.choice ?: return@withLock
@@ -231,6 +243,26 @@ class OvertimeController(
             is OvertimeChoiceStep.Message -> say(OvertimeMessage.Text(step.message))
             OvertimeChoiceStep.NothingOutside -> say(OvertimeMessage.Kind.NothingOutside)
             OvertimeChoiceStep.RulesUnavailable -> say(OvertimeMessage.Kind.RulesUnavailable)
+        }
+    }
+
+    // MARK: - A line changed at once (iOS `direct`)
+
+    private fun direct(item: OvertimeLineItem, decision: JsonObject) = run {
+        val p = ready() ?: return@run
+        val result = actions.direct(p, item, decision)
+        Feedback.saved(FeedbackOutcomes.overtimeSave(result))
+        say(if (result == OvertimeWriteResult.NotAllowed) OvertimeMessage.Kind.NotAllowed else message(result, null))
+    }
+
+    private fun directCross(item: OvertimeLineItem) {
+        scope.launch {
+            val p = ready() ?: return@launch
+            when (val stop = choices.directCross(p, item)) {
+                null -> direct(item, STRIKE)
+                is OvertimeChoiceStep.Confirm -> local.update { it.copy(confirm = OvertimeConfirm(stop.warning, item.bookingId, null, direct = item)) }
+                else -> apply(stop)
+            }
         }
     }
 
@@ -263,6 +295,12 @@ class OvertimeController(
     override fun saveCog(start: String, end: String, multiplier: Double?) {
         val target = local.value.cog ?: return
         local.update { it.copy(cog = null) }
+        if (target.item?.mode == OvertimeWork.DIRECT) {
+            return direct(target.item, JsonObject(mapOf(
+                "action" to JsonPrimitive("edit"), "start" to JsonPrimitive(start), "end" to JsonPrimitive(end),
+                "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
+            )))
+        }
         scope.launch {
             marks.withLock {
                 if (target.item != null) {
@@ -351,5 +389,10 @@ class OvertimeController(
         OvertimeWriteResult.NotAllowed -> null
         OvertimeWriteResult.RulesUnavailable -> OvertimeMessage.Kind.RulesUnavailable
         is OvertimeWriteResult.Failed -> OvertimeMessage.Text(result.message)
+    }
+
+    private companion object {
+        val APPROVE = JsonObject(mapOf("action" to JsonPrimitive("approve")))
+        val STRIKE = JsonObject(mapOf("action" to JsonPrimitive("strike")))
     }
 }

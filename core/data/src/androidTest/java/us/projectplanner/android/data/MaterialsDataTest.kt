@@ -345,12 +345,12 @@ class MaterialsDataTest {
 
     /** The town, the search and the address as shown, through the real rulebook; the counts are every wholesaler's. */
     @Test fun wholesalersAreSearchedByTown() = runTest(timeout = 120.seconds) {
-        val more = Listener(stored + ("wholesalers" to stored.getValue("wholesalers") + doc("w-leeds", "name" to "Bolt", "address" to "1 High St, Leeds")))
+        val more = Listener(stored + ("wholesalers" to stored.getValue("wholesalers") + doc("w-leeds", "name" to "Bolt", "address" to "1 High St, Leeds, LS1 1AA")))
         val data = WholesalersData(engine, more, session("ada"), scope)
         val found = ready(data.search("leeds"))
         assertEquals(3, found.all.size)
         assertEquals(listOf("Bolt" to "Leeds"), found.matches.map { it.row.text("name") to it.place.city })
-        assertEquals("1 High St, Leeds", ready(data.shown("w-leeds"))!!.place.address)
+        assertEquals("1 High St, Leeds, LS1 1AA", ready(data.shown("w-leeds"))!!.place.address)
     }
 
     /**

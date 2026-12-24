@@ -58,7 +58,6 @@ import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.OrganisationHubData
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
-import us.projectplanner.android.ui.people.peopleData
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import java.io.File
@@ -157,7 +156,7 @@ class OrgSettingsViewModel @Inject constructor(
 
     private val hubData = MutableStateFlow<OrganisationHubData?>(null)
 
-    /** The hub's owner line, role counts and "Since" pill ([OrganisationHubData]); read only while the hub shows. */
+    /** The hub's owner line and "Since" pill ([OrganisationHubData]); read only while the hub shows. */
     val hubPeople: StateFlow<OrganisationHubPeople> = hubData
         .flatMapLatest { it?.people ?: flowOf(OrganisationHubPeople()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrganisationHubPeople())
@@ -182,7 +181,7 @@ class OrgSettingsViewModel @Inject constructor(
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
         users.value = shared.organization(session).users
         hubData.value = OrganisationHubData(
-            shared.engine, account.organizationDocument, shared.organization(session).users, peopleData(session, shared, config, this).rosterLists, session,
+            shared.engine, account.organizationDocument, shared.organization(session).users, session,
         )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
@@ -233,7 +232,7 @@ private val oneDecimal = DecimalFormat("0.#")
 
 private fun monthShort(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.SHORT, Locale.UK)
 
-private fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
+internal fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
 
 /** "11 Dec 2026" for a day key. Display only. */
 internal fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${it.dayOfMonth} ${monthShort(it.monthValue)} ${it.year}" } }.getOrDefault(key)
@@ -250,7 +249,7 @@ fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewMod
 /**
  * iOS `OrganisationSettingsHubView` for one state (tests). [compliance] is the Compliance row's page (null hides the
  * group: still loading, no rules, or not an admin), as iOS shows it only to whoever `canManageOrganizationCompliance`
- * allows. [people]: the owner line, the "Since" pill and the role counts ([OrganisationHubData]).
+ * allows. [people]: the owner line and the "Since" pill ([OrganisationHubData]).
  */
 @Composable
 internal fun OrgSettingsHubContent(
@@ -346,7 +345,7 @@ internal fun OrgSettingsHubContent(
             item { GroupTitle(stringResource(R.string.org_section_team)) }
             item {
                 SettingsCard {
-                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) }, roleCountsSubtitle(people.roles))
+                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) })
                 }
             }
             item { GroupTitle(stringResource(R.string.org_section_danger)) }
@@ -430,6 +429,10 @@ fun OrgSettingsPageScreen(
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,
+                sundaySameAsSaturday = e::sundaySameAsSaturday,
+                weekendSameAsWeekday = e::weekendSameAsWeekday,
+                weekendCountsAsStep = e::weekendCountsAsStep,
+                openSchedule = e::openSchedule,
                 schedule = e::schedule,
                 newItem = e::newItem,
                 addItem = e::addItem,
@@ -439,6 +442,8 @@ fun OrgSettingsPageScreen(
                 paymentDate = e::paymentDate,
                 recurringPayDay = e::recurringPayDay,
                 payRunMode = e::payRunMode,
+                deadline = e::deadline,
+                deadlineReset = e::deadlineReset,
                 save = e::save,
                 scheduleHours = e::scheduleHours,
                 cancelScheduled = e::cancelScheduledHours,
@@ -450,6 +455,9 @@ fun OrgSettingsPageScreen(
                 coverDay = e::coverDay,
                 coverTime = e::coverTime,
                 excluded = e::excluded,
+                leave = e::leave,
+                leaveStart = e::leaveStart,
+                leaveEnd = e::leaveEnd,
             ),
             onBack,
             people = people,
@@ -461,8 +469,7 @@ fun OrgSettingsPageScreen(
 }
 
 /**
- * One of the hub's pages, read only: Warnings and Annual leave always (P26 item 38, P111 / P113), the others for anyone
- * but an admin, and Payment runs while the server has no `invoicing` map (P111 (d)).
+ * One of the hub's pages, read only: for anyone but an admin, and while the page's starting values have no rulebook answer.
  */
 @Composable
 internal fun OrgSettingsPageContent(

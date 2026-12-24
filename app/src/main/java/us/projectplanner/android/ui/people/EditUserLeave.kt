@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,8 @@ data class LeaveEntitlementUi(
     val yearError: String?,
     /** The start date, for an admin (iOS `canUseAdminAccountTools`); null for anyone else. */
     val startDate: StartDateUi?,
+    /** Days per year were typed and not saved yet. */
+    val daysEdited: Boolean = false,
 )
 
 /** [dayKey] null: none is set. [text] `englishDayKeyText`. */
@@ -148,8 +151,10 @@ private fun monthLong(month: Int): String = DateFormatSymbols(Locale.UK).months.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRemaining, enabled: Boolean, actions: EditUserActions, tag: String) {
-    // What is typed is held here as it is typed; the draft follows it (a rotation reads it back from the draft).
+    // What is typed is held here as it is typed; the draft follows it (a rotation reads it back from the draft). Once the
+    // draft has no days (saved), the stored figure shows again, with anybody else's later change.
     var typed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ui.daysEdited) { if (!ui.daysEdited) typed = null }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val body = MaterialTheme.typography.bodySmall
     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -102,6 +102,10 @@ class EditUserControllerTest {
         override suspend fun tradeLabel(preset: String, custom: String): String =
             if (preset == "Other") custom.trim().ifEmpty { "Other" } else preset.ifEmpty { "—" }
         override suspend fun tradeNeedsWords(preset: String): Boolean = preset == "Other"
+        var rowWords = true
+        /** As `profileSaveStepFailedText` answers for "operativesRecord" (the contract's cases). */
+        override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? =
+            if (rowWords) rowLeft(reason ?: "the server refused it.") else null
     }
 
     private class Run(val controller: EditUserController, val editing: FakeEditing, val rules: FakeRules, val state: MutableStateFlow<EditUserState>) {
@@ -387,7 +391,7 @@ class EditUserControllerTest {
     /** RULEBOOK §11: saved, the roster row not. The page stays, says so, and the next Save copies the row again. */
     @Test
     fun aRowLeftBehindStaysOpenSaysSoAndTheNextSaveTriesAgain() = runTest {
-        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions"))
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."))
         val run = start(editing = editing)
         run.controller.setToggle("siteAudit", true)
         runCurrent()
@@ -395,7 +399,7 @@ class EditUserControllerTest {
         runCurrent()
         assertFalse(run.controller.closed.value)
         assertEquals(
-            "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again.",
+            rowLeft("Missing or insufficient permissions."),
             run.ui.rowNotice,
         )
         assertNull(run.ui.blockingMessage)
@@ -421,17 +425,29 @@ class EditUserControllerTest {
         run.controller.save()
         runCurrent()
         assertEquals("Server said no.", run.ui.blockingMessage)
-        assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
+        assertEquals(rowLeft("the server refused it."), run.ui.rowNotice)
         assertFalse(run.controller.closed.value)
         // Second review of #372 (Medium): the refusal no longer turns Save off while the row is left to copy.
+        assertTrue(run.ui.canSave)
+    }
+
+    /** With no rulebook words the page still says something, and Save still copies the row. */
+    @Test
+    fun aRowLeftBehindWithNoRulebookWordsStillSaysSoAndKeepsSaveOn() = runTest {
+        val run = start(editing = FakeEditing(UserEditSave.SavedRowNotUpdated(null)), rules = FakeRules().apply { rowWords = false })
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals("Couldn't load the rules — try again", run.ui.rowNotice)
         assertTrue(run.ui.canSave)
     }
 
     @Test
     fun aRetryThatCopiesNothingKeepsTheLine() = runTest {
         // Second review of #372 (Low 1): Offline, Refused and no rulebook answer copied nothing, so the row is still old.
-        val left = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
-        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions"))
+        val left = rowLeft("Missing or insufficient permissions.")
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."))
         val run = start(editing = editing)
         run.controller.setToggle("siteAudit", true)
         runCurrent()
@@ -459,11 +475,12 @@ class EditUserControllerTest {
         rules.required = Answered("Choose a line manager.")
         run.controller.setLineManagers(emptyList(), none = false)
         runCurrent()
-        assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
+        assertEquals(rowLeft("the server refused it."), run.ui.rowNotice)
         assertFalse(run.ui.canSave)
     }
 
     private companion object {
+        fun rowLeft(reason: String) = "Sam Lee's profile was saved, but updating their Operatives record failed: $reason Open their profile and check it."
         val ALL = EditUserSections(true, true, true, true, true, true, true, trade = true)
     }
 

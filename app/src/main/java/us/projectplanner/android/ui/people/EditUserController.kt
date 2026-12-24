@@ -31,7 +31,9 @@ import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveYearMonths
+import us.projectplanner.android.rulebook.LinkedRowActor
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.ProfileSaveStep
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -42,6 +44,8 @@ import us.projectplanner.android.rulebook.lineManagerRequiredError
 import us.projectplanner.android.rulebook.memberLineManagerWriteFields
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
 import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.rulebook.personSignatureName
+import us.projectplanner.android.rulebook.profileSaveStepFailedText
 import us.projectplanner.android.rulebook.staffTradeComplete
 import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.validateLeaveYearMonths
@@ -132,6 +136,12 @@ interface EditUserRules {
     /** The trade needs its own words: `staffTradeComplete(preset, "")` is false for a chosen trade ("Other"), as Add user asks. */
     suspend fun tradeNeedsWords(preset: String): Boolean?
 
+    /**
+     * [person] was saved, their own roster row was not (RULEBOOK §11): `profileSaveStepFailedText` for "operativesRecord",
+     * named by `personSignatureName` as web does; [reason] is the server's own words.
+     */
+    suspend fun rowNotUpdated(person: JsonObject, reason: String?): String?
+
     /** The 12-month leave year from [startMonth] (`leaveYearEndMonth`), and to [endMonth] (`leaveYearStartMonth`). */
     suspend fun leaveYearFrom(startMonth: Int): LeaveYearMonths? = null
     suspend fun leaveYearTo(endMonth: Int): LeaveYearMonths? = null
@@ -165,6 +175,9 @@ class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs:
 
     override suspend fun tradeNeedsWords(preset: String): Boolean? =
         if (preset.isBlank()) false else engine.staffTradeComplete(preset, "")?.not()
+
+    override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? =
+        engine.profileSaveStepFailedText(ProfileSaveStep.OPERATIVES_RECORD, LinkedRowActor.STAFF, engine.personSignatureName(person) ?: return null, reason)
 
     override suspend fun leaveYearFrom(startMonth: Int): LeaveYearMonths? = engine.leaveYearFrom(startMonth)
     override suspend fun leaveYearTo(endMonth: Int): LeaveYearMonths? = engine.leaveYearTo(endMonth)
@@ -388,6 +401,7 @@ class EditUserController(
             carriesOver = change.carriesOver ?: stored.carriesOver,
             yearError = (rules.leaveYearError(start, end) ?: return null).value,
             startDate = if (mayDate) StartDateUi(day, day?.let { rules.dayText(it) ?: return null }.orEmpty()) else null,
+            daysEdited = change.daysText != null,
         )
     }
 
@@ -499,6 +513,7 @@ class EditUserController(
         val loaded = edit.loaded
         saving.value = true
         refusal.value = null
+        val sentLeave = draft.value.leave
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
@@ -506,12 +521,14 @@ class EditUserController(
             // The roster row stays "not updated" until a save copies it: only a save that went through with the copy (or
             // a failure after it) settles it; Offline, Refused and no rulebook answer copied nothing, so the line stays.
             val rowLeft = when (result) {
-                is UserEditSave.SavedRowNotUpdated -> rowNotUpdated(result.reason)
-                is UserEditSave.Failed -> if (result.rowNotUpdated) draft.value.rowLeft ?: rowNotUpdated(null) else null
+                is UserEditSave.SavedRowNotUpdated -> rowNotUpdated(loaded, result.reason)
+                is UserEditSave.Failed -> if (result.rowNotUpdated) draft.value.rowLeft ?: rowNotUpdated(loaded, null) else null
                 is UserEditSave.Saved, UserEditSave.NothingToSave, UserEditSave.PendingSync -> null
                 else -> draft.value.rowLeft
             }
-            draft.update { it.copy(rowLeft = rowLeft) }
+            // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
+            val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
+            draft.update { d -> d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave) }
             when (result) {
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
@@ -608,6 +625,10 @@ class EditUserController(
         }
     }
 
+    /** What the page says of a roster row left behind: never nothing, since the line also marks the copy Save still owes. */
+    private suspend fun rowNotUpdated(loaded: EditUserState.Ready, reason: String?): String =
+        rules.rowNotUpdated(loaded.person, reason) ?: RULES_UNAVAILABLE
+
     private fun message(result: UserEditSave, loaded: EditUserState.Ready): String? = when (result) {
         is UserEditSave.Refused -> result.message
         is UserEditSave.Failed -> result.message
@@ -619,15 +640,6 @@ class EditUserController(
     companion object {
         /** The app's `engine_failed` words, for a save the rules could not answer. */
         const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
-
-        /**
-         * The person saved, their own roster row not (RULEBOOK §11). Android's words: the rulebook has none (web's
-         * `profileSaveStepFailedMessage` is not packed; iOS ignores the failure), proposal P585.
-         */
-        internal fun rowNotUpdated(reason: String?): String {
-            val why = reason?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.endsWith(".")) ": $it" else ": $it." } ?: "."
-            return "Saved, but their entry in the Operatives list was not updated$why Tap Save to try again."
-        }
     }
 }
 

@@ -99,7 +99,7 @@ class TasksDataTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun session(uid: String, level: String): Session {
+    private suspend fun session(uid: String, level: String, stored: Map<String, List<StoredDocument>>): Session {
         val raw = stored.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -109,10 +109,10 @@ class TasksDataTest {
 
     private class World(val session: Session, val listener: PlannedListener, val org: OrganizationData, val scope: CoroutineScope)
 
-    private suspend fun world(uid: String, level: String): World {
+    private suspend fun world(uid: String, level: String, stored: Map<String, List<StoredDocument>> = this.stored): World {
         val listener = Listener(stored)
         val scope = CoroutineScope(Dispatchers.Default)
-        val session = session(uid, level)
+        val session = session(uid, level, stored)
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
         return World(session, listener, org, scope)
     }
@@ -188,15 +188,18 @@ class TasksDataTest {
     }
 
     @Test fun anOperativesJobPageHasTheirTiles() = runTest(timeout = 120.seconds) {
-        val w = world("op-uid", "operative")
-        val state = JobDetailData(engine, w.org, tasks(w), w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is JobDetailState.Loading }
-        state as JobDetailState.Ready
+        suspend fun page(w: World) =
+            JobDetailData(engine, w.org, tasks(w), w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is JobDetailState.Loading } as JobDetailState.Ready
+        val state = page(world("op-uid", "operative"))
         assertEquals(JobTile.Tasks, state.tiles.first())
         assertTrue(JobTile.Scheduling !in state.tiles)
         assertTrue(JobTile.ActiveUsers !in state.tiles)
         assertTrue(JobTile.Deadlines in state.tiles)
-        // Which site audits an operative may see has no rulebook function yet (known issue #25): no tile that could only fail.
-        assertTrue(JobTile.SiteAudit !in state.tiles)
+        // `canOpenSiteAudit` (iOS `canViewSiteAudit()`): the Site audit toggle, on until it is stored off.
+        assertTrue(JobTile.SiteAudit in state.tiles)
+        val off = stored.getValue("users").map { if (it.id == "op-uid") StoredDocument(it.id, JsonObject(it.data + ("siteAudit" to JsonPrimitive(false)))) else it }
+        val without = page(world("op-uid", "operative", stored + ("users" to off)))
+        assertEquals(state.tiles - JobTile.SiteAudit, without.tiles)
     }
 
     /** P32: the tile's page from the stored documents, over the whole booking history (`bookingLoadStart` with `fullHistory`). */

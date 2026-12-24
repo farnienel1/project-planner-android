@@ -150,7 +150,8 @@ class PayDataTest {
 
     @Test fun anOperativeHasMyTimesheetsOnly() = runTest(timeout = 120.seconds) {
         val pay = data("ollie")
-        val landing = ready(pay.landing)
+        // My Timesheets is decided once their own pay is read.
+        val landing = ready(pay.landing.filter { (it as? PayLoad.Ready)?.value?.ownPay == null })
         assertEquals(true, landing.showsMine)
         assertEquals(false, landing.showsUsers)
         val mine = ready(pay.myTimesheets)
@@ -191,7 +192,7 @@ class PayDataTest {
 
     /** A signed week of [run] (its Monday) stored under [userId] exactly as given (null: none stored). */
     private fun signedSheet(id: String, userId: String?, run: String, end: String, vararg more: Pair<String, Any?>) =
-        doc(id, *listOfNotNull(userId?.let { "userId" to it }).toTypedArray(), "weekStartKey" to run, "weekEndKey" to end, "operativeSignedAt" to at("2026-12-07T08:00:00Z"), *more)
+        doc(id, *listOfNotNull(userId?.let { "userId" to it }).toTypedArray(), "weekStartKey" to run, "weekEndKey" to end, "operativeSignedAt" to at("2026-12-07T08:00:00Z"), "operativeSignedByName" to "Ollie Op", *more)
 
     /** Web `loadRecentRunTimesheetsForIds`: a recent sheet under an oddly cased id, or under none, is still that person's to an admin. */
     @Test fun anAdminSeesASheetStoredUnderAnotherSpellingOfAnIdOrUnderNone() = runTest(timeout = 120.seconds) {
@@ -381,6 +382,41 @@ class PayDataTest {
         val landing = ready(ollie.landing.filter { (it as? PayLoad.Ready)?.value?.ownPay == null })
         assertEquals(listOf(true, false), listOf(landing.showsMine, landing.overtimeMine))
         assertFalse(ready(ollie.ranges("ollie")).visible)
+    }
+
+    // MARK: - A line manager on somebody's sheet (A67): the person's bookings and pay, read by the page itself
+
+    /** Ollie and Mia were each at work on Wednesday 2 December: only his day is on his sheet. */
+    private val booked = mapOf(
+        "projects" to listOf(doc("p1", "jobNumber" to "J-1", "siteName" to "Station Rd", "isLive" to true)),
+        "bookings" to listOf("ollie", "mia").map { who ->
+            doc("b-$who", "operativeId" to who, "projectId" to "p1", "date" to at("2026-12-02T00:00:00Z"), "timeSlot" to "FULL DAY", "status" to "Confirmed")
+        },
+    )
+    private val dayPay = FirestoreJson.document(mapOf("payBasis" to "day", "dayRate" to 255))
+
+    private suspend fun miaReviewsOllie(change: Map<String, List<StoredDocument>>, config: JsonObject) {
+        val id = engine.timesheetDocumentId("ollie", "2026-11-30", zone)!!
+        val sheet = ready(data("mia", change = booked + change, config = config).sheet(id, "ollie", "2026-11-30", "2026-12-06").filter { (it as? PayLoad.Ready)?.value?.manager.let { m -> m != null && m.wait == null } || it is PayLoad.RulesUnavailable })
+        val managed = sheet.manager!!
+        assertEquals(listOf(listOf("op-b-ollie-normal", "2026-12-02", "J-1 · Station Rd", "£255.00")), managed.lines.map { listOf(it.id, it.dayKey, it.title, it.amount) })
+        assertEquals(listOf(true, true), managed.lines.single().let { listOf(it.canApprove, it.canRemoveBooking) })
+        // His expense is on the total: the rulebook's reader gives one nobody decided as approved.
+        assertEquals(listOf("£255.00", "£20.00", "£275.00"), managed.totals!!.let { listOf(it.labour, it.expenses, it.total) })
+        assertEquals(ManagerSignOff.Open(again = false, enabled = true, decisionsPending = false), managed.signOff)
+        assertEquals("Mia Manager", managed.signerName)
+        assertEquals(listOf("b-ollie"), managed.request.inputs.bookings.map { it.text("id") })
+        assertNull("her page, not his own", sheet.signing)
+    }
+
+    @Test fun aLineManagerSeesThePersonsLabourTotalAndSignOff() = runTest(timeout = 120.seconds) {
+        miaReviewsOllie(mapOf("users" to users.map { if (it.id == "ollie") it.copy(data = JsonObject(it.data + dayPay)) else it }), config = JsonObject(emptyMap()))
+    }
+
+    /** Ollie's pay is on his pay profile alone, which his line manager reads by its id. */
+    @Test fun withPrivatePayOnALineManagerSeesTheSameLabourAndSignOff() = runTest(timeout = 120.seconds) {
+        val profiles = stripped.getValue("payProfiles").map { if (it.id == "ollie") it.copy(data = JsonObject(it.data + dayPay)) else it }
+        miaReviewsOllie(stripped + ("payProfiles" to profiles), config = privatePay)
     }
 
     @Test fun withPrivatePayOnALineManagerSeesEachPersonsPayType() = runTest(timeout = 120.seconds) {

@@ -39,19 +39,12 @@ class OrganisationHubDataTest {
     private val cal = json("""{"id":"u3","displayName":"","email":"cal@x.test","organizationId":"o1"}""")
     private val session = Session("u2", null, "o1", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
 
-    private fun row(segment: String) = RosterRow(json("{}"), segment, "", "")
-    private fun lists(vararg people: Pair<String, List<String>>) = PeopleState.Ready(
-        lists = people.associate { (kind, segments) -> kind to segments.map(::row) }, viewerIsAdmin = true, viewerManagesOperatives = true,
-        missingLineManager = emptyList(), missingLevel = emptyList(), missingLevelMessage = "", organizationHasNoUsers = false, fromCache = false, failedSources = 0,
-    )
-
     private suspend fun hub(
         organization: String? = """{"creatorUserId":"u1","createdAt":{"seconds":1727735400,"nanoseconds":0}}""",
         users: Live = Live.Rows(listOf(bea, ann, cal), fromCache = false, failedSources = 0),
-        people: PeopleState = lists(),
         rules: Map<String, (JsonArray) -> JsonElement> = this.rules,
     ) = OrganisationHubData(
-        CannedEngine(rules), flowOf(Live.Rows(listOfNotNull(organization?.let(::json)), fromCache = false, failedSources = 0)), flowOf(users), flowOf(people), session,
+        CannedEngine(rules), flowOf(Live.Rows(listOfNotNull(organization?.let(::json)), fromCache = false, failedSources = 0)), flowOf(users), session,
     ).people.first()
 
     @Test fun theCreatorIsTheOwnerBeforeAnyoneFlagged() = runTest {
@@ -69,13 +62,6 @@ class OrganisationHubDataTest {
         assertEquals(AccountLoad.RulesUnavailable, hub(rules = rules - "isOrganizationSuperAdmin").owner)
         assertEquals(AccountLoad.RulesUnavailable, hub(users = Live.RulesUnavailable).owner)
         assertEquals("the organisation is not in yet", AccountLoad.Loading, hub(organization = null).owner)
-    }
-
-    @Test fun theRolesAreManageUsersListsWithoutDeactivatedPeople() = runTest {
-        val people = lists("admins" to listOf("active"), "managers" to listOf("active", "inactive", "pending"), "operatives" to listOf("active", "active", "inactive"))
-        assertEquals(AccountLoad.Ready(RoleCounts(1, 2, 2)), hub(people = people).roles)
-        assertEquals(AccountLoad.Loading, hub(people = PeopleState.Loading).roles)
-        assertEquals(AccountLoad.RulesUnavailable, hub(people = PeopleState.RulesUnavailable).roles)
     }
 
     @Test fun sinceIsTheOrganisationsDayAndNothingWithoutAStoredDate() = runTest {

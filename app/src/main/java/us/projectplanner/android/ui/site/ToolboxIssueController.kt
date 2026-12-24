@@ -33,6 +33,7 @@ import us.projectplanner.android.data.ToolboxPlatformTalks
 import us.projectplanner.android.data.openableStoredFileRefs
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ToolboxIssueCopy
+import us.projectplanner.android.rulebook.ToolboxIssueOutcomeCopy
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxRecipientChoices
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
@@ -48,7 +49,7 @@ import us.projectplanner.android.rulebook.toolboxScheduleDefaults
 import us.projectplanner.android.rulebook.toolboxScheduleTime
 import us.projectplanner.android.rulebook.toolboxTalkById
 import us.projectplanner.android.rulebook.toolboxTalkDetailText
-import us.projectplanner.android.rulebook.toolboxTalkNotNotifiedText
+import us.projectplanner.android.rulebook.toolboxTalkNotNotifiedTexts
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
 import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
@@ -58,9 +59,9 @@ import java.util.UUID
 
 /**
  * What a press came to, and the rulebook's sentences for it (`TOOLBOX_ISSUE_COPY`, `toolboxTalkNotNotifiedText`): empty when
- * it has none of its own (a refusal carries its message), null when they could not be loaded.
+ * it has none of its own (a refusal carries its message).
  */
-data class ToolboxIssueEnd(val outcome: ToolboxIssueOutcome, val words: List<String>?)
+data class ToolboxIssueEnd(val outcome: ToolboxIssueOutcome, val words: List<String>)
 
 /** What the open "Issue toolbox talk" or "Send to further operatives" page holds: only what the person typed and picked. */
 data class ToolboxIssueForm(
@@ -360,7 +361,8 @@ class ToolboxIssueController(
         if (!_sending.compareAndSet(expect = false, update = true)) return
         scope.launch {
             val end = try {
-                submit(form, ready).let { ToolboxIssueEnd(it, words(it)) }
+                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it)) } }
+                    ?: ToolboxIssueEnd(ToolboxIssueOutcome.RulesUnavailable, emptyList())
             } finally {
                 _sending.value = false
             }
@@ -369,7 +371,7 @@ class ToolboxIssueController(
             when (outcome) {
                 is ToolboxIssueOutcome.Saved -> {
                     _form.value = null
-                    if (outcome.notTold > 0) _outcome.value = end
+                    if (end.words.isNotEmpty()) _outcome.value = end
                     onSent(null)
                 }
                 is ToolboxIssueOutcome.AlreadySent -> {
@@ -382,24 +384,42 @@ class ToolboxIssueController(
         }
     }
 
-    /** [ToolboxIssueEnd.words]: null when the rulebook gave none. */
-    private suspend fun words(outcome: ToolboxIssueOutcome): List<String>? = when (outcome) {
-        is ToolboxIssueOutcome.Saved -> notTold(outcome.notTold, outcome.scheduled)
-        is ToolboxIssueOutcome.AlreadySent -> engine.toolboxIssueOutcomeCopy()?.let { copy ->
-            val said = when {
+    /**
+     * The rulebook's sentences for whatever a press may come to, loaded before it is sent: once the talk is saved its page
+     * closes, and "Couldn't load the rules — try again" then would make somebody send it twice.
+     */
+    private class Words(val copy: ToolboxIssueOutcomeCopy, private val saved: List<String>, private val scheduled: List<String>) {
+        fun notTold(count: Int, scheduled: Boolean): String? = (if (scheduled) this.scheduled else saved).getOrNull(count)
+    }
+
+    /** [Words] with the "could not be notified" sentence for every count up to [people]; null: no answer, so nothing is sent. */
+    private suspend fun loadWords(people: Int): Words? {
+        val counts = (0..people).toList()
+        return Words(
+            engine.toolboxIssueOutcomeCopy() ?: return null,
+            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = false) ?: return null,
+            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = true) ?: return null,
+        )
+    }
+
+    /** [ToolboxIssueEnd.words]. */
+    private suspend fun Words.of(outcome: ToolboxIssueOutcome): List<String> = when (outcome) {
+        is ToolboxIssueOutcome.Saved -> notToldLines(outcome.notTold, outcome.scheduled)
+        is ToolboxIssueOutcome.AlreadySent -> listOf(
+            when {
                 !outcome.sameTalk -> copy.otherTalkSent
                 outcome.scheduled -> if (outcome.addedNow) copy.alreadyScheduledAdded else copy.alreadyScheduled
                 else -> if (outcome.addedNow) copy.alreadySentAdded else copy.alreadySent
-            }
-            notTold(outcome.notTold, outcome.scheduled)?.let { listOf(said) + it }
-        }
-        ToolboxIssueOutcome.NobodyNew -> engine.toolboxIssueOutcomeCopy()?.let { listOf(it.nobodyNew) }
-        ToolboxIssueOutcome.Unconfirmed -> engine.toolboxIssueOutcomeCopy()?.let { listOf(it.notConfirmed) }
+            },
+        ) + notToldLines(outcome.notTold, outcome.scheduled)
+        ToolboxIssueOutcome.NobodyNew -> listOf(copy.nobodyNew)
+        ToolboxIssueOutcome.Unconfirmed -> listOf(copy.notConfirmed)
         is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed -> emptyList()
     }
 
-    private suspend fun notTold(count: Int, scheduled: Boolean): List<String>? =
-        if (count > 0) engine.toolboxTalkNotNotifiedText(count, scheduled)?.let(::listOf) else emptyList()
+    /** More people than were loaded for (those on a talk an earlier press stored): asked now, and left out without an answer. */
+    private suspend fun Words.notToldLines(count: Int, scheduled: Boolean): List<String> =
+        if (count > 0) listOfNotNull(notTold(count, scheduled) ?: engine.toolboxTalkNotNotifiedTexts(listOf(count), scheduled)?.single()) else emptyList()
 
     private suspend fun submit(form: ToolboxIssueForm, ready: Built): ToolboxIssueOutcome {
         val people = form.chosen.filter { it in ready.eligible }

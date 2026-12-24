@@ -14,6 +14,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,6 +158,18 @@ class AccountDataTest {
         assertTrue("paid hours are the rulebook's", settings.hours.paidHours > 0)
     }
 
+    /** A company with no payment runs stored yet: the page opens to be filled in, from the rulebook's defaults. */
+    @Test fun paymentRunsOpenEditableWithNoneStored() = runTest(timeout = 120.seconds) {
+        val (data, session) = account("ada")
+        assertFalse("nothing stored", "invoicing" in stored().getValue("organization").single().data)
+        val runs = ready(settingsOf(data, session)).edit?.payRuns
+        assertNotNull("the page can be edited", runs)
+        assertEquals("date_ranges", runs!!.runMode)
+        assertEquals(listOf("1" to "15", "16" to "31"), runs.ranges)
+        assertEquals("", runs.payePayday)
+        assertEquals("the line manager reminder's default", 2, runs.reminderDays)
+    }
+
     private fun withOrganisation(vararg pairs: Pair<String, Any?>) =
         stored() + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", *pairs)))
 
@@ -168,6 +182,14 @@ class AccountDataTest {
         assertEquals("endOfInvoicingPeriod", modeFor("invoicing"))
         assertEquals("endOfWorkingWeek", modeFor("week"))
         assertEquals("numberOfDays", modeFor("days"))
+    }
+
+    /** #20: an organisation whose warning settings are only in the older place shows them, and may change them. */
+    @Test fun warningSettingsInTheOlderPlaceAreShown() = runTest(timeout = 120.seconds) {
+        val (data, session) = account("ada", withOrganisation("settings" to mapOf("warningDetection" to mapOf("clashLookaheadMode" to "week"))))
+        val settings = ready(settingsOf(data, session))
+        assertEquals("endOfWorkingWeek", settings.warnings.mode)
+        assertTrue("the page can save", settings.edit?.warnings != null)
     }
 
     /** No organisation document, read from the cache or a failed source: "Couldn't load the rules", never a spinner. */

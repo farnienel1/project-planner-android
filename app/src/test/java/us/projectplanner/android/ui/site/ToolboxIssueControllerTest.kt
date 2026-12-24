@@ -320,15 +320,15 @@ class ToolboxIssueControllerTest {
         assertEquals("5 talks", c.ready().library?.countText)
     }
 
-    /** What a press came to is said in the rulebook's own sentences (1.166.0); without them the page says so, never its own. */
+    /** What a press came to is said in the rulebook's own sentences (1.166.0), loaded before the press is sent. */
     @Test fun everyOutcomeIsWordedByTheRulebook() = runTest(UnconfinedTestDispatcher()) {
-        fun said(outcome: ToolboxIssueOutcome, missing: Set<String> = emptySet()): List<String>? {
+        fun said(outcome: ToolboxIssueOutcome): List<String> {
             val engine = Canned()
             val c = controller(engine)
             c.openIssue()
-            c.edit { it.copy(talk = ladders, chosen = listOf("U-1")) }
-            // The page is loaded; only the sentences are missing once the press is answered.
-            answer = { outcome.also { engine.silent = missing } }
+            c.edit { it.copy(talk = ladders, chosen = listOf("U-1", "U-2")) }
+            // The rules stop answering once the press has gone out: what it came to is said all the same.
+            answer = { outcome.also { engine.silent = setOf("TOOLBOX_ISSUE_COPY", "toolboxTalkNotNotifiedText") } }
             c.send { }
             return c.outcome.value!!.words
         }
@@ -343,9 +343,24 @@ class ToolboxIssueControllerTest {
         assertEquals(listOf("NOT CONFIRMED"), said(ToolboxIssueOutcome.Unconfirmed))
         assertEquals(listOf("1 not told, false"), said(ToolboxIssueOutcome.Saved("ID-1", notTold = 1)))
         assertEquals(emptyList<String>(), said(ToolboxIssueOutcome.Refused("Choose a toolbox talk.")))
+        // More people than this press picked, and no answer any more: what is known is still said.
+        assertEquals(listOf("ALREADY SENT"), said(already(notTold = 9)))
+    }
+
+    /** Without the sentences nothing is sent: the form stays, so nobody is asked to try again on a talk that went out. */
+    @Test fun withoutTheSentencesNothingIsSent() = runTest(UnconfinedTestDispatcher()) {
         for (function in listOf("TOOLBOX_ISSUE_COPY", "toolboxTalkNotNotifiedText")) {
-            assertNull(function, said(already(notTold = 1), missing = setOf(function)))
+            val engine = Canned()
+            val c = controller(engine)
+            c.openIssue()
+            c.edit { it.copy(talk = ladders, chosen = listOf("U-1")) }
+            engine.silent = setOf(function)
+            c.send { }
+            assertEquals(function, ToolboxIssueOutcome.RulesUnavailable, c.outcome.value?.outcome)
+            assertEquals(function, listOf("U-1"), c.form.value?.chosen)
+            assertEquals(false, c.sending.value)
         }
+        assertTrue(issued.isEmpty())
     }
 
     @Test fun withoutTheRulesThereIsNoPageAndNoSend() = runTest(UnconfinedTestDispatcher()) {

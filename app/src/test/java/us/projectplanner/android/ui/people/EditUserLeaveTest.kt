@@ -80,6 +80,7 @@ class EditUserLeaveTest {
         override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject = JsonObject(emptyMap())
         override suspend fun tradeLabel(preset: String, custom: String): String = "—"
         override suspend fun tradeNeedsWords(preset: String): Boolean = false
+        override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? = null
         // The packed rulebook's answers for these months.
         override suspend fun leaveYearFrom(startMonth: Int) = LeaveYearMonths(startMonth, if (startMonth == 4) 3 else 12).takeIf { months }
         override suspend fun leaveYearTo(endMonth: Int) = LeaveYearMonths(if (endMonth == 3) 4 else 1, endMonth).takeIf { months }
@@ -129,6 +130,22 @@ class EditUserLeaveTest {
         run.controller.setStartDate("2026-05-11")
         runCurrent()
         assertFalse(run.ui.canSave)
+    }
+
+    @Test fun theBoxIsMarkedAsTypedOnlyUntilItIsSaved() = runTest {
+        val run = start()
+        assertFalse(run.ui.entitlement!!.daysEdited)
+        run.controller.setLeaveDays("28")
+        runCurrent()
+        assertTrue(run.ui.entitlement!!.daysEdited)
+        run.controller.setActiveNow(true)
+        runCurrent()
+        assertNull("another save leaves the typed days alone", run.editing.saves.single().leave)
+        assertTrue(run.ui.entitlement!!.daysEdited)
+        run.controller.save()
+        runCurrent()
+        assertEquals(LeaveEntitlementChange(daysText = "28"), run.editing.saves.last().leave)
+        assertFalse(run.ui.entitlement!!.daysEdited)
     }
 
     @Test fun theSameFigureTypedAnotherWayIsNoChange() = runTest {

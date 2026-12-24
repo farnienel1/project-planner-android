@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.OrganisationHubPeople
-import us.projectplanner.android.data.RoleCounts
 import us.projectplanner.android.ui.settings.InitialsAvatar
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -88,14 +87,6 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
             )
         }
     }
-}
-
-/** Under "Roles & permissions": iOS `roleCountsSubtitle`. Null while the people load: no figure yet. */
-@Composable
-internal fun roleCountsSubtitle(roles: AccountLoad<RoleCounts>): String? = when (roles) {
-    AccountLoad.Loading -> null
-    AccountLoad.RulesUnavailable -> stringResource(R.string.engine_failed)
-    is AccountLoad.Ready -> stringResource(R.string.org_role_counts, roles.value.admins, roles.value.managers, roles.value.operatives)
 }
 
 /** Under "Schedule options": iOS `scheduleOptionsSubtitle`, counting `enabledScheduleLocations`. */

@@ -10,7 +10,8 @@ works on Android without them; each removes something every app still decides in
 
 ## For you
 
-1. Open a **web** chat in `project-planner-web` and paste the box below. It has no questions for you.
+1. Open a **web** chat in `project-planner-web` and paste the box below. It may ask you one question: may an admin set
+   their own start date?
 2. When it is reviewed and merged, type `rulebook <VERSION> merged` in the Android chat.
 
 ```text
@@ -27,8 +28,9 @@ function for both.
 
 P734 (b). Who may set a person's start date (`users/{uid}.employmentStartDate`). RULEBOOK §4.4 says "set on Manage Users
 by whoever manages their leave; never the person". The iPhone offers it to admins only (UserStore.swift L3924); web's
-components/users/EditUserProfile.tsx (the "Start date" field) offers it to whoever may edit the person, and an admin may
-set their own. Please export the rule, for example `canSetEmploymentStartDate(viewer, person) -> boolean`, taking the
+components/users/EditUserProfile.tsx (the "Start date" field) offers it to whoever may edit the person. All three apps let
+an admin set their own, which "never the person" does not allow: keep the rulebook's words, or ask the owner, but do not
+leave the two apart. Please export the rule, for example `canSetEmploymentStartDate(viewer, person) -> boolean`, taking the
 viewer and person as `canViewAnnualLeaveAdjustments` does, and use it in web. Android follows the iPhone (admins only)
 until then.
 ```

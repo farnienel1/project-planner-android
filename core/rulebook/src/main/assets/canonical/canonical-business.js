@@ -603,6 +603,7 @@ var ProjectPlannerCanonical = (() => {
     OVERTIME_NOT_THEIR_BOOKING_MESSAGE: () => OVERTIME_NOT_THEIR_BOOKING_MESSAGE,
     OVERTIME_NO_LINES_MESSAGE: () => OVERTIME_NO_LINES_MESSAGE,
     OVERTIME_PERSON_CHOICE_LABELS: () => OVERTIME_PERSON_CHOICE_LABELS,
+    OVERTIME_QUARTER_HOUR_MESSAGE: () => OVERTIME_QUARTER_HOUR_MESSAGE,
     OVERTIME_RATE_CHANGED_MARK: () => OVERTIME_RATE_CHANGED_MARK,
     OVERTIME_REPORTS_COLLECTION: () => OVERTIME_REPORTS_COLLECTION,
     OVERTIME_REPORT_COLUMNS: () => OVERTIME_REPORT_COLUMNS,
@@ -627,6 +628,7 @@ var ProjectPlannerCanonical = (() => {
     OVERTIME_SUBMIT_NOTHING_CHANGED_MESSAGE: () => OVERTIME_SUBMIT_NOTHING_CHANGED_MESSAGE,
     OVERTIME_SUBMIT_UNDECIDED_MESSAGE: () => OVERTIME_SUBMIT_UNDECIDED_MESSAGE,
     OVERTIME_TIMES_MESSAGE: () => OVERTIME_TIMES_MESSAGE,
+    OVERTIME_TIME_STEP_MINUTES: () => OVERTIME_TIME_STEP_MINUTES,
     OVERTIME_USERS_LABEL: () => OVERTIME_USERS_LABEL,
     OWN_BOOKING_IDS_PER_QUERY: () => OWN_BOOKING_IDS_PER_QUERY,
     OWN_LEAVE_IDS_PER_QUERY: () => OWN_LEAVE_IDS_PER_QUERY,
@@ -914,6 +916,7 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_ENTRY_CHANGE_CLEARS_SIGNATURE_MESSAGE: () => TIMESHEET_ENTRY_CHANGE_CLEARS_SIGNATURE_MESSAGE,
     TIMESHEET_ENTRY_DATE_REQUIRED_MESSAGE: () => TIMESHEET_ENTRY_DATE_REQUIRED_MESSAGE,
     TIMESHEET_ENTRY_DECISIONS: () => TIMESHEET_ENTRY_DECISIONS,
+    TIMESHEET_ENTRY_DECLINED_WAITING_LABEL: () => TIMESHEET_ENTRY_DECLINED_WAITING_LABEL,
     TIMESHEET_ENTRY_DELETE_CONFIRM_MESSAGE: () => TIMESHEET_ENTRY_DELETE_CONFIRM_MESSAGE,
     TIMESHEET_ENTRY_DELETE_LABEL: () => TIMESHEET_ENTRY_DELETE_LABEL,
     TIMESHEET_ENTRY_EDIT_EXPENSE_TITLE: () => TIMESHEET_ENTRY_EDIT_EXPENSE_TITLE,
@@ -1066,6 +1069,7 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_SIGNOFF_REMINDER_MINUTE: () => TIMESHEET_SIGNOFF_REMINDER_MINUTE,
     TIMESHEET_SIGNOFF_REMINDER_NOTICE_TITLE: () => TIMESHEET_SIGNOFF_REMINDER_NOTICE_TITLE,
     TIMESHEET_SIGNOFF_REMINDER_NOTICE_TYPE: () => TIMESHEET_SIGNOFF_REMINDER_NOTICE_TYPE,
+    TIMESHEET_SIGN_CHANGED_MESSAGE: () => TIMESHEET_SIGN_CHANGED_MESSAGE,
     TIMESHEET_SNAPSHOT_AWAITING_APPROVAL_LABEL: () => TIMESHEET_SNAPSHOT_AWAITING_APPROVAL_LABEL,
     TIMESHEET_SNAPSHOT_FAILED_MESSAGE: () => TIMESHEET_SNAPSHOT_FAILED_MESSAGE,
     TIMESHEET_SNAPSHOT_LOADING_MESSAGE: () => TIMESHEET_SNAPSHOT_LOADING_MESSAGE,
@@ -2285,6 +2289,7 @@ var ProjectPlannerCanonical = (() => {
     overtimeChoiceView: () => overtimeChoiceView,
     overtimeChoicesEqual: () => overtimeChoicesEqual,
     overtimeCogPreview: () => overtimeCogPreview,
+    overtimeCogStart: () => overtimeCogStart,
     overtimeDeciderIsLineManager: () => overtimeDeciderIsLineManager,
     overtimeDeciderMayWriteBooking: () => overtimeDeciderMayWriteBooking,
     overtimeDirectWrites: () => overtimeDirectWrites,
@@ -2729,6 +2734,7 @@ var ProjectPlannerCanonical = (() => {
     signedTimesheetBookingChanges: () => signedTimesheetBookingChanges,
     signedTimesheetBookingPlace: () => signedTimesheetBookingPlace,
     signedTimesheetBookingRecord: () => signedTimesheetBookingRecord,
+    signedTimesheetBookingRecordsDiffer: () => signedTimesheetBookingRecordsDiffer,
     signedTimesheetBookingWriteReopens: () => signedTimesheetBookingWriteReopens,
     signedTimesheetChangeDetails: () => signedTimesheetChangeDetails,
     signedTimesheetChangeForPeriod: () => signedTimesheetChangeForPeriod,
@@ -2908,6 +2914,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetEntryAmountEdit: () => timesheetEntryAmountEdit,
     timesheetEntryChangeWarning: () => timesheetEntryChangeWarning,
     timesheetEntryDecision: () => timesheetEntryDecision,
+    timesheetEntryDeclinedWaiting: () => timesheetEntryDeclinedWaiting,
     timesheetEntryDraft: () => timesheetEntryDraft,
     timesheetEntryEffectiveAmount: () => timesheetEntryEffectiveAmount,
     timesheetEntryEvidenceToDelete: () => timesheetEntryEvidenceToDelete,
@@ -2949,6 +2956,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetInvoiceNumber: () => timesheetInvoiceNumber,
     timesheetInvoiceNumberForRevision: () => timesheetInvoiceNumberForRevision,
     timesheetInvoiceRows: () => timesheetInvoiceRows,
+    timesheetKeepDeclinedEntries: () => timesheetKeepDeclinedEntries,
     timesheetLabourDetails: () => timesheetLabourDetails,
     timesheetLabourLineReviewActions: () => timesheetLabourLineReviewActions,
     timesheetLateExtraDecision: () => timesheetLateExtraDecision,
@@ -15069,6 +15077,76 @@ var ProjectPlannerCanonical = (() => {
     };
   }
 
+  // lib/canonical/timesheetSnapshot.ts
+  var TIMESHEET_SNAPSHOT_LOADING_MESSAGE = "Loading bookings\u2026";
+  var TIMESHEET_SNAPSHOT_FAILED_MESSAGE = "Could not load the bookings for this timesheet, so it cannot be signed yet. Check your connection and try again.";
+  var TIMESHEET_PAY_INPUTS_LOADING_MESSAGE = "Loading pay settings and rate history\u2026";
+  var TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE = "This timesheet is signed off \u2014 add it to your next timesheet.";
+  var TIMESHEET_EXPORTED_EXTRAS_MESSAGE = "This timesheet has been exported \u2014 add it to your next timesheet.";
+  var TIMESHEET_REVISION_EXTRAS_MESSAGE = "This is a revision of an exported timesheet \u2014 add price work or expenses to your next timesheet.";
+  function timesheetSheetIsRevision(sheet) {
+    const n = typeof sheet?.revision === "number" ? sheet.revision : Number(sheet?.revision);
+    return Number.isFinite(n) && n > 0 || typeof sheet?.revisionOf === "string" && sheet.revisionOf.trim() !== "";
+  }
+  function timesheetSnapshotReady(input) {
+    if (input.bookingsFailed === true && input.bookingsLoaded !== true) {
+      return { ready: false, failed: true, message: TIMESHEET_SNAPSHOT_FAILED_MESSAGE };
+    }
+    if (input.bookingsLoaded !== true) return { ready: false, failed: false, message: TIMESHEET_SNAPSHOT_LOADING_MESSAGE };
+    if (input.payProfileLoaded === false || input.rateHistoryLoaded === false) {
+      return { ready: false, failed: false, message: TIMESHEET_PAY_INPUTS_LOADING_MESSAGE };
+    }
+    return { ready: true, failed: false, message: null };
+  }
+  function present(value) {
+    if (value == null || value === "" || value === false) return false;
+    if (value instanceof Date) return !Number.isNaN(value.getTime());
+    return true;
+  }
+  function timesheetSnapshotNeedsRebuild(sheet, liveLabourLines) {
+    const override = sheet?.weeklyReportOverride;
+    if (!override) return false;
+    if (present(sheet?.exportedAt)) return false;
+    const stored = Array.isArray(override.lines) ? override.lines.length : 0;
+    if (stored > 0) return false;
+    const approvedMs = documentInstantMs(override.approvedAt) ?? documentInstantMs(sheet?.managerSignedAt) ?? documentInstantMs(sheet?.approvedAt);
+    if (approvedMs == null) return false;
+    return (liveLabourLines ?? []).some((line) => {
+      if (!line || line.isPayeDay === true || line.scheduleOptionPlace === true) return false;
+      const created = documentInstantMs(line.bookingCreatedAt);
+      const updated = documentInstantMs(line.bookingUpdatedAt);
+      if (created == null || updated == null) return false;
+      return Math.max(created, updated) <= approvedMs;
+    });
+  }
+  function timesheetExportedFieldSet(value) {
+    if (value == null) return false;
+    if (typeof value === "number") return Number.isFinite(value);
+    if (value instanceof Date) return !Number.isNaN(value.getTime());
+    if (typeof value === "object") {
+      const row4 = value;
+      return typeof row4.toMillis === "function" || typeof row4.seconds === "number" || typeof row4._seconds === "number";
+    }
+    if (typeof value === "string") return value.trim() !== "" && !Number.isNaN(Date.parse(value));
+    return false;
+  }
+  function timesheetOwnerCanAddExtras(sheet, options = {}) {
+    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
+    if (options.selfSigned === true) return { allowed: true, message: null };
+    if (present(sheet?.managerSignedAt) || present(sheet?.approvedAt)) {
+      return { allowed: false, message: TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE };
+    }
+    return { allowed: true, message: null };
+  }
+  function timesheetOwnerCanAddLateExtras(sheet, options = {}) {
+    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
+    if (options.selfSigned === true) return { allowed: false, message: null };
+    if (!present(sheet?.managerSignedAt) && !present(sheet?.approvedAt)) return { allowed: false, message: null };
+    const exported = typeof sheet?.exportedAtStored === "boolean" ? sheet.exportedAtStored : timesheetExportedFieldSet(sheet?.exportedAt);
+    if (exported) return { allowed: false, message: TIMESHEET_EXPORTED_EXTRAS_MESSAGE };
+    return { allowed: true, message: null };
+  }
+
   // lib/canonical/bookingFingerprint.ts
   function text12(value) {
     return typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
@@ -15915,13 +15993,21 @@ var ProjectPlannerCanonical = (() => {
   function parseTimesheetEntryDecision(raw) {
     return TIMESHEET_ENTRY_DECISIONS.includes(raw) ? raw : "approved";
   }
+  function timesheetEntryDeclinedWaiting(entry) {
+    return entry?.managerDecision === "pending" && finite(entry.managerRevisedAmount) === 0;
+  }
+  var TIMESHEET_ENTRY_DECLINED_WAITING_LABEL = "Declined, changed since, waiting for review";
+  function decidedAmount(decision, revisedAmount) {
+    if (decision === "edited") return finite(revisedAmount);
+    return timesheetEntryDeclinedWaiting({ managerDecision: decision, managerRevisedAmount: revisedAmount }) ? 0 : null;
+  }
   function parseReview(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const row4 = raw;
     const decision = parseTimesheetEntryDecision(row4.decision);
     return {
       decision,
-      revisedAmount: decision === "edited" ? finite(row4.revisedAmount) : null,
+      revisedAmount: decidedAmount(decision, row4.revisedAmount),
       reviewedAmount: finite(row4.reviewedAmount),
       reviewedByUserId: text16(row4.reviewedByUserId),
       reviewedAtMs: finite(row4.reviewedAtMs),
@@ -16027,12 +16113,21 @@ var ProjectPlannerCanonical = (() => {
     return Object.keys(reviews).find((candidate) => normalizeDocumentId(candidate) === needle);
   }
   function timesheetEntryEffectiveAmount(decision, revisedAmount, amount) {
-    if (decision === "declined") return 0;
+    if (decision === "declined" || timesheetEntryDeclinedWaiting({ managerDecision: decision, managerRevisedAmount: revisedAmount })) return 0;
     if (decision === "edited") {
       const revised = finite(revisedAmount);
       return revised == null ? amount : roundPennies(revised);
     }
     return amount;
+  }
+  function signedCopyPaysEntry(sheet, id2) {
+    const copy = sheet?.weeklyReportOverride;
+    if (!copy || typeof copy !== "object") return false;
+    const key10 = normalizeDocumentId(id2);
+    return ["priceWork", "expenses"].some((list4) => {
+      const rows3 = copy[list4];
+      return (Array.isArray(rows3) ? rows3 : []).some((row4) => row4 && row4.lateExtra !== true && row4.decision !== "declined" && normalizeDocumentId(row4.id) === key10);
+    });
   }
   function timesheetEntryDecision(sheet, entry, kind, trustedFingerprint) {
     const row4 = entry || {};
@@ -16041,14 +16136,20 @@ var ProjectPlannerCanonical = (() => {
     const inlineDecision = parseTimesheetEntryDecision(row4.managerDecision);
     const inline = {
       decision: inlineDecision,
-      revisedAmount: inlineDecision === "edited" ? finite(row4.managerRevisedAmount) : null,
+      revisedAmount: decidedAmount(inlineDecision, row4.managerRevisedAmount),
       source: "legacy-inline"
     };
+    const inlineWaits = timesheetEntryDeclinedWaiting(row4);
     const reviews = parseTimesheetEntryReviews(sheet);
+    const status = parseTimesheetStatusFields(sheet || {});
+    const staleReview = (review) => {
+      const declined = review.decision === "declined" || review.decision === "pending" && review.revisedAmount === 0;
+      const settled = status.managerSignedAtMs != null || status.exportedAtMs != null || timesheetSheetIsRevision(sheet) || signedCopyPaysEntry(sheet, id2);
+      return { decision: "pending", revisedAmount: declined && !settled ? 0 : null, source: "stale-review" };
+    };
     let base;
     if (reviews == null) {
-      const managerSigned = parseTimesheetStatusFields(sheet || {}).managerSignedAtMs != null;
-      if (managerSigned) return inline;
+      if (status.managerSignedAtMs != null) return inline;
       base = { decision: "approved", revisedAmount: null, source: "unreviewed" };
     } else {
       const review = id2 ? reviewFor(reviews, id2) : void 0;
@@ -16057,16 +16158,19 @@ var ProjectPlannerCanonical = (() => {
       } else if (review.lateExtra) {
         base = { decision: "pending", revisedAmount: null, source: "stale-review" };
       } else if (review.reviewedFingerprint != null && review.reviewedFingerprint !== rowFingerprint(row4, kind ?? entryKindInSheet(sheet, id2, row4.startDate != null ? "priceWork" : "expense"), trustedFingerprint)) {
-        base = { decision: "pending", revisedAmount: null, source: "stale-review" };
+        base = staleReview(review);
       } else if (review.reviewedAmount != null && Math.abs(review.reviewedAmount - amount) >= AMOUNT_EPSILON) {
-        base = { decision: "pending", revisedAmount: null, source: "stale-review" };
+        base = staleReview(review);
       } else {
         base = { decision: review.decision, revisedAmount: review.revisedAmount, source: "review" };
+        if (inlineWaits && review.decision !== "pending") {
+          return review.decision === "declined" && review.reviewedFingerprint == null ? { ...inline, source: "stale-review" } : base;
+        }
       }
     }
     const inlinePaid = timesheetEntryEffectiveAmount(inline.decision, inline.revisedAmount, amount);
     const basePaid = timesheetEntryEffectiveAmount(base.decision, base.revisedAmount, amount);
-    if (inlinePaid < basePaid - AMOUNT_EPSILON) return { ...inline, source: "inline-lower" };
+    if (inlinePaid < basePaid - AMOUNT_EPSILON || inlineWaits && base.source === "unreviewed") return { ...inline, source: "inline-lower" };
     return base;
   }
   function sameNumber(a, b) {
@@ -16109,7 +16213,7 @@ var ProjectPlannerCanonical = (() => {
         if (timesheetLateExtraRowProblem(storedLate.get(key10) ?? entry)) continue;
       }
       const decision = parseTimesheetEntryDecision(entry.managerDecision);
-      const revisedAmount = decision === "edited" ? finite(entry.managerRevisedAmount) : null;
+      const revisedAmount = decidedAmount(decision, entry.managerRevisedAmount);
       const amount = finite(entry.amount) ?? 0;
       const fingerprint = text16(entry.reviewFingerprint) || null;
       const late = entry.lateExtra === true;
@@ -16123,7 +16227,7 @@ var ProjectPlannerCanonical = (() => {
       }
       const priorCurrent = prior != null && (prior.reviewedFingerprint != null && fingerprint != null ? prior.reviewedFingerprint === fingerprint : prior.reviewedAmount == null || sameNumber(prior.reviewedAmount, amount));
       if (input.stored && prior && priorCurrent && prior.lateExtra === true === late && prior.decision === decision && sameNumber(prior.revisedAmount, revisedAmount)) continue;
-      if (input.stored && decision === "pending" && !priorCurrent) continue;
+      if (input.stored && decision === "pending" && (!priorCurrent || revisedAmount === 0)) continue;
       output[`${TIMESHEET_ENTRY_REVIEWS_FIELD}.${storedKey ?? id2}`] = {
         decision,
         revisedAmount,
@@ -16260,76 +16364,6 @@ var ProjectPlannerCanonical = (() => {
     }
     if (storedFingerprint) review.reviewedBookingFingerprint = storedFingerprint;
     return review;
-  }
-
-  // lib/canonical/timesheetSnapshot.ts
-  var TIMESHEET_SNAPSHOT_LOADING_MESSAGE = "Loading bookings\u2026";
-  var TIMESHEET_SNAPSHOT_FAILED_MESSAGE = "Could not load the bookings for this timesheet, so it cannot be signed yet. Check your connection and try again.";
-  var TIMESHEET_PAY_INPUTS_LOADING_MESSAGE = "Loading pay settings and rate history\u2026";
-  var TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE = "This timesheet is signed off \u2014 add it to your next timesheet.";
-  var TIMESHEET_EXPORTED_EXTRAS_MESSAGE = "This timesheet has been exported \u2014 add it to your next timesheet.";
-  var TIMESHEET_REVISION_EXTRAS_MESSAGE = "This is a revision of an exported timesheet \u2014 add price work or expenses to your next timesheet.";
-  function timesheetSheetIsRevision(sheet) {
-    const n = typeof sheet?.revision === "number" ? sheet.revision : Number(sheet?.revision);
-    return Number.isFinite(n) && n > 0 || typeof sheet?.revisionOf === "string" && sheet.revisionOf.trim() !== "";
-  }
-  function timesheetSnapshotReady(input) {
-    if (input.bookingsFailed === true && input.bookingsLoaded !== true) {
-      return { ready: false, failed: true, message: TIMESHEET_SNAPSHOT_FAILED_MESSAGE };
-    }
-    if (input.bookingsLoaded !== true) return { ready: false, failed: false, message: TIMESHEET_SNAPSHOT_LOADING_MESSAGE };
-    if (input.payProfileLoaded === false || input.rateHistoryLoaded === false) {
-      return { ready: false, failed: false, message: TIMESHEET_PAY_INPUTS_LOADING_MESSAGE };
-    }
-    return { ready: true, failed: false, message: null };
-  }
-  function present(value) {
-    if (value == null || value === "" || value === false) return false;
-    if (value instanceof Date) return !Number.isNaN(value.getTime());
-    return true;
-  }
-  function timesheetSnapshotNeedsRebuild(sheet, liveLabourLines) {
-    const override = sheet?.weeklyReportOverride;
-    if (!override) return false;
-    if (present(sheet?.exportedAt)) return false;
-    const stored = Array.isArray(override.lines) ? override.lines.length : 0;
-    if (stored > 0) return false;
-    const approvedMs = documentInstantMs(override.approvedAt) ?? documentInstantMs(sheet?.managerSignedAt) ?? documentInstantMs(sheet?.approvedAt);
-    if (approvedMs == null) return false;
-    return (liveLabourLines ?? []).some((line) => {
-      if (!line || line.isPayeDay === true || line.scheduleOptionPlace === true) return false;
-      const created = documentInstantMs(line.bookingCreatedAt);
-      const updated = documentInstantMs(line.bookingUpdatedAt);
-      if (created == null || updated == null) return false;
-      return Math.max(created, updated) <= approvedMs;
-    });
-  }
-  function timesheetExportedFieldSet(value) {
-    if (value == null) return false;
-    if (typeof value === "number") return Number.isFinite(value);
-    if (value instanceof Date) return !Number.isNaN(value.getTime());
-    if (typeof value === "object") {
-      const row4 = value;
-      return typeof row4.toMillis === "function" || typeof row4.seconds === "number" || typeof row4._seconds === "number";
-    }
-    if (typeof value === "string") return value.trim() !== "" && !Number.isNaN(Date.parse(value));
-    return false;
-  }
-  function timesheetOwnerCanAddExtras(sheet, options = {}) {
-    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
-    if (options.selfSigned === true) return { allowed: true, message: null };
-    if (present(sheet?.managerSignedAt) || present(sheet?.approvedAt)) {
-      return { allowed: false, message: TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE };
-    }
-    return { allowed: true, message: null };
-  }
-  function timesheetOwnerCanAddLateExtras(sheet, options = {}) {
-    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
-    if (options.selfSigned === true) return { allowed: false, message: null };
-    if (!present(sheet?.managerSignedAt) && !present(sheet?.approvedAt)) return { allowed: false, message: null };
-    const exported = typeof sheet?.exportedAtStored === "boolean" ? sheet.exportedAtStored : timesheetExportedFieldSet(sheet?.exportedAt);
-    if (exported) return { allowed: false, message: TIMESHEET_EXPORTED_EXTRAS_MESSAGE };
-    return { allowed: true, message: null };
   }
 
   // lib/canonical/timesheetLateExtras.ts
@@ -17745,6 +17779,8 @@ var ProjectPlannerCanonical = (() => {
   var OVERTIME_MULTIPLIER_STEPS = Array.from({ length: 9 }, (_, i) => 1 + i * 0.25);
   var OVERTIME_MULTIPLIER_MESSAGE = "Choose an overtime rate from 1 to 3 in steps of 0.25.";
   var OVERTIME_TIMES_MESSAGE = "Enter a start and finish time (e.g. 07:30).";
+  var OVERTIME_QUARTER_HOUR_MESSAGE = "Start and finish times go in quarter hours (for example 07:30 or 07:45).";
+  var OVERTIME_TIME_STEP_MINUTES = 15;
   var OVERTIME_HUB_LABEL = "Overtime, Expenses & Price Work";
   var OVERTIME_MINE_LABEL = "My Overtime, Expenses & Price Work";
   var OVERTIME_USERS_LABEL = "Users' Overtime, Expenses & Price Work";
@@ -18232,14 +18268,36 @@ var ProjectPlannerCanonical = (() => {
     }
     return { set, remove };
   }
-  function overtimeEditValidationError(change) {
-    if (!clockOf(change.start) || !clockOf(change.end) || clockOf(change.start) === clockOf(change.end)) return OVERTIME_TIMES_MESSAGE;
-    return overtimeMultiplierValidationError(change.multiplier);
+  var bookingTimes = (booking) => ({
+    start: booking?.workStartTime,
+    end: booking?.workEndTime
+  });
+  var requestTimes = (line) => ({
+    start: line?.proposedStart,
+    end: line?.proposedEnd
+  });
+  function overtimeCogStart(input) {
+    const { booking, requestLine } = input;
+    const asked = requestLine?.action === "edit" && clockOf(requestLine.proposedStart) && clockOf(requestLine.proposedEnd) ? requestLine : null;
+    return {
+      start: clockOf(asked ? asked.proposedStart : booking.workStartTime) || "07:30",
+      end: clockOf(asked ? asked.proposedEnd : booking.workEndTime) || "16:00",
+      multiplier: multiplierOf(asked ? asked.proposedMultiplier : booking.otMultiplierOverride)
+    };
+  }
+  function overtimeEditValidationError(change, kept = []) {
+    const start = clockOf(change.start);
+    const end = clockOf(change.end);
+    if (!start || !end || start === end) return OVERTIME_TIMES_MESSAGE;
+    const allowed = (clock7, side) => (parseClockMinutes(clock7) ?? 0) % OVERTIME_TIME_STEP_MINUTES === 0 || kept.some((times3) => times3 != null && clockOf(times3[side]) === clock7);
+    const rateError = overtimeMultiplierValidationError(change.multiplier);
+    if (rateError) return rateError;
+    return allowed(start, "start") && allowed(end, "end") ? null : OVERTIME_QUARTER_HOUR_MESSAGE;
   }
   function overtimeCogPreview(input) {
     const before = overtimeForBooking({ booking: input.booking, organization: input.organization, timeZone: input.timeZone, minMinutes: 0 });
-    const error = overtimeEditValidationError(input);
-    const nextBooking = error ? input.booking : overtimeBookingAfter(input.booking, { kind: "edit", start: input.start, end: input.end, multiplier: input.multiplier });
+    const error = overtimeEditValidationError(input, [bookingTimes(input.booking), requestTimes(input.requestLine)]);
+    const nextBooking = error && error !== OVERTIME_QUARTER_HOUR_MESSAGE ? input.booking : overtimeBookingAfter(input.booking, { kind: "edit", start: input.start, end: input.end, multiplier: input.multiplier });
     const after = overtimeForBooking({ booking: nextBooking, organization: input.organization, timeZone: input.timeZone, minMinutes: 0 });
     const beforeText = before ? before.text : "No overtime";
     const afterText = after ? after.text : "No overtime";
@@ -18360,7 +18418,7 @@ var ProjectPlannerCanonical = (() => {
     if (proposal.action === "keep") return base;
     let change = null;
     if (proposal.action === "edit") {
-      if (overtimeEditValidationError(proposal)) return null;
+      if (overtimeEditValidationError(proposal, [bookingTimes(booking)])) return null;
       change = { kind: "edit", start: proposal.start, end: proposal.end, multiplier: proposal.multiplier };
       base.action = "edit";
       base.proposedStart = clockOf(proposal.start);
@@ -18562,7 +18620,7 @@ var ProjectPlannerCanonical = (() => {
       let change = null;
       let reviewDecision = "approved";
       if (decision.action === "edit") {
-        if (overtimeEditValidationError(decision)) {
+        if (overtimeEditValidationError(decision, [bookingTimes(booking), requestTimes(line)])) {
           undecided.push(line.bookingId);
           continue;
         }
@@ -18666,7 +18724,7 @@ var ProjectPlannerCanonical = (() => {
       }
     });
     if (input.action.action === "edit") {
-      if (overtimeEditValidationError(input.action)) return null;
+      if (overtimeEditValidationError(input.action, [bookingTimes(booking)])) return null;
       change = { kind: "edit", start: input.action.start, end: input.action.end, multiplier: input.action.multiplier };
       decision = "edited";
     } else if (input.action.action === "strike") {
@@ -19972,6 +20030,20 @@ var ProjectPlannerCanonical = (() => {
     }
     return Array.from(out.entries()).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row4]) => row4);
   }
+  function signedTimesheetBookingRecordsDiffer(shown, signed) {
+    const before = recordSide(shown);
+    const now = recordSide(signed);
+    if (!before || !now) return false;
+    if (before.size !== now.size) return true;
+    for (const [key10, was] of before) {
+      const row4 = now.get(key10);
+      if (!row4) return true;
+      if (was.fingerprint && row4.fingerprint && !sameBooking(was.fingerprint, row4.fingerprint)) return true;
+      if (was.place && row4.place && was.place !== row4.place) return true;
+      if (was.amountPence != null && row4.amountPence != null && was.amountPence !== row4.amountPence) return true;
+    }
+    return false;
+  }
   function bookingChangesBeforeMarker(input) {
     const note = (fingerprint, outcome) => {
       const out = input.payCompareOut;
@@ -20652,8 +20724,9 @@ var ProjectPlannerCanonical = (() => {
     }
     if (days && days.size === 0) return rows3;
     const decided = input.extrasMode === "decided";
-    const managerSigned = parseTimesheetStatusFields(sheet).managerSignedAtMs != null;
-    const labourReviews = input.applyLabourReviews == null ? managerSigned : input.applyLabourReviews === true;
+    const { managerSignedAtMs, exportedAtMs } = parseTimesheetStatusFields(sheet);
+    const exported = exportedAtMs != null;
+    const labourReviews = input.applyLabourReviews ?? (managerSignedAtMs != null || !exported);
     const groupOf = (line) => payrollLineBookingKey(line);
     const groupsWithOvertime = new Set(lines.filter((line) => line && line.isOvertimeLine === true).map(groupOf));
     for (const line of invoiceLines(lines)) {
@@ -20682,10 +20755,10 @@ var ProjectPlannerCanonical = (() => {
         if (!onCountedDay(entryDay(entry))) continue;
         const own = amountOf(entry.amount);
         let amount = own;
-        if (decided) {
+        if (decided || input.asSubmitted !== true && (!exported || timesheetEntryDeclinedWaiting(entry))) {
           const decision = timesheetEntryDecision(sheet, entry, kind, timesheetTrustedFingerprint(input.entryFingerprints, entry.id));
-          if (decision.decision === "declined") continue;
-          amount = timesheetEntryEffectiveAmount(decision.decision, decision.revisedAmount, own);
+          if (decision.decision === "declined" || timesheetEntryDeclinedWaiting({ managerDecision: decision.decision, managerRevisedAmount: decision.revisedAmount })) continue;
+          if (decided) amount = timesheetEntryEffectiveAmount(decision.decision, decision.revisedAmount, own);
         }
         rows3.push({ kind, id: String(entry.id ?? "").trim(), amount, source: "live", line: null, stored: entry, jobNumber: jobNumberOf(entry.jobNumber) });
       }
@@ -21003,8 +21076,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.166.0" : "",
-      sha256: true ? "e43ed8047948214d049776fdbc39466d51d9295a48cbd0743385257d9a946929" : ""
+      version: true ? "1.167.0" : "",
+      sha256: true ? "b1c45134cee6e4b42967574d5df3ead2842d9910e1429ecaeb4cce67f83683c6" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -29138,7 +29211,12 @@ var ProjectPlannerCanonical = (() => {
       case "cross":
         return now.mark === "cross" ? { mark: "none", edit: null } : { mark: "cross", edit: null };
       case "cog": {
-        if (overtimeEditValidationError(event)) return now;
+        const error = overtimeEditValidationError(event, [
+          { start: event.booking?.workStartTime, end: event.booking?.workEndTime },
+          { start: event.requestLine?.proposedStart, end: event.requestLine?.proposedEnd },
+          now.edit
+        ]);
+        if (error && (event.booking || error !== OVERTIME_QUARTER_HOUR_MESSAGE)) return now;
         return { mark: "none", edit: { start: clock3(event.start), end: clock3(event.end), multiplier: multiplierOf3(event.multiplier) } };
       }
       case "reset":
@@ -33493,11 +33571,11 @@ var ProjectPlannerCanonical = (() => {
   }
   function bookingRowUserResolver(input) {
     const people = bookingRowPeople(input);
-    const rowsById2 = new Map(input.operatives.map((entry) => [normalizeDocumentId(entry.id), entry]));
+    const rowsById3 = new Map(input.operatives.map((entry) => [normalizeDocumentId(entry.id), entry]));
     return (operativeId) => {
       const stored = (operativeId || "").trim();
       if (!stored) return void 0;
-      const linked = (rowsById2.get(normalizeDocumentId(stored))?.linkedUserId || "").trim();
+      const linked = (rowsById3.get(normalizeDocumentId(stored))?.linkedUserId || "").trim();
       if (linked) {
         const viaLink = resolveBookingPerson(linked, people).accountId;
         if (viaLink) return viaLink;
@@ -33963,7 +34041,7 @@ var ProjectPlannerCanonical = (() => {
         otMultiplierOverride: otMultiplierOverride ?? null
       });
       paidBookings.push({ id: lineBookingId, dayKey: lineDayKey2, timeSlot, workStartTime, workEndTime });
-      const bookingTimes = workStartTime && workEndTime ? { bookingStartTime: workStartTime, bookingEndTime: workEndTime, bookingBreakRemoved: isBreakRemoved === true } : {};
+      const bookingTimes2 = workStartTime && workEndTime ? { bookingStartTime: workStartTime, bookingEndTime: workEndTime, bookingBreakRemoved: isBreakRemoved === true } : {};
       const override = otMultiplierOverride != null ? { bookingOtMultiplierOverride: otMultiplierOverride } : {};
       const writes = {
         ...createdAtMs != null ? { bookingCreatedAtMs: createdAtMs } : {},
@@ -33990,7 +34068,7 @@ var ProjectPlannerCanonical = (() => {
         isOvertimeLine: false,
         hasRate: hasRate2,
         bookingId: lineBookingId,
-        ...bookingTimes,
+        ...bookingTimes2,
         ...override,
         bookingFingerprint,
         bookingCollection: collection,
@@ -34021,7 +34099,7 @@ var ProjectPlannerCanonical = (() => {
           isOvertimeLine: true,
           hasRate: hasRate2,
           bookingId: lineBookingId,
-          ...bookingTimes,
+          ...bookingTimes2,
           ...override,
           bookingFingerprint,
           bookingCollection: collection,
@@ -34161,7 +34239,7 @@ var ProjectPlannerCanonical = (() => {
       amount: line.amount
     }));
   }
-  var LATE_VIEW_FIELDS = ["weeklyReportOverride", "payrollLineReviews", "extraEntryReviews", "priceWorkEntries", "expenseEntries", "managerSignedAt"];
+  var LATE_VIEW_FIELDS = ["weeklyReportOverride", "payrollLineReviews", "extraEntryReviews", "priceWorkEntries", "expenseEntries", "managerSignedAt", "exportedAt", "revision"];
   function lateView(sheet) {
     const out = {};
     for (const key10 of LATE_VIEW_FIELDS) out[key10] = sheet[key10] ?? null;
@@ -34219,6 +34297,9 @@ var ProjectPlannerCanonical = (() => {
       payLoaded: input.payLoaded === true
     });
     return timesheetChangesWithLateExtras(bookingChange, late);
+  }
+  function agreedEntryDecision(entry) {
+    return timesheetEntryDeclinedWaiting(entry) ? "declined" : agreedDecision(entry.managerDecision);
   }
   function agreedDecision(decision) {
     if (!decision || decision === "pending") return "approved";
@@ -34298,7 +34379,7 @@ var ProjectPlannerCanonical = (() => {
       jobNumber: entry.jobNumber,
       dateMs: toMs(entry.startDate),
       amount: amountOf3(entry),
-      decision: agreedDecision(entry.managerDecision)
+      decision: agreedEntryDecision(entry)
     }));
     const expenses = rowsOf4(sheet.expenseEntries).map((entry) => ({
       id: entry.id,
@@ -34307,7 +34388,7 @@ var ProjectPlannerCanonical = (() => {
       jobNumber: entry.jobNumber,
       dateMs: toMs(entry.date),
       amount: amountOf3(entry),
-      decision: agreedDecision(entry.managerDecision)
+      decision: agreedEntryDecision(entry)
     }));
     const late = timesheetLateExtrasSnapshotRows(reviewerPreviewFields(sheet, exported), { entryFingerprints: entryFingerprintsOf(sheet) });
     const lateRow = (row4) => ({
@@ -34323,9 +34404,10 @@ var ProjectPlannerCanonical = (() => {
     });
     return { priceWork: [...priceWork, ...late.priceWork.map(lateRow)], expenses: [...expenses, ...late.expenses.map(lateRow)] };
   }
-  function signedMoneyRows(stored, fresh, refresh) {
+  function signedMoneyRows(stored, fresh, refresh, takesApprovals) {
     if (refresh || !Array.isArray(stored)) return fresh;
-    return [...stored.filter((row4) => row4.lateExtra !== true), ...fresh.filter((row4) => row4.lateExtra === true)];
+    const paidNow = (row4) => takesApprovals && row4.decision === "declined" ? fresh.find((now) => now.lateExtra !== true && now.decision !== "declined" && normalizeDocumentId(now.id) === normalizeDocumentId(row4.id)) : void 0;
+    return [...stored.filter((row4) => row4.lateExtra !== true).map((row4) => paidNow(row4) ?? row4), ...fresh.filter((row4) => row4.lateExtra === true)];
   }
   function copyFrom(value) {
     if (!value || typeof value !== "object") return null;
@@ -34501,8 +34583,8 @@ var ProjectPlannerCanonical = (() => {
       approvedByName: text57(sheet.managerSignedByName) || text57(sheet.operativeSignedByName) || input.approver?.name || existing.approvedByName,
       selfSigned: input.selfSigned,
       lines: lines.map(flagged),
-      priceWork: signedMoneyRows(existing.priceWork, money2.priceWork, input.refreshSignedMoney === true),
-      expenses: signedMoneyRows(existing.expenses, money2.expenses, input.refreshSignedMoney === true)
+      priceWork: signedMoneyRows(existing.priceWork, money2.priceWork, input.refreshSignedMoney === true, input.selfSigned && !exported),
+      expenses: signedMoneyRows(existing.expenses, money2.expenses, input.refreshSignedMoney === true, input.selfSigned && !exported)
     };
   }
   function timesheetSignedCopyStoredFields(copy) {
@@ -34586,8 +34668,8 @@ var ProjectPlannerCanonical = (() => {
             approvedByName: existing.approvedByName,
             selfSigned: existing.selfSigned,
             // 1.76.0: the repair rebuilds the labour only — the signed price work and expense rows stay as signed.
-            priceWork: signedMoneyRows(existing.priceWork, fresh.priceWork, input.refreshSignedMoney === true),
-            expenses: signedMoneyRows(existing.expenses, fresh.expenses, input.refreshSignedMoney === true)
+            priceWork: signedMoneyRows(existing.priceWork, fresh.priceWork, input.refreshSignedMoney === true, input.selfSigned && !exported),
+            expenses: signedMoneyRows(existing.expenses, fresh.expenses, input.refreshSignedMoney === true, input.selfSigned && !exported)
           });
         }
       }
@@ -34689,10 +34771,39 @@ var ProjectPlannerCanonical = (() => {
       return old.length !== now.length || timesheetOwnerTouchedEntries(old, now, kind).length > 0 || timesheetOwnerTouchedEntries(now, old, kind).length > 0;
     });
   }
+  var ENTRY_LISTS = [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]];
+  var pendingAtNothing = { managerDecision: "pending", managerRevisedAmount: 0 };
+  var withDates = (row4) => ({ ...row4, date: row4.date ?? row4.dateMs, startDate: row4.startDate ?? row4.startMs, endDate: row4.endDate ?? row4.endMs });
+  function timesheetKeepDeclinedEntries(before, sheet) {
+    const out = {};
+    for (const [key10, kind] of ENTRY_LISTS) {
+      if (!Array.isArray(sheet[key10]) || !Array.isArray(before?.[key10])) continue;
+      const old = /* @__PURE__ */ new Map();
+      for (const row4 of before[key10]) {
+        const id2 = normalizeDocumentId(row4?.id);
+        if (id2 && !old.has(id2) && (row4.managerDecision === "declined" || timesheetEntryDeclinedWaiting(row4))) old.set(id2, row4);
+      }
+      if (old.size === 0) continue;
+      let moved = false;
+      const rows3 = sheet[key10].map((row4) => {
+        const was = old.get(normalizeDocumentId(row4?.id));
+        if (!was) return row4;
+        const { managerDecision, managerRevisedAmount } = timesheetOwnerTouchedEntries([withDates(was)], [withDates(row4)], kind).length > 0 ? pendingAtNothing : { managerDecision: was.managerDecision, managerRevisedAmount: was.managerRevisedAmount ?? null };
+        if (row4.managerDecision === managerDecision && (row4.managerRevisedAmount ?? null) === managerRevisedAmount) return row4;
+        moved = true;
+        return { ...row4, managerDecision, managerRevisedAmount };
+      });
+      if (moved) out[key10] = rows3;
+    }
+    return Object.keys(out).length > 0 ? { ...sheet, ...out } : sheet;
+  }
   function timesheetOwnerEntriesNext(input) {
-    const { before, sheet, selfSigned } = input;
+    const { before, selfSigned } = input;
+    if (timesheetSignaturesFrozen(input.sheet) || timesheetSignaturesFrozen(before) || timesheetSheetIsRevision(input.sheet)) {
+      return { sheet: input.sheet, signatureRemoved: false };
+    }
+    const sheet = timesheetKeepDeclinedEntries(before, input.sheet);
     const kept = { sheet, signatureRemoved: false };
-    if (timesheetSignaturesFrozen(sheet) || timesheetSignaturesFrozen(before) || timesheetSheetIsRevision(sheet)) return kept;
     const managerSigned = timesheetLineManagerSigned(sheet) || timesheetLineManagerSigned(before);
     if (managerSigned && !selfSigned) return kept;
     if (!timesheetPersonSigned(sheet) && !timesheetPersonSigned(before) && !managerSigned) return kept;
@@ -35277,6 +35388,103 @@ var ProjectPlannerCanonical = (() => {
     if (signing == null || sameSignature(signing, managerAt(loaded)) || sameSignature(signing, managerAt(stored))) return null;
     return sameSignature(personSignedAtMs(stored), personSignedAtMs(loaded ?? next)) ? null : TIMESHEET_COUNTER_SIGN_CHANGED_MESSAGE;
   }
+  function isNewPersonSignature(next, loaded, stored) {
+    const signing = personSignedAtMs(next);
+    return signing != null && !sameSignature(signing, personSignedAtMs(loaded)) && !sameSignature(signing, personSignedAtMs(stored));
+  }
+  var TIMESHEET_SIGN_CHANGED_MESSAGE = "This timesheet changed after you opened it. Check the new figures, then sign.";
+  var rowsById = (rows3) => {
+    const out = /* @__PURE__ */ new Map();
+    for (const row4 of rows3) {
+      const id2 = normalizeDocumentId(row4?.id);
+      if (id2 && !out.has(id2)) out.set(id2, row4);
+    }
+    return out;
+  };
+  function lineReviewEffect(review) {
+    const row4 = isRow(review) ? review : {};
+    if (row4.decision === "declined") return "declined";
+    if (row4.decision !== "edited") return "";
+    const { reviewedBookingFingerprint: _made, ...figures } = payrollLineEditFieldsOf(row4);
+    return JSON.stringify([row4.revisedAmount ?? null, figures]);
+  }
+  function ownerSignRefusal(input) {
+    const { stored, loaded, next, read, readLateExtras } = input;
+    if (!isNewPersonSignature(next, loaded, stored)) return null;
+    if (signedTimesheetBookingRecordsDiffer(input.bookingsShown, next.operativeSignedBookings)) return TIMESHEET_SIGN_CHANGED_MESSAGE;
+    if (!stored) return null;
+    const sameFields = (now, other, kindOf) => {
+      const kind = kindOf(now.fields);
+      const undated = Object.fromEntries((kind === "priceWork" ? ["startDate", "endDate"] : ["date"]).filter((key10) => !instant2(now.fields[key10])).map((key10) => [key10, null]));
+      return kindOf(other.fields) === kind && timesheetOwnerTouchedEntries([now.fields], [{ ...other.fields, id: now.fields.id, ...undated }], kind).length === 0;
+    };
+    const unseen = (read2, was, signed, rows3, kindOf) => {
+      const storedIds = rowsById(rowsOf5(rows3));
+      const now = /* @__PURE__ */ new Map();
+      for (const [id2, item] of read2) {
+        const shownAs = storedIds.has(id2) || was.has(id2) || signed.has(id2) ? id2 : [...was, ...signed].find(([other, held]) => !storedIds.has(other) && !now.has(other) && sameFields(item, held, kindOf))?.[0];
+        now.set(shownAs ?? id2, item);
+      }
+      const same = (a, b) => a && b ? a.pays === b.pays && sameFields(a, b, kindOf) : a === b;
+      return [.../* @__PURE__ */ new Set([...now.keys(), ...was.keys()])].some((id2) => !same(now.get(id2), was.get(id2)) && !same(now.get(id2), signed.get(id2)));
+    };
+    const entries = (sheet, key10, fields) => {
+      const held = rowsById(rowsOf5(sheet?.[key10]));
+      return new Map(
+        [...rowsById(rowsOf5(fields[key10]))].map(([id2, row4]) => {
+          const { managerDecision, managerRevisedAmount, amount } = { ...row4, ...held.get(id2) };
+          return [id2, { fields: row4, pays: timesheetEntryEffectiveAmount(managerDecision, managerRevisedAmount, Number(amount) || 0).toFixed(2) }];
+        })
+      );
+    };
+    const nowRead = read(stored);
+    const wasRead = loaded ? read(sheetFields(loaded)) : {};
+    const signedRead = read(sheetFields(next));
+    for (const [key10, kind] of [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]]) {
+      if (unseen(entries(nowRead, key10, nowRead), entries(loaded, key10, wasRead), entries(next, key10, signedRead), stored[key10], () => kind)) return TIMESHEET_SIGN_CHANGED_MESSAGE;
+    }
+    const late = (rows3) => new Map(
+      [...rowsById(rows3)].map(([id2, row4]) => {
+        const decision = row4.managerDecision;
+        const paid = decision === "approved" || decision === "edited" ? timesheetEntryEffectiveAmount(decision, row4.managerRevisedAmount, Number(row4.amount) || 0) : 0;
+        return [id2, { fields: lateExtraFields(row4), pays: decision === "declined" ? "declined" : paid.toFixed(2) }];
+      })
+    );
+    if (unseen(late(readLateExtras(stored)), late(rowsOf5(loaded?.lateExtras)), late(rowsOf5(next.lateExtras)), stored[TIMESHEET_LATE_EXTRAS_FIELD], (row4) => row4.kind === "priceWork" ? "priceWork" : "expense")) {
+      return TIMESHEET_SIGN_CHANGED_MESSAGE;
+    }
+    const reviews = (sheet) => new Map(Object.entries(isRow(sheet?.payrollLineReviews) ? sheet.payrollLineReviews : {}).map(([id2, review]) => [normalizeDocumentId(id2), lineReviewEffect(review)]));
+    if (isRow(next.payrollLineReviews) || isRow(loaded?.payrollLineReviews)) {
+      const [now, was, signed] = [reviews(stored), reviews(loaded), reviews(next)];
+      for (const id2 of /* @__PURE__ */ new Set([...now.keys(), ...was.keys()])) {
+        const effect = now.get(id2) ?? "";
+        if (effect !== (was.get(id2) ?? "") && effect !== (signed.get(id2) ?? "")) return TIMESHEET_SIGN_CHANGED_MESSAGE;
+      }
+    }
+    return null;
+  }
+  function withStoredDecisions(next, now, was) {
+    const out = { ...next };
+    const unchanged = was != null && !timesheetOwnerEntriesChanged(sheetFields(was), sheetFields(next));
+    for (const [key10, kind] of [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]]) {
+      if (!Array.isArray(next[key10])) continue;
+      const from = rowsById(rowsOf5((unchanged ? was : now)[key10]));
+      const fieldsOf = rowsById(rowsOf5(sheetFields(next)[key10]));
+      out[key10] = rowsOf5(next[key10]).map((row4) => {
+        const id2 = normalizeDocumentId(row4?.id);
+        const source = from.get(id2);
+        if (!source) return row4;
+        const decided = (as) => ({ ...row4, managerDecision: as.managerDecision, managerRevisedAmount: as.managerRevisedAmount ?? null });
+        if (unchanged) return decided(source);
+        const kept = timesheetKeepDeclinedEntries({ [key10]: [source] }, { [key10]: [{ ...fieldsOf.get(id2), managerDecision: null }] });
+        const decision = rowsOf5(kept[key10])[0];
+        if (decision.managerDecision != null) return decided(decision);
+        if (row4.managerDecision !== "declined" && !timesheetEntryDeclinedWaiting(row4)) return row4;
+        return timesheetOwnerTouchedEntries([source], [fieldsOf.get(id2)], kind).length > 0 ? decided({ managerDecision: "approved" }) : decided(source);
+      });
+    }
+    return out;
+  }
   function timesheetSavePlan(given2) {
     const json = given2.storedInstants !== "sdk";
     const stored = json && given2.stored ? storedWithTimes(given2.stored) : given2.stored;
@@ -35294,9 +35502,15 @@ var ProjectPlannerCanonical = (() => {
       })
     );
     const signatures2 = !reviewer && stored ? ownerSignatureChange({ stored, loaded, next: edited, selfSigned, read }) : null;
-    const closed = signatures2 && "refusal" in signatures2 ? signatures2.refusal : reviewer && stored && !selfSigned ? counterSignRefusal(stored, loaded, edited) : null;
+    const readLateExtras = (sheet) => parseTimesheetLateExtras(
+      given2.documentId ?? "",
+      { userId: given2.userId || given2.writerUserId, ...sheet },
+      { timeZone: given2.timeZone, organizationId: given2.organizationId, ownerUserIds: [given2.writerUserId, ...given2.ownerUserIds ?? []] }
+    );
+    const closed = signatures2 && "refusal" in signatures2 ? signatures2.refusal : reviewer ? stored && !selfSigned ? counterSignRefusal(stored, loaded, edited) : null : ownerSignRefusal({ stored, loaded, next: edited, bookingsShown: given2.bookingsShown, read, readLateExtras });
     const taken = signatures2 && "next" in signatures2 ? signatures2 : null;
-    const next = taken?.next ?? edited;
+    const signedNext = taken?.next ?? edited;
+    const next = reviewer || !stored ? signedNext : withStoredDecisions(signedNext, read(stored), loaded);
     const input = { ...given2, stored, loaded, next };
     const userId = input.userId || input.writerUserId;
     const priorReviews = next.extraEntryReviews ?? null;
@@ -35381,6 +35595,13 @@ var ProjectPlannerCanonical = (() => {
       for (const key10 of Object.keys(periodFields)) if (payload[key10] !== void 0 && stored[key10] === void 0) set[key10] = payload[key10];
     } else {
       set = changedFirestoreFields(payload, json ? alignInstants(payload, stored) : stored);
+    }
+    if (!reviewer && !timesheetSheetIsRevision(stored) && isNewPersonSignature(next, loaded, stored)) {
+      for (const key10 of ["priceWorkEntries", "expenseEntries"]) {
+        const held = rowsById(rowsOf5(stored[key10]));
+        const unsaid = rowsOf5(next[key10]).some((row4) => timesheetEntryDeclinedWaiting(row4) && !timesheetEntryDeclinedWaiting(held.get(normalizeDocumentId(row4.id))));
+        if (unsaid && payload[key10] !== void 0) set[key10] = payload[key10];
+      }
     }
     if (Object.keys(set).length === 0 && remove.length === 0 && !hasReviews) return { ...nothing, action: "none", refusal: null, entryReviews };
     return planned("update", { ...set, ...reviewFields, ...undoRecords }, remove);
@@ -35851,7 +36072,10 @@ var ProjectPlannerCanonical = (() => {
       priceWorkEntries: sheet.priceWorkEntries,
       expenseEntries: sheet.expenseEntries,
       ...sheet.lateExtras ? { lateExtras: sheet.lateExtras } : {},
-      managerSignedAt: sheet.managerSignedAt
+      managerSignedAt: sheet.managerSignedAt,
+      // What an exported sheet and its revision pay is settled (`timesheetEntryDecision`).
+      ...sheet.exportedAt ? { exportedAt: sheet.exportedAt } : {},
+      ...sheet.revision ? { revision: sheet.revision } : {}
     };
   }
   function storedExported(sheet) {
@@ -37918,7 +38142,8 @@ var ProjectPlannerCanonical = (() => {
       else if (waiting === "lineManager") awaitingApproval = true;
       const days = eachDayKey(row4.startDayKey, row4.endDayKey, zone3).filter((day) => counted.has(day));
       const approved = ctx.approvedRun(row4);
-      const invoiceRows = timesheetInvoiceRows({ sheet: row4.sheet ?? null, payrollLines: row4.payrollLines ?? [], extrasMode: "decided", timesheetDays: days, timeZone: zone3, entryFingerprints: row4.entryFingerprints ?? null });
+      const applyLabourReviews = fields.managerSignedAtMs != null || bucket === "signed" || bucket === "exported" ? null : false;
+      const invoiceRows = timesheetInvoiceRows({ sheet: row4.sheet ?? null, payrollLines: row4.payrollLines ?? [], extrasMode: "decided", applyLabourReviews, timesheetDays: days, timeZone: zone3, entryFingerprints: row4.entryFingerprints ?? null });
       for (const invoiceRow of invoiceRows) {
         if (invoiceRow.source === "override") {
           const storedRow = invoiceRow.stored ?? {};
@@ -41801,7 +42026,7 @@ var ProjectPlannerCanonical = (() => {
     const item = parseDeadlineItem(raw, { projectId });
     return item ? { item, text: sameText2({ ...item, id: rowId(item.id) }) } : null;
   }
-  function rowsById(list4, projectId) {
+  function rowsById2(list4, projectId) {
     const out = /* @__PURE__ */ new Map();
     for (const raw of list4) {
       const row4 = readRow(raw, projectId);
@@ -41812,14 +42037,14 @@ var ProjectPlannerCanonical = (() => {
   function deadlineListSavePlan(input) {
     const projectId = text71(input?.projectId);
     const stored = Array.isArray(input?.stored) ? input.stored : [];
-    const storedRows2 = rowsById(stored, projectId);
+    const storedRows2 = rowsById2(stored, projectId);
     const writes = /* @__PURE__ */ new Map();
     for (const item of input.next ?? []) {
       if (rowId(item.id) && !writes.has(rowId(item.id))) writes.set(rowId(item.id), deadlineItemWriteFields(item));
     }
-    const nextRows = rowsById([...writes.values()].map((write) => write.item), projectId);
-    const baseRows = input.base ? rowsById(input.base.map((item) => deadlineItemWriteFields(item).item), projectId) : storedRows2;
-    const loadedRows = input.loaded ? rowsById(input.loaded, projectId) : baseRows;
+    const nextRows = rowsById2([...writes.values()].map((write) => write.item), projectId);
+    const baseRows = input.base ? rowsById2(input.base.map((item) => deadlineItemWriteFields(item).item), projectId) : storedRows2;
+    const loadedRows = input.loaded ? rowsById2(input.loaded, projectId) : baseRows;
     const addOnly = input.addOnly === true;
     let rows3 = stored.map((_, index) => ({ source: "stored", index }));
     const notApplied = [];
@@ -47916,7 +48141,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function timesheetLineAmountShown(input) {
     const { amount, paidAmount, decision } = input;
-    const changed2 = decision === "declined" || decision === "edited" && amount !== paidAmount;
+    const changed2 = decision === "declined" || amount !== paidAmount && (decision === "edited" || decision === "pending" && paidAmount === 0);
     return input.decisionsApply && changed2 ? { amount: paidAmount, was: amount } : { amount, was: null };
   }
   var rowsOf7 = (value) => Array.isArray(value) ? value.filter((row4) => Boolean(row4) && typeof row4 === "object") : [];
@@ -47946,7 +48171,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       }
       return moved;
     }
-    const own = timesheetTotals({ ...input, extrasMode: "raw" });
+    const own = timesheetTotals({ ...input, extrasMode: "raw", asSubmitted: true });
     const decided = timesheetTotals({ ...input, extrasMode: "decided", applyLabourReviews: true });
     return own.total - decided.total;
   }
