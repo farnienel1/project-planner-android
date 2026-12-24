@@ -85,6 +85,9 @@ class SubcontractorFirmEditorController(
     private var sheet = 0
     private var watching: Job? = null
     private var checking: Job? = null
+    /** The rulebook did not say whether a save may be made now, or whether the sheet is ready; either shows "Couldn't load the rules". */
+    private var blockedUnanswered = false
+    private var readyUnanswered = false
     /** The company's firms as last read, for the trades the boxes suggest. */
     var firms: List<JsonObject> = emptyList()
 
@@ -117,7 +120,8 @@ class SubcontractorFirmEditorController(
             val input = _firm.value?.input ?: return@launch
             val ready = editing.firmReady(input)
             _firm.update { if (it == null || it.input.name != input.name || it.input.trade != input.trade) it else it.copy(ready = ready == true) }
-            if (ready == null) _save.update { it.copy(rulesUnavailable = true) }
+            readyUnanswered = ready == null
+            showRules()
         }
     }
 
@@ -165,7 +169,8 @@ class SubcontractorFirmEditorController(
             val form = _operative.value?.form ?: return@launch
             val ready = editing.contactReady(form)
             _operative.update { if (it == null || it.form.firstName != form.firstName || it.form.lastName != form.lastName) it else it.copy(ready = ready == true) }
-            if (ready == null) _save.update { it.copy(rulesUnavailable = true) }
+            readyUnanswered = ready == null
+            showRules()
         }
     }
 
@@ -230,6 +235,8 @@ class SubcontractorFirmEditorController(
 
     private fun start() {
         sheet++
+        blockedUnanswered = false
+        readyUnanswered = false
         _save.value = FirmSaveState()
         watching?.cancel()
         watching = scope.launch { editing.connection.collectLatest { refreshBlocked() } }
@@ -237,8 +244,12 @@ class SubcontractorFirmEditorController(
 
     private suspend fun refreshBlocked() {
         val blocked = editing.blocked()
-        _save.update { it.copy(blocked = (blocked as? SubcontractorFirmSave.OnlineOnly)?.message, rulesUnavailable = blocked == SubcontractorFirmSave.RulesUnavailable) }
+        blockedUnanswered = blocked == SubcontractorFirmSave.RulesUnavailable
+        _save.update { it.copy(blocked = (blocked as? SubcontractorFirmSave.OnlineOnly)?.message) }
+        showRules()
     }
+
+    private fun showRules() = _save.update { it.copy(rulesUnavailable = blockedUnanswered || readyUnanswered) }
 
     /** Try again on a sheet's "Couldn't load the rules — try again". */
     fun retry() {
