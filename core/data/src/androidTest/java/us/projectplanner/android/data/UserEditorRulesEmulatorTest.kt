@@ -121,12 +121,13 @@ class UserEditorRulesEmulatorTest {
 
     // MARK: - Materials and Site audit for an older operative (#717)
 
-    @Test fun aManagerWithOperativesTurnsMaterialsThenSiteAuditOnForAnOlderOperative() = runBlocking<Unit> {
+    @Test fun aManagerWithOperativesTurnsMaterialsOnThenSiteAuditOffForAnOlderOperative() = runBlocking<Unit> {
         val r = rig()
         val older = olderOperative("older")
         val id = older.text("id")!!
         val session = r.session(manager)
-        val materials = UserEdit(opened(older), toggles = mapOf("materials" to true, "siteAudit" to false))
+        // As the page shows them: Materials is off until it is stored, Site audit is on (`effectivePermissions`, §8).
+        val materials = UserEdit(opened(older), toggles = mapOf("materials" to true, "siteAudit" to true))
         assertEquals(UserEditSave.Saved(), editor(manager).save(session, materials))
         val first = stored(id)
         assertEquals(on, first["materials"])
@@ -139,12 +140,12 @@ class UserEditorRulesEmulatorTest {
         }
 
         val reopened = opened(JsonObject(first + ("id" to JsonPrimitive(id))))
-        assertEquals(UserEditSave.Saved(), editor(manager).save(session, UserEdit(reopened, toggles = mapOf("materials" to false, "siteAudit" to true))))
+        assertEquals(UserEditSave.Saved(), editor(manager).save(session, UserEdit(reopened, toggles = mapOf("materials" to false, "siteAudit" to false))))
         val second = stored(id)
         assertEquals(off, second["materials"])
         assertEquals(off, second.inMap("materials"))
-        assertEquals(on, second["siteAudit"])
-        assertEquals(on, second.inMap("siteAudit"))
+        assertEquals(off, second["siteAudit"])
+        assertEquals(off, second.inMap("siteAudit"))
     }
 
     /** Why only the changed ones: every toggle the document lacks, as the app sent before the fix, is refused. */
