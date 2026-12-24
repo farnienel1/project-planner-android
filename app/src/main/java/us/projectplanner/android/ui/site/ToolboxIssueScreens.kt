@@ -197,7 +197,7 @@ private fun LinkButton(text: String, tag: String, modifier: Modifier = Modifier,
 
 /** One choice of a row of chips; the chosen one is filled. */
 @Composable
-private fun PickChip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PickChip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,

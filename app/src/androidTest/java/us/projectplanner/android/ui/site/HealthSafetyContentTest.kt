@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
@@ -39,6 +40,8 @@ import us.projectplanner.android.data.HsOtherView
 import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
+import us.projectplanner.android.data.HsTalkWeek
+import us.projectplanner.android.data.HsYourTalks
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
@@ -82,7 +85,7 @@ class HealthSafetyContentTest {
 
     @Test fun operativesHaveNoTrackingTab() {
         val picked = mutableListOf<String>()
-        rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(operativeMode = true)), "smallWorks", "tracking", onTab = { picked += it }, onBack = {}, onOpenFile = {}) }
+        rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(operativeMode = true, yourTalks = yourTalks(emptyList(), emptyList()))), "smallWorks", "tracking", onTab = { picked += it }, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("healthSafety.tab.tracking").assertDoesNotExist()
         // iOS `HSOperativeTab`: Toolbox first, and this person is not a signer of anything here.
         rule.onNodeWithTag("healthSafety.toolbox.empty").assertIsDisplayed()
@@ -106,7 +109,65 @@ class HealthSafetyContentTest {
         pendingMine = 1,
         signerName = "Sam Site",
         signedOfflineLabel = "Signed — will sync when online",
+        yourTalks = yourTalks(first = listOf("I1", "I2")),
     )
+
+    private fun yourTalks(first: List<String>, weeks: List<HsTalkWeek> = listOf(HsTalkWeek("2026-12-07", "7 Dec 2026", first))) = HsYourTalks(
+        "Your talks", "No talks this week", "When a toolbox talk is issued to you, it will show here to preview, download and sign.",
+        weeks, weeks.firstOrNull()?.dayKey, first,
+    )
+
+    /** iOS `operativeToolboxList`: a chip a week, the newest first, and an unsigned talk whose week is over is Overdue. */
+    @Test fun aWeekChipShowsThatWeeksTalks() {
+        val signing = mutableListOf<String>()
+        val late = operativePage.issues[0].copy(id = "I4", title = "Hot works", mine = mineAwaiting.copy(id = "S4", overdueText = "Overdue"))
+        val weeks = listOf(HsTalkWeek("2026-12-07", "7 Dec 2026", listOf("I1")), HsTalkWeek("2026-11-30", "30 Nov 2026", listOf("I4")))
+        rule.setContent {
+            HealthSafetyContent(
+                PageState.Ready(operativePage.copy(issues = operativePage.issues + late, pendingMine = 2, yourTalks = yourTalks(listOf("I1"), weeks))), "projects", null,
+                onTab = {}, onBack = {}, onOpenFile = {}, onSign = { signing += it.id },
+            )
+        }
+        rule.onNodeWithTag("healthSafety.week.2026-12-07").assertIsSelected()
+        rule.onNodeWithTag("healthSafety.mine.I1").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.mine.I4").assertDoesNotExist()
+        rule.onNodeWithText("30 Nov 2026").performClick()
+        rule.onNodeWithTag("healthSafety.week.2026-11-30").assertIsSelected()
+        rule.onNodeWithTag("healthSafety.mine.I1").assertDoesNotExist()
+        rule.textOf("healthSafety.mine.I4.status").assertTextEquals("Overdue")
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.mine.I4"))
+        rule.onNodeWithTag("healthSafety.mine.I4.openToSign", useUnmergedTree = true).performClick()
+        assertEquals(listOf("I4"), signing)
+    }
+
+    @Test fun noTalksToSignSaysSo() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(operativePage.copy(issues = emptyList(), pendingMine = 0, yourTalks = yourTalks(emptyList(), emptyList()))), "projects", null, onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.onNodeWithTag("healthSafety.weeks").assertDoesNotExist()
+        rule.onNodeWithText("No talks this week").assertIsDisplayed()
+    }
+
+    @Test fun theWeekChipsStayUsableUnderEachCondition() {
+        val late = operativePage.issues[0].copy(mine = mineAwaiting.copy(overdueText = "Overdue"))
+        val weeks = listOf(HsTalkWeek("2026-12-07", "7 Dec 2026", listOf("I1")), HsTalkWeek("2026-11-30", "30 Nov 2026", emptyList()))
+        rule.showUnderEachCondition(content = {
+            HealthSafetyContent(PageState.Ready(operativePage.copy(issues = listOf(late), yourTalks = yourTalks(listOf("I1"), weeks))), "projects", null, onTab = {}, onBack = {}, onOpenFile = {})
+        }) { _ ->
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.weeks"))
+            rule.onNodeWithTag("healthSafety.week.2026-12-07").assertUsable()
+            rule.textOf("healthSafety.week.2026-12-07").assertTextNotCut()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.mine.I1"))
+            rule.onNodeWithTag("healthSafety.mine.I1").assertUsable()
+            rule.textOf("healthSafety.mine.I1.status").assertTextNotCut()
+        }
+    }
+
+    @Test fun aTalkWhoseWeekIsOverIsOverdueOnTracking() {
+        rule.setContent {
+            HealthSafetyContent(PageState.Ready(page.copy(issues = listOf(tracked.copy(overdueText = "Overdue")))), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {})
+        }
+        rule.textOf("healthSafety.issue.I1.status").assertTextEquals("Overdue")
+        rule.onNodeWithText("Awaiting").assertDoesNotExist()
+    }
 
     @Test fun operativesSeeTheirTalksToSignFirst() {
         val signing = mutableListOf<String>()

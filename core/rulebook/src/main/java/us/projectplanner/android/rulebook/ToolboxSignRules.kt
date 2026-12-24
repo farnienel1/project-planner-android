@@ -5,10 +5,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
-// Signing a toolbox talk or RAMS: who is reminded (rulebook 1.152.0, P472; RULEBOOK §39; parity A54). Web
-// lib/canonical/toolboxTalkSigning.ts. iOS has no wrapper for them yet: it does the same in Swift
-// (`ProjectHealthSafetyViewModel.sendReminder`). Kotlin only passes inputs and returns answers; a null return means the
+// Signing a toolbox talk or RAMS: what a person is asked to sign, week by week, and who is reminded (rulebook 1.152.0,
+// P360 and P472; RULEBOOK §39; parity A54). Web lib/canonical/toolboxTalkSigning.ts. iOS has no wrapper for them yet: it
+// does the same in Swift (`operativeToolboxList`, `myAssignedIssueEntries`, `isIssueOverdue`, `issueDisplayTitle`,
+// `ProjectHealthSafetyViewModel.sendReminder`). Kotlin only passes inputs and returns answers; a null return means the
 // engine had no answer ("Couldn't load the rules — try again").
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
@@ -18,6 +21,177 @@ private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { 
 private fun JsonElement?.asStrings(): List<String>? = (this as? JsonArray)?.map { it.asText() ?: return null }
 
 private fun JsonElement?.asObjects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private fun JsonElement?.asInt(): Int? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+
+private fun JsonElement?.asBoolean(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun strings(values: Collection<String>) = JsonArray(values.map(::JsonPrimitive))
+
+// MARK: - What a person is asked to sign
+
+/** `toolboxTalksToSign`'s states of one talk for one person. */
+object ToolboxSignState {
+    const val SIGNED = "signed"
+    const val OVERDUE = "overdue"
+    const val AWAITING = "awaiting"
+}
+
+/** One talk or RAMS a person is a signer of. [signatureId] and [signatureUserId] name their stored signature row. */
+data class ToolboxSignerRow(
+    val issueId: String,
+    val signatureId: String,
+    val signatureUserId: String,
+    val title: String,
+    val reference: String,
+    val trade: String,
+    val whenText: String,
+    /** [ToolboxSignState]; [stateText] are its words ("Signed", "Overdue", "Awaiting"). */
+    val state: String,
+    val stateText: String,
+    val canSign: Boolean,
+    val signedCount: Int,
+    val recipientCount: Int,
+)
+
+data class ToolboxSignerWeek(val dayKey: String, val label: String)
+
+/** `toolboxTalksToSign`'s answer. */
+data class ToolboxSignerLists(
+    /** One chip per organisation week the person has a talk in, newest first. */
+    val weeks: List<ToolboxSignerWeek>,
+    /** The week [rows] are of: the one asked for, else the newest; null when the person has none. */
+    val weekDayKey: String?,
+    val title: String,
+    val emptyTitle: String,
+    val emptyMessage: String,
+    val rows: List<ToolboxSignerRow>,
+    /** Every issued talk the person is on, newest first: a manager's "Assigned to me". */
+    val assigned: List<ToolboxSignerRow>,
+    /**
+     * The iPhone's banner and tab count, "N toolbox talks to sign". It also counts a talk still scheduled (RULEBOOK §39:
+     * an open owner question of 23 Dec 2026), so it can be more than the talks listed.
+     */
+    val bannerCount: Int,
+)
+
+private fun JsonElement?.asSignerRows(): List<ToolboxSignerRow>? = asObjects()?.map { row ->
+    ToolboxSignerRow(
+        issueId = row.text("issueId") ?: return null,
+        signatureId = row.text("signatureId").orEmpty(),
+        signatureUserId = row.text("signatureUserId") ?: return null,
+        title = row.text("title") ?: return null,
+        reference = row.text("reference").orEmpty(),
+        trade = row.text("trade").orEmpty(),
+        whenText = row.text("whenText").orEmpty(),
+        state = row.text("state") ?: return null,
+        stateText = row.text("stateText") ?: return null,
+        canSign = row["canSign"].asBoolean() ?: return null,
+        signedCount = row["signedCount"].asInt() ?: return null,
+        recipientCount = row["recipientCount"].asInt() ?: return null,
+    )
+}
+
+private fun toSignInput(issues: List<JsonObject>, signatures: List<JsonObject>, personIds: List<String>, weekDayKey: String?, nowMs: Long, timeZone: String) =
+    mapOf(
+        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "personIds" to strings(personIds),
+        "weekDayKey" to (weekDayKey?.let(::JsonPrimitive) ?: JsonNull), "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
+    )
+
+/**
+ * `toolboxTalksToSign({ issues, signatures, talks, libraryTalks, ramsDocuments, personIds, weekDayKey, nowMs, timeZone })`:
+ * the talks and RAMS one person is asked to sign on a job. The lists are the health & safety reader's rows;
+ * [libraryTalks] the built-in talks behind them ([toolboxLibraryTalks]), for their names; [personIds] every id the person
+ * goes by.
+ */
+suspend fun RulebookEngine.toolboxTalksToSign(
+    issues: List<JsonObject>,
+    signatures: List<JsonObject>,
+    talks: List<JsonObject>,
+    libraryTalks: List<JsonObject>,
+    ramsDocuments: List<JsonObject>,
+    personIds: List<String>,
+    weekDayKey: String?,
+    nowMs: Long,
+    timeZone: String,
+): ToolboxSignerLists? {
+    val input = JsonObject(toSignInput(issues, signatures, personIds, weekDayKey, nowMs, timeZone) + mapOf(
+        "talks" to JsonArray(talks), "libraryTalks" to JsonArray(libraryTalks), "ramsDocuments" to JsonArray(ramsDocuments),
+    ))
+    val answer = call("toolboxTalksToSign", args(input)).valueOrNull() as? JsonObject ?: return null
+    return ToolboxSignerLists(
+        weeks = answer["weeks"].asObjects()?.map { ToolboxSignerWeek(it.text("dayKey") ?: return null, it.text("label") ?: return null) } ?: return null,
+        weekDayKey = answer.text("weekDayKey"),
+        title = answer.text("title") ?: return null,
+        emptyTitle = answer.text("emptyTitle") ?: return null,
+        emptyMessage = answer.text("emptyMessage") ?: return null,
+        rows = answer["rows"].asSignerRows() ?: return null,
+        assigned = answer["assigned"].asSignerRows() ?: return null,
+        bannerCount = answer["bannerCount"].asInt() ?: return null,
+    )
+}
+
+/** The issue ids [toolboxTalksToSign] lists in each of [weekDayKeys], in order. Null when any week had no answer. */
+suspend fun RulebookEngine.toolboxTalksToSignInWeeks(
+    issues: List<JsonObject>,
+    signatures: List<JsonObject>,
+    personIds: List<String>,
+    weekDayKeys: List<String>,
+    nowMs: Long,
+    timeZone: String,
+): List<List<String>>? {
+    if (weekDayKeys.isEmpty()) return emptyList()
+    val calls = weekDayKeys.map { RuleCall("toolboxTalksToSign", args(JsonObject(toSignInput(issues, signatures, personIds, it, nowMs, timeZone)))) }
+    return batchInTrips(calls, tripSizeCarrying(JsonArray(issues), JsonArray(signatures)))
+        .map { answer -> (answer.valueOrNull() as? JsonObject)?.get("rows").asObjects()?.map { it.text("issueId") ?: return null } ?: return null }
+}
+
+/** `toolboxIssueIsOverdue(issue, nowMs, timeZone)` for each of [issues] (`status`, `weekCommencingMs`), in order. */
+suspend fun RulebookEngine.toolboxIssuesOverdue(issues: List<JsonObject>, nowMs: Long, timeZone: String): List<Boolean>? {
+    if (issues.isEmpty()) return emptyList()
+    return batchInTrips(issues.map { RuleCall("toolboxIssueIsOverdue", args(it, JsonPrimitive(nowMs), JsonPrimitive(timeZone))) })
+        .map { it.valueOrNull().asBoolean() ?: return null }
+}
+
+/** `TOOLBOX_SIGN_STATE_LABELS.overdue`: "Overdue". */
+suspend fun RulebookEngine.toolboxOverdueLabel(): String? = (constant("TOOLBOX_SIGN_STATE_LABELS").valueOrNull() as? JsonObject)?.text(ToolboxSignState.OVERDUE)
+
+/** `toolboxIssueTitle({ issue, talks, libraryTalks, ramsDocuments })` for each of [issues]: the name it is listed under. */
+suspend fun RulebookEngine.toolboxIssueTitles(
+    issues: List<JsonObject>,
+    talks: List<JsonObject>,
+    libraryTalks: List<JsonObject>,
+    ramsDocuments: List<JsonObject>,
+): List<String>? {
+    if (issues.isEmpty()) return emptyList()
+    val shared = mapOf("talks" to JsonArray(talks), "libraryTalks" to JsonArray(libraryTalks), "ramsDocuments" to JsonArray(ramsDocuments))
+    return batchInTrips(issues.map { RuleCall("toolboxIssueTitle", args(JsonObject(shared + ("issue" to it)))) }, tripSizeCarrying(JsonObject(shared)))
+        .map { it.valueOrNull().asText() ?: return null }
+}
+
+/** `toolboxTalkTradeText(talk)` for each of [talks]: "General", or its trades. */
+suspend fun RulebookEngine.toolboxTalkTradeTexts(talks: List<JsonObject>): List<String>? {
+    if (talks.isEmpty()) return emptyList()
+    return batchInTrips(talks.map { RuleCall("toolboxTalkTradeText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
+}
+
+/**
+ * The built-in talk behind each of [talkIds] (`toolboxTalkById` with no platform or stored talks; the library is inside
+ * the packed script), [Maybe] of null for an id it has not.
+ */
+suspend fun RulebookEngine.toolboxLibraryTalks(talkIds: List<String>): List<Maybe<JsonObject>>? {
+    if (talkIds.isEmpty()) return emptyList()
+    val none = JsonArray(emptyList())
+    return batchInTrips(talkIds.map { id ->
+        RuleCall("toolboxTalkById", args(JsonObject(mapOf("platformTalks" to none, "storedTalks" to none, "talkId" to JsonPrimitive(id)))))
+    }).map { answer ->
+        when (val talk = answer.valueOrNull()) {
+            JsonNull -> Maybe(null)
+            is JsonObject -> Maybe(talk)
+            else -> return null
+        }
+    }
+}
 
 // MARK: - Reminding people who have not signed
 

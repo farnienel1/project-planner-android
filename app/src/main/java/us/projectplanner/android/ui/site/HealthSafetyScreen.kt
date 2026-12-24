@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -400,6 +401,8 @@ internal fun HealthSafetyContent(
     // `showAllAssignedInTracking` (Tracking's own "See all" / "Show less"). Each list shows three until its flag is set.
     var showAllAssignedInHub by rememberSaveable { mutableStateOf(false) }
     var showAllAssignedInTracking by rememberSaveable { mutableStateOf(false) }
+    // iOS `operativeWeekFilter`: the week chip tapped; null until one is.
+    var week by rememberSaveable { mutableStateOf<String?>(null) }
     val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
     PPPage(
         title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
@@ -500,10 +503,13 @@ internal fun HealthSafetyContent(
                     }
                 }
                 "toolbox" -> {
-                    // iOS `operativeToolboxList`: the issues this person is a signer of. No week chips (known issue #260).
-                    val mine = ready.issues.filter { it.mine != null }
-                    item { SectionTitle(stringResource(R.string.hs_your_talks), rounded = false) }
-                    if (mine.isEmpty()) item { Empty(stringResource(R.string.hs_no_talks), stringResource(R.string.hs_no_talks_message), "healthSafety.toolbox.empty") }
+                    // iOS `operativeToolboxList`: a chip for each week this person has a talk in, then that week's talks.
+                    val talks = ready.yourTalks
+                    if (talks.weeks.isNotEmpty()) item { WeekChips(talks.weeks, talks.shownWeek(week), onWeek = { week = it }) }
+                    val issueById = ready.issues.associateBy { it.id }
+                    val mine = talks.issueIds(week).mapNotNull { issueById[it] }
+                    item { SectionTitle(talks.title, rounded = false) }
+                    if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty") }
                     else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
                         MyTalkCard(issue, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
                     }
@@ -623,16 +629,17 @@ private fun Empty(title: String, message: String, tag: String, action: String? =
 /**
  * iOS `managerTracking`'s `HSTalkCard`: the status icon, title, "W/C …" (or "Sent …" for RAMS), the rulebook's status,
  * the reference and trade, "N of M operatives signed" and "Open". The whole card opens the sign-off tracking page
- * ([onOpen], iOS `selectedIssueToTrack`). No "Overdue" (known issue #260 (2)).
+ * ([onOpen], iOS `selectedIssueToTrack`). "Overdue" is the rulebook's ([HsIssueView.overdueText]).
  */
 @Composable
 private fun IssueCard(issue: HsIssueView, onOpen: () -> Unit) {
-    val (label, colour, tint) = when (issue.status) {
+    val overdue = issue.overdueText
+    val (label, colour, tint) = if (overdue != null) Triple(overdue, PPInk.Red, PPInk.RedTint) else when (issue.status) {
         "complete" -> Triple(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg)
         "scheduled" -> Triple(stringResource(R.string.hs_status_scheduled), HS.Violet, HS.VioletBg)
         else -> Triple(stringResource(R.string.hs_status_awaiting), HS.Amber, HS.AmberBg)
     }
-    val icon = when (issue.status) {
+    val icon = if (overdue != null) Icons.Rounded.Warning else when (issue.status) {
         "complete" -> Icons.Rounded.Verified
         "scheduled" -> Icons.Rounded.EventRepeat
         else -> Icons.Rounded.Description

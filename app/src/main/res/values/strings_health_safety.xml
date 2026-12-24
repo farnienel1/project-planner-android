@@ -34,9 +34,6 @@
         <item quantity="one">%1$d toolbox talk to sign</item>
         <item quantity="other">%1$d toolbox talks to sign</item>
     </plurals>
-    <string name="hs_your_talks">Your talks</string>
-    <string name="hs_no_talks">No talks this week</string>
-    <string name="hs_no_talks_message">When a toolbox talk is issued to you, it will show here to preview, download and sign.</string>
     <string name="hs_open_to_sign">Open to sign</string>
     <string name="hs_view_signed">View signed</string>
     <!-- Manager tabs (iOS managerTracking / assignedTalkCard, HSSignOffHero, HSTalkCard). -->

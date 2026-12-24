@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +74,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -109,9 +113,8 @@ internal fun ToSignBanner(count: Int) {
 }
 
 /**
- * iOS `HSTalkCard` for a talk issued to this person: the title, "W/C …" (or "Sent …" for RAMS), Signed / Awaiting, the
- * reference and trade, and the sign button. The whole card opens the same page (iOS `onOpen`). No "Overdue" (known
- * issue #260).
+ * iOS `HSTalkCard` for a talk issued to this person: the title, "W/C …" (or "Sent …" for RAMS), Signed / Overdue /
+ * Awaiting, the reference and trade, and the sign button. The whole card opens the same page (iOS `onOpen`).
  *
  * The operative Toolbox tab (iOS `operativeToolboxList`) uses the defaults: "Open to sign" / "View signed". The manager
  * tabs (iOS `assignedTalkCard`, Hub "My toolbox talks" and Tracking "Assigned to me") pass [signLabel] "Sign now",
@@ -130,23 +133,23 @@ internal fun MyTalkCard(
     val signed = issue.mine?.signed == true
     val open = if (signed) onViewSigned else onSign
     val tag = "$tagPrefix.${issue.id}"
+    val overdue = issue.mine?.overdueText
+    val (icon, tone, tile) = when {
+        signed -> Triple(Icons.Rounded.Verified, HS.Green, HS.GreenBg)
+        overdue != null -> Triple(Icons.Rounded.Warning, PPInk.Red, PPInk.RedTint)
+        else -> Triple(Icons.Rounded.Description, HS.Amber, HS.AmberBg)
+    }
     PPCard(tag = tag, onClick = open) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                IconTile(
-                    if (signed) Icons.Rounded.Verified else Icons.Rounded.Description,
-                    if (signed) HS.Green else HS.Amber,
-                    if (signed) HS.GreenBg else HS.AmberBg,
-                    size = 40.dp,
-                )
+                IconTile(icon, tone, tile, size = 40.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
                     issueDateLine(issue)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1) }
                 }
                 Spacer(Modifier.width(6.dp))
-                if (signed) StatusPill(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg, Modifier.testTag("$tag.status"))
-                else StatusPill(stringResource(R.string.hs_status_awaiting), HS.Amber, HS.AmberBg, Modifier.testTag("$tag.status"))
+                StatusPill(overdue ?: stringResource(if (signed) R.string.hs_status_signed else R.string.hs_status_awaiting), tone, tile, Modifier.testTag("$tag.status"))
             }
             val reference = issue.reference?.takeIf { it.isNotEmpty() }
             val trade = issue.trade?.takeIf { it.isNotEmpty() }
@@ -170,6 +173,17 @@ internal fun MyTalkCard(
                 )
             }
         }
+    }
+}
+
+/** iOS `operativeToolboxList`'s chips: the weeks the person has a talk in, newest first ([shown] is the chosen one). */
+@Composable
+internal fun WeekChips(weeks: List<HsTalkWeek>, shown: String?, onWeek: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("healthSafety.weeks"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        weeks.forEach { week -> PickChip(week.label, week.dayKey == shown, "healthSafety.week.${week.dayKey}") { onWeek(week.dayKey) } }
     }
 }
 
