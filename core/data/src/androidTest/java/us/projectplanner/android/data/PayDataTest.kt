@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -83,7 +84,9 @@ class PayDataTest {
             flowOf(PlannedRows(queries.flatMap { q ->
                 val docs = stored[q.collection].orEmpty()
                 when (q) {
-                    is PlannedQuery.Where -> docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
+                    is PlannedQuery.Where ->
+                        if (q.op == "!=") docs.filter { it.data[q.field].let { v -> v != null && v !is JsonNull } }
+                        else docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
                     is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
                     else -> docs
                 }
@@ -167,6 +170,64 @@ class PayDataTest {
         val revision = doc("${original}_rev1", *week, "revision" to 1, "revisionOf" to original)
         assertEquals(original, ready(data("ollie", change = mapOf("settings" to listOf(exported))).myTimesheets).currentDocumentId)
         assertEquals("${original}_rev1", ready(data("ollie", change = mapOf("settings" to listOf(exported, revision))).myTimesheets).currentDocumentId)
+    }
+
+    /** iOS `PersonTimesheetLookup.exportedPlan`: a revision started since does not take the exported pay run off the list. */
+    @Test fun anExportedPayRunStaysListedWhileItsRevisionIsOpen() = runTest(timeout = 120.seconds) {
+        val original = engine.timesheetDocumentId("ollie", "2026-11-30", zone)!!
+        val week = arrayOf<Pair<String, Any?>>("userId" to "ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06")
+        val signed = arrayOf<Pair<String, Any?>>("operativeSignedAt" to at("2026-12-07T08:00:00Z"), "managerSignedAt" to at("2026-12-07T09:00:00Z"))
+        val exported = doc(original, *week, *signed, "exportedAt" to at("2026-12-07T09:30:00Z"))
+        val first = doc("${original}_rev1", *week, *signed, "revision" to 1, "revisionOf" to original, "exportedAt" to at("2026-12-07T10:30:00Z"))
+        val open = doc("${original}_rev2", *week, "revision" to 2, "revisionOf" to original)
+        val users = ready(data("ada", change = mapOf("settings" to listOf(exported, first, open))).userTimesheets)
+        val row = users.exported.single()
+        assertEquals("${original}_rev1", row.documentId)
+        assertEquals(listOf("Original", "REV 1"), row.versions.map { it.label })
+        assertEquals(listOf(false, true), row.versions.map { it.latest })
+        assertEquals("Mia Manager", row.lineManager)
+        assertTrue("the run can be picked", users.exportedRuns.any { it.key == "2026-11-30|2026-12-06" })
+    }
+
+    /** A signed week of [run] (its Monday) stored under [userId] exactly as given (null: none stored). */
+    private fun signedSheet(id: String, userId: String?, run: String, end: String, vararg more: Pair<String, Any?>) =
+        doc(id, *listOfNotNull(userId?.let { "userId" to it }).toTypedArray(), "weekStartKey" to run, "weekEndKey" to end, "operativeSignedAt" to at("2026-12-07T08:00:00Z"), *more)
+
+    /** Web `loadRecentRunTimesheetsForIds`: a recent sheet under an oddly cased id, or under none, is still that person's to an admin. */
+    @Test fun anAdminSeesASheetStoredUnderAnotherSpellingOfAnIdOrUnderNone() = runTest(timeout = 120.seconds) {
+        val sheets = listOf(
+            signedSheet(engine.timesheetDocumentId("OLLIE", "2026-11-30", zone)!!, "OLLIE", "2026-11-30", "2026-12-06"),
+            signedSheet(engine.timesheetDocumentId("ollie", "2026-11-23", zone)!!, null, "2026-11-23", "2026-11-29"),
+            // Older than the six pay runs read this way: the known limit on every platform.
+            signedSheet(engine.timesheetDocumentId("OLLIE", "2026-08-03", zone)!!, "OLLIE", "2026-08-03", "2026-08-09"),
+        )
+        val change = mapOf("settings" to sheets)
+        assertEquals(
+            setOf("ollie" to "2026-11-30", "ollie" to "2026-11-23"),
+            ready(data("ada", change = change).userTimesheets).awaiting.map { it.personId to it.startDayKey }.toSet(),
+        )
+        assertEquals("only an admin's page reads by pay run", emptyList<SheetRow>(), ready(data("mia", change = change).userTimesheets).awaiting)
+    }
+
+    /** Web `loadExportedTimesheetHistory`: an exported sheet stays listed after its person has left the organisation. */
+    @Test fun anAdminKeepsTheExportedSheetsOfPeopleWhoHaveLeft() = runTest(timeout = 120.seconds) {
+        val signed = arrayOf<Pair<String, Any?>>("managerSignedAt" to at("2026-12-07T09:00:00Z"))
+        val gone = engine.timesheetDocumentId("jane", "2026-11-30", zone)!!
+        val nobody = engine.timesheetDocumentId("abcdefgh12", "2026-11-30", zone)!!
+        val change = mapOf(
+            "settings" to listOf(
+                signedSheet(gone, "jane", "2026-11-30", "2026-12-06", *signed, "exportedAt" to at("2026-12-07T10:00:00Z")),
+                signedSheet(nobody, "abcdefgh12", "2026-11-30", "2026-12-06", *signed, "exportedAt" to at("2026-12-07T09:30:00Z")),
+                signedSheet(engine.timesheetDocumentId("jane", "2026-11-23", zone)!!, "jane", "2026-11-23", "2026-11-29", *signed),
+            ),
+            "deletedPeople" to listOf(doc("jane", "displayName" to "Jane Smith", "personIds" to listOf("jane"), "deletedAt" to at("2026-12-08T08:00:00Z"))),
+        )
+        val users = ready(data("ada", change = change).userTimesheets)
+        assertEquals(listOf(gone to "Former: Jane Smith", nobody to "Unknown person · ABCDEFGH"), users.exported.map { it.documentId to it.name })
+        assertEquals(listOf(LeftPerson("Former person"), LeftPerson(null)), users.exported.map { it.left })
+        assertEquals(listOf("—", "—"), users.exported.map { it.lineManager })
+        assertTrue("a sheet nobody exported is nobody's to sign off", users.awaiting.isEmpty() && users.signed.isEmpty())
+        assertEquals("a line manager sees only their own people", emptyList<SheetRow>(), ready(data("mia", change = change).userTimesheets).exported)
     }
 
     /** The organisation's creator is its Super Admin without the stored flag, so nobody signs after them. */

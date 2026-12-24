@@ -592,6 +592,7 @@ internal fun UserTimesheetsContent(
     export: TimesheetExportActions? = null,
 ) {
     val ready = (state as? PageState.Ready)?.value
+    val exportedUi = rememberExportedListUi()
     TimesheetRebuildQuestion(export)
     PPPage(
         title = stringResource(if (ready?.seesEvery == false) R.string.pay_operative_timesheets else R.string.pay_user_timesheets),
@@ -625,18 +626,18 @@ internal fun UserTimesheetsContent(
                     rounded = false,
                 )
             }
-            if (rows.isEmpty()) item {
+            if (tab == UserTimesheetsTab.Exported) {
+                exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
+            } else if (rows.isEmpty()) item {
                 when (tab) {
                     UserTimesheetsTab.Awaiting -> EmptyCard(stringResource(R.string.pay_empty_awaiting_title) + "\n" + stringResource(R.string.pay_empty_awaiting_body), "pay.users.empty")
-                    UserTimesheetsTab.Signed -> EmptyCard(stringResource(R.string.pay_empty_signed), "pay.users.empty")
-                    UserTimesheetsTab.Exported -> EmptyCard(stringResource(R.string.pay_empty_exported_title) + "\n" + stringResource(R.string.pay_empty_exported_body), "pay.users.empty")
+                    else -> EmptyCard(stringResource(R.string.pay_empty_signed), "pay.users.empty")
                 }
             } else item {
                 PPCard(tag = "pay.users.list") {
                     rows.forEachIndexed { i, row ->
                         if (i > 0) RowDivider(66.dp)
                         UserSheetRow(row, timeZone, users.todayKey, onOpen)
-                        if (tab == UserTimesheetsTab.Exported && export != null) ExportedPdfButton(row, export)
                     }
                 }
             }
@@ -653,12 +654,17 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
     // and the spacer gets only what they leave. Neither "REV N" nor the pill has `fixedSize()` on iOS, so when the row
     // is too narrow for both the pill shrinks to one line with "…".
     IosHStack(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
+        // iOS `opensReview`: someone who has left has no page to open; their PDF stays.
+        Modifier.fillMaxWidth().then(if (row.left == null) Modifier.clickable(role = Role.Button) { onOpen(row) } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
         spacing = 12.dp,
     ) {
         Avatar(row.name, size = 40.dp, rounded = true)
         Column(Modifier.testTag("pay.users.row.${row.key}.words")) {
             Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            row.left?.chip?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText, modifier = Modifier.testTag("pay.users.row.${row.key}.former"))
+            }
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
@@ -675,7 +681,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
             RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
         }
-        IosRowChevron()
+        if (row.left == null) IosRowChevron()
     }
 }
 

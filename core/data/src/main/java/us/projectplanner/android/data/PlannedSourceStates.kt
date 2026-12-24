@@ -22,6 +22,7 @@ internal class PlannedSourceStates(private val size: Int) {
     private val failed = BooleanArray(size)
     private val pending = BooleanArray(size)
     private val server = BooleanArray(size)
+    private val skipped = arrayOfNulls<String>(size)
 
     /** A listener is (re)registered for [index]: it has not answered from the server since. */
     fun attached(index: Int) {
@@ -35,6 +36,7 @@ internal class PlannedSourceStates(private val size: Int) {
      */
     fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
         failed[index] = false
+        skipped[index] = null
         val held = latest[index].orEmpty()
         latest[index] = if (liveMerge) LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held else documents
         cached[index] = fromCache || pendingWrites
@@ -56,6 +58,23 @@ internal class PlannedSourceStates(private val size: Int) {
         server[index] = true
     }
 
+    /** [index] is asked only from now on (one value of a refused read): nothing of it is known yet. */
+    fun waiting(index: Int) {
+        latest[index] = null
+        cached[index] = true
+        server[index] = false
+    }
+
+    /** The rules refused [index], a read that may be left out: answered with nothing, and [value] is named in the rows. */
+    fun skipped(index: Int, value: String) {
+        refused(index)
+        failed[index] = false
+        pending[index] = false
+        skipped[index] = value
+    }
+
+    fun isSkipped(index: Int): Boolean = skipped[index] != null
+
     fun rows(): PlannedRows {
         val seen = HashSet<String>()
         val merged = ArrayList<StoredDocument>()
@@ -68,6 +87,44 @@ internal class PlannedSourceStates(private val size: Int) {
             failedSources = failed.count { it },
             pendingWrites = pending.any { it },
             serverAnswered = answered,
+            skipped = skipped.filterNotNull(),
         )
+    }
+}
+
+/**
+ * The [sources] of one [FirestorePlannedListener] run, with room behind them for the single-value reads a refused group is
+ * split into ([us.projectplanner.android.rulebook.PlannedQuery.Where.skipRefused]; web `queryIdsSkippingRefused`, iOS
+ * `FirebaseBackend.listTimesheetStates(organizationId:userIds:)`). The room stays answered and empty until it is needed.
+ * [partsOf] gives a source's single-value reads (none: it is never split); [skipAs] the value a refused source is left
+ * out as (null: a refusal is a failure like any other, retried).
+ */
+internal class PlannedSlots<S>(sources: List<S>, partsOf: (S) -> List<S>, private val skipAs: (S) -> String?) {
+    /** How many are attached at the start. */
+    val first: Int = sources.size
+    private val parts = HashMap<Int, IntRange>()
+
+    /** Every slot: the sources, then the parts. */
+    val all: List<S> = buildList {
+        addAll(sources)
+        sources.forEachIndexed { i, source ->
+            val own = partsOf(source)
+            if (own.isNotEmpty()) { parts[i] = size until size + own.size; addAll(own) }
+        }
+    }
+    val states = PlannedSourceStates(all.size).also { states -> (first until all.size).forEach(states::refused) }
+
+    /**
+     * The security rules refused slot [index] (never any other error). The slots to ask instead, one value each; empty
+     * when it is left out; null when it may not be, so it is a failed source and is tried again.
+     */
+    fun refused(index: Int): List<Int>? {
+        parts[index]?.let { range ->
+            states.refused(index)
+            range.forEach(states::waiting)
+            return range.toList()
+        }
+        states.skipped(index, skipAs(all[index]) ?: return null)
+        return emptyList()
     }
 }

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- User Timesheets: the Exported list's search, sort, payment run and versions (parity A66), and the status, changes, leave
+     and payment cards on the person's own sheet (A65). iPhone wording (InvoicingView `OperativeTimesheetsView`,
+     `MyTimesheetView`; `SignedTimesheetChangeViews.swift`). Every other sentence is the rulebook's. -->
+<resources>
+    <string name="exported_search">Name or payment run</string>
+    <string name="exported_search_clear">Clear search</string>
+    <string name="exported_sort_first">First name</string>
+    <string name="exported_sort_last">Last name</string>
+    <string name="exported_sort_newest">Date newest</string>
+    <string name="exported_sort_oldest">Date oldest</string>
+    <string name="exported_run">Payment run</string>
+    <string name="exported_run_all">All payment runs</string>
+    <string name="exported_none_match_title">No matching exported timesheets</string>
+    <string name="exported_none_match_body">Try another name, sort, or payment run.</string>
+    <string name="exported_versions">Versions · %1$d</string>
+    <string name="exported_versions_spoken">Versions of this pay run, %1$d</string>
+    <string name="exported_versions_open">Expanded</string>
+    <string name="exported_versions_closed">Collapsed</string>
+    <string name="exported_versions_title">Versions of this pay run · %1$d</string>
+    <string name="exported_version_latest">Latest</string>
+    <string name="exported_version_signed">Signed %1$s</string>
+    <!-- iPhone and web build it from the rulebook's "Difference not available (older export)" (proposed as its own constant: P703). -->
+    <string name="exported_version_no_total">Total not available (older export)</string>
+    <string name="exported_version_pdf">Download PDF</string>
+    <string name="exported_version_pdf_spoken">Download PDF of %1$s</string>
+    <!-- The person's own sheet: iOS `TimesheetNextStepCard`, `TimesheetEarlierVersionsList`, `TimesheetLeaveInfoRows`, `paymentSummary`. -->
+    <string name="own_status_action">Your turn</string>
+    <string name="own_status_done">Done</string>
+    <string name="own_status_waiting">Waiting</string>
+    <string name="own_status_elsewhere">Use the iPhone or web app for this.</string>
+    <string name="own_version_exported">Exported %1$s</string>
+    <string name="own_leave_no_pay">No hours or pay</string>
+    <string name="own_pay_runs">Payment Runs and Payouts</string>
+    <string name="own_pay_runs_note">Note</string>
+</resources>
