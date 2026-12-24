@@ -175,6 +175,9 @@ suspend fun RulebookEngine.toolboxTalkTradeTexts(talks: List<JsonObject>): List<
     return batchInTrips(talks.map { RuleCall("toolboxTalkTradeText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
 }
 
+/** `toolboxTalkDetailText(talk)`: the small line under a talk, as [toolboxTalkPicker]'s rows carry it. */
+suspend fun RulebookEngine.toolboxTalkDetailText(talk: JsonObject): String? = call("toolboxTalkDetailText", args(talk)).valueOrNull().asText()
+
 /**
  * The built-in talk behind each of [talkIds] (`toolboxTalkById` with no platform or stored talks; the library is inside
  * the packed script), [Maybe] of null for an id it has not.

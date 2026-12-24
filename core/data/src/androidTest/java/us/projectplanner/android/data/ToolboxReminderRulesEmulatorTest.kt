@@ -8,6 +8,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -16,7 +19,15 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.write.CreateGuard
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
+import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.text
 import java.util.UUID
 
 /**
@@ -64,12 +75,21 @@ class ToolboxReminderRulesEmulatorTest {
         override fun keepAside(text: String) = Unit
     }
 
-    private fun sender(who: WriterRulesRig.Person): ToolboxReminderSender {
+    /** The app's sink, whose transaction reads [older] in place of the document stored now. */
+    private class OlderRead(private val inner: WriteSink, private val older: Map<String, JsonObject>) : WriteSink by inner {
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = inner.runTransaction({ tx ->
+            body(object : TransactionScope by tx {
+                override fun read(path: String): JsonObject? = older[path] ?: tx.read(path)
+            })
+        }, onComplete)
+    }
+
+    private fun sender(who: WriterRulesRig.Person, writer: FirestoreWriter = rig().writer(who.db)): ToolboxReminderSender {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val notices = BookingLeaveNotices(
             engine, rig().writer(who.db), FirestoreDocumentReader(who.db), NoticeRosterSource { rig().roster() }, DeferredLeaveNoticeQueue(NoQueue), scope,
         ) { who.uid }
-        return ToolboxReminderSender(engine, rig().writer(who.db), MutableStateFlow(true), notices, scope)
+        return ToolboxReminderSender(engine, writer, MutableStateFlow(true), notices, scope)
     }
 
     private suspend fun documentId(jobId: String) = engine.healthSafetyDocumentIds(jobId, false)!!.first()
@@ -124,6 +144,34 @@ class ToolboxReminderRulesEmulatorTest {
         // Another press is another reminder, to the same one person.
         assertEquals(ToolboxRemindOutcome.Sent(1), sender(mia).remind(rig().session(mia), request))
         assertEquals(listOf(sam.uid, sam.uid), allNotices(jobId).map { it["userId"] })
+    }
+
+    /**
+     * Sam signs, and Mia's reminder is still worked out from the document as it was before (another phone, an older build).
+     * The reminder writes only its own fields, so the rulebook still reads Sam as signed.
+     */
+    @Test fun aReminderFromAnOlderReadKeepsASignatureMadeMeanwhile() = runBlocking<Unit> {
+        rig()
+        val jobId = job()
+        val path = "organizations/${rig().org}/settings/${documentId(jobId)}"
+        val older = FirestoreJson.document(stored(jobId))
+        val signed = ToolboxSigner(engine, rig().writer(sam.db), MutableStateFlow(true), CoroutineScope(Dispatchers.Default + SupervisorJob()))
+            .sign(rig().session(sam), ToolboxSignRequest(jobId, false, "ISSUE-1", "SIG-${sam.uid}", sam.uid, "c2lnbmF0dXJl"))
+        assertEquals(ToolboxSignOutcome.Saved, signed)
+
+        val late = FirestoreWriter(engine, OlderRead(FirestoreWriteSink(mia.db), mapOf(path to older)), PendingWrites(), createGuard = CreateGuard.App)
+        assertEquals(
+            "worked out while Sam had not signed", ToolboxRemindOutcome.Sent(1),
+            sender(mia, late).remind(rig().session(mia), ToolboxRemindRequest(jobId, false, "ISSUE-1", rig().roster())),
+        )
+
+        val read = engine.parseHealthSafetyDocument(FirestoreJson.document(stored(jobId)), jobId, WriterRulesRig.ZONE)!!
+        val sams = read.siteRows("signatures").single { it.text("userId") == sam.uid }
+        assertEquals(listOf("signed", "c2lnbmF0dXJl"), listOf(sams.text("status"), sams.text("signatureImageBase64")))
+        assertTrue("signed at a time", sams["signedAtMs"] is JsonPrimitive && sams["signedAtMs"] != JsonNull)
+        assertTrue("and reminded at a time: the reminder did land", sams["reminderSentAtMs"] is JsonPrimitive && sams["reminderSentAtMs"] != JsonNull)
+        // Asked again from the document as it is now, Sam is not reminded: only Mia's own row is left, and she sent it.
+        assertEquals(ToolboxRemindOutcome.NobodyPending, sender(mia).remind(rig().session(mia), ToolboxRemindRequest(jobId, false, "ISSUE-1", rig().roster())))
     }
 
     @Test fun somebodyOfAnotherCompanyIsRefused() = runBlocking<Unit> {

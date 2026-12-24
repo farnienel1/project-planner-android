@@ -74,6 +74,7 @@ class ToolboxIssueControllerTest {
                     else -> JsonNull
                 }
                 "toolboxTalkTradeText" -> JsonPrimitive("General")
+                "toolboxTalkDetailText" -> JsonPrimitive("TBT-GEN-001 · library · General")
                 "safeExternalUrl" -> args[0]
                 "toolboxTalkRecipientChoices" -> sample(function, if (word("trade") == "Live") "only the people booked" else if (input["alreadySentUserIds"] != JsonArray(emptyList())) "sending to more people" else "everyone")
                 "toolboxRecipientsSelectedText" -> JsonPrimitive(args[0].jsonPrimitive.int.let { if (it == 0) "Select at least one recipient." else "$it selected" })
@@ -135,11 +136,11 @@ class ToolboxIssueControllerTest {
         assertNull(c.talkPage.value)
         c.editBrowse { it.copy(openTalkId = "TBT-GEN-001") }
         val talk = (c.talkPage.value as PageState.Ready).value
-        assertEquals(ToolboxTalkPage(ladders, "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null), talk)
+        assertEquals(ToolboxTalkPage(ladders.copy(detailText = "TBT-GEN-001 · library · General"), "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null), talk)
         c.editBrowse { it.copy(openTalkId = null) }
         assertNull(c.talkPage.value)
         c.openIssue(talk.talk)
-        assertEquals(ladders, c.form.value?.talk)
+        assertEquals(talk.talk, c.form.value?.talk)
         c.edit { it.copy(chosen = listOf("U-1")) }
         c.send { }
         assertEquals("Ladders", issued.single().talk?.get("title")?.jsonPrimitive?.content)
@@ -157,7 +158,7 @@ class ToolboxIssueControllerTest {
     }
 
     @Test fun theLibraryTabWithoutTheRulesSaysSo() = runTest(UnconfinedTestDispatcher()) {
-        for (function in listOf("toolboxTalkPicker", "toolboxTalkById", "toolboxTalkTradeText", "safeExternalUrl")) {
+        for (function in listOf("toolboxTalkPicker", "toolboxTalkById", "toolboxTalkTradeText", "toolboxTalkDetailText", "safeExternalUrl")) {
             val c = controller(Canned(silent = setOf(function)))
             backgroundScope.launch { c.libraryPage.collect { } }
             backgroundScope.launch { c.talkPage.collect { } }
