@@ -485,7 +485,7 @@ class BookingEditor(
     ): BookingEditResult {
         val fingerprint = engine.bookingDeleteFingerprint(withCollection(booking), session.timeZone)
             ?: return BookingEditResult.RulesUnavailable
-        val payload = BookingDeletePayload(booking.collection, booking.id, fingerprint, session.timeZone, summary)
+        val payload = BookingDeletePayload(booking.collection, booking.id, fingerprint, session.timeZone, summary, booking.stored)
         val entry = entry(session, actionId, OutboxOperation.BOOKING_DELETE, booking.id, json.encodeToJsonElement(payload) as JsonObject)
         return enqueued(outbox.enqueueBookingDelete(entry))
     }
