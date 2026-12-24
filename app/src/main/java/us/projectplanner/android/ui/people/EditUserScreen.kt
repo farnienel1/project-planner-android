@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.ToggleOn
@@ -97,13 +98,21 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 // allowance figures, resending an invitation email, Change Super Admin.
 
 @Composable
-fun EditUserScreen(session: Session, shared: SessionDataViewModel, viewModel: EditUserViewModel, id: String, onBack: () -> Unit, onLeaveReport: (String) -> Unit = {}) {
+fun EditUserScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: EditUserViewModel,
+    id: String,
+    onBack: () -> Unit,
+    onQualifications: () -> Unit,
+    onLeaveReport: () -> Unit,
+) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }
     val account by viewModel.account.collectAsStateWithLifecycle()
-    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, account, viewModel.accountActions, onLeaveReport = { onLeaveReport(id) })
+    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, account, viewModel.accountActions, onLeaveReport)
 }
 
 /** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
@@ -112,6 +121,7 @@ internal fun EditUserContent(
     ui: PageState<EditUserUi>?,
     actions: EditUserActions,
     onCancel: () -> Unit,
+    onQualifications: () -> Unit = {},
     account: AccountActionsUi = AccountActionsUi(),
     accountActions: AccountActions = NoAccountActions,
     onLeaveReport: () -> Unit = {},
@@ -141,7 +151,7 @@ internal fun EditUserContent(
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, account, accountActions, onLeaveReport) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, account, accountActions, onLeaveReport) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) AppAccessDialog(account, accountActions, tag)
@@ -151,6 +161,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     ui: EditUserUi,
     actions: EditUserActions,
     tag: String,
+    onQualifications: () -> Unit,
     account: AccountActionsUi,
     accountActions: AccountActions,
     onLeaveReport: () -> Unit,
@@ -189,7 +200,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
                 else -> R.string.edit_user_setup_manager
             }))
         }
-        item { SetupCard(ui, actions, tag) }
+        item { SetupCard(ui, actions, tag, onQualifications) }
     }
     // `editUserAccess(...).sections.allowance` (1.128.0, P226).
     if (loaded.sections.allowance) {
@@ -202,7 +213,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         }
     }
     // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids.
-    if (!loaded.ghost && (loaded.canEdit || loaded.sensitive is SensitiveFields.Shown)) {
+    if (!loaded.ghost && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
         item { TaxIdsCard(ui, actions, tag) }
     }
@@ -336,7 +347,7 @@ private fun DetailsCard(ui: EditUserUi, tag: String) {
 }
 
 @Composable
-private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
+private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit) {
     val loaded = ui.loaded
     var picking by remember { mutableStateOf(false) }
     Card {
@@ -364,6 +375,11 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
         // (`STAFF_TRADE_TYPES`) and its label (`staffTradeLabel`); otherwise read only.
         if (loaded.canEdit && loaded.sections.trade) TradePicker(ui, actions, tag)
         else StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
+        RowDivider(start = 60.dp)
+        ChevronRow(
+            Icons.Rounded.School, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.qualifications_title),
+            stringResource(R.string.person_qualifications_row_subtitle), enabled = true, tag = "$tag.qualifications", onClick = onQualifications,
+        )
     }
     if (picking) {
         LineManagersSheet(
@@ -420,6 +436,12 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 RowDivider(start = 60.dp)
                 HeldRow(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_utr), sensitive.copy, "$tag.utrNumber")
             }
+            // As My Profile (web's words there): the numbers could not be read, so there is nothing to type over.
+            SensitiveFields.NotLoaded -> Text(
+                stringResource(R.string.profile_billing_not_loaded),
+                fontSize = 13.sp, color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.taxIdsNotLoaded"),
+            )
             is SensitiveFields.Shown -> {
                 // `sections.sensitive`: admins edit VAT and UTR (P226).
                 val enabled = ui.loaded.sections.sensitive

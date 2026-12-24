@@ -6,14 +6,13 @@ it. The few that are none of these are in the section "Still visible but not wor
 The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Differences that are only about looks are left out.
 
 ## Home and the menus
-- The Clients and Job types pages, with their menu rows and Home tiles: use the iPhone or web app; a "New client" notice says so (37, 560).
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
 
 ## Schedule and bookings
 - Changing a whole group booking in one go: change it on the iPhone, or change each booking on Android (92, 139).
 - Choosing people by trade when you book: search for the trade instead, or use the iPhone (139).
 - The figures for the week at the top of My Schedule (bookings, hours, days booked): see them on the iPhone (330).
-- A booking changed without a signal shows "Pending sync" and its old details until it is sent; the iPhone shows the change at once (53).
+- A booking changed without a signal says what will change under its old details; the iPhone moves the booking at once. Its hours and totals change once it is sent (53).
 
 ## Warnings
 - Deleting a clashing booking straight from the warning: delete it from the schedule (67).
@@ -27,7 +26,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
 - Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
 - Changing the company's leave defaults: use the iPhone or web app (73).
-- Taking back a request made without a signal, before it is sent: wait until it is sent (382).
 
 ## Timesheets and pay
 - The line manager's sign-off: use the iPhone or web app (152).
@@ -40,15 +38,15 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
+- An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
+  apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
+- Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
+  have them sign before you change their level (733).
 
 ## Health & Safety
-- The Library tab, where talks are read outside of issuing one: use the iPhone or web app (372).
-- Reminding people who have not signed: use the iPhone or web app (371).
+- Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
 - A signed talk as a PDF: use the iPhone or web app (371).
-- Reading a library talk as a page before you sign it: use the iPhone or web app (260).
-- Uploading a talk, a RAMS or another document: use the iPhone or web app (372, 374).
-- The "Overdue" mark on a late talk: see it on the iPhone (260, 370).
-- Taking one person off a scheduled talk: use the iPhone, or remove the talk and issue it again (580).
+- Sending a new RAMS out to be signed: use the iPhone (706).
 
 ## Site audits and the map
 - Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
@@ -59,7 +57,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The small map on a job's Location page: use the Maps button there (171).
 
 ## Jobs and tasks
-- "Create client", "Manage job types" and "Create manager" inside the job form: use the iPhone or web app first (149).
+- "Create manager" inside the job form: use the iPhone or web app first (149).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding files or proof photos to a task: use the iPhone or web app; Android shows them (154).
@@ -80,17 +78,16 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Searching wholesalers, their order figures, and what was sent to them: use the iPhone or web app (24).
 
 ## Variations
-- Adding a variation: use the iPhone or web app (519).
 - Adding or removing photos and files: use the iPhone or web app (510).
-- Changing the order or a number, and Reopen, on the Tracker: use the iPhone or web app (159).
 - Editing a very old variation that is saved only in the old place: save it once on the iPhone or web app (511).
 - The ready-made list of trades, and joining two lines of the same trade: type the trade; use the iPhone or web app to join (512, 517).
 
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
-- Adding, changing or removing qualifications, expiry dates and certificates: use the iPhone or web app (252).
+- Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
 - Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
 - Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
+- Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 
 ## Company settings
 - The time of the material cut-off: use the iPhone or web app (73).
@@ -98,18 +95,13 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
 
 ## The phone itself
-- Reminders for the material cut-off and for deadlines: only the iPhone app sends them, and it sets a deadline's only once
-  somebody opens that job's Deadlines on an iPhone (156, 600, 630).
-- The number of unread notices on the app's icon when a push arrives: open the app (81).
+- The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run
+  out and deadlines now remind on an Android phone too, once each person has opened the app there; they may come a few minutes
+  late, and a deadline's reminder is not listed in Notifications (665, 666, 667, 668).
+- The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
 - The app's real icon is still to come from you, before testers get the build (6).
 
 ## Still visible but not working
-**On the screen, and nothing explains it**
-1. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
-
 **Works, but somebody is not told, and the screen doesn't say so**
-2. A new or finished task: the people on it get no notice (154).
-3. A material added to a job: its managers get no notice (240).
-4. A decision on leave: the person is told, their other line managers are not (203).
-5. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-6. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
+1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
+2. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).

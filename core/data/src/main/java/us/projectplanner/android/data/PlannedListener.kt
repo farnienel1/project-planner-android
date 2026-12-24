@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
@@ -40,6 +39,14 @@ data class PlannedRows(
      * write does not turn it back off (that is [pendingWrites]). iOS: `DataParityListenerLedger.Snapshot.serverSnapshot`.
      */
     val serverAnswered: Boolean = !fromCache,
+    /** The server's rules refused a single document's listener (PERMISSION_DENIED), so its rows are what it held before. */
+    val refused: Boolean = false,
+    /**
+     * Some source had a server answer and its last snapshot is the phone's saved copy again: the signal went. Never a
+     * source still waiting for its first answer or being retried, nor this phone's own unconfirmed write
+     * ([pendingWrites]), which turns [fromCache] on as well.
+     */
+    val signalLost: Boolean = false,
 )
 
 /**
@@ -49,6 +56,8 @@ data class PlannedRows(
  *
  * - [dateFromMs] adds `date >= that moment` to `bookings` and `managerSiteBookings`, as iOS `bookingReadSources` does.
  *   While Firestore is still building the index for it ("failed precondition"), that source listens without the bound.
+ * - [PlannedQuery.Newest] orders newest first and stops at its limit, as web `notificationStore` and iOS
+ *   `NotificationService` listen to the inbox. Without its index that source listens to the same rows unordered, as they do.
  * - A failed query source counts as answered (from cache, no rows) and is attached again after 2, 4, 8 … 60 seconds.
  *   A single job document that fails is not listed and not retried (an operative may not read it), as on iOS.
  * - With no source at all, one empty server answer.
@@ -63,14 +72,14 @@ interface PlannedListener {
     /** Live rows of a plan's queries under `organizations/{organizationId}`. */
     fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long? = null): Flow<PlannedRows>
 
+    /**
+     * [listen] for one query the security rules may refuse to some people whose page works without it: a refusal is an
+     * answer with no rows, never counted as failed and never asked again. Any other error counts and is retried.
+     */
+    fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> = listen(organizationId, listOf(query))
+
     /** Live top-level `users` of the organisation. */
     fun listenUsers(organizationId: String): Flow<PlannedRows>
-
-    /**
-     * The `users/{id}` documents of [ids], live: the people the organisation lists whose document names another one
-     * ([listenRoster]). One that is refused or gone is simply not listed, and not retried.
-     */
-    fun listenPeople(ids: List<String>): Flow<PlannedRows> = flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
 
     /** The live `organizations/{organizationId}` document itself (none listed when it is missing or refused). */
     fun listenOrganization(organizationId: String): Flow<PlannedRows>
@@ -80,6 +89,14 @@ interface PlannedListener {
      * empty list once the server answered (`fromCache` false); errors retry and count as failed, as the organisation's.
      */
     fun listenDocument(path: String): Flow<PlannedRows>
+
+    /**
+     * [listenDocument] for one kept under a login the person had before (`payProfiles/{old id}`). The security rules hide
+     * it once that login's users document is gone, whether or not anything is stored, so a refusal means "none here" (as on
+     * web and the iPhone) and is not asked again on a timer, only on a re-attach ([FirestorePlannedListener]'s `reattachNow`).
+     * Any other failure retries and counts as failed. Never for the person's current login: that refusal is a failed read.
+     */
+    fun listenOldLoginDocument(path: String): Flow<PlannedRows> = listenDocument(path)
 }
 
 /** [PlannedListener] on Firestore. */
@@ -94,16 +111,18 @@ class FirestorePlannedListener(
         return run(plannedSources(base::collection, queries, dateFromMs))
     }
 
+    override fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> {
+        val base = db.collection("organizations").document(organizationId)
+        return run(plannedSources(base::collection, listOf(query), null), refusalAnswers = true)
+    }
+
     /**
      * The organisation's people: top-level `users` where `organizationId ==` the id (iOS `userDocuments(whereOrganizationIdEquals:)`).
      * iOS also lists members whose document stores the organisation as a reference or path; that roster merge comes with
-     * the People screen. Anchored people (RULEBOOK §1) are added by [listenRoster].
+     * the People screen.
      */
     override fun listenUsers(organizationId: String): Flow<PlannedRows> =
         run(listOf(usersSource(db, organizationId)))
-
-    override fun listenPeople(ids: List<String>): Flow<PlannedRows> =
-        run(ids.filter { it.isNotEmpty() && !it.contains('/') }.map { PlannedSource.Doc(db.collection("users").document(it)) })
 
     override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
         run(listOf(PlannedSource.Doc(db.collection("organizations").document(organizationId), retry = true)))
@@ -111,7 +130,11 @@ class FirestorePlannedListener(
     override fun listenDocument(path: String): Flow<PlannedRows> =
         run(listOf(PlannedSource.Doc(db.document(path), retry = true)))
 
-    private fun run(sources: List<PlannedSource>): Flow<PlannedRows> = callbackFlow {
+    override fun listenOldLoginDocument(path: String): Flow<PlannedRows> =
+        run(listOf(PlannedSource.Doc(db.document(path), retry = true, refusedIsMissing = true)))
+
+    /** [refusalAnswers]: see [listenUnlessRefused]. */
+    private fun run(sources: List<PlannedSource>, refusalAnswers: Boolean = false): Flow<PlannedRows> = callbackFlow {
         if (sources.isEmpty()) {
             trySend(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
             awaitClose { }
@@ -122,6 +145,8 @@ class FirestorePlannedListener(
         val registrations = arrayOfNulls<ListenerRegistration>(sources.size)
         // The pending retry of each failed source (null when it is attached), so a re-attach now can replace it.
         val retries = arrayOfNulls<ScheduledFuture<*>>(sources.size)
+        // An old login's document the rules refused: answered, so no retry waits for it, but asked again on a re-attach.
+        val refused = BooleanArray(sources.size)
         // Every callback, retry and the close run on this one background thread: the state has one owner, and turning a
         // large collection into JSON never blocks the screen.
         val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "planned-listener").apply { isDaemon = true } }
@@ -144,9 +169,9 @@ class FirestorePlannedListener(
                         attach(index, fallback, null, attempt)
                         return@addSnapshotListener
                     }
-                    state.failed(index)
+                    val retry = state.queryStopped(index, refused = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED, refusalAnswers)
                     emit()
-                    retries[index] = worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    if (retry) retries[index] = worker.schedule({ if (!closed) attach(index, query, fallback, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -163,13 +188,18 @@ class FirestorePlannedListener(
         fun attachDocument(index: Int, source: PlannedSource.Doc, attempt: Int) {
             retries[index]?.cancel(false)
             retries[index] = null
+            refused[index] = false
             registrations[index]?.remove()
             state.attached(index)
             registrations[index] = source.ref.addSnapshotListener(events, MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
-                    if (source.retry) {
+                    if (source.refusedIsMissing && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        refused[index] = true
+                        state.refused(index)
+                        emit()
+                    } else if (source.retry) {
                         // The organisation document: offline or refused for now; keep what we had and try again.
-                        state.failed(index)
+                        state.failed(index, denied = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
                         emit()
                         retries[index] = worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     } else {
@@ -207,7 +237,7 @@ class FirestorePlannedListener(
         launch {
             reattachNow.collect {
                 try {
-                    worker.execute { if (!closed) sources.indices.filter { retries[it] != null }.forEach(::attachSource) }
+                    worker.execute { if (!closed) sources.indices.filter { retries[it] != null || refused[it] }.forEach(::attachSource) }
                 } catch (_: RejectedExecutionException) {
                     // Closed meanwhile: nothing to attach.
                 }
@@ -243,10 +273,14 @@ class FirestorePlannedListener(
     }
 }
 
-/** One Firestore read of a plan: a query (with the same query without its date bound, while the index builds) or a document. */
+/**
+ * One Firestore read of a plan: a query or a document. A query that needs an index carries the same query without its
+ * date bound, or without its newest-first order and limit, for while the index is missing.
+ */
 internal sealed interface PlannedSource {
     data class Q(val query: Query, val withoutDateBound: Query?) : PlannedSource
-    data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false) : PlannedSource
+    /** [refusedIsMissing]: see [PlannedListener.listenOldLoginDocument]. */
+    data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false, val refusedIsMissing: Boolean = false) : PlannedSource
 }
 
 /** The organisation's people as [PlannedListener.listenUsers] reads them (and the data check counts them). */
@@ -269,11 +303,13 @@ internal fun plannedSources(collection: (String) -> CollectionReference, queries
             is PlannedQuery.All -> listOf(bounded(plan.collection, base))
             is PlannedQuery.Documents -> plan.ids.filter { it.isNotEmpty() && !it.contains('/') }.map { PlannedSource.Doc(base.document(it)) }
             is PlannedQuery.Where -> {
+                val newest = plan.newest
                 if (plan.values.isEmpty()) emptyList()
-                else listOf(bounded(
-                    plan.collection,
-                    if (plan.op == "==") base.whereEqualTo(plan.field, plan.values[0]) else base.whereIn(plan.field, plan.values),
-                ))
+                else {
+                    val scoped = if (plan.op == "==") base.whereEqualTo(plan.field, plan.values[0]) else base.whereIn(plan.field, plan.values)
+                    if (newest == null) listOf(bounded(plan.collection, scoped))
+                    else listOf(PlannedSource.Q(scoped.orderBy(newest.field, Query.Direction.DESCENDING).limit(newest.limit.toLong()), scoped))
+                }
             }
             is PlannedQuery.AnyOf -> {
                 // iOS `ownLeaveQuery`: a part with no values is left out (Firestore refuses an empty `in`).

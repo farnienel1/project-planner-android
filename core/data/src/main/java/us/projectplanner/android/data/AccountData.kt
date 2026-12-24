@@ -48,7 +48,6 @@ import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.sensitiveExportOptionLabel
-import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.rulebook.settingsHeaderText
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -111,6 +110,11 @@ data class MyProfile(
     /** `resolveSensitiveProfile(...)`'s values, unmasked, for the billing editors (iOS `SensitiveFieldDraft.saved`). */
     val vatSaved: String = "",
     val utrSaved: String = "",
+    /**
+     * False: the billing details could not be read ([TaxIdsRead.NotRead]), so [vat], [utr] and their saved values say
+     * nothing. The page shows "Billing details could not be loaded." instead of the fields and saves none.
+     */
+    val billingLoaded: Boolean = true,
     /** The live `users/{uid}` document as stored: the `before` of `userProfileWriteFields` when the mobile is saved. */
     val storedUser: JsonObject = JsonObject(emptyMap()),
     /**
@@ -125,7 +129,7 @@ data class MyProfile(
         "MyProfile(displayName=$displayName, email=$email, mobile=$mobile, photoUrl=$photoUrl, " +
             "organizationName=$organizationName, rateBasis=$rateBasis, rate=$rate, employment=$employment, " +
             "qualifications=$qualifications, billingVisible=$billingVisible, vat=$vat, utr=$utr, " +
-            "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, " +
+            "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, billingLoaded=$billingLoaded, " +
             "storedUser=$storedUser)"
 
     private companion object {
@@ -148,6 +152,20 @@ data class InboxRow(
     /** `notificationDestination`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`. */
     val destination: JsonObject?,
 )
+
+/**
+ * How many of the newest notifications are read. RULEBOOK §1 "Bounded downloads" says 150 and exports no constant for it
+ * (proposal P718), so web (`INBOX_LISTENER_LIMIT`) and iOS name the number in the app too.
+ */
+private const val INBOX_NEWEST = 150
+
+/**
+ * [uid]'s newest [INBOX_NEWEST] notifications by `createdAt`, as web `notificationStore.loadNotifications` and iOS
+ * `NotificationService.startNotificationsListenerIfNeeded` listen. Older ones are not read, so an old unread one no
+ * longer keeps the bell's dot on (known issue #719).
+ */
+internal fun inboxQuery(uid: String): List<PlannedQuery> =
+    listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(uid), PlannedQuery.Newest("createdAt", INBOX_NEWEST)))
 
 /**
  * The signed-in person's own pages: Settings hub, My Profile, My notifications and the notifications inbox. Read only.
@@ -259,9 +277,7 @@ class AccountData(
         data class On(val profile: JsonObject?, val fromCache: Boolean) : PayProfileRead
     }
 
-    private val billingDocument: Flow<PlannedRows?> = flowOf(Unit)
-        .mapLatest { engine.sensitiveProfileDocPath(session.uid) }
-        .flatMapLatest { path -> if (path == null) flowOf(null) else listener.listenDocument(path) }
+    private val billingDocument: Flow<TaxIdsRead> = taxIdsRead(engine, listener, session.uid)
 
     val profile: Flow<AccountLoad<MyProfile>> = combine(
         listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser, org.users, config),
@@ -275,13 +291,13 @@ class AccountData(
         val viewer = values[1] as ViewerState
         val operatives = values[2] as Live
         val pay = values[3] as PayProfileRead
-        val billing = values[4] as PlannedRows?
+        val billing = values[4] as TaxIdsRead
         val live = values[5] as JsonObject
         val roster = values[6] as Live
         val cfg = values[7] as JsonObject?
         if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
-        if (billing == null) return unavailable
+        if (billing is TaxIdsRead.RulesUnavailable) return unavailable
         val orgDoc = doc.items.firstOrNull()
         // The organisation's leave defaults go to the users reader, as iOS `parseAppUserDocument` sends them (#119).
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(orgDoc)
@@ -317,15 +333,16 @@ class AccountData(
         val employment = labels.text(if (type == "paye") "paye" else "selfEmployed") ?: return unavailable
 
         // The person's own catalogue rows: the `operatives` rows whose id is one of their booking ids (`bookingIdsForAccount`).
-        val own = viewer.viewer.ownBookingIds.toSet()
+        val own = viewer.viewer.allOwnBookingIds.toSet()
         val rows = operatives.items.filter { it.text("id") in own }
         val qualifications = engine.personQualifications(rows, session.uid)?.mapNotNull { it.text("name")?.takeIf(String::isNotBlank) } ?: return unavailable
 
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val billingVisible = engine.canViewSensitiveProfile(session.uid, session.uid, role) ?: return unavailable
-        val sensitive = engine.resolveSensitiveProfile(billing.documents.firstOrNull()?.data, live) ?: return unavailable
-        val vatSaved = sensitive.text("vatNumber").orEmpty()
-        val utrSaved = sensitive.text("utrNumber").orEmpty()
+        // Not read is not "none saved": nothing is resolved, not even the old copies on `users/{uid}`.
+        val sensitive = (billing as? TaxIdsRead.Read)?.let { engine.resolveSensitiveProfile(it.document, live) ?: return unavailable }
+        val vatSaved = sensitive?.text("vatNumber").orEmpty()
+        val utrSaved = sensitive?.text("utrNumber").orEmpty()
         val vat = vatSaved.let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
         val utr = utrSaved.let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
         val exportLabel = engine.sensitiveExportOptionLabel() ?: return unavailable
@@ -356,10 +373,11 @@ class AccountData(
                 mobileSaved = user.text("mobileNumber")?.trim().orEmpty(),
                 vatSaved = vatSaved,
                 utrSaved = utrSaved,
+                billingLoaded = billing is TaxIdsRead.Read,
                 storedUser = live,
                 linkedRow = linkedRow,
             ),
-            offline = doc.failedSources > 0 || billing.failedSources > 0,
+            offline = doc.failedSources > 0 || (billing as? TaxIdsRead.NotRead)?.failed == true,
         )
     }
 
@@ -401,48 +419,64 @@ class AccountData(
     // MARK: Notifications inbox
 
     /**
-     * The inbox: the person's `notifications` rows (`userId ==` their id, as iOS `FirebaseBackend.loadNotifications`
-     * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
+     * The inbox: the person's newest `notifications` rows ([inboxQuery]), read by `parseNotificationDocument`, kept by
+     * `inboxNotificationVisibleToUser` with every id the person
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt` in the script
      * (`visibleSortedInboxNotifications`, in trips of 250 with the sort in the last), each with its `notificationDestination`.
+     * Asked again when a reminder written ahead of time falls due ([askedAgainWhenDue]).
      */
-    val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
-        listener.listen(session.organizationId, inboxQuery),
-        org.viewer,
-    ) { rows, viewer -> rows to viewer }
-        .mapLatest { (rows, viewer) -> buildInbox(rows, viewer) }
+    val inbox: Flow<AccountLoad<List<InboxRow>>> = inboxRead()
+        .flatMapLatest { read ->
+            when (read) {
+                InboxRead.Loading -> flowOf(AccountLoad.Loading)
+                InboxRead.RulesUnavailable -> flowOf(AccountLoad.RulesUnavailable)
+                is InboxRead.Ready -> askedAgainWhenDue(nowMs, read.dueMs) { now -> buildInbox(read, now) }
+            }
+        }
         .distinctUntilChanged()
 
     /**
      * The bell dot (iOS `CanonicalBusinessEngine.unreadNotificationBadgeCount`): the same rows, parsed, then one
-     * `unreadNotificationBadgeCount` call. Null until it answers (no dot is guessed).
+     * `unreadNotificationBadgeCount` call, asked again when a reminder falls due as the inbox is. Null until it answers
+     * (no dot is guessed). The number on the app icon follows this too.
      */
-    val unreadCount: Flow<Int?> = combine(
-        listener.listen(session.organizationId, inboxQuery),
-        org.viewer,
-    ) { rows, viewer -> rows to viewer }
-        .mapLatest { (stored, viewer) ->
-            val ready = viewer as? ViewerState.Ready ?: return@mapLatest null
-            val ids = (ready.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
-                ?: return@mapLatest null
-            val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId)
-                ?: return@mapLatest null
-            engine.unreadNotificationBadgeCount(parsed, ids, nowMs())
+    val unreadCount: Flow<Int?> = inboxRead()
+        .flatMapLatest { read ->
+            if (read !is InboxRead.Ready) flowOf(null)
+            else askedAgainWhenDue(nowMs, read.dueMs) { now -> engine.unreadNotificationBadgeCount(read.rows, read.ids, now) }
         }
         .distinctUntilChanged()
 
-    private val inboxQuery get() = listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))
+    /** The inbox rows as read, before asking which of them show now. */
+    private sealed interface InboxRead {
+        data object Loading : InboxRead
+        data object RulesUnavailable : InboxRead
+        /** [rows] parsed, [ids] every id the person goes by. */
+        data class Ready(val rows: List<JsonObject>, val ids: List<String>, val offline: Boolean) : InboxRead {
+            /** Each row's own moment (a reminder written ahead of time holds the moment it is due). */
+            val dueMs: List<Long> = rows.mapNotNull(::createdAtMs)
+        }
+    }
 
-    private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<List<InboxRow>> {
+    private fun inboxRead(): Flow<InboxRead> = combine(
+        listener.listen(session.organizationId, inboxQuery(session.uid)),
+        org.viewer,
+    ) { rows, viewer -> rows to viewer }
+        .mapLatest { (stored, viewer) ->
+            if (viewer is ViewerState.RulesUnavailable) return@mapLatest InboxRead.RulesUnavailable
+            if (viewer !is ViewerState.Ready) return@mapLatest InboxRead.Loading
+            val ids = (viewer.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+                ?: return@mapLatest InboxRead.RulesUnavailable
+            val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId)
+                ?: return@mapLatest InboxRead.RulesUnavailable
+            InboxRead.Ready(parsed, ids, offline = stored.failedSources > 0)
+        }
+
+    private suspend fun buildInbox(read: InboxRead.Ready, now: Long): AccountLoad<List<InboxRow>> {
         val unavailable = AccountLoad.RulesUnavailable
-        if (viewer is ViewerState.RulesUnavailable) return unavailable
-        if (viewer !is ViewerState.Ready) return AccountLoad.Loading
-        val ids = (viewer.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
-        val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId) ?: return unavailable
-        val now = nowMs()
         val role = session.permissionLevel
         // Kept and ordered in the script, in trips of 250 (iOS `visibleSortedInboxNotifications`; known issues #120, #125).
-        val ordered = engine.visibleSortedInboxNotifications(parsed, ids, now) ?: return unavailable
+        val ordered = engine.visibleSortedInboxNotifications(read.rows, read.ids, now) ?: return unavailable
         val rows = ordered.map { row ->
             InboxRow(
                 id = row.text("id").orEmpty(),
@@ -450,11 +484,16 @@ class AccountData(
                 title = row.text("title").orEmpty(),
                 message = row.text("message").orEmpty(),
                 detail = row.text("detail")?.takeIf(String::isNotBlank),
-                createdAtMs = (row["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong(),
+                createdAtMs = createdAtMs(row),
                 isRead = row.flag("isRead") == true,
                 destination = engine.notificationDestination(row, role),
             )
         }
-        return AccountLoad.Ready(rows, offline = stored.failedSources > 0)
+        return AccountLoad.Ready(rows, offline = read.offline)
+    }
+
+    private companion object {
+        /** `parseNotificationDocument`'s `createdAtMs`. */
+        fun createdAtMs(row: JsonObject): Long? = (row["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong()
     }
 }

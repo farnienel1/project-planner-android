@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +39,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -50,19 +55,40 @@ import java.util.Locale
  * iOS `HSTrackIssueView`: the hero with the talk's title and its signed / total, "Signed" (each with "Signed {day}") or
  * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove]: iOS removes at
  * once, with no question, and closes the page). Under "Actions", **Send to further operatives** ([onSendFurther], which
- * closes this page and opens the people list, as iOS). iOS's other two (View signed toolbox talk, Remind pending) are not
- * on Android yet (known issue #371).
+ * closes this page and opens the people list, as iOS) and **Remind pending** ([onRemind]: the page stays open, as iOS;
+ * [reminding] while one is being sent). iOS's View signed toolbox talk is not on Android yet (known issue #371).
+ *
+ * [onTakeOff], given only for a talk still waiting for its time: a red cross on each person takes them off it at once
+ * (iOS `HSScheduledTalkDetailView`'s "Recipients"); [takingOff] are the people whose cross was pressed.
  */
 @Composable
-internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit, onSendFurther: () -> Unit) {
+internal fun TrackIssueDialog(
+    issue: HsIssueView,
+    onClose: () -> Unit,
+    onRemove: () -> Unit,
+    onSendFurther: () -> Unit,
+    reminding: Boolean = false,
+    onRemind: () -> Unit = {},
+    onTakeOff: ((HsSignerView) -> Unit)? = null,
+    takingOff: Set<String> = emptySet(),
+) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose, onRemove, onSendFurther)
+        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onTakeOff, takingOff)
     }
 }
 
 /** The tracking page's content (tests drive this). */
 @Composable
-internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit = {}, onSendFurther: () -> Unit = {}) {
+internal fun TrackIssueContent(
+    issue: HsIssueView,
+    onClose: () -> Unit,
+    onRemove: () -> Unit = {},
+    onSendFurther: () -> Unit = {},
+    reminding: Boolean = false,
+    onRemind: () -> Unit = {},
+    onTakeOff: ((HsSignerView) -> Unit)? = null,
+    takingOff: Set<String> = emptySet(),
+) {
     val (signed, awaiting) = signerGroups(issue)
     PPPage(
         title = stringResource(R.string.hs_track_title),
@@ -101,13 +127,20 @@ internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove
         }
         if (awaiting.isNotEmpty()) {
             item { HsSectionHeader(stringResource(R.string.hs_status_awaiting), tag = "hsTrackIssue.awaiting", detail = awaiting.size.toString()) }
-            item { SignerGroup(awaiting, "hsTrackIssue.awaitingList") }
+            item { SignerGroup(awaiting, "hsTrackIssue.awaitingList", { if (it.userId in issue.recipientUserIds) onTakeOff else null }, takingOff) }
         }
         item { HsSectionHeader(stringResource(R.string.tbi_actions), tag = "hsTrackIssue.actions") }
         item {
             HsActionRow(
                 Icons.Rounded.PersonAdd, HS.Teal, HS.GreenBg, stringResource(R.string.tbi_send_further), stringResource(R.string.tbi_send_further_detail),
                 tag = "hsTrackIssue.sendFurther", onClick = onSendFurther,
+            )
+        }
+        item {
+            HsActionRow(
+                Icons.Rounded.NotificationsActive, HS.Amber, HS.AmberBg, stringResource(R.string.tbs_remind),
+                stringResource(if (reminding) R.string.tbi_sending else R.string.tbs_remind_detail),
+                tag = "hsTrackIssue.remind", onClick = { if (!reminding) onRemind() },
             )
         }
     }
@@ -118,10 +151,16 @@ internal fun signerGroups(issue: HsIssueView): Pair<List<HsSignerView>, List<HsS
 
 /** iOS `HSRowGroup` of `HSOperativeRow`s: one card, the rows divided by a hairline. */
 @Composable
-private fun SignerGroup(signers: List<HsSignerView>, tag: String) {
+private fun SignerGroup(
+    signers: List<HsSignerView>,
+    tag: String,
+    /** What a person's red cross does; null for no cross (iOS lists `recipientUserIds`). */
+    takeOff: (HsSignerView) -> ((HsSignerView) -> Unit)? = { null },
+    takingOff: Set<String> = emptySet(),
+) {
     PPCard(tag = tag) {
         signers.forEachIndexed { index, signer ->
-            SignerRow(signer, "$tag.$index")
+            SignerRow(signer, "$tag.$index", takeOff(signer)?.let { off -> { off(signer) } }, taking = signer.userId in takingOff)
             if (index < signers.size - 1) {
                 Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(1.dp).background(PPInk.SlateTint))
             }
@@ -131,10 +170,10 @@ private fun SignerGroup(signers: List<HsSignerView>, tag: String) {
 
 /**
  * iOS `HSOperativeRow`: initials, the name, "Signed {day}" (signed) or the trade (awaiting), and a green tick or a
- * Pending badge.
+ * Pending badge; with [onTakeOff] the red cross instead of the badge (greyed while [taking]).
  */
 @Composable
-private fun SignerRow(signer: HsSignerView, tag: String) {
+private fun SignerRow(signer: HsSignerView, tag: String, onTakeOff: (() -> Unit)? = null, taking: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(PPInk.SlateTint), contentAlignment = Alignment.Center) {
             Text(initials(signer.name), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
@@ -150,6 +189,10 @@ private fun SignerRow(signer: HsSignerView, tag: String) {
         Spacer(Modifier.width(6.dp))
         if (signer.signed) {
             Icon(Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.hs_status_signed), tint = HS.Green, modifier = Modifier.size(22.dp))
+        } else if (onTakeOff != null) {
+            IconButton(onClick = onTakeOff, enabled = !taking, modifier = Modifier.testTag("$tag.takeOff")) {
+                Icon(Icons.Rounded.Cancel, contentDescription = stringResource(R.string.hsu_take_off, signer.name), tint = if (taking) PPInk.Ink3 else PPInk.Red)
+            }
         } else {
             SitePill(stringResource(R.string.hs_pending), HS.Amber, HS.AmberBg, tag = "$tag.pending")
         }
@@ -168,6 +211,7 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
         is IssueRemoveOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
             ?: stringResource(R.string.hs_change_not_saved)
         IssueRemoveOutcome.NothingToRemove -> stringResource(R.string.hs_change_not_saved)
+        IssueRemoveOutcome.TooLate -> stringResource(R.string.hsu_too_late)
         IssueRemoveOutcome.Saved -> return
     }
     AlertDialog(
@@ -175,6 +219,34 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
         title = { Text(stringResource(R.string.hs_title)) },
         text = { Text(message, modifier = Modifier.testTag("healthSafety.removeOutcome")) },
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("healthSafety.removeOutcome.ok")) { Text(stringResource(android.R.string.ok)) } },
+    )
+}
+
+/**
+ * iOS's "Health & Safety" alert after "Remind pending": "Toolbox Reminder Sent." or "No pending recipients to remind."
+ * (the iPhone's words), or why nobody was reminded. People whose notification could not be written are said too; when
+ * that is everybody, no reminder went out and it says so.
+ */
+@Composable
+internal fun RemindOutcomeAlert(outcome: ToolboxRemindOutcome, onClose: () -> Unit) {
+    val message = when (outcome) {
+        is ToolboxRemindOutcome.Sent -> when (outcome.notTold) {
+            0 -> stringResource(R.string.tbs_reminder_sent)
+            outcome.people -> stringResource(R.string.tbs_not_sent)
+            else -> stringResource(R.string.tbs_reminder_sent) + "\n\n" + pluralStringResource(R.plurals.tbs_not_told, outcome.notTold, outcome.notTold)
+        }
+        ToolboxRemindOutcome.NobodyPending -> stringResource(R.string.tbs_nobody_pending)
+        ToolboxRemindOutcome.Gone -> stringResource(R.string.tbs_remind_gone)
+        is ToolboxRemindOutcome.Offline -> outcome.message
+        ToolboxRemindOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        is ToolboxRemindOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbs_not_sent_reason, it) }
+            ?: stringResource(R.string.tbs_not_sent)
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.hs_title)) },
+        text = { Text(message, modifier = Modifier.testTag("healthSafety.remindOutcome")) },
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("healthSafety.remindOutcome.ok")) { Text(stringResource(android.R.string.ok)) } },
     )
 }
 

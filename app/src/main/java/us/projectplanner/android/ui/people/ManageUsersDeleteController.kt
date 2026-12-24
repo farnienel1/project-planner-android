@@ -13,6 +13,9 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.personDelete
 
 /**
  * What the Manage users list shows for a row's Delete (iOS `ManageUsersView` row `.contextMenu` / `.swipeActions`
@@ -105,6 +108,7 @@ class ManageUsersDeleteController(
         _ui.value = _ui.value.copy(busy = true)
         scope.launch {
             val result = deleting.delete(session, person)
+            Feedback.saved(FeedbackOutcomes.personDelete(result))
             confirming = null
             val error = when (result) {
                 is UserDeleteResult.Deleted -> {

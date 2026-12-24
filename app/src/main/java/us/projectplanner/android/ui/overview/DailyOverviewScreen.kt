@@ -53,9 +53,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
-import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.booking.PendingChangeUi
+import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.dates.DateOverviewCalendar
 import us.projectplanner.android.ui.dates.DayPickerBounds
 import us.projectplanner.android.ui.nav.LocalNavigator
@@ -414,7 +415,7 @@ private fun OverviewBody(
                 CardHeader(placeIcon(group.kind), PPFamily.Plan, group.name, pluralStringResource(R.plurals.overview_people_caption, group.rows.size))
                 group.rows.forEach { row ->
                     HorizontalDivider()
-                    PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
+                    PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row), change = view.pendingChanges[row.id])
                 }
             }
         }
@@ -424,7 +425,7 @@ private fun OverviewBody(
         OverviewCard {
             view.siteSurvey.forEachIndexed { index, row ->
                 if (index > 0) HorizontalDivider()
-                PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
+                PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row), change = view.pendingChanges[row.id])
             }
         }
     }
@@ -444,6 +445,7 @@ private fun OverviewBody(
                         onClick = editAction(view, row, onEditRow),
                         tag = "dailyOverview.row.${row.id}",
                         pending = pendingLabel(view, row),
+                        change = view.pendingChanges[row.id],
                     )
                 }
                 // iOS `liveProjectRevampCard`: "Open project →" / "Open small works →" under a loaded job's rows.
@@ -538,6 +540,7 @@ private fun PersonLine(
     onClick: (() -> Unit)? = null,
     tag: String? = null,
     pending: String? = null,
+    change: PendingChangeUi? = null,
 ) {
     val tappable = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
@@ -551,7 +554,7 @@ private fun PersonLine(
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            pending?.let { PendingSyncBadge(it, tag = "${tag ?: "dailyOverview.row"}.pendingSync") }
+            pending?.let { PendingSyncMark(it, change, tag = "${tag ?: "dailyOverview.row"}.pendingSync") }
         }
         pill?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 4.dp))

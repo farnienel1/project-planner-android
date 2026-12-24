@@ -64,6 +64,14 @@ suspend fun RulebookEngine.sensitiveProfileWriteFields(utrNumber: String, vatNum
 suspend fun RulebookEngine.sensitiveValueMax(): Int? =
     (constant("SENSITIVE_VALUE_MAX").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt()
 
+/**
+ * `SENSITIVE_PROFILE_FIELDS` (`utrNumber`, `vatNumber`): the fields that live only in `users/{uid}/private/taxIds`, so a
+ * copy an older app left on `users/{uid}` is removed. iOS: no wrapper (`FirebaseBackend.saveSensitiveProfile` names the
+ * two in Swift). Null: no answer.
+ */
+suspend fun RulebookEngine.sensitiveProfileFields(): List<String>? =
+    constantStrings("SENSITIVE_PROFILE_FIELDS")?.takeIf { it.isNotEmpty() }
+
 // MARK: - My notifications (A19)
 
 /**

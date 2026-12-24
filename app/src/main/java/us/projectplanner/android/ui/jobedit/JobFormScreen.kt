@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.clients.clientEditorHost
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
@@ -110,6 +112,8 @@ data class JobFormActions(
     val onLocationMode: (Boolean) -> Unit = {},
     val onApplyPicks: (Set<String>) -> Unit = {},
     val onRemoveManager: (FormManager) -> Unit = {},
+    val onCreateClient: () -> Unit = {},
+    val onManageJobTypes: () -> Unit = {},
 )
 
 /** Create project / Create small works ([jobId] null) or Edit a job, for the person in [session]. */
@@ -121,12 +125,17 @@ fun JobFormScreen(
     jobId: String?,
     kind: String,
     onClose: () -> Unit,
+    onManageJobTypes: () -> Unit = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onClose() }
-    JobFormContent(
+    val newClient by viewModel.clientEditor.collectAsStateWithLifecycle()
+    // "Create client…" shows New Client over the form, which keeps its place and its text underneath.
+    val formState = rememberSaveableStateHolder()
+    if (newClient?.let { clientEditorHost(it) } == true) return
+    formState.SaveableStateProvider("form") { JobFormContent(
         ui, creating = jobId == null, smallWorks = kind == "smallWorks",
         actions = JobFormActions(
             onCancel = onClose,
@@ -136,8 +145,10 @@ fun JobFormScreen(
             onLocationMode = viewModel::locationMode,
             onApplyPicks = viewModel::applyPicks,
             onRemoveManager = viewModel::removeManager,
+            onCreateClient = { newClient?.openNew() },
+            onManageJobTypes = onManageJobTypes,
         ),
-    )
+    ) }
 }
 
 /** iOS `ProjectWorksRevampColors` on Android's tokens, and the small works rust accent (`CreateSmallWorksView`). */
@@ -543,6 +554,8 @@ private fun ClassificationCard(ui: JobFormUi.Ready, actions: JobFormActions) {
             required = ui.creating,
             options = ui.clients.map { it.id to it.name },
             tag = "jobForm.client",
+            more = stringResource(R.string.job_form_create_client),
+            onMore = actions.onCreateClient,
         ) { id -> actions.onEdit { it.copy(clientId = id) } }
         FormDivider()
         MenuRow(
@@ -552,11 +565,13 @@ private fun ClassificationCard(ui: JobFormUi.Ready, actions: JobFormActions) {
             placeholder = stringResource(if (ui.creating) R.string.job_form_select_job_type else R.string.job_form_select_type),
             options = ui.jobTypes.map { it to it },
             tag = "jobForm.jobType",
+            more = stringResource(R.string.job_form_manage_job_types),
+            onMore = actions.onManageJobTypes,
         ) { name -> actions.onEdit { it.copy(jobType = name) } }
     }
 }
 
-/** iOS `clientMenuRow` / `jobTypeMenuRow`: the row opens a menu of [options] (`id` to label). */
+/** iOS `clientMenuRow` / `jobTypeMenuRow`: the row opens a menu of [options] (`id` to label), then [more]. */
 @Composable
 private fun MenuRow(
     icon: ImageVector,
@@ -568,12 +583,14 @@ private fun MenuRow(
     required: Boolean = false,
     options: List<Pair<String, String>>,
     tag: String,
+    more: String,
+    onMore: () -> Unit,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, enabled = options.isNotEmpty()) { open = true }
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = true }
                 .padding(vertical = 10.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -597,6 +614,7 @@ private fun MenuRow(
                     modifier = Modifier.testTag("$tag.option.$id"),
                 )
             }
+            DropdownMenuItem(text = { Text(more) }, onClick = { open = false; onMore() }, modifier = Modifier.testTag("$tag.more"))
         }
     }
 }

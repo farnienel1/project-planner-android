@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationPinnedMoveTextEach
 import us.projectplanner.android.rulebook.variationRenumberPlan
+import us.projectplanner.android.rulebook.variationReopenedMessage
 import us.projectplanner.android.rulebook.variationTrackerUnlockOrderFields
 
 /**
@@ -37,8 +38,8 @@ data class VariationTrackerRow(
 )
 
 /**
- * A job's variation tracker (RULEBOOK §22): the stored order and numbers, the order lock and who may unlock it. iOS:
- * `VariationTrackerView` (its read side) over `VariationStore`'s variations and `observeVariationTracker`.
+ * A job's variation tracker (RULEBOOK §22): the stored order and numbers, the order lock and who may change them. iOS:
+ * `VariationTrackerView` over `VariationStore`'s variations and `observeVariationTracker`.
  */
 data class VariationTracker(
     /** The job's row is loaded. Without it the iPhone shows the tracker read only, with its "Read-only tracker…" words. */
@@ -64,7 +65,19 @@ data class VariationTracker(
     val unlockLabel: String,
     /** `VARIATION_TRACKER_NUMBER_NOTE`. */
     val numberNote: String,
-)
+    /** What a new order or number is worked out from; null when the person may not reorder ([canReorder]). */
+    val base: VariationTrackerBase? = null,
+    /** The tracker's number form (`parseVariationTrackerDocument` `prefix`, `padding`). */
+    val prefix: String = "",
+    val padding: Int = 0,
+    val labels: VariationTrackerLabels = VariationTrackerLabels("", "", ""),
+) {
+    /** The open variations in the tracker's order: the ones that move. */
+    val openIds: List<String> get() = rows.filterNot { it.pinned }.map { it.id }
+}
+
+/** `VARIATION_REOPEN_BUTTON_LABEL`, `VARIATION_NUMBER_CHANGE_BUTTON_LABEL` and `VARIATION_NUMBER_REUSE_CONFIRM_BUTTON_LABEL`. */
+data class VariationTrackerLabels(val reopen: String, val changeNumber: String, val useAgain: String)
 
 /**
  * Builds the Tracker page from what [VariationsData] already read (iOS `VariationTrackerView`). Every decision is the
@@ -74,13 +87,14 @@ data class VariationTracker(
  */
 class VariationTrackerBuilder(private val engine: RulebookEngine, private val timeZone: String) {
     /**
-     * [viewer] is the job-access viewer (`OrganizationData.viewer`), [role] its role; [jobs] the organisation's jobs as
+     * [kind] is the job's collection; [viewer] the job-access viewer (`OrganizationData.viewer`), [role] its role; [jobs] the organisation's jobs as
      * read; [managers] the `managers` catalogue; [merged] every variation of the job
      * (`mergeVariationSources`), [live] those not removed; [trackerRow] `parseVariationTrackerDocument`'s answer;
      * [listTotals] `variationListTotals(live)`. Null when the engine did not answer.
      */
     suspend fun build(
         jobId: String,
+        kind: String,
         viewer: JsonObject,
         role: JsonObject,
         jobs: List<JsonObject>,
@@ -92,25 +106,21 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
     ): VariationTracker? {
         // iOS passes the job itself (`Project`); without it the tracker is read only (`canReorder` false).
         val jobRow = SiteJob.row(jobs, jobId)
-        val canReorder = if (jobRow == null) false else {
+        val managesJob = if (jobRow == null) false else {
             val catalogue = managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
-            val managesJob = engine.isJobManager(viewer, jobRow, catalogue) ?: return null
-            engine.canRenumberVariations(role, managesJob) ?: return null
+            engine.isJobManager(viewer, jobRow, catalogue) ?: return null
         }
+        val canReorder = jobRow != null && engine.canRenumberVariations(role, managesJob) ?: return null
         val orderLocked = trackerRow.flag("orderLocked") ?: return null
-        val plan = engine.variationRenumberPlan(
-            merged,
-            prefix = trackerRow.text("prefix"),
-            padding = trackerRow.siteNumber("padding")?.toInt(),
-            orderLocked = orderLocked,
-        ) ?: return null
+        val prefix = trackerRow.text("prefix") ?: return null
+        val padding = trackerRow.siteNumber("padding")?.toInt() ?: return null
+        val plan = engine.variationRenumberPlan(merged, prefix, padding, orderLocked)?.rows ?: return null
         // iOS shows the plan's rows of the variations not removed (`byId` over `liveVariations`).
         val byId = live.associateBy { it.text("id").orEmpty().lowercase() }
         val shown = plan.mapNotNull { row -> byId[row.id.lowercase()]?.let { row to it } }
         val pinnedTexts = if (canReorder) {
-            // `mayReopen: false` while Android has no Reopen: the words say who can (`VARIATION_REOPEN_ASK_TEXT`), never
-            // "reopen it" (iOS passes `canEditVariation`; known issue #159).
-            engine.variationPinnedMoveTextEach(shown.filter { it.first.pinned }.map { it.second }, mayReopen = false) ?: return null
+            // iOS passes `canEditVariation`: whoever may see variations may set a status, so everyone on this page may reopen.
+            engine.variationPinnedMoveTextEach(shown.filter { it.first.pinned }.map { it.second }, mayReopen = true) ?: return null
         } else emptyList()
         var pinnedAt = 0
         val rows = shown.map { (row, variation) ->
@@ -140,6 +150,17 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
             lockedMessage = engine.textConstant(VariationTrackerText.ORDER_LOCKED_MESSAGE) ?: return null,
             unlockLabel = engine.textConstant(VariationTrackerText.UNLOCK_ORDER_BUTTON_LABEL) ?: return null,
             numberNote = engine.textConstant(VariationTrackerText.NUMBER_NOTE) ?: return null,
+            base = if (!canReorder) null else {
+                val storedName = merged.firstNotNullOfOrNull { row -> row.text("parentName")?.takeIf { it.isNotBlank() } }
+                VariationTrackerBase(VariationJob(jobId, kind, storedName.orEmpty()), merged, role, managesJob)
+            },
+            prefix = prefix,
+            padding = padding,
+            labels = VariationTrackerLabels(
+                reopen = engine.textConstant(VariationTrackerText.REOPEN_BUTTON_LABEL) ?: return null,
+                changeNumber = engine.textConstant(VariationTrackerText.CHANGE_NUMBER_BUTTON_LABEL) ?: return null,
+                useAgain = engine.textConstant(VariationTrackerText.USE_AGAIN_BUTTON_LABEL) ?: return null,
+            ),
         )
     }
 }
@@ -162,7 +183,25 @@ sealed interface TrackerUnlockResult {
     data object RulesUnavailable : TrackerUnlockResult
 }
 
+/** The Tracker page's changes, as its controller uses them (a fake in its tests). */
+interface VariationTrackerSaving {
+    suspend fun unlockOrder(jobId: String): TrackerUnlockResult
+
+    /** The rows as [order] (the open ids) would leave them, numbers included; null without an answer. Nothing is written. */
+    suspend fun preview(tracker: VariationTracker, order: List<String>): List<VariationTrackerRow>?
+
+    suspend fun saveOrder(base: VariationTrackerBase, order: List<String>): TrackerChange
+
+    suspend fun changeNumber(base: VariationTrackerBase, variationId: String, typed: String, confirmed: Boolean): TrackerChange
+
+    /** A Submitted or Closed variation back to Open (the status control's write). */
+    suspend fun reopen(row: VariationTrackerRow): TrackerChange
+}
+
 /**
+ * The Tracker page's writes. A new order and a new number are [VariationRenumbering]'s, Reopen is [VariationSaving]'s
+ * status change (iOS `VariationTrackerView.reopen`), each online only.
+ *
  * Unlock order on the Tracker page (iOS `VariationTrackerView.unlockOrder` → `FirebaseBackend.unlockVariationTrackerOrder`
  * / `runVariationTrackerUnlock`): online only (`offlineAvailability('variations.renumber')`, iOS
  * `UnlistedOfflineAction.renumberVariations`), then ONE transaction reads `variationTrackers/{jobId}` and writes exactly
@@ -176,11 +215,46 @@ class VariationTrackerActions(
     private val gate: OfflineGate,
     private val online: StateFlow<Boolean>,
     private val session: Session,
-) {
+    private val renumbering: VariationRenumbering,
+    private val variations: VariationSaving,
+) : VariationTrackerSaving {
     /** `offlineAvailability('variations.renumber')` with the connection now. */
     suspend fun gate(): ActionGate = gate.gate(OFFLINE_ACTION, online.value)
 
-    suspend fun unlockOrder(jobId: String): TrackerUnlockResult {
+    override suspend fun preview(tracker: VariationTracker, order: List<String>): List<VariationTrackerRow>? {
+        val base = tracker.base ?: return null
+        val plan = engine.variationRenumberPlan(base.rows, tracker.prefix, tracker.padding, tracker.orderLocked, order) ?: return null
+        val byId = tracker.rows.associateBy { it.id.lowercase() }
+        return plan.rows.mapNotNull { row -> byId[row.id.lowercase()]?.copy(number = row.to) }
+    }
+
+    override suspend fun saveOrder(base: VariationTrackerBase, order: List<String>): TrackerChange =
+        blocked() ?: renumbering.saveOrder(base, order)
+
+    override suspend fun changeNumber(base: VariationTrackerBase, variationId: String, typed: String, confirmed: Boolean): TrackerChange =
+        blocked() ?: renumbering.changeNumber(base, variationId, typed, confirmed)
+
+    override suspend fun reopen(row: VariationTrackerRow): TrackerChange {
+        blocked()?.let { return it }
+        val done = engine.variationReopenedMessage(row.number) ?: return TrackerChange.RulesUnavailable
+        return when (val result = variations.setStatus(session, row.id, "open")) {
+            is VariationSave.Saved -> TrackerChange.Saved(done)
+            VariationSave.Unchanged -> TrackerChange.Unchanged
+            is VariationSave.Offline -> TrackerChange.NotSaved(result.message)
+            is VariationSave.Refused -> TrackerChange.NotSaved(result.message)
+            is VariationSave.Failed -> TrackerChange.NotSaved(result.message)
+            VariationSave.NoName -> TrackerChange.NoName
+            VariationSave.RulesUnavailable -> TrackerChange.RulesUnavailable
+        }
+    }
+
+    private suspend fun blocked(): TrackerChange? = when (val g = gate()) {
+        ActionGate.Enabled -> null
+        is ActionGate.Disabled -> TrackerChange.NotSaved(g.message)
+        ActionGate.RulesUnavailable -> TrackerChange.RulesUnavailable
+    }
+
+    override suspend fun unlockOrder(jobId: String): TrackerUnlockResult {
         when (val g = gate()) {
             ActionGate.Enabled -> Unit
             is ActionGate.Disabled -> return TrackerUnlockResult.OnlineOnly(g.message)

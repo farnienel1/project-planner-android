@@ -60,6 +60,9 @@ import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.addUser
 
 /**
  * What the admin has typed into Add user (iOS `AddUserView`'s `@State`). [level] is "admin", "manager" or "operative";
@@ -516,6 +519,7 @@ class AddUserController(
             } else {
                 inviteOf(f, c, ui.tradeShown)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
             }
+            Feedback.saved(FeedbackOutcomes.addUser(result))
             form.update { now ->
                 val done = now.copy(saving = false)
                 when (result) {

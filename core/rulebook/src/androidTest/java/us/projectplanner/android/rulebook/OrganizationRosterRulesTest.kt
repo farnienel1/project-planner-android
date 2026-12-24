@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -69,5 +70,43 @@ class OrganizationRosterRulesTest {
             assertEquals(level, engine.permissionLevelOf(here))
             assertEquals(level, JsonPrimitive(false), here["timesheetSelfSign"])
         }
+    }
+
+    /** RULEBOOK §11 "Names per organisation": the company's entry, matched without case by any id the person goes by. */
+    @Test fun aCompanysOwnNameIsLaidOverThePerson() = runTest {
+        assertEquals("memberNames", engine.memberNamesCollection())
+        val people = listOf(
+            obj("id" to "Sam-1", "firstName" to "Samuel", "surname" to "Stone", "displayName" to "Samuel Stone", "email" to "s@x"),
+            obj("id" to "ann", "firstName" to "Ann", "surname" to "Ash"),
+        )
+        val named = engine.withMemberNames(people, listOf(
+            StoredDocument("sam-1", obj("firstName" to " Sammy ", "surname" to "Stone")),
+            StoredDocument("ann", obj("firstName" to " ", "surname" to "")),
+            StoredDocument("nobody", obj("firstName" to "No", "surname" to "One")),
+        ))!!
+        assertEquals(obj("id" to "Sam-1", "firstName" to "Sammy", "surname" to "Stone", "displayName" to "Sammy Stone", "email" to "s@x"), named[0])
+        assertEquals("a blank entry names nobody", people[1], named[1])
+        assertEquals(people, engine.withMemberNames(people, emptyList()))
+    }
+
+    /** RULEBOOK §8, §11 (1.88.0): a visitor's line manager is this company's record, none without one; at home nothing changes. */
+    @Test fun aVisitorsLineManagerIsThisCompanysOwn() = runTest {
+        assertEquals("memberLineManagers", engine.memberLineManagersCollection())
+        fun person(id: String, home: String) = StoredDocument(id, JsonObject(obj("id" to id, "organizationId" to home, "assignedManagerUserId" to "BOSS") +
+            ("assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive("BOSS"))))))
+        val record = StoredDocument("v-1", JsonObject(mapOf("assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive("LM"))))))
+        val people = listOf(person("V-1", "OTHER"), person("V-2", "OTHER"), person("H", "ORG"))
+        val here = engine.withOrganizationLineManagers(people, "ORG", listOf(record))!!
+        assertEquals(JsonArray(listOf(JsonPrimitive("LM"))), here[0].data["assignedManagerUserIds"])
+        assertEquals(JsonArray(emptyList()), here[1].data["assignedManagerUserIds"])
+        assertEquals(people[2], here[2])
+    }
+
+    /** Somebody whose document stores no company is at home where they are listed; one that names another company is not. */
+    @Test fun aDocumentThatNamesNoCompanyCountsHere() = runTest {
+        assertEquals(true, engine.ownDocumentCountsIn("ORG", null))
+        assertEquals(true, engine.ownDocumentCountsIn("ORG", JsonPrimitive("")))
+        assertEquals(true, engine.ownDocumentCountsIn("ORG", JsonPrimitive("organizations/ORG")))
+        assertEquals(false, engine.ownDocumentCountsIn("ORG", JsonPrimitive("OTHER")))
     }
 }

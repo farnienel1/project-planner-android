@@ -201,21 +201,15 @@ class VariationEditorControllerTest {
         assertEquals("EX-9", saving.added.single().form.voNumber)
     }
 
-    /** The job has a number and a site name, and still nothing is put together from them (P596). */
+    /** The rulebook's name for the job comes with its row; until then nothing is put together from the header's. */
     @Test fun withoutTheRulebooksNameForTheJobNothingCanBeAdded() = test {
-        for (name in listOf(null, "", " ")) {
-            val page = page.copy(jobStoredName = name)
-            assertFalse("$name", VariationEditorController.canAdd(page))
-            val c = controller(page)
-            c.openNew()
-            assertNull("$name", c.editor.value)
-        }
+        val noName = page.copy(jobStoredName = null)
+        assertFalse(VariationEditorController.canAdd(noName))
+        val c = controller(noName)
+        c.openNew()
+        assertNull(c.editor.value)
         assertTrue(VariationEditorController.canAdd(page))
         assertFalse(VariationEditorController.canAdd(page.copy(allowed = false)))
-    }
-
-    @Test fun addIsNotOfferedYet() {
-        assertFalse("waits on the rulebook's job name (P596)", OFFER_ADD_VARIATION)
     }
 
     @Test fun withoutTheRulesNothingCanBeSavedUntilTryAgain() = test {

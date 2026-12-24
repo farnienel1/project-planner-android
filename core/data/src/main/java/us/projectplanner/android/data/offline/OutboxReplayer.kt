@@ -18,6 +18,7 @@ import us.projectplanner.android.data.BookingCancelledNotices
 import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.TaxIdsSave
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -29,6 +30,7 @@ import us.projectplanner.android.rulebook.leaveRecordDayKeys
 import us.projectplanner.android.rulebook.leaveRequestCheck
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.replayRefusedIsFinal
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.text
 
 /** What sending one queued entry came to. */
@@ -81,6 +83,31 @@ interface OutboxFollowUps {
     }
 }
 
+/** What taking back a leave request that may still be queued came to ([QueuedLeave.takeBack]). */
+enum class QueuedLeaveAnswer {
+    /** Not in this phone's queue: the stored copy is the one to delete. */
+    NOT_QUEUED,
+
+    /** Out of the queue, and the server does not hold it: nothing is left to delete. */
+    TAKEN_BACK,
+
+    /** Out of the queue, but the server holds it: the stored copy is still to be deleted. */
+    STORED,
+
+    /** Being sent, or whether the server holds it is not known (offline, no answer, the read refused): nothing changed. */
+    CANNOT_TELL,
+}
+
+/** The queue's own leave requests, for [us.projectplanner.android.data.OwnLeaveChanger.removeOwn]. */
+fun interface QueuedLeave {
+    suspend fun takeBack(organizationId: String, userId: String, documentId: String, documentPath: String): QueuedLeaveAnswer
+
+    companion object {
+        /** No queue. */
+        val None = QueuedLeave { _, _, _, _ -> QueuedLeaveAnswer.NOT_QUEUED }
+    }
+}
+
 /**
  * Sends the queue when the connection returns (parity A81). The twin of iOS `OfflineSyncCoordinator.processOutbox`:
  *
@@ -129,11 +156,14 @@ class OutboxReplayer(
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
     /** The overtime reopen notice for each booking a replay changed or deleted (RULEBOOK §25). */
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
+    /** How long taking back a leave request waits for a pass that is sending it now ([takeBack]). */
+    private val takeBackWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
-) {
+) : QueuedLeave {
     private val json = Json { ignoreUnknownKeys = true }
     private val bookings = BookingReplay(writer, engine, results, now, context, cancelled, reopened)
+    private val taxIdsSave = TaxIdsSave(engine, writer, lateScope)
     private val pass = Mutex()
     @Volatile private var again = false
     /** Whether the pass [again] asks for counts its failures as tries (false only when every asker was the retry timer). */
@@ -189,6 +219,38 @@ class OutboxReplayer(
         val entry = store.entries.value.firstOrNull { it.id == entryId }
         store.removeAndRestore(entryId)
         if (entry != null) tell { followUps.settled(entry, confirmed = false) }
+    }
+
+    /**
+     * The person removes their own leave [documentId] while its request may still be in the queue (known issue #382): a
+     * request that never left the phone is taken out of the queue, its approvers' held notices dropped, and nothing is
+     * sent. One a pass is sending right now is waited for ([takeBackWaitMillis] at most). One the server may hold (a pass
+     * had started to send it) is looked up first: stored → it leaves the queue and the caller deletes the stored copy; not
+     * stored → taken out; not known (offline, no answer, the read refused) → [QueuedLeaveAnswer.CANNOT_TELL], still queued.
+     */
+    override suspend fun takeBack(organizationId: String, userId: String, documentId: String, documentPath: String): QueuedLeaveAnswer {
+        if (!store.awaitLeaveNotInFlight(userId, organizationId, documentId, takeBackWaitMillis)) return QueuedLeaveAnswer.CANNOT_TELL
+        when (val first = store.takeOutLeave(userId, organizationId, documentId)) {
+            OutboxStore.TakenLeave.NotQueued -> return QueuedLeaveAnswer.NOT_QUEUED
+            OutboxStore.TakenLeave.BeingSent -> return QueuedLeaveAnswer.CANNOT_TELL
+            is OutboxStore.TakenLeave.TakenOut -> return takenBack(first.entry)
+            is OutboxStore.TakenLeave.MaybeStored -> Unit
+        }
+        val stored = bookings.stored(documentPath, userId, takeBackWaitMillis) ?: return QueuedLeaveAnswer.CANNOT_TELL
+        return when (val taken = store.takeOutLeave(userId, organizationId, documentId, evenIfHandedOver = true)) {
+            // Sent while it was looked up: the stored copy is the one to delete.
+            OutboxStore.TakenLeave.NotQueued -> QueuedLeaveAnswer.NOT_QUEUED
+            OutboxStore.TakenLeave.BeingSent, is OutboxStore.TakenLeave.MaybeStored -> QueuedLeaveAnswer.CANNOT_TELL
+            is OutboxStore.TakenLeave.TakenOut -> if (stored) {
+                tell { followUps.settled(taken.entry, confirmed = false) }
+                QueuedLeaveAnswer.STORED
+            } else takenBack(taken.entry)
+        }
+    }
+
+    private fun takenBack(entry: OutboxEntry): QueuedLeaveAnswer {
+        tell { followUps.settled(entry, confirmed = false) }
+        return QueuedLeaveAnswer.TAKEN_BACK
     }
 
     /** Undo delete / Undo replace from the sync list (RULEBOOK §2). False when it can't be undone now. */
@@ -393,7 +455,13 @@ class OutboxReplayer(
         val isCreate = payload.replacesDocument || payload.mergesDocument
         // The person's own mobile number: once the server has it, the copy onto their own Operatives row (#47).
         val mobile = ownMobileNumber(entry, payload)
-        val late = late(entry, isCreate, mobile?.let { m -> { copyOwnMobile(entry, m) } })
+        // The person's own VAT / UTR document: once the server has it, the old copies on `users/{uid}` go (#718).
+        val taxIds = isOwnTaxIds(entry, payload)
+        val late = late(entry, isCreate, when {
+            mobile != null -> { { copyOwnMobile(entry, mobile) } }
+            taxIds -> { { removeOldTaxIds(entry) } }
+            else -> null
+        })
         val result = if (payload.mergesDocument) {
             // The ⚙ My list (`myWorksPicksWriteFields`), as iOS `writeMyWorksPicks` writes it: `setData(merge: true)`.
             writer.setMerge(
@@ -428,7 +496,23 @@ class OutboxReplayer(
             )
         }
         if (mobile != null && result == WriteResult.Saved) copyOwnMobile(entry, mobile)
+        if (taxIds && result == WriteResult.Saved) removeOldTaxIds(entry)
         return outcomeOf(result, isCreate)
+    }
+
+    /** True when [payload] is the person's own whole VAT / UTR document (`sensitiveProfileDocPath`), queued by My Profile. */
+    private suspend fun isOwnTaxIds(entry: OutboxEntry, payload: PartialUpdatePayload): Boolean =
+        entry.actionId == OwnAccountWriter.PROFILE_ACTION && payload.replacesDocument &&
+            payload.documentPath == engine.sensitiveProfileDocPath(entry.userId.trim())
+
+    /**
+     * The old VAT and UTR off the person's `users/{uid}` ([TaxIdsSave.removeOldCopies]), after their private document was
+     * sent, so the order offline is the order online. It is not queued itself: a failure leaves the old copies for the
+     * next save, and never puts the sent change back.
+     */
+    private suspend fun removeOldTaxIds(entry: OutboxEntry) {
+        if (entry.userId.trim() != latestUid) return
+        tell { taxIdsSave.removeOldCopies(entry.userId.trim(), entry.userId.trim(), SyncWriteTrigger.OFFLINE_REPLAY) }
     }
 
     /**

@@ -34,6 +34,8 @@ class PushTestSenderTest {
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "PUSH_TEST_NOTICE_TYPE" to { _ -> JsonPrimitive("push_test") },
+        "PUSH_TEST_NOTICE_TITLE" to { _ -> JsonPrimitive("Test notification") },
+        "PUSH_TEST_NOTICE_MESSAGE" to { _ -> JsonPrimitive("If you can read this on your phone, notifications are working.") },
         // As the rulebook: the signed-in user only.
         "pushTestRecipients" to { a -> JsonArray(listOfNotNull(text(a[0])?.trim()?.takeIf { it.isNotEmpty() }).map(::JsonPrimitive)) },
         // As the rulebook: an action not in OFFLINE_ACTIONS is online only.
@@ -111,7 +113,7 @@ class PushTestSenderTest {
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
-        for (missing in listOf("pushTestRecipients", "PUSH_TEST_NOTICE_TYPE", "offlineAvailability", "notificationCreateDocument")) {
+        for (missing in listOf("pushTestRecipients", "PUSH_TEST_NOTICE_TYPE", "PUSH_TEST_NOTICE_TITLE", "PUSH_TEST_NOTICE_MESSAGE", "offlineAvailability", "notificationCreateDocument")) {
             val result = sender(CannedEngine(cannedWriteRules + (rules - missing))).send("o1", "uid-ann")
             assertEquals(missing, PushTestResult.RulesUnavailable, result)
         }

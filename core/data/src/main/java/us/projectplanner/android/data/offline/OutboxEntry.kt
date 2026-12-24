@@ -14,6 +14,9 @@ import kotlinx.serialization.json.JsonObject
  * @property entityId the document or record it changes, so a later change of the same one joins it.
  * @property payload the operation's data ([PartialUpdatePayload] for [OutboxOperation.PARTIAL_UPDATE]).
  * @property attemptCount failed replays so far; at [OutboxReplayer.MAX_ATTEMPTS] it waits for Retry or Discard.
+ * @property handedOver a leave request a pass has started to send ([OutboxStore.claim], saved before anything is sent):
+ *   the server may hold it although this phone never heard back (the app was closed in between). While false, nothing of
+ *   it ever left the phone. False for every other operation, whose replay reads the server first.
  */
 @Serializable
 data class OutboxEntry(
@@ -27,6 +30,7 @@ data class OutboxEntry(
     val createdAtMs: Long,
     val attemptCount: Int = 0,
     val lastError: String? = null,
+    val handedOver: Boolean = false,
 )
 
 /** How an entry is replayed. */

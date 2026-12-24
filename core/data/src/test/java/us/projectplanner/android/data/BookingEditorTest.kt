@@ -665,4 +665,43 @@ class BookingEditorTest {
         assertEquals("This day is on a signed timesheet.", editor().deleteWarning(labour(), "Europe/London", sheets)?.value)
         assertNull(editor().deleteWarning(labour(), "Europe/London", emptyList())!!.value)
     }
+
+    // MARK: - An edit of a booking that already has one waiting (known issue #53)
+
+    @Test fun changingAQueuedEditBackSendsTheOldTimesAgain() = runTest {
+        online.value = false
+        val e = editor()
+        assertEquals(BookingEditResult.Queued, e.saveEdit(session, mine, labour(), times))
+        // Back to 07:30 - 16:00, which is what the server still holds: not "nothing to save", or the queue would send 07:00.
+        val back = obj("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false)
+        assertEquals(BookingEditResult.Queued, e.saveEdit(session, mine, labour(), back))
+        val queued = store.entries.value.single().savePayload()
+        assertEquals("07:30", queued.set["workStartTime"].txt())
+        assertEquals("16:00", queued.set["workEndTime"].txt())
+        // The copy last synced is still the first edit's (RULEBOOK §2).
+        assertEquals(fingerprint(), queued.baselineFingerprint)
+        assertEquals(labour().stored, queued.previous)
+    }
+
+    @Test fun savingTheQueuedTimesAgainIsNothingToSave() = runTest {
+        online.value = false
+        val e = editor()
+        e.saveEdit(session, mine, labour(), times)
+        assertEquals(BookingEditResult.NothingToSave, e.saveEdit(session, mine, labour(), times))
+        assertEquals(1, store.entries.value.size)
+    }
+
+    @Test fun editBookingOpensOnTheBookingAsLastSavedOnThisPhone() = runTest {
+        online.value = false
+        val e = editor()
+        assertEquals("nothing waiting: the synced copy", labour(), e.withUnsentEdits(session, labour()))
+        e.saveEdit(session, mine, labour(), times)
+        val opened = e.withUnsentEdits(session, labour()).stored
+        assertEquals("07:00", opened["workStartTime"].txt())
+        assertEquals("17:00", opened["workEndTime"].txt())
+        assertEquals("Confirmed", opened["status"].txt())
+        // Another account's or organisation's queue is not this person's.
+        assertEquals(labour(), e.withUnsentEdits(session.copy(uid = "m9"), labour()))
+        assertEquals(labour(), e.withUnsentEdits(session.copy(organizationId = "o9"), labour()))
+    }
 }

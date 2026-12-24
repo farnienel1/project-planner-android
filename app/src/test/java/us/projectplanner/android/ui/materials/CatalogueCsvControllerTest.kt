@@ -45,6 +45,10 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import java.io.IOException
 
 /**
@@ -251,6 +255,33 @@ class CatalogueCsvControllerTest {
         )
         c.closeResult()
         assertNull(c.upload.value)
+    }
+
+    /** iOS `importRows`: `Feedback.saved(true)` when the upload is done, `saved(false)` when it stopped; once each. */
+    @Test fun anUploadThatEndsPlaysItsFeedback() = runTest {
+        val played = mutableListOf<Any>()
+        val before = Feedback.player
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { played += event }
+            override fun playHaptic(haptic: FeedbackHaptic) { played += haptic }
+            override fun soundsEnabled() = true
+        }
+        try {
+            val fake = FakeUpload()
+            val c = controller(runner = CatalogueUploadRunner(fake, backgroundScope))
+            c.chooseUpdate()
+            c.picked(Source("catalogue.csv", cleanText.toByteArray(Charsets.UTF_8)))
+            settle()
+            assertEquals(listOf<Any>(FeedbackHaptic.SUCCESS), played)
+            c.closeResult()
+            fake.outcomes += CatalogueUploadOutcome.Stopped(0, 4, null)
+            c.chooseUpdate()
+            c.picked(Source("catalogue.csv", cleanText.toByteArray(Charsets.UTF_8)))
+            settle()
+            assertEquals(listOf<Any>(FeedbackHaptic.SUCCESS, FeedbackEvent.ACTION_REFUSED), played)
+        } finally {
+            Feedback.player = before
+        }
     }
 
     @Test fun replaceAsksFirstThenSavesThePickedFileAsAReplace() = runTest {

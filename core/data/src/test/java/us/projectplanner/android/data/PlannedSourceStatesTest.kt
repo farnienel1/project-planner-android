@@ -91,6 +91,42 @@ class PlannedSourceStatesTest {
         assertEquals(listOf("a"), rows.documents.map { it.id })
     }
 
+    /** A manager's page without the variations' settings copies, which the rules refuse them: nothing failed, no retry. */
+    @Test
+    fun aRefusalIsAnAnswerWhereThePageWorksWithoutTheSource() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        assertFalse("not asked again", s.queryStopped(0, refused = true, refusalAnswers = true))
+        val rows = s.rows()
+        assertEquals(0, rows.failedSources)
+        assertFalse(rows.fromCache)
+        assertTrue(rows.serverAnswered)
+        assertTrue(rows.documents.isEmpty())
+    }
+
+    @Test
+    fun anyOtherErrorOfThatSourceStillCountsAndIsRetried() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        assertTrue("asked again", s.queryStopped(0, refused = false, refusalAnswers = true))
+        assertEquals(1, s.rows().failedSources)
+        assertEquals("keeps what it had", listOf("a"), s.rows().documents.map { it.id })
+        // Asked again, and refused this time: the failure is over.
+        s.attached(0)
+        assertFalse(s.queryStopped(0, refused = true, refusalAnswers = true))
+        assertEquals(0, s.rows().failedSources)
+        assertTrue(s.rows().documents.isEmpty())
+    }
+
+    @Test
+    fun aRefusalOfAnyOtherQueryStillCountsAndIsRetried() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        assertTrue(s.queryStopped(0, refused = true, refusalAnswers = false))
+        assertEquals(1, s.rows().failedSources)
+    }
+
     // MARK: RULEBOOK §27 cache snapshots (known issue #85)
 
     @Test
@@ -156,5 +192,37 @@ class PlannedSourceStatesTest {
         s.snapshot(0, docs("org"), fromCache = false, pendingWrites = false, liveMerge = false)
         s.snapshot(0, emptyList(), fromCache = true, pendingWrites = false, liveMerge = false)
         assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
+    }
+
+    /** The signal went: a list the server had given is the phone's copy again. Not one still loading or being retried. */
+    @Test
+    fun theSignalIsLostOnlyOnceTheServerHadAnswered() {
+        val s = PlannedSourceStates(2)
+        s.attached(0); s.attached(1)
+        s.snapshot(0, docs("a"), fromCache = true, pendingWrites = false)
+        assertFalse("still loading", s.rows().signalLost)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("b"), fromCache = false, pendingWrites = false)
+        assertFalse(s.rows().signalLost)
+        s.snapshot(1, docs("b"), fromCache = true, pendingWrites = false)
+        assertTrue(s.rows().signalLost)
+        s.failed(1)
+        assertFalse("being retried", s.rows().signalLost)
+        s.attached(1)
+        s.snapshot(1, docs("b"), fromCache = true, pendingWrites = false)
+        assertFalse("attached again: loading", s.rows().signalLost)
+    }
+
+    /** This phone's own unsent booking is not a lost signal, though the list is not the server's until it is confirmed. */
+    @Test
+    fun anOwnUnsentWriteIsNotALostSignal() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.snapshot(0, docs("a", "b"), fromCache = false, pendingWrites = true)
+        assertTrue(s.rows().fromCache)
+        assertFalse(s.rows().signalLost)
+        s.snapshot(0, docs("a", "b"), fromCache = true, pendingWrites = true)
+        assertTrue("written with no signal", s.rows().signalLost)
     }
 }
