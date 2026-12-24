@@ -219,8 +219,9 @@ class ClientsViewModelTest {
         editor.openEdit(row)
         page.clients.running = CompletableDeferred()
         editor.delete()
+        assertTrue(editor.editor.value!!.busy)
         pageOpen.value = false
-        assertTrue("a running delete keeps its form", editor.editor.value!!.busy)
+        assertNull("the form goes with its page, as on the iPhone; the delete goes on", editor.editor.value)
         page.clients.running!!.complete(Unit)
         assertEquals(1, page.clients.deletes.size)
         assertTrue(editor.deleted.value)
