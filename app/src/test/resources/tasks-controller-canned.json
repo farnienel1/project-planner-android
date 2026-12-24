@@ -1,6 +1,6 @@
 {
  "rulebook": "1.125.0",
- "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments). jobTaskLimitError(\"J1\", []) was added by hand for 1.128.0 (P209): with no task on the job it refuses nothing (null), as the packed rule's `>= JOB_TASK_LIMIT` count of 0 gives.",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments). jobTaskLimitError(\"J1\", []) was added by hand for 1.128.0 (P209): with no task on the job it refuses nothing (null), as the packed rule's `>= JOB_TASK_LIMIT` count of 0 gives. staffTradeLabel's two answers, and op1's trade, were added for 1.167.0 with node from web's lib/canonical.",
  "refs": {
   "managers": [
    {
@@ -15,7 +15,8 @@
     "id": "op1",
     "firstName": "Olu",
     "lastName": "Ade",
-    "isActive": true
+    "isActive": true,
+    "tradeTypePreset": "Electrician"
    },
    {
     "id": "op2",
@@ -316,7 +317,8 @@
        "id": "op1",
        "firstName": "Olu",
        "lastName": "Ade",
-       "isActive": true
+       "isActive": true,
+       "tradeTypePreset": "Electrician"
       },
       {
        "id": "op2",
@@ -387,7 +389,8 @@
      "id": "op1",
      "firstName": "Olu",
      "lastName": "Ade",
-     "isActive": true
+     "isActive": true,
+     "tradeTypePreset": "Electrician"
     }
    ],
    "answer": {
@@ -688,6 +691,22 @@
     []
    ],
    "answer": null
+  },
+  {
+   "function": "staffTradeLabel",
+   "args": [
+    null,
+    null
+   ],
+   "answer": "\u2014"
+  },
+  {
+   "function": "staffTradeLabel",
+   "args": [
+    "Electrician",
+    null
+   ],
+   "answer": "Electrician"
   }
  ]
 }

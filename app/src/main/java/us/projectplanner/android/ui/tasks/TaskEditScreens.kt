@@ -26,9 +26,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +101,9 @@ internal fun TaskFormContent(
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var trade by rememberSaveable { mutableStateOf<String?>(null) }
+    val trades = remember(ui.managers, ui.operatives) { tradeChoices(ui.managers + ui.operatives) }
     PPPage(
         plainBar = true,
         title = ui.word(if (ui.editingId == null) "titleNew" else "titleEdit"),
@@ -140,9 +146,21 @@ internal fun TaskFormContent(
         item { SectionTitle(ui.word("assigneesLabel")) }
         item { Column {
             PPCard(tag = "taskForm.assignees") {
-                PeopleGroup(stringResource(R.string.task_edit_managers), ui.managers, draft.managerIds, "taskForm.manager") { onTogglePerson(true, it) }
+                PeopleFilter(search, { search = it }, trade, { trade = it }, trades)
                 RowDivider(start = 14.dp)
-                PeopleGroup(stringResource(R.string.task_edit_operatives), ui.operatives, draft.operativeIds, "taskForm.operative") { onTogglePerson(false, it) }
+                if ((ui.managers + ui.operatives).none { it.matches(search, trade) }) {
+                    Text(
+                        stringResource(R.string.task_edit_no_one_matches), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                        modifier = Modifier.padding(14.dp).testTag("taskForm.people.none"),
+                    )
+                }
+                PeopleGroup(
+                    stringResource(R.string.task_edit_managers), ui.managers.shownFor(search, trade, draft.managerIds), draft.managerIds, "taskForm.manager",
+                ) { onTogglePerson(true, it) }
+                RowDivider(start = 14.dp)
+                PeopleGroup(
+                    stringResource(R.string.task_edit_operatives), ui.operatives.shownFor(search, trade, draft.operativeIds), draft.operativeIds, "taskForm.operative",
+                ) { onTogglePerson(false, it) }
             }
             ErrorText(ui.errors["assignees"], "taskForm.error.assignees")
         } }
@@ -398,6 +416,46 @@ internal fun TaskDeleteDialog(confirm: TaskDeleteConfirm, onDelete: () -> Unit, 
             TextButton(onClick = onCancel, modifier = Modifier.testTag("task.deleteConfirm.cancel")) { Text(confirm.cancel) }
         },
     )
+}
+
+/** "Search name, email, or trade…" and the Trade menu over the people (iOS `TaskPeoplePickerSheet`); no menu when nobody has a trade. */
+@Composable
+private fun PeopleFilter(search: String, onSearch: (String) -> Unit, trade: String?, onTrade: (String?) -> Unit, trades: List<String>) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            FormField(search, stringResource(R.string.task_edit_search_people), null, "taskForm.people.search", singleLine = true, onChange = onSearch)
+        }
+        if (search.isNotEmpty()) {
+            IconButton(onClick = { onSearch("") }, modifier = Modifier.testTag("taskForm.people.search.clear")) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.task_edit_clear_search), tint = PPInk.Ink2)
+            }
+        }
+    }
+    if (trades.isEmpty()) return
+    RowDivider(start = 14.dp)
+    var open by remember { mutableStateOf(false) }
+    val all = stringResource(R.string.task_edit_all_trades)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("taskForm.people.trade"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.task_edit_trade), fontSize = 12.sp, color = PPInk.Ink2)
+                Text(trade ?: all, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            }
+            Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (listOf<String?>(null) + trades).forEachIndexed { index, choice ->
+                DropdownMenuItem(
+                    text = { Text(choice ?: all) },
+                    onClick = { open = false; onTrade(choice) },
+                    modifier = Modifier.testTag("taskForm.people.trade.$index"),
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

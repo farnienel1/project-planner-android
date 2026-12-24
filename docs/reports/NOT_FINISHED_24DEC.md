@@ -58,6 +58,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding or changing a task without a signal: wait for a signal (154).
+- A "Me" button when choosing who a task is for: pick your own name (782).
 - New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
 ## Deadlines

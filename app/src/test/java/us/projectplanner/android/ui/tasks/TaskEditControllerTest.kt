@@ -155,9 +155,27 @@ class TaskEditControllerTest {
         assertEquals("New task", ui.copy["titleNew"])
         // `taskAssigneeCandidates`: the inactive operative is not offered.
         assertEquals(listOf(PersonChoice("m1", "Max Field")), ui.managers)
-        assertEquals(listOf(PersonChoice("op1", "Olu Ade")), ui.operatives)
+        // `staffTradeLabel`: "—" (no trade) is left empty, never offered as a trade.
+        assertEquals(listOf(PersonChoice("op1", "Olu Ade", trade = "Electrician")), ui.operatives)
+        assertEquals(listOf("Electrician"), tradeChoices(ui.managers + ui.operatives))
         assertEquals(listOf("Low", "Normal", "High", "Urgent"), ui.priorities.map { it.first })
         assertTrue("New task has no status", ui.statuses.isEmpty())
+    }
+
+    /** iOS `TaskPeoplePickerSheet`: name, email or trade, together with the Trade filter; whoever is chosen stays. */
+    @Test fun theSearchAndTheTradeFilterNarrowThePeopleButKeepWhoIsChosen() {
+        val olu = PersonChoice("op1", "Olu Ade", "olu@example.com", "Electrician")
+        val sam = PersonChoice("op3", "Sam Field", "sam@example.com", "Plumber")
+        val ann = PersonChoice("op4", "Ann Lee", "ann@example.com")
+        val people = listOf(olu, sam, ann)
+        assertEquals(people, people.shownFor("  ", null, emptyList()))
+        assertEquals(listOf(sam), people.shownFor(" field ", null, emptyList()))
+        assertEquals(listOf(ann), people.shownFor("ANN@", null, emptyList()))
+        assertEquals(listOf(olu), people.shownFor("electr", null, emptyList()))
+        assertEquals(listOf(sam), people.shownFor("", "Plumber", emptyList()))
+        assertEquals(emptyList<PersonChoice>(), people.shownFor("olu", "Plumber", emptyList()))
+        assertEquals(listOf(olu, sam), people.shownFor("sam", null, listOf("OP1")))
+        assertEquals(listOf("Electrician", "Plumber"), tradeChoices(people))
     }
 
     @Test fun savingWithErrorsKeepsThePageAndShowsThem() = runTest {
