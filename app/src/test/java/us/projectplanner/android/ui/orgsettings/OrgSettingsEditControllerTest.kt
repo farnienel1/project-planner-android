@@ -510,6 +510,7 @@ class OrgSettingsEditControllerTest {
         saves.optionsHold!!.complete(Unit)
         testScheduler.runCurrent()
         assertEquals(listOf("Yard"), c.currentSchedule()!!.customItems)
+        assertFalse("what was just saved stays", c.currentSchedule()!!.showOffice)
         assertTrue(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
     }
 
