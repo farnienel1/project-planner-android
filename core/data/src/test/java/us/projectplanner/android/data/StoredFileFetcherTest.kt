@@ -101,6 +101,7 @@ class StoredFileFetcherTest {
         assertEquals("u1_1765000000000.pdf", outcome.name)
         // The type comes from the file's first bytes, as the rulebook's `detectUploadContentType` reads them.
         assertEquals("application/pdf", outcome.contentType)
+        assertEquals("application/pdf", outcome.serverType)
         assertTrue(outcome.file.readBytes().contentEquals(pdf))
         assertEquals(File(temp.root, "viewer"), outcome.file.parentFile)
         assertEquals(listOf(url), downloads.asked)
@@ -180,6 +181,8 @@ class StoredFileFetcherTest {
         assertEquals("cert.jpg", (cert as FetchOutcome.Fetched).name)
         // Bytes the rulebook doesn't recognise: no type (Share then says "image/*").
         assertEquals(null, cert.contentType)
+        // What the file server said is kept beside it, for the app that is asked to open it.
+        assertEquals("application/pdf", cert.serverType)
         assertEquals(listOf(refs.getValue("freshGs"), refs.getValue("freshCert")), downloads.asked)
     }
 
