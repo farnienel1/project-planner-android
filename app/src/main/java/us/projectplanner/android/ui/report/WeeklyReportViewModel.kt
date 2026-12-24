@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.site.SiteAuditReportController
 import us.projectplanner.android.ui.site.SiteAuditReportImages
 import java.io.File
 import javax.inject.Inject
+import us.projectplanner.android.rulebook.PaymentRunRow
 
 /** Which quick range is picked, if any. */
 enum class QuickRange { ThisWeek, LastWeek, Invoicing, Custom }
@@ -65,6 +66,8 @@ sealed interface WeeklyReportUi {
         /** Where Generate Report stands for [selected]. */
         val generate: ReportGenerate = ReportGenerate.Idle,
         val heading: ReportHeading = ReportHeading(),
+        /** The payment runs of the Invoicing Period card. */
+        val paymentRuns: List<PaymentRunRow> = emptyList(),
     ) : WeeklyReportUi
 }
 
@@ -227,6 +230,7 @@ class WeeklyReportViewModel @Inject constructor(
             },
             offline = state.offline,
             payrunLabel = payrun,
+            paymentRuns = state.paymentRuns,
         )
     }
 }

@@ -212,6 +212,23 @@ class OrganisationSettingsRulesTest {
         assertEquals("Paid on dates not set", engine.paymentRunGlanceLines(payRuns(mode = "recurring_timeframe", dates = "[]"))!![1])
     }
 
+    /** The Weekly report's Invoicing Period card (1.170.0, P773). */
+    @Test fun theRunsListedOnTheWeeklyReport() = runTest {
+        val first = PaymentRunRow("Period 1", "1st – 15th of each month")
+        val both = listOf(first, PaymentRunRow("Period 2", "16th – 31st of each month"))
+        assertEquals(both, engine.paymentRunScheduleRows(payRuns()))
+        assertEquals("a run with no days has no row", listOf(first), engine.paymentRunScheduleRows(payRuns(second = """{"startDay":0,"endDay":0}""")))
+        assertEquals(
+            listOf(first, PaymentRunRow("Period 2", "26th – 2nd of the following month")),
+            engine.paymentRunScheduleRows(payRuns(second = """{"startDay":26,"endDay":2}""")),
+        )
+        assertEquals(
+            listOf(PaymentRunRow("Schedule", "In arrears: Monday to Sunday (of the previous week)")),
+            engine.paymentRunScheduleRows(payRuns(mode = "recurring_timeframe")),
+        )
+        assertEquals("nothing stored: the default runs", both, engine.paymentRunScheduleRows(engine.parseInvoicing(null)!!))
+    }
+
     @Test fun ordinalsWeekdaysAndReminders() = runTest {
         assertEquals(
             listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"),
