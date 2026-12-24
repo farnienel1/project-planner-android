@@ -2,11 +2,14 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -51,6 +54,17 @@ class OvertimeRulesTest {
         )
         assertEquals("overtime_request_submitted", engine.overtimeNoticeType("OVERTIME_REQUEST_SUBMITTED_TYPE"))
         assertEquals("overtime_request_reviewed", engine.overtimeNoticeType("OVERTIME_REQUEST_REVIEWED_TYPE"))
+    }
+
+    /** Where an overtime notice opens (iOS `OvertimeDeepLinkView`): this payrun, a past one, the request's own days, or none. */
+    @Test fun anOvertimeNoticeNamesItsPayrun() = runTest {
+        val org = Json.parseToJsonElement("""{"payePayday":28}""").jsonObject
+        suspend fun range(start: String?, end: String?, day: String?) =
+            answered(engine.overtimeNotificationRange(org, "2026-12-08", start, end, day)).value?.let { r -> listOf("range", "start", "end").map { r.text(it) } }
+        assertEquals(listOf("current", "2026-11-29", "2026-12-28"), range("2026-12-01", "2026-12-07", null))
+        assertEquals(listOf("past", "2026-10-29", "2026-11-28"), range(null, null, "2026-11-10"))
+        assertEquals(listOf("custom", "2026-11-20", "2026-12-05"), range("2026-11-20", "2026-12-05", null))
+        assertNull(range(null, null, null))
     }
 
     @Test fun aPendingRequestIsWithdrawnAndReturnsWhenEveryReadableLineIsDecided() = runTest {

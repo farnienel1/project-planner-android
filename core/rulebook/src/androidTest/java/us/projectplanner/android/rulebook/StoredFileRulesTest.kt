@@ -67,5 +67,9 @@ class StoredFileRulesTest {
         assertEquals("image/png", engine.detectUploadContentType(png)!!.value)
         assertEquals("image/jpeg", engine.detectUploadContentType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))!!.value)
         assertNull(engine.detectUploadContentType(byteArrayOf(1, 2, 3))!!.value)
+        // Only the container of a Word or Excel file, new and old: why the viewer and Share read its name's ending first.
+        assertEquals("application/zip", engine.detectUploadContentType(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00))!!.value)
+        val ole = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte())
+        assertEquals("application/x-ole-storage", engine.detectUploadContentType(ole)!!.value)
     }
 }

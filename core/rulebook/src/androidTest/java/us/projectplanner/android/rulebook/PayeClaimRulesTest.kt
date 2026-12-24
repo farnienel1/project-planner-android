@@ -117,6 +117,42 @@ class PayeClaimRulesTest {
         assertEquals("10 Dec 2025, 20:53 by Op One", engine.reportGeneratedText(1_765_400_000_000, "Europe/London", "me", "me", "Op One", null))
     }
 
+    /** The report PDF's captions and lines, what is said once it is made, and the form's Evidence heading (P92, P94). */
+    @Test fun theReportsWordsAreTheRulebooks() = runTest {
+        assertEquals(
+            PayeClaimReportCaptions("Company", "Name", "Generated", "Period", "Items", "Evidence", "Date", "Job number", "Amount", "Approved by"),
+            engine.payeClaimReportCaptions(),
+        )
+        assertEquals("The file's page follows.", engine.payeClaimEvidencePagesText(1))
+        assertEquals("The file's 3 pages follow.", engine.payeClaimEvidencePagesText(3))
+        assertEquals("Report ready. 2 piece(s) of evidence could not be shown in the PDF and are listed instead.", engine.payeClaimReportNotice(pdfMade = true, notDrawn = 2))
+        assertEquals("The report was saved but the PDF could not be made.", engine.payeClaimReportNotice(pdfMade = false, notDrawn = 0))
+        assertEquals("Evidence (at least one)", engine.claimEvidenceHeadingText("expense"))
+        assertEquals("Evidence (optional)", engine.claimEvidenceHeadingText("priceWork"))
+        assertEquals(60, engine.priceWorkJobNumberMax())
+        assertEquals(listOf("Page 1 of 3", "Page 2 of 3", "Page 3 of 3"), engine.siteAuditReportPageLabels(3))
+    }
+
+    /** A self-employed person's entries: each once, from the latest version of its sheet, with files uploaded under an older login. */
+    @Test fun aSelfEmployedPersonsClaimsAreTheirTimesheetEntries() = runTest {
+        fun sheet(id: String, amount: Int) = StoredDocument(
+            id,
+            obj(
+                """{"userId":"old1","priceWorkEntries":[{"id":"p1","title":"Extra wall","jobNumber":"C646","startDayKey":"2026-11-14","amount":$amount,"managerDecision":"approved",
+                "evidence":[{"id":"x1","kind":"photo","name":"Photo 1","path":"organizations/orgA/payeClaims/u1/u1_1700000000000.jpg","contentType":"image/jpeg","size":1000}]}]}""",
+            ),
+        )
+        val stored = listOf(sheet("timesheet_old1_1793491200", 195), sheet("timesheet_old1_1793491200_rev1", 200))
+        suspend fun rows(owners: List<String>, start: String = "2026-11-01") =
+            engine.timesheetClaimRows(engine.timesheetClaimSheets(stored, "Europe/London", "orgA", owners)!!, "priceWork", start, "2026-11-30")!!
+        val row = rows(listOf("old1", "u1")).single()
+        assertEquals(listOf("timesheet_old1_1793491200_rev1", "p1", "Extra wall", "C646"), listOf("sheetId", "id", "title", "jobNumber").map(row::text))
+        assertEquals(JsonPrimitive(200), row["amount"])
+        assertEquals("uploaded under their other login", 1, (row["evidence"] as JsonArray).size)
+        assertEquals("not a file of the sheet's owner", 0, (rows(listOf("old1")).single()["evidence"] as JsonArray).size)
+        assertEquals("outside the range", emptyList<JsonObject>(), rows(listOf("old1", "u1"), start = "2026-11-15"))
+    }
+
     @Test fun evidencePathsAndTheUndoWindow() = runTest {
         assertEquals("organizations/orgA/payeClaims/me/me_1700000000000.jpg", engine.payeClaimEvidencePath("orgA", "me", 1_700_000_000_000, "jpg")!!.value)
         assertEquals(listOf(photo.text("path")!!), engine.payeClaimEvidenceToDelete(listOf(photo), "orgA", "me", 1_700_000_060_000))

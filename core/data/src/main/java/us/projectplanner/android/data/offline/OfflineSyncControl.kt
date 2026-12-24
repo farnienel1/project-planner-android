@@ -2,12 +2,32 @@ package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
+
+/**
+ * What else this phone still has to send for the signed-in person, outside the queue: their submitted site audits (iOS
+ * `SiteAuditOfflineStore`, which its banner, "Sync now", retry timer and sign-out question count beside `OfflineOutboxStore`).
+ */
+interface AlsoWaiting {
+    val waiting: StateFlow<Int>
+
+    /** Tries each of them again; returns once each has been tried. */
+    suspend fun sendAll()
+
+    companion object {
+        val None = object : AlsoWaiting {
+            override val waiting = MutableStateFlow(0)
+            override suspend fun sendAll() = Unit
+        }
+    }
+}
 
 /**
  * What the screens may do with the queue (parity A16, A81): the sync list's Retry now, Retry and Discard, the refusal
@@ -29,6 +49,7 @@ class OfflineSyncControl(
     private val results: OfflineSyncResultStore? = null,
     /** What else only a chosen sign-out removes from this phone: the person's site audit drafts (RULEBOOK §29). */
     private val alsoClear: suspend () -> Unit = {},
+    private val others: AlsoWaiting = AlsoWaiting.None,
 ) {
     init {
         // The saved queue is read at once (iOS `OfflineOutboxStore.init`), so the banner, the sync list and the
@@ -72,6 +93,12 @@ class OfflineSyncControl(
     /** Every queued change on this phone, oldest first. */
     val entries: StateFlow<List<OutboxEntry>> = store.entries
 
+    /** The person's submitted site audits not saved yet. */
+    val siteAuditsWaiting: StateFlow<Int> = others.waiting
+
+    /** Everything a sign-out would discard (iOS `PendingSyncCount.current`). */
+    val waitingCount: Flow<Int> = combine(entries, others.waiting) { queued, audits -> queued.size + audits }
+
     val syncing: StateFlow<Boolean> = replayer.syncing
 
     val refused: StateFlow<List<RefusedReplay>> = replayer.refused
@@ -83,6 +110,7 @@ class OfflineSyncControl(
     fun retryNow(userId: String?) {
         if (!online.value) return
         scope.launch { safely { replayer.replay(userId) } }
+        scope.launch { safely { others.sendAll() } }
     }
 
     /**
@@ -98,6 +126,8 @@ class OfflineSyncControl(
      */
     suspend fun refreshConnectionAndSync(userId: String?): Boolean {
         if (!online.value) return false
+        // Photos can take minutes, so the page never waits for them.
+        scope.launch { safely { others.sendAll() } }
         withTimeoutOrNull(finishSyncMillis) {
             scope.launch { safely { replayer.replay(userId) } }.join()
             replayer.passRunning.first { !it }
@@ -126,11 +156,13 @@ class OfflineSyncControl(
         safely { store.load() }
         if (online.value) {
             withTimeoutOrNull(finishSyncMillis) {
+                val audits = scope.launch { safely { others.sendAll() } }
                 scope.launch { safely { replayer.replay(userId) } }.join()
                 replayer.syncing.first { !it }
+                audits.join()
             }
         }
-        return store.entries.value.size
+        return store.entries.value.size + others.waiting.value
     }
 
     /** "Sign out anyway": lets a pass that is sending now finish first, never waiting longer than the limit. */

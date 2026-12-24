@@ -189,6 +189,8 @@ class ManagerSheetTest {
         val change = json("""{"reopened":true,"waitingFor":"person","bookingsChanged":true,"signedEntriesChanged":false,"reviewerMessage":"Sam must sign again."}""")
         val first = build(signed, answers("signedTimesheetChangeForPeriod" to change))!!
         assertFalse(first.canReview)
+        assertTrue(first.waitingForPerson)
+        assertFalse("nothing changed: it waits for the line manager", build(signed)!!.waitingForPerson)
         assertEquals(ManagerSignOff.None, first.signOff)
         assertEquals(SheetNotice("change", "Sam must sign again."), first.notices.first())
         // Signed off before, too: the late extras wait with the rest.
@@ -257,11 +259,12 @@ class ManagerSheetTest {
         )
         assertEquals(listOf(flag(true), flag(false), flag(false)), asked.getValue("timesheetMakeChangesAction").last()[1].jsonObject.run { listOf("viewerIsReviewer", "viewerIsSubject", "selfSigned").map(::get) })
 
-        assertFalse("nothing is open before the press", sheet.making || sheet.request.makingChanges)
+        assertFalse("nothing is open before the press", sheet.making || sheet.request.makingChangesOn != null)
         assertEquals(sheet, sheet.making(null))
         assertEquals("another sign-off since ends it", sheet, sheet.making("2026-12-01T10:00:00.000Z"))
         val making = sheet.making("2026-12-02T10:00:00.000Z")
-        assertTrue(making.making && making.request.makingChanges)
+        assertTrue(making.making)
+        assertEquals("2026-12-02T10:00:00.000Z", making.request.makingChangesOn)
         assertEquals(BookingChanges.OPEN, making.changes)
 
         // Exported: corrected in a revision, which this page does not make yet.

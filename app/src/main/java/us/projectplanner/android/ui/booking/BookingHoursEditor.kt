@@ -917,32 +917,42 @@ private fun figureLine(option: RateOption?): String {
 
 // MARK: - Unpaid break warning
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BreakWarningHost(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
+    BreakWarningSheet(warning, ui.timeline, onKeepBreak = actions.onKeepBreak, onPayFullDay = actions.onPayFullDay, onGoBack = actions.onGoBack)
+}
+
+/** The unpaid-break warning over any page that saves custom hours (Edit booking, the Hours sheet, Book yourself in). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BreakWarningSheet(warning: BreakWarning, timeline: Timeline?, onKeepBreak: () -> Unit, onPayFullDay: () -> Unit, onGoBack: () -> Unit) {
     // Waits while the app lock is over the app, as the other sheets that open by themselves (`LocalAppLockCovering`).
     if (LocalAppLockCovering.current) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = actions.onGoBack, sheetState = state, modifier = Modifier.testTag("bookingEditor.breakWarning")) {
-        BreakWarningContent(ui, warning, actions)
+    ModalBottomSheet(onDismissRequest = onGoBack, sheetState = state, modifier = Modifier.testTag("bookingEditor.breakWarning")) {
+        BreakWarningChoices(warning, timeline, onKeepBreak, onPayFullDay, onGoBack)
     }
 }
 
 /** The unpaid-break warning for one state (iOS `UnpaidBreakWarningSheet`). */
 @Composable
-fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
+fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) =
+    BreakWarningChoices(warning, ui.timeline, onKeepBreak = actions.onKeepBreak, onPayFullDay = actions.onPayFullDay, onGoBack = actions.onGoBack)
+
+@Composable
+internal fun BreakWarningChoices(warning: BreakWarning, timeline: Timeline?, onKeepBreak: () -> Unit, onPayFullDay: () -> Unit, onGoBack: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)
         Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
         Text(warning.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.breakWarning.message"))
-        ui.timeline?.let { TimelineBar(it, onNavy = false) }
+        timeline?.let { TimelineBar(it, onNavy = false) }
         WarningChoice(
             title = stringResource(R.string.booking_edit_keep_break),
             subtitle = warning.deductedMinutes?.let { stringResource(R.string.booking_edit_keep_break_detail, it) },
             hours = warning.keepHours,
             prominent = true,
             tag = "bookingEditor.keepBreak",
-            onClick = actions.onKeepBreak,
+            onClick = onKeepBreak,
         )
         WarningChoice(
             title = stringResource(R.string.booking_edit_pay_full_day),
@@ -950,9 +960,9 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
             hours = warning.payHours,
             prominent = false,
             tag = "bookingEditor.payFullDay",
-            onClick = actions.onPayFullDay,
+            onClick = onPayFullDay,
         )
-        TextButton(onClick = actions.onGoBack, modifier = Modifier.fillMaxWidth().testTag("bookingEditor.goBack")) {
+        TextButton(onClick = onGoBack, modifier = Modifier.fillMaxWidth().testTag("bookingEditor.goBack")) {
             Text(stringResource(R.string.booking_edit_go_back))
         }
     }

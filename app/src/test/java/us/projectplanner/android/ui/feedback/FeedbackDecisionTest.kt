@@ -14,13 +14,18 @@ import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
+import us.projectplanner.android.data.ExportOutcome
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.LeaveRequestResult
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SiteAuditSubmit
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
@@ -219,6 +224,42 @@ class FeedbackDecisionTest {
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.overtime(OvertimeWriteResult.NotAllowed, FeedbackEvent.OVERTIME_RETURNED))
         assertEquals(savedHaptic, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Saved("x")))
         assertEquals(refused, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Refused("no")))
+    }
+
+    /** iOS `MyTimesheetView.createRevisionAndOpen`: an update that was made, one that was open already, and one that was not made. */
+    @Test fun startingAnUpdateToAnExportedTimesheet() {
+        assertEquals(savedHaptic, FeedbackOutcomes.ownRevision(OwnRevisionOutcome.Open("sheet_rev1", created = true)))
+        assertNull(FeedbackOutcomes.ownRevision(OwnRevisionOutcome.Open("sheet_rev1", created = false)))
+        assertNull(FeedbackOutcomes.ownRevision(OwnRevisionOutcome.AlreadyRunning))
+        listOf(OwnRevisionOutcome.Offline("offline"), OwnRevisionOutcome.RulesUnavailable, OwnRevisionOutcome.Refused("no"), OwnRevisionOutcome.Failed("x")).forEach {
+            assertEquals("$it", refused, FeedbackOutcomes.ownRevision(it))
+        }
+    }
+
+    /** iOS `playTimesheetFeedback(_:success: .timesheetSigned)` for the person, the sign sheet's own call for the line manager. */
+    @Test fun timesheetSigning() {
+        assertEquals(FeedbackEvent.TIMESHEET_SIGNED, FeedbackOutcomes.timesheetSign(SignOutcome.Signed))
+        assertNull(FeedbackOutcomes.timesheetSign(SignOutcome.AlreadySigning))
+        listOf(SignOutcome.Offline("offline"), SignOutcome.RulesUnavailable, SignOutcome.NotLoaded("wait"), SignOutcome.Refused("no"), SignOutcome.NotNow, SignOutcome.Failed("x"), SignOutcome.Unconfirmed).forEach {
+            assertEquals("$it", FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.timesheetSign(it))
+        }
+        val sign = ManagerAction.SignOff("png")
+        val decide = ManagerAction.Decide("expenseEntries", "e1", "approve")
+        assertEquals(SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED), FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Saved))
+        assertEquals(savedHaptic, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.Saved))
+        assertNull(FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Busy))
+        assertEquals(refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.DecisionsPending))
+        assertEquals(refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Offline("offline")))
+        assertEquals(refused, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.Unconfirmed))
+    }
+
+    /** iOS: saved when sheets were stamped and none failed, refused when one failed, nothing when every sheet was skipped. */
+    @Test fun timesheetExports() {
+        assertEquals(savedHaptic, FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 2", emptyList(), 2, allSent = true)))
+        assertEquals(refused, FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 1", listOf("Ann"), 1, allSent = false)))
+        assertNull(FeedbackOutcomes.timesheetExport(ExportOutcome.Done("exported 0", listOf("Ann"), 0, allSent = true)))
+        assertNull(FeedbackOutcomes.timesheetExport(ExportOutcome.Stopped("why")))
+        assertNull(FeedbackOutcomes.timesheetExport(ExportOutcome.AlreadyRunning))
     }
 
     /** Dismiss plays as an approve (iOS `confirmRemoveWarning`); an expired qualification only saves (iOS `Feedback.saved`). */

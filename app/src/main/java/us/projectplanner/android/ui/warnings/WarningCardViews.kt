@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.ClashTimeline
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 
 /** The badge's word for a row's `severity` (RULEBOOK §5 "Priorities"); none for a row without one. */
@@ -282,14 +283,14 @@ private fun CardPersonRow(name: String, badge: String?, tag: String, modifier: M
     if (warningsLargeText()) {
         Column(row, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Avatar(name, size = 34.dp, background = avatar, shrink = true)
+                Avatar(name, size = 34.dp, background = avatar, shrink = true, initials = nameInitials(name))
                 badgeText()
             }
             nameText(Modifier)
         }
     } else {
         Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Avatar(name, size = 34.dp, background = avatar, shrink = true)
+            Avatar(name, size = 34.dp, background = avatar, shrink = true, initials = nameInitials(name))
             nameText(Modifier.weight(1f))
             badgeText()
         }

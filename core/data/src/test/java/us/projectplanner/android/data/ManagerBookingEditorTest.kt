@@ -106,7 +106,7 @@ class ManagerBookingEditorTest {
             "payrollTimePolicyForDayFromState" to { _ -> json("""{"of":"the day"}""") },
             "editSlotChoices" to { a ->
                 val stored = a[0].jsonObject
-                json("""{"chips":[],"selected":"CUSTOM","openedTimes":{"start":${stored["workStartTime"]},"end":${stored["workEndTime"]}},"customTimes":{"start":"07:00","end":"19:00"}}""")
+                json("""{"chips":[],"selected":"CUSTOM","storedSlotKnown":true,"openedTimes":{"start":${stored["workStartTime"]},"end":${stored["workEndTime"]}},"customTimes":{"start":"07:00","end":"19:00"}}""")
             },
             "overtimeRateCreateControl" to { _ -> json("""{"organizationMultiplier":1.5}""") },
             "timesheetReviewBookingEditWrites" to { _ -> json("""{"ok":true,"changed":true,"set":{"workEndTime":"18:00"},"remove":["otMultiplierOverride"]}""") },
@@ -298,7 +298,7 @@ class ManagerBookingEditorTest {
         val r = rig()
         val hours = r.opens(standard)
         val typed = HoursTyped("07:00", "18:00", breakRemoved = false, rate = null)
-        assertEquals("£200", r.remover.preview(session, hours, typed)!!.value)
+        assertEquals("£200.0", r.remover.preview(session, hours, typed)!!.value)
         val alone = input("timesheetPayrollLines")["bookings"]!!.jsonArray.single().jsonObject
         assertEquals("the hours as they would be saved", JsonPrimitive("18:00"), alone["workEndTime"])
         assertEquals("the lines' own amounts, before any decision", JsonPrimitive("raw"), input("timesheetTotals")["extrasMode"])
@@ -338,12 +338,15 @@ class ManagerBookingEditorTest {
 
     /** RULEBOOK §8 1.76.0: on a signed-off sheet only while making changes, and on a revision its person has not signed yet. */
     @Test fun aSignedOffSheetsBookingsOpenOnlyWhileMakingChanges() = runTest {
-        val signedOff = JsonObject(sheet + ("managerSignedAt" to JsonPrimitive(1)))
-        val making = request.copy(makingChanges = true)
+        val at = "2026-12-02T10:00:00.000Z"
+        val signedOff = JsonObject(sheet + ("managerSignedAt" to JsonPrimitive(at)))
+        val making = request.copy(makingChangesOn = at)
         val typed = HoursTyped("07:00", "18:00", breakRemoved = false, rate = null)
         val updated = ManagerSaveOutcome.BookingChanged("Booking updated.")
         val rules = answers("timesheetMakeChangesAction" to JsonPrimitive("reopenReview"))
-        for ((asked, outcome) in listOf(making to updated, request to ManagerSaveOutcome.NotNow)) {
+        // A sign-off since the press (a colleague's) is not the one they are changing.
+        val signedSince = request.copy(makingChangesOn = "2026-12-01T10:00:00.000Z")
+        for ((asked, outcome) in listOf(making to updated, request to ManagerSaveOutcome.NotNow, signedSince to ManagerSaveOutcome.NotNow)) {
             val r = rig(rules)
             r.sink.docs[sheetPath] = signedOff
             assertEquals(outcome, r.remover.saveHours(session, asked, r.opens(standard), typed))
@@ -351,7 +354,7 @@ class ManagerBookingEditorTest {
         }
         val gone = rig()
         gone.sink.docs[sheetPath] = signedOff
-        assertEquals("exported or signed again since", ManagerSaveOutcome.NotNow, gone.remover.saveHours(session, making, gone.opens(standard), typed))
+        assertEquals("exported since", ManagerSaveOutcome.NotNow, gone.remover.saveHours(session, making, gone.opens(standard), typed))
         gone.nothingHappened()
         // Not signed by anybody: a revision.
         val unsigned = JsonObject(sheet - "operativeSignedAt")

@@ -2,8 +2,10 @@ package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +17,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class OfflineSyncControlTest {
     private val engine = CannedEngine(cannedOfflineRules)
     private val sink = FakeSink()
@@ -54,6 +57,28 @@ class OfflineSyncControlTest {
         val start = testScheduler.currentTime
         assertEquals(1, slowControl.syncBeforeSignOut("u1"))
         assertEquals(5_000, testScheduler.currentTime - start)
+    }
+
+    /** iOS `PendingSyncCount`, `SignOutConfirmation`: submitted site audits count beside the queue and are tried before a sign-out and by "Retry now". */
+    @Test fun waitingSiteAuditsCountAndAreTriedToo() = runTest {
+        val replayer = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+        var tries = 0
+        val audits = object : AlsoWaiting {
+            override val waiting = MutableStateFlow(2)
+            override suspend fun sendAll() { tries++; waiting.value = 1 }
+        }
+        val control = OfflineSyncControl(store, replayer, online, backgroundScope, finishSyncMillis = 5_000, others = audits)
+        store.enqueue(partialEntry(id = "a"))
+        assertEquals(3, control.waitingCount.first())
+        assertEquals("the change went, one audit did not", 1, control.syncBeforeSignOut("u1"))
+        assertEquals(1, tries)
+        control.retryNow("u1")
+        runCurrent()
+        assertEquals(2, tries)
+        online.value = false
+        control.retryNow("u1")
+        assertEquals("offline nothing is tried", 1, control.syncBeforeSignOut("u1"))
+        assertEquals(2, tries)
     }
 
     @Test fun clearOnSignOutLeavesNothingForTheNextAccount() = runTest {

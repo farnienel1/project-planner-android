@@ -8,8 +8,11 @@ import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
+import us.projectplanner.android.data.ExportOutcome
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.JobTypeSave
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnRevisionOutcome
@@ -17,6 +20,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SignOutcome
 import us.projectplanner.android.data.SiteAuditSubmit
 import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
@@ -238,6 +242,34 @@ object FeedbackOutcomes {
         is OwnRevisionOutcome.Open -> saved.takeIf { result.created }
         OwnRevisionOutcome.AlreadyRunning -> null
         is OwnRevisionOutcome.Offline, OwnRevisionOutcome.RulesUnavailable, is OwnRevisionOutcome.Refused, is OwnRevisionOutcome.Failed -> refused
+    }
+
+    /** Signing your own timesheet (iOS `MyTimesheetView.markTimesheetSigned` → `timesheetSigned`); a second press plays nothing. */
+    fun timesheetSign(result: SignOutcome): FeedbackEvent? = when (result) {
+        SignOutcome.Signed -> FeedbackEvent.TIMESHEET_SIGNED
+        SignOutcome.AlreadySigning -> null
+        is SignOutcome.Offline, SignOutcome.RulesUnavailable, is SignOutcome.NotLoaded, is SignOutcome.Refused, SignOutcome.NotNow,
+        is SignOutcome.Failed, SignOutcome.Unconfirmed -> FeedbackEvent.ACTION_REFUSED
+    }
+
+    /**
+     * A reviewer's save on somebody's timesheet: signing off or counter-signing again → `timesheetSigned` (iOS
+     * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing.
+     */
+    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = when (result) {
+        ManagerSaveOutcome.Saved -> if (action is ManagerAction.SignOff) SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED) else saved
+        is ManagerSaveOutcome.BookingChanged -> saved
+        ManagerSaveOutcome.Busy -> null
+        else -> refused
+    }
+
+    /**
+     * Email and export (iOS `OperativeTimesheetsView`): one haptic for the run, refused when a sheet could not be marked or
+     * its email was not confirmed; nothing when no sheet was exported.
+     */
+    fun timesheetExport(result: ExportOutcome): SaveFeedback? = when (result) {
+        is ExportOutcome.Done -> if (!result.allSent) refused else if (result.stamped > 0) saved else null
+        is ExportOutcome.Stopped, ExportOutcome.RulesUnavailable, ExportOutcome.AlreadyRunning -> null
     }
 
     /** A price work or expense line saved by its owner (iOS `PayeClaimsViews` → `timesheetSaved`). */

@@ -47,7 +47,6 @@ import us.projectplanner.android.ui.deadlines.DeadlinesNoJob
 import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
-import us.projectplanner.android.ui.job.JobSectionNotBuilt
 import us.projectplanner.android.ui.jobactive.JobActiveUserScreen
 import us.projectplanner.android.ui.jobactive.JobActiveUsersScreen
 import us.projectplanner.android.ui.jobedit.JobFormScreen
@@ -85,7 +84,7 @@ import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
 import us.projectplanner.android.ui.qualifications.PersonQualificationsScreen
-import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
+import us.projectplanner.android.ui.qualifications.QualificationsHubScreen
 import us.projectplanner.android.ui.report.PayrunSnapshotScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
 import us.projectplanner.android.ui.schedule.JobSchedulingScreen
@@ -134,7 +133,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
-        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.PAYE_PAST_PAYRUNS, Routes.PAYE_CUSTOM_RANGE, Routes.OVERTIME_LINES,
+        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.PAYE_PAST_PAYRUNS, Routes.PAYE_CUSTOM_RANGE, Routes.OVERTIME_LINES, Routes.NOTICE_OVERTIME,
         Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
         // People and sub contractors (read only). One view model per page (`key`), so two pages of the same
         // kind on the stack (Operatives, then a person) never share their state.
@@ -169,7 +168,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             AddUserScreen(session, shared, vm, operativeOnly = page.arg("mode") == "operative", startAsGhost = page.arg("ghost") == "true", onClose = nav::back)
         }
         // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
-        Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
+        Routes.EDIT_USER -> if (!PeopleFeatures.editUser) PageNotOpened(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
             val id = page.arg("id").orEmpty()
             EditUserScreen(
@@ -207,14 +206,14 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             ) { variation ->
                 nav.open(Routes.VARIATION, "id" to variation, "job" to id, "kind" to kind)
             }
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.VARIATION_TRACKER -> jobArgs(page)?.let { (id, kind) ->
             VariationTrackerScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.VARIATION -> {
             val id = page.arg("id")
             val job = jobArgs(page, "job")
-            if (id == null || job == null) NotBuiltYet(page)
+            if (id == null || job == null) PageNotOpened(page)
             else VariationDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
         }
         Routes.SITE_AUDIT -> SiteAuditHubScreen(
@@ -232,18 +231,18 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             SiteAuditJobsScreen(hiltViewModel(key = page.encode()), session, shared, kind, onBack = nav::back) { id ->
                 nav.open(Routes.JOB_SITE_AUDITS, "id" to id, "kind" to kind)
             }
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.JOB_SITE_AUDITS -> jobArgs(page)?.let { (id, kind) ->
             JobSiteAuditsScreen(
                 hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back,
                 onOpen = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind) },
                 onAdd = { nav.openNewSiteAudit(id, kind) },
             )
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.SITE_AUDIT_DETAIL -> {
             val id = page.arg("id")
             val job = jobArgs(page, "job")
-            if (id == null || job == null) NotBuiltYet(page)
+            if (id == null || job == null) PageNotOpened(page)
             else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
         }
         Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(
@@ -255,10 +254,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.PERSONAL_SITE_AUDIT_CREATE -> PersonalSiteAuditCreateScreen(hiltViewModel(key = page.encode()), session, shared.engine, onBack = nav::back)
         Routes.PERSONAL_SITE_AUDIT -> page.arg("id")?.let { id ->
             PersonalSiteAuditScreen(hiltViewModel(key = page.encode()), session, shared, id, onBack = nav::back)
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.JOB_HEALTH_SAFETY -> jobArgs(page)?.let { (id, kind) ->
             HealthSafetyScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.SITE_MAP -> SiteMapScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back)
         Routes.JOB_MATERIALS -> JobMaterialsScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
@@ -268,7 +267,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.JOB_MATERIAL_SEND_LIST -> {
             val id = page.arg("id")
             val day = page.arg("day")
-            if (id == null || day == null) NotBuiltYet(page)
+            if (id == null || day == null) PageNotOpened(page)
             else MaterialSendListScreen(session, shared, hiltViewModel(key = page.encode()), id, day, onBack = nav::back)
         }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
@@ -284,7 +283,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
         )
         Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
-        Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationsHubScreen(session, shared, hiltViewModel(key = page.encode()), hiltViewModel(key = "${page.encode()}.mine"), onBack = nav::back)
         Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_SCHEDULE -> MyScheduleScreen(
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
@@ -374,7 +373,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { next ->
                 nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to next.id)
             }
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.JOB -> {
             val id = page.arg("id").orEmpty()
             val kind = page.arg("kind").orEmpty()
@@ -393,7 +392,6 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                         JobTile.Materials -> nav.open(Routes.JOB_MATERIALS, "id" to id, "kind" to kind)
                         JobTile.Visibility -> nav.open(Routes.JOB_VISIBILITY, "id" to id, "kind" to kind)
                         JobTile.ActiveUsers -> nav.open(Routes.JOB_ACTIVE_USERS, "id" to id, "kind" to kind)
-                        else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
                     }
                 },
                 startTile = JobTile.entries.firstOrNull { it.name == page.arg("section") },
@@ -414,7 +412,6 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back,
             onOpenActiveUsers = { nav.open(Routes.JOB_ACTIVE_USERS, "id" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
         )
-        Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
         Routes.JOB_TASKS -> JobTasksScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
             onBack = nav::back,
@@ -446,18 +443,18 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
             JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.JOB_ACTIVE_USERS -> jobArgs(page)?.let { (id, kind) ->
             JobActiveUsersScreen(
                 session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back,
                 onOpen = { person -> nav.open(Routes.JOB_ACTIVE_USER, "id" to id, "kind" to kind, "person" to person) },
             )
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.JOB_ACTIVE_USER -> jobArgs(page)?.let { (id, kind) ->
             JobActiveUserScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, page.arg("person").orEmpty(), onBack = nav::back)
-        } ?: NotBuiltYet(page)
+        } ?: PageNotOpened(page)
         Routes.LEAVE_REPORT -> LeaveReportScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
-        else -> NotBuiltYet(page)
+        else -> PageNotOpened(page)
     }
 }
 
@@ -478,18 +475,21 @@ private fun jobArgs(page: Page, idArg: String = "id"): Pair<String, String>? {
     return id to kind
 }
 
-/** A page whose Android screen is not built yet: its title and a line saying so, never a blank. */
+/**
+ * A page that could not be opened: a route this version does not have (kept by an older one), or one without the job or
+ * item it is about. It says so, never a blank and never a promise. Every row, tile and card has a page of its own.
+ */
 @Composable
-fun NotBuiltYet(page: Page) {
+fun PageNotOpened(page: Page) {
     val nav = LocalNavigator.current
-    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.arg("title") ?: page.route
+    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.arg("title") ?: stringResource(R.string.app_name)
     PPPage(title = title, tag = "page.${page.route}", onBack = nav::back) {
         item {
             Text(
-                stringResource(R.string.coming_later),
+                stringResource(R.string.page_not_opened),
                 style = MaterialTheme.typography.bodyLarge,
                 color = PPInk.Ink2,
-                modifier = Modifier.padding(20.dp).testTag("page.${page.route}.comingLater"),
+                modifier = Modifier.padding(20.dp).testTag("page.${page.route}.notOpened"),
             )
         }
     }

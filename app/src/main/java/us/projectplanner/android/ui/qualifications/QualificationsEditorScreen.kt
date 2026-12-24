@@ -16,24 +16,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
@@ -66,6 +76,14 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -81,6 +99,8 @@ interface QualificationsFormActions {
     fun setExpiryDay(id: String, day: String) = Unit
     fun upload(id: String) = Unit
     fun view(url: String) = Unit
+    fun report(file: FileReportTarget) = Unit
+    fun filter(text: String) = Unit
     fun removeCertificate(id: String) = Unit
     fun save() = Unit
     fun cancel() = Unit
@@ -91,13 +111,64 @@ interface QualificationsFormActions {
 fun MyQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, onBack: () -> Unit) =
     EditorScreen(session, shared, viewModel, personId = null, onBack)
 
+/**
+ * The Qualifications page (iOS `QualificationsManagementView`): whoever keeps the library
+ * (`canManageOrganisationQualifications`) switches between the organisation's list and their own; everybody else with the
+ * page has their own.
+ */
+@Composable
+fun QualificationsHubScreen(session: Session, shared: SessionDataViewModel, library: QualificationLibraryViewModel, mine: QualificationsEditorViewModel, onBack: () -> Unit) {
+    LaunchedEffect(session) { library.open(session, shared) }
+    val hub by library.hub.collectAsStateWithLifecycle()
+    var organisation by rememberSaveable { mutableStateOf(true) }
+    when (val keeps = hub) {
+        is PageState.Ready -> if (keeps.value) {
+            val switcher: @Composable () -> Unit = { QualificationsHubSwitch(organisation) { organisation = it } }
+            if (organisation) {
+                // Presses not saved yet on the other tab: leaving goes by it, where they can be saved or thrown away.
+                val form by mine.ui.collectAsStateWithLifecycle()
+                val back = { if (form.unsaved()) organisation = false else onBack() }
+                BackHandler(enabled = form.unsaved()) { organisation = false }
+                QualificationLibraryScreen(library, back, switcher)
+            } else EditorScreen(session, shared, mine, personId = null, onBack, switcher)
+        } else EditorScreen(session, shared, mine, personId = null, onBack)
+        PageState.Loading -> PPPage(title = stringResource(R.string.qualifications_title), tag = "qualifications", onBack = onBack) { stateItems(PageState.Loading, "qualifications") {} }
+        PageState.RulesUnavailable -> PPPage(title = stringResource(R.string.qualifications_title), tag = "qualifications", onBack = onBack) { stateItems(PageState.RulesUnavailable, "qualifications") {} }
+    }
+}
+
+private fun PageState<QualificationsFormUi>.unsaved(): Boolean =
+    ((this as? PageState.Ready)?.value as? QualificationsFormUi.Listed)?.form?.let { it.hasChanges && !it.saving } == true
+
+/** iOS `Picker("Qualifications")`, segmented under the title: "Organisation Qualifications" and "My Qualifications". */
+@Composable
+internal fun QualificationsHubSwitch(organisation: Boolean, onSelect: (organisation: Boolean) -> Unit) = PPSegmentedControl(
+    listOf(PPSegment("qualifications.tab.organisation"), PPSegment("qualifications.tab.mine")),
+    selectedIndex = if (organisation) 0 else 1,
+    onSelect = { onSelect(it == 0) },
+    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+) { index, selected ->
+    Text(
+        stringResource(if (index == 0) R.string.qualifications_tab_organisation else R.string.my_qualifications_title),
+        style = MaterialTheme.typography.bodySmall, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        color = if (selected) PPInk.Ink else Color.White, textAlign = TextAlign.Center,
+    )
+}
+
 /** Someone else's qualifications, from Edit user (iOS `.manageQualifications`): it closes once saved. */
 @Composable
 fun PersonQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, personId: String, onBack: () -> Unit) =
     EditorScreen(session, shared, viewModel, personId, onBack)
 
 @Composable
-private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, personId: String?, onBack: () -> Unit) {
+private fun EditorScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: QualificationsEditorViewModel,
+    personId: String?,
+    onBack: () -> Unit,
+    switcher: (@Composable () -> Unit)? = null,
+) {
     LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val saves by viewModel.saved.collectAsStateWithLifecycle()
@@ -112,6 +183,9 @@ private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewMod
         uploadingFor = null
         if (id != null && uri != null) viewModel.attach(id, uri)
     }
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
+    var filter by rememberListFilter(viewModel::filterList)
     val certificate = stringResource(R.string.qualifications_edit_certificate_title)
     val actions = remember(viewModel, certificate) {
         object : QualificationsFormActions {
@@ -122,13 +196,17 @@ private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewMod
             override fun upload(id: String) { uploadingFor = id; files.launch(arrayOf("application/pdf", "image/*")) }
             // The viewer opens only a link `safeExternalUrl` accepts.
             override fun view(url: String) { viewing = FileViewerRequest(url, certificate, noun = "certificate") }
+            override fun report(file: FileReportTarget) { reporting = file }
+            override fun filter(text: String) { filter = text }
             override fun removeCertificate(id: String) = viewModel.removeCertificate(id)
             override fun save() = viewModel.save()
             override fun cancel() = viewModel.cancel()
         }
     }
     // The view model outlives the page (it is the session's), so leaving puts the form back as saved.
-    MyQualificationsContent(ui, onBack = { viewModel.cancel(); onBack() }, mine = personId == null, actions = actions)
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        MyQualificationsContent(ui, onBack = { viewModel.cancel(); onBack() }, mine = personId == null, actions = actions, switcher = switcher, filter = filter)
+    }
     if (picking) {
         val picker by viewModel.picker.collectAsStateWithLifecycle()
         Dialog(onDismissRequest = { picking = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -138,29 +216,59 @@ private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewMod
         }
     }
     viewing?.let { FileViewerDialog(it) { viewing = null } }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
+}
+
+/**
+ * What is typed in "Filter list" (iOS `@State qualificationSearchText`): the page's own, so a rotation keeps it and leaving the
+ * page, whichever way, ends it. [onFilter] hears each change, and "" once the page is gone.
+ */
+@Composable
+internal fun rememberListFilter(onFilter: (String) -> Unit): MutableState<String> {
+    val filter = rememberSaveable { mutableStateOf("") }
+    val tell by rememberUpdatedState(onFilter)
+    LaunchedEffect(filter.value) { tell(filter.value) }
+    DisposableEffect(Unit) { onDispose { tell("") } }
+    return filter
 }
 
 /**
  * One state of the form, with no live data (tests). [mine]: My Qualifications, where Cancel puts the form back as saved;
- * otherwise Edit user's page, where Cancel leaves it (iOS). Leaving with unsaved changes asks first.
+ * otherwise Edit user's page, where Cancel leaves it (iOS). Leaving with unsaved changes asks first. [switcher]: the
+ * Qualifications page's tabs, for whoever keeps the library ([QualificationsHubScreen]). [filter]: what is typed in
+ * "Filter list" ([rememberListFilter]); the form's rows are what it finds.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MyQualificationsContent(ui: PageState<QualificationsFormUi>, onBack: () -> Unit, mine: Boolean = true, actions: QualificationsFormActions = object : QualificationsFormActions {}) {
+internal fun MyQualificationsContent(
+    ui: PageState<QualificationsFormUi>,
+    onBack: () -> Unit,
+    mine: Boolean = true,
+    actions: QualificationsFormActions = object : QualificationsFormActions {},
+    switcher: (@Composable () -> Unit)? = null,
+    filter: String = "",
+) {
     val tag = if (mine) "myQualifications" else "personQualifications"
     val form = ((ui as? PageState.Ready)?.value as? QualificationsFormUi.Listed)?.form
     var leaving by rememberSaveable { mutableStateOf(false) }
+    var filtering by rememberSaveable { mutableStateOf(false) }
     // A save on its way cannot be thrown away by leaving: it goes on, and the page has its answer when opened again.
     val unsaved = form?.hasChanges == true && !form.saving
     val back = { if (unsaved) leaving = true else onBack() }
     BackHandler(enabled = unsaved) { leaving = true }
     PPPage(
-        plainBar = true,
+        plainBar = switcher == null,
         inlineTitle = !mine,
+        header = { switcher?.invoke() },
         title = stringResource(if (mine) R.string.my_qualifications_title else R.string.qualifications_title),
         tag = tag,
         onBack = if (mine) back else null,
         subtitle = if (mine) stringResource(R.string.qualifications_title) else null,
         actions = {
+            // iOS `line.3.horizontal.decrease.circle`: "Filter list".
+            if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {
+                Icon(Icons.Rounded.FilterList, stringResource(R.string.qualifications_filter_title), tint = Color.White)
+            }
             if (mine && form != null) {
                 IconButton(onClick = actions::add, enabled = form.canEdit, modifier = Modifier.testTag("$tag.barAdd")) {
                     Icon(Icons.Rounded.Add, stringResource(R.string.qualifications_edit_add), tint = if (form.canEdit) Color.White else Color.White.copy(alpha = 0.55f))
@@ -188,6 +296,11 @@ internal fun MyQualificationsContent(ui: PageState<QualificationsFormUi>, onBack
             }
         }
     }
+    if (filtering && form != null) {
+        ModalBottomSheet(onDismissRequest = { filtering = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = PPInk.Page, modifier = Modifier.testTag("$tag.filterSheet")) {
+            QualificationsFilterContent(filter, "$tag.filterSheet", actions::filter, onDone = { filtering = false })
+        }
+    }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
         modifier = Modifier.testTag("$tag.discard"),
@@ -202,6 +315,17 @@ internal fun MyQualificationsContent(ui: PageState<QualificationsFormUi>, onBack
             TextButton(onClick = { leaving = false }, modifier = Modifier.testTag("$tag.discard.keep")) { Text(stringResource(R.string.unsaved_discard_keep)) }
         },
     )
+}
+
+/** iOS's "Filter list" sheet: one search field, then Done. */
+@Composable
+internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: (String) -> Unit, onDone: () -> Unit) = Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.qualifications_filter_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), fontWeight = FontWeight.SemiBold) }
+    }
+    GroupTitle(stringResource(R.string.qualifications_title))
+    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onFilter)
 }
 
 @Composable
@@ -229,6 +353,9 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
     if (form.rows.isEmpty()) item {
         EmptyCard(
             stringResource(when {
+                form.filter.isNotBlank() -> R.string.qualifications_filter_none
+                form.libraryEmpty && form.keepsLibrary -> R.string.qualifications_keeper_no_templates
+                !mine && form.libraryEmpty -> R.string.person_qualifications_no_templates
                 !mine -> R.string.person_qualifications_empty
                 form.libraryEmpty -> R.string.my_qualifications_no_templates
                 else -> R.string.my_qualifications_empty
@@ -238,7 +365,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
     } else item {
         PPCard(tag = "$tag.list") {
             form.rows.forEachIndexed { i, row ->
-                QualificationRow(row, form, "$tag.row.${row.id}", actions)
+                QualificationRow(row, form, mine, "$tag.row.${row.id}", actions)
                 if (i < form.rows.lastIndex) RowDivider()
             }
         }
@@ -253,7 +380,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
 }
 
 @Composable
-private fun QualificationRow(row: QualificationDraftRow, form: QualificationsForm, tag: String, actions: QualificationsFormActions) {
+private fun QualificationRow(row: QualificationDraftRow, form: QualificationsForm, mine: Boolean, tag: String, actions: QualificationsFormActions) {
     var picking by rememberSaveable(row.id) { mutableStateOf(false) }
     val small = MaterialTheme.typography.bodySmall
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp).testTag(tag)) {
@@ -296,7 +423,16 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 stringResource(if (url != null) R.string.my_qualifications_certificate else R.string.my_qualifications_no_certificate),
                 style = small, color = if (url != null) PPInk.GreenText else PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("$tag.certificate"),
             )
-            if (url != null) TextButton(onClick = { actions.view(url) }, modifier = Modifier.testTag("$tag.view")) { Text(stringResource(R.string.qualifications_edit_view), color = PPInk.GreenText) }
+            if (url != null) Box {
+                // iOS: a long press on somebody else's certificate offers "Report a problem with this file"; My
+                // Qualifications is the viewer's own.
+                val menu = rememberFileReportMenu(if (mine) null else FileReportTarget(CERTIFICATE_SURFACE, form.operativeId, url))
+                Text(
+                    stringResource(R.string.qualifications_edit_view), style = small, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText,
+                    modifier = Modifier.heightIn(min = 48.dp).reportableClickable(menu) { actions.view(url) }.padding(horizontal = 12.dp).wrapContentHeight().testTag("$tag.view"),
+                )
+                FileReportMenu(menu, "$tag.view", actions::report)
+            }
         }
         if (pending != null || row.certificateUrl != null) {
             TextButton(onClick = { actions.removeCertificate(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.removeCertificate")) {
@@ -316,6 +452,9 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
     )
 }
 
+/** iOS `FileReportTarget(surface: "qualification_certificate", …)`: the rulebook's `FILE_REPORT_SURFACES` code. */
+private const val CERTIFICATE_SURFACE = "qualification_certificate"
+
 /**
  * iOS `AssignQualificationsPickerView`: the library less what the person has, plus and check, then Done. Its "Add" (a new
  * library entry) is left out with the library's own (known issue #657).
@@ -331,7 +470,12 @@ internal fun QualificationPickerContent(ui: QualificationPickerUi, onSearch: (St
     ) {
         stateItems(ui.library, tag) { lib ->
             if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
-                item { EmptyCard(stringResource(if (lib.total == 0) R.string.qualifications_pick_none else R.string.qualifications_pick_all_held), "$tag.empty") }
+                val words = when {
+                    lib.total > 0 -> R.string.qualifications_pick_all_held
+                    ui.keepsLibrary -> R.string.qualifications_keeper_no_templates
+                    else -> R.string.qualifications_pick_none
+                }
+                item { EmptyCard(stringResource(words), "$tag.empty") }
                 return@stateItems
             }
             item { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }

@@ -13,6 +13,8 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.PasswordResetSender
+import us.projectplanner.android.data.WebPasswordResetRoute
 import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
@@ -197,6 +199,11 @@ object DataModule {
     @Provides @Singleton
     fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
         AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+
+    /** "Forgot password?" and More's "Reset password": the website's reset route, and Firebase's own email only when the route says it cannot send. */
+    @Provides @Singleton
+    fun providePasswordResetSender(auth: AuthRepository): PasswordResetSender =
+        PasswordResetSender(WebPasswordResetRoute(), auth::sendPasswordReset)
 
     /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
     @Provides @Singleton
@@ -615,6 +622,7 @@ object DataModule {
         store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
         alsoClear = siteAudits::clearOnSignOut,
+        others = siteAudits,
     )
 
     /** New site audits on jobs (parity A53): drafts under `files/site-audit-drafts`, sent on the app's scope. */
@@ -634,6 +642,7 @@ object DataModule {
         store = SiteAuditDraftStore({ File(context.filesDir, "site-audit-drafts") }),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedIn = { auth.currentUid },
+        retryDelayMs = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */

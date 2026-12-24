@@ -1,10 +1,13 @@
 package us.projectplanner.android.ui.jobedit
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +24,7 @@ import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
@@ -93,6 +97,18 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.createHint").assertIsDisplayed().assertTextEquals("Fill the 7 required fields to continue")
     }
 
+    /** Edit job: a greyed Save says why, in the rulebook's words, as Create does. */
+    @Test fun anUnfinishedEditSaysWhySaveIsGrey() {
+        show(ready(creating = false, input = filled.copy(siteName = "")).copy(requiredMessage = "Fill the required fields to continue"))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.saveHint"))
+        rule.onNodeWithTag("jobForm.saveHint").assertIsDisplayed().assertTextEquals("Fill the required fields to continue")
+    }
+
+    @Test fun aFinishedEditHasNoHint() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.saveHint").assertDoesNotExist()
+    }
+
     @Test fun editShowsTheRulebooksDuration() {
         show(ready(creating = false))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.editDuration"))
@@ -113,6 +129,21 @@ class JobFormContentTest {
     @Test fun smallWorksSaysSmallWorks() {
         show(ready(creating = true, smallWorks = true))
         rule.onNodeWithText("Create small works").assertIsDisplayed()
+        // iOS `CreateSmallWorksView.bottomCreateBar`: rust, where Create project is blue.
+        assertEquals(Color(0xFF993C1D), colourAt("jobForm.create", xDp = 24f))
+    }
+
+    /** iOS `EditProjectView.durationBanner` is blue whichever kind of job is edited (Create small works' own line is rust). */
+    @Test fun aSmallWorksEditDurationIsBlue() {
+        show(ready(creating = false, smallWorks = true))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.editDuration"))
+        assertEquals(PPInk.BlueTint, colourAt("jobForm.editDuration", xDp = 4f))
+    }
+
+    /** The colour [xDp] in from the left of [tag], half way down. */
+    private fun colourAt(tag: String, xDp: Float): Color {
+        val pixels = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+        return pixels[(xDp * rule.density.density).toInt(), pixels.height / 2]
     }
 
     @Test fun editSavesFromTheBar() {

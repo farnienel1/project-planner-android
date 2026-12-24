@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -473,17 +472,22 @@ fun LeaveReportScreen(session: Session, shared: SessionDataViewModel, viewModel:
 internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Unit, onYear: (String) -> Unit) {
     val shown = (ui as? PageState.Ready)?.value as? LeaveReportPage.Shown
     PPPage(
-        title = shown?.name ?: stringResource(R.string.leave_report_title),
+        title = stringResource(R.string.leave_report_title),
         tag = "leaveReport",
-        roundedTitle = true,
+        inlineTitle = true,
         onBack = onBack,
-        subtitle = shown?.email,
         header = {
             if (shown != null) {
+                // iOS `PPNavyPageTitle(eyebrow:title:subtitle:)`: the page's name in capitals, the person, their email.
                 Text(
                     stringResource(R.string.leave_report_title).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp),
                 )
+                Text(
+                    shown.name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+                    modifier = Modifier.testTag("leaveReport.name"),
+                )
+                shown.email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("leaveReport.email")) }
                 // iOS year pills: newest first; the chosen one white with navy text; `.subheadline` rounded bold with
                 // monospaced digits (HolidayReportView.swift:172–175): Nunito's digits are all one width.
                 Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -493,7 +497,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                             year.title,
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                             color = if (on) PPColor.Navy else Color.White,
-                            modifier = Modifier.height(34.dp).clip(CircleShape).background(if (on) Color.White else PPColor.OnNavyFill)
+                            modifier = Modifier.defaultMinSize(minHeight = 34.dp).clip(CircleShape).background(if (on) Color.White else PPColor.OnNavyFill)
                                 .then(if (on) Modifier else Modifier.border(0.5.dp, PPColor.OnNavyStroke, CircleShape))
                                 .clickable(role = Role.Tab) { onYear(year.startDayKey) }
                                 .padding(horizontal = 16.dp, vertical = 7.dp)

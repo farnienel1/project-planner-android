@@ -75,8 +75,8 @@ data class ManagerSheetRequest(
     val who: SheetReviewer,
     /** The person's signature on the page (`timesheetLoadedSheet`'s `operativeSignedAt`): a sign-off stands only beside this one. */
     val shownPersonSignedAt: String?,
-    /** The reviewer pressed Make changes on the signed-off sheet the page shows ([ReviewStanding.reopenable]). */
-    val makingChanges: Boolean = false,
+    /** The sign-off ([ManagerCorrection.signedOff]) the reviewer pressed Make changes on ([ReviewStanding.reopenable]); null: not pressed. */
+    val makingChangesOn: String? = null,
 )
 
 /**
@@ -90,6 +90,8 @@ data class ReviewStanding(
     val managerSigned: Boolean,
     /** Signed off before, and changed since: the line manager signs again. */
     val waitingForLineManager: Boolean,
+    /** `signedTimesheetActions(…).personMaySignAgain`: signed, and changed since, so it is back with the person to sign again. */
+    val waitingForPerson: Boolean,
     /** Only late extras wait: each decision is saved by itself, with no new signature. */
     val lateExtrasOnly: Boolean,
     val reopened: Boolean,
@@ -114,12 +116,16 @@ data class ReviewStanding(
      */
     val declinedOpen: Boolean = false,
 ) {
-    /** Make changes is on, and the sheet is still the signed-off one it was pressed on. */
-    fun makingChanges(request: ManagerSheetRequest): Boolean = request.makingChanges && reopenable
+    /** Make changes is on, and [sheet] (`timesheetLoadedSheet` of the stored one) still has the sign-off it was pressed on. */
+    fun makingChanges(request: ManagerSheetRequest, sheet: JsonObject): Boolean =
+        reopenable && request.makingChangesOn != null && request.makingChangesOn == signOffOf(sheet)
 
     /** ⚙ and ✕ on the labour lines. */
-    fun bookingsOpen(request: ManagerSheetRequest): Boolean = canReview || revisionBookingsOpen || makingChanges(request)
+    fun bookingsOpen(request: ManagerSheetRequest, sheet: JsonObject): Boolean = canReview || revisionBookingsOpen || makingChanges(request, sheet)
 }
+
+/** The line manager's signature on [sheet] (`timesheetLoadedSheet`), by its moment: the page and the saver tell one from the next by it. */
+private fun signOffOf(sheet: JsonObject): String = sheet.text("managerSignedAt").orEmpty()
 
 /**
  * [ReviewStanding] of [stored] for [who], where [change] is `signedTimesheetChangeForPeriod` over the pay run's live bookings
@@ -146,6 +152,7 @@ suspend fun RulebookEngine.reviewStanding(stored: JsonObject, change: JsonElemen
         canReview = canReview,
         managerSigned = managerSigned,
         waitingForLineManager = forLineManager,
+        waitingForPerson = actions.personMaySignAgain,
         lateExtrasOnly = lateOnly,
         reopened = reopened,
         bookingsReopened = actions.rebuildSnapshot && bookingsChanged != false,
@@ -320,6 +327,8 @@ data class ManagerSheet(
     /** The organisation's currency (`resolveOrganizationCurrency`). */
     val currency: String,
     val request: ManagerSheetRequest,
+    /** [ReviewStanding.waitingForPerson]; false until the bookings are in. */
+    val waitingForPerson: Boolean = false,
     val changes: BookingChanges = BookingChanges.NONE,
     /** [ReviewStanding.declinedOpen]. */
     val declinedOpen: Boolean = false,
@@ -335,7 +344,7 @@ data class ManagerSheet(
 /** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
 fun ManagerSheet.making(signedOff: String?): ManagerSheet =
     if (signedOff == null || changes != BookingChanges.AFTER_MAKE_CHANGES || correction?.signedOff != signedOff) this
-    else copy(changes = BookingChanges.OPEN, making = true, request = request.copy(makingChanges = true))
+    else copy(changes = BookingChanges.OPEN, making = true, request = request.copy(makingChangesOn = signedOff))
 
 /**
  * Works out [ManagerSheet] (parity A67; iOS `OperativeTimesheetReviewView`). The lines are the ones the person's own sheet
@@ -442,6 +451,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             draft = if (versions == null || context == null) null else (draft(request, stored, linesInput, versions, context, personName) ?: return null).value,
             cards = if (versions == null || context == null) null
             else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, payroll, change, versions, context, personName) ?: return null,
+            waitingForPerson = standing.waitingForPerson,
         )
     }
 
@@ -516,7 +526,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             action = option.action.takeIf { option.hasButton },
             activeNote = engine.textConstant("TIMESHEET_MAKE_CHANGES_ACTIVE_NOTE") ?: return null,
             stopLabel = engine.textConstant("TIMESHEET_MAKE_CHANGES_CANCEL_LABEL") ?: return null,
-            signedOff = loaded.text("managerSignedAt").orEmpty(),
+            signedOff = signOffOf(loaded),
         ))
     }
 

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
@@ -59,6 +60,7 @@ import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
@@ -178,11 +180,11 @@ fun SettingsCard(modifier: Modifier = Modifier, tag: String? = null, border: Col
 
 /** iOS `SettingsHubChrome.footer`: footnote, secondary, 4 points in, 12 below. */
 @Composable
-fun SettingsFooter(text: String, tag: String? = null) {
+fun SettingsFooter(text: String, tag: String? = null, color: Color = PPInk.Ink2) {
     Text(
         text,
         style = SettingsText.Footnote,
-        color = PPInk.Ink2,
+        color = color,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }
@@ -233,9 +235,12 @@ fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
     Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(0.5.dp).background(SettingsColor.Separator))
 }
 
+/** The photos shown lately, for every page ([RecentPhotos]). */
+private val recentPhotos = RecentPhotos<ImageBitmap>(max = 32)
+
 /**
  * A round photo from [url] (already checked by the rulebook's `safeExternalUrl`), with [placeholder] until it loads or
- * when it can't be read. Display only.
+ * while it can't be read: it is tried again as iOS `ProfilePhotoAvatar` does ([loadPhotoWithRetries]). Display only.
  */
 @Composable
 fun RemotePhoto(
@@ -247,11 +252,16 @@ fun RemotePhoto(
     contentScale: ContentScale = ContentScale.Crop,
     placeholder: @Composable () -> Unit,
 ) {
-    var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     val targetPx = with(LocalDensity.current) { size.roundToPx() }
     val crop = contentScale == ContentScale.Crop
-    LaunchedEffect(url, targetPx, crop) {
-        image = url?.let { loadImage(it, targetPx, crop) }
+    val key = "$url#$targetPx#$crop"
+    var image by remember(key) { mutableStateOf(recentPhotos[key]) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(key, lifecycle) {
+        if (url == null || image != null) return@LaunchedEffect
+        val loaded = loadPhotoWithRetries({ lifecycle.currentStateFlow.awaitBackInFront() }) { loadImage(url, targetPx, crop) }
+        recentPhotos[key] = loaded
+        image = loaded
     }
     val shape = shapeRadius?.let { RoundedCornerShape(it) } ?: CircleShape
     Box(modifier.size(size).clip(shape), contentAlignment = Alignment.Center) {
@@ -296,10 +306,10 @@ internal fun remotePhotoSampleSize(width: Int, height: Int, targetPx: Int, crop:
     return thumbnailSampleSize(side, side, targetPx)
 }
 
-/** Initials on the glow → brand gradient (iOS Settings profile avatar). */
+/** The rulebook's initials for [name] ([nameInitials]) on the glow → brand gradient (iOS Settings profile avatar). */
 @Composable
 fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand)), rounded: Boolean = false) {
-    InitialsCircle(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, size, brush, rounded)
+    InitialsCircle(nameInitials(name), size, brush, rounded)
 }
 
 /** [initials] as given (a rulebook answer, e.g. `settingsHeaderText`'s) on the glow → brand gradient. */

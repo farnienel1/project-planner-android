@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,8 @@ class OrgSettingsEditControllerTest {
         override suspend fun defaultRegion(countryCode: String) = if (countryCode == "IE") "IE" else ""
         var postcodeAnswer: String? = "SW1X 9HR"
         override suspend fun postcodeInput(text: String) = postcodeAnswer
+        var abbreviationAnswer: AbbreviationInput? = AbbreviationInput("RAC", cutShort = true)
+        override suspend fun abbreviationInput(text: String) = abbreviationAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
         var hoursAnswer = true
         override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String) =
@@ -83,8 +86,13 @@ class OrgSettingsEditControllerTest {
         }
         var firstDay: String? = "2026-12-25"
         override suspend fun firstScheduleDay(session: Session) = firstDay
-        override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft) =
-            draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() })
+        var scheduleAnswer = true
+        /** Held until completed, when set: the rulebook still answering. */
+        var scheduleHold: CompletableDeferred<Unit>? = null
+        override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft): ScheduleOptionsDraft? {
+            scheduleHold?.await()
+            return draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
+        }
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
@@ -320,6 +328,20 @@ class OrgSettingsEditControllerTest {
         assertEquals("SW1X 9HR", c.state.value.company!!.postcode)
     }
 
+    @Test fun theAbbreviationIsShownAsTheRulebookStoresIt() = scope {
+        val (c, saves) = controller()
+        c.companyAbbreviation("rac x")
+        assertEquals("RAC", c.state.value.company!!.abbreviation)
+        assertEquals("more was typed than it keeps", 1, c.state.value.abbreviationLimits)
+        saves.abbreviationAnswer = AbbreviationInput("RAC", cutShort = false)
+        c.companyAbbreviation("rac")
+        assertEquals("RAC", c.state.value.company!!.abbreviation)
+        assertEquals("only tidied", 1, c.state.value.abbreviationLimits)
+        saves.abbreviationAnswer = null
+        c.companyAbbreviation("rac x")
+        assertEquals("with no answer it stays as typed", "rac x", c.state.value.company!!.abbreviation)
+    }
+
     @Test fun withoutAPostcodeAnswerTheFieldKeepsWhatWasTyped() = scope {
         val (c, saves) = controller()
         saves.postcodeAnswer = null
@@ -425,6 +447,57 @@ class OrgSettingsEditControllerTest {
         c.removeItem("Yard")
         assertFalse(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
         assertTrue(saves.calls.isEmpty())
+    }
+
+    /** iOS ignores a name already there: its switch stays as it was. */
+    @Test fun addingANameAlreadyThereLeavesItsSwitchAlone() = scope {
+        val (c, _) = controller()
+        c.newItem("Yard")
+        c.addItem()
+        c.schedule(c.state.value.schedule!!.copy(customItemEnabled = mapOf("Yard" to false)))
+        c.newItem("Yard")
+        c.addItem()
+        assertEquals(listOf("Yard"), c.state.value.schedule!!.customItems)
+        assertEquals(mapOf("Yard" to false), c.state.value.schedule!!.customItemEnabled)
+    }
+
+    /** The switch used to go back to where it stood when Add was tapped, and an item removed meanwhile came back. */
+    @Test fun whatIsChangedWhileAnItemIsAddedStays() = scope {
+        val (c, saves) = controller()
+        c.newItem("Yard")
+        c.addItem()
+        saves.scheduleHold = CompletableDeferred()
+        c.newItem("Depot")
+        c.addItem()
+        c.schedule(c.currentSchedule()!!.copy(showOffice = false))
+        c.removeItem("Yard")
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        val schedule = c.state.value.schedule!!
+        assertFalse(schedule.showOffice)
+        assertEquals(listOf("Depot"), schedule.customItems)
+        assertEquals(mapOf("Depot" to true), schedule.customItemEnabled)
+    }
+
+    /** Discarded while the rulebook was still answering: the answer does not bring the item back. */
+    @Test fun discardWhileAnItemIsAddedDropsIt() = scope {
+        val (c, saves) = controller()
+        saves.scheduleHold = CompletableDeferred()
+        c.newItem("Yard")
+        c.addItem()
+        c.discard()
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertNull(c.state.value.schedule)
+    }
+
+    @Test fun noAnswerWhileAddingAnItemSaysSo() = scope {
+        val (c, saves) = controller()
+        saves.scheduleAnswer = false
+        c.newItem("Yard")
+        c.addItem()
+        assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.Schedule])
+        assertNull(c.state.value.schedule)
     }
 
     @Test fun payRunsSayWhichPartsChanged() = scope {

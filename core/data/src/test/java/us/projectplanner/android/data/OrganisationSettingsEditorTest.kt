@@ -395,6 +395,45 @@ class OrganisationSettingsEditorTest {
         assertNull(editor(engine(silent = setOf("postcodeInputValue"))).postcodeInput("sw1x 9hr"))
     }
 
+    /** iOS `showAbbreviationLimitToast`: said only when a letter or digit was left out, not when a space was. */
+    @Test fun moreThanTheAbbreviationKeepsIsNoticed() = runTest {
+        // As the rulebook answers: letters and digits only, the first three, upper case.
+        val keeps = "normalizeDocumentAbbreviation" to { a: JsonArray -> JsonPrimitive(a[0].jsonPrimitive.content.filter(Char::isLetterOrDigit).take(3).uppercase()) }
+        val e = editor(CannedEngine(cannedOfflineRules + keeps))
+        assertEquals(AbbreviationInput("RAC", cutShort = true), e.abbreviationInput("race"))
+        assertEquals(AbbreviationInput("AAA", cutShort = true), e.abbreviationInput("aaaa"))
+        assertEquals(AbbreviationInput("RAC", cutShort = false), e.abbreviationInput("r ac-"))
+        assertEquals(AbbreviationInput("RA", cutShort = false), e.abbreviationInput("ra"))
+        assertEquals(AbbreviationInput("", cutShort = false), e.abbreviationInput(" -"))
+        assertNull(editor(engine(silent = setOf("normalizeDocumentAbbreviation"))).abbreviationInput("race"))
+    }
+
+    /** iOS `regionBlocksSave`: Save's own check says whether the region stops it, whatever else is still blank. */
+    @Test fun aNewCountryWithNoRegionBlocksSave() = runTest {
+        val prompt = """{"required":true,"message":"Choose a region","choices":[],"defaultRegionId":null}"""
+        fun rules(required: Boolean) = cannedOfflineRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "launchCountryOptions" to { _ -> Json.parseToJsonElement("""[{"code":"GB","title":"United Kingdom"},{"code":"IE","title":"Ireland"}]""") },
+            "bankHolidayRegionsForCountry" to { _ -> Json.parseToJsonElement("""[{"id":"IE","title":"Ireland"}]""") },
+            "companyDetailsRegionPrompt" to { _ -> json(if (required) prompt else """{"required":false}""") },
+            "normalizeBankHolidayRegionId" to { a -> a[0] },
+            "companyDetailsValidationError" to { a ->
+                val input = a[0].jsonObject
+                assertEquals(JsonPrimitive(false), input["hasOfficeAddress"])
+                assertTrue(input["name"]!!.jsonPrimitive.content.isNotBlank())
+                if (input["bankHolidayRegionId"] == JsonPrimitive("IE")) JsonNull else JsonPrimitive("Choose a region")
+            },
+        )
+        val ireland = company.copy(name = "", countryCode = "IE", regionId = "")
+        val blocked = editor(CannedEngine(rules(required = true))).companyChoices(saved, ireland)!!
+        assertEquals("Choose a region", blocked.regionPrompt)
+        assertTrue(blocked.regionBlocksSave)
+        assertFalse(editor(CannedEngine(rules(required = true))).companyChoices(saved, ireland.copy(regionId = "IE"))!!.regionBlocksSave)
+        val same = editor(CannedEngine(rules(required = false))).companyChoices(saved, company)!!
+        assertNull(same.regionPrompt)
+        assertFalse(same.regionBlocksSave)
+        assertNull("no answer is never a free Save", editor(CannedEngine(rules(required = true) - "companyDetailsValidationError")).companyChoices(saved, ireland))
+    }
+
     @Test fun withoutAnOfficeAddressNoAddressGoesIn() = runTest {
         editor().saveCompany(session(), saved, company.copy(hasOfficeAddress = false))
         val input = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject

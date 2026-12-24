@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -183,7 +182,8 @@ internal fun JobSchedulingContent(
             }
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
-                item { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
+                if (r.mayBookPeople || r.mayBookSub) item(key = "bookingActions") { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
+                if (r.bookingUnanswered) item(key = "bookingUnanswered") { EmptyCard(stringResource(R.string.engine_failed), "jobgrid.bookingRulesUnavailable") }
                 item { DayHeader(r) }
                 item { GridSection(stringResource(R.string.jobgrid_people), r.people.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.jobgrid_people_count, it, it) }) }
                 if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
@@ -214,27 +214,27 @@ internal fun JobSchedulingContent(
 
 /**
  * iOS `schedulingDualActions`: "Book people" (Schedule booking, S5) where `canWriteBooking` allows a labour booking on
- * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking; each faded otherwise.
+ * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking. One that may not be
+ * used is not shown: iOS draws it faded, with no word of why (known issue #797). Without a rulebook answer the page says
+ * so in their place.
  */
 @Composable
 private fun BookingActionCards(mayBookPeople: Boolean, onBookPeople: () -> Unit, mayBookSub: Boolean, onBookSub: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BookingActionCard(
+        if (mayBookPeople) BookingActionCard(
             title = stringResource(R.string.schedule_book_people),
             detail = stringResource(R.string.schedule_book_people_detail),
             icon = Icons.Rounded.Groups,
             family = PPFamily.Plan,
-            enabled = mayBookPeople,
             tag = "projectDetail.person2Fill",
             onClick = onBookPeople,
             modifier = Modifier.weight(1f),
         )
-        BookingActionCard(
+        if (mayBookSub) BookingActionCard(
             title = stringResource(R.string.schedule_book_sub),
             detail = stringResource(R.string.schedule_book_sub_detail),
             icon = Icons.Rounded.Business,
             family = PPFamily.People,
-            enabled = mayBookSub,
             tag = "projectDetail.building2Fill",
             onClick = onBookSub,
             modifier = Modifier.weight(1f),
@@ -248,17 +248,15 @@ private fun BookingActionCard(
     detail: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     family: PPFamily,
-    enabled: Boolean,
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
     Row(
         modifier
-            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(16.dp))
             .background(PPInk.Card)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,

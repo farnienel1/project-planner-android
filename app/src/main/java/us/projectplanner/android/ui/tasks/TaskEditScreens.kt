@@ -13,22 +13,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +105,9 @@ internal fun TaskFormContent(
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var trade by rememberSaveable { mutableStateOf<String?>(null) }
+    val trades = remember(ui.managers, ui.operatives) { tradeChoices(ui.managers + ui.operatives) }
     PPPage(
         plainBar = true,
         title = ui.word(if (ui.editingId == null) "titleNew" else "titleEdit"),
@@ -140,9 +150,21 @@ internal fun TaskFormContent(
         item { SectionTitle(ui.word("assigneesLabel")) }
         item { Column {
             PPCard(tag = "taskForm.assignees") {
-                PeopleGroup(stringResource(R.string.task_edit_managers), ui.managers, draft.managerIds, "taskForm.manager") { onTogglePerson(true, it) }
+                PeopleFilter(search, { search = it }, trade, { trade = it }, trades)
                 RowDivider(start = 14.dp)
-                PeopleGroup(stringResource(R.string.task_edit_operatives), ui.operatives, draft.operativeIds, "taskForm.operative") { onTogglePerson(false, it) }
+                if ((ui.managers + ui.operatives).none { it.matches(search, trade) }) {
+                    Text(
+                        stringResource(R.string.task_edit_no_one_matches), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                        modifier = Modifier.padding(14.dp).testTag("taskForm.people.none"),
+                    )
+                }
+                PeopleGroup(
+                    stringResource(R.string.task_edit_managers), ui.managers.shownFor(search, trade, draft.managerIds), draft.managerIds, "taskForm.manager",
+                ) { onTogglePerson(true, it) }
+                RowDivider(start = 14.dp)
+                PeopleGroup(
+                    stringResource(R.string.task_edit_operatives), ui.operatives.shownFor(search, trade, draft.operativeIds), draft.operativeIds, "taskForm.operative",
+                ) { onTogglePerson(false, it) }
             }
             ErrorText(ui.errors["assignees"], "taskForm.error.assignees")
         } }
@@ -400,7 +422,46 @@ internal fun TaskDeleteDialog(confirm: TaskDeleteConfirm, onDelete: () -> Unit, 
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** "Search name, email, or trade…" and the Trade menu over the people (iOS `TaskPeoplePickerSheet`); no menu when nobody has a trade. */
+@Composable
+private fun PeopleFilter(search: String, onSearch: (String) -> Unit, trade: String?, onTrade: (String?) -> Unit, trades: List<String>) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            FormField(search, stringResource(R.string.task_edit_search_people), null, "taskForm.people.search", singleLine = true, onChange = onSearch)
+        }
+        if (search.isNotEmpty()) {
+            IconButton(onClick = { onSearch("") }, modifier = Modifier.testTag("taskForm.people.search.clear")) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.task_edit_clear_search), tint = PPInk.Ink2)
+            }
+        }
+    }
+    if (trades.isEmpty()) return
+    RowDivider(start = 14.dp)
+    var open by remember { mutableStateOf(false) }
+    val all = stringResource(R.string.task_edit_all_trades)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("taskForm.people.trade"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.task_edit_trade), fontSize = 12.sp, color = PPInk.Ink2)
+                Text(trade ?: all, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            }
+            Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (listOf<String?>(null) + trades).forEachIndexed { index, choice ->
+                DropdownMenuItem(
+                    text = { Text(choice ?: all) },
+                    onClick = { open = false; onTrade(choice) },
+                    modifier = Modifier.testTag("taskForm.people.trade.$index"),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -413,17 +474,34 @@ private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<
             )
         }
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            people.forEachIndexed { index, person ->
-                val on = picked.any { it.equals(person.id, ignoreCase = true) }
-                Choice(person.name, selected = on, tag = "$tag.$index", role = Role.Checkbox) { onToggle(person.id) }
-            }
+        people.forEachIndexed { index, person ->
+            PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
+        }
+    }
+}
+
+/** iOS `managerRow` / `operativeRow`: the tick box, the name, and "trade · email" under it. */
+@Composable
+private fun PersonRow(person: PersonChoice, on: Boolean, tag: String, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox) { onToggle() }.padding(vertical = 8.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (on) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+            contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(person.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            val detail = person.detail()
+            if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = PPInk.Ink2)
         }
     }
 }
 
 @Composable
-private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Role.RadioButton, onClick: () -> Unit) {
+private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
     // down until it fits whole (`WholeWordsAutoSize`), never split mid-word.
     Text(
@@ -435,7 +513,7 @@ private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Ro
         modifier = Modifier.clip(RoundedCornerShape(12.dp))
             .background(if (selected) PPInk.BlueTint else PPInk.Card)
             .border(if (selected) 1.5.dp else 0.5.dp, if (selected) PPInk.Blue else PPInk.Line, RoundedCornerShape(12.dp))
-            .clickable(role = role, onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(tag),
     )

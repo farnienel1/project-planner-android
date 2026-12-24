@@ -7,6 +7,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Home and the menus
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
+- Home's "Maintenance" card says "Soon" and can't be pressed, as on the iPhone (798).
 
 ## Schedule and bookings
 - The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each booking for its overtime (678).
@@ -25,9 +26,13 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
   have them sign before you change their level (733).
+- Approving, declining or signing off somebody else's timesheet without a signal: wait for a signal; the screen says so (152).
+- With private pay switched on, somebody whose sign-in was replaced (a new invite) can't open a timesheet still kept under the old one,
+  on any of the apps: an admin can still see it (760).
 
 ## Health & Safety
 - Sending a new RAMS out to be signed: use the iPhone (706).
+- Searching the RAMS and Other H&S lists: scroll, or use the iPhone (757).
 
 ## Site audits and the map
 - Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
@@ -39,14 +44,16 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The small map on a job's Location page: use the Maps button there (171).
 
 ## Jobs and tasks
-- "Create manager" inside the job form: use the iPhone or web app first (149).
+- "Create manager" inside the job form: use Add user; once they accept the invite they can be picked for the job, as on the website (781).
 - Searching tasks: use the iPhone or web app (87).
 - Adding or changing a task without a signal: wait for a signal (154).
+- A "Me" button when choosing who a task is for: pick your own name (782).
 - New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
 ## Deadlines
 - A photo over 10 MB is refused, not made smaller: use a smaller one (669).
-- History and "Knock-on effects": read them on the iPhone or web app (603).
+- History, "Knock-on effects" and how many deadlines depend on one you move: read them on the iPhone or web app (603).
+- The people on the job first, and "Select all live users", when you choose who works on a deadline: pick them from the one list (600).
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 
 ## Materials and wholesalers
@@ -61,22 +68,24 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
+- The ready-made list of qualifications, for a company whose library is still empty: open Qualifications once on the iPhone or web app (659).
 - Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 - A manager setting a person's start date: an admin does it (740).
 
 ## Company settings
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
-- Company details: the map keeps its old centre after a change of country or address (73).
+- How many admins, managers and operatives there are, on Organisation settings: see Manage Users (741).
+- Company details: the map keeps its old centre after a change of country or address: make that change on the iPhone or web app (73).
 
 ## The phone itself
-- The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run
-  out and deadlines now remind on an Android phone too, once each person has opened the app there; they may come a few minutes
-  late, and a deadline's reminder is not listed in Notifications (665, 666, 667, 668).
+- Reminders come on an Android phone once each person has opened the app there; they may be a few minutes late, and a deadline's
+  reminder is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
-- The app's real icon is still to come from you, before testers get the build (6).
+- The app has the iPhone's icon; say if you want another one before testers get the build (6).
 
 ## Still visible but not working
 **Works, but somebody is not told, and the screen doesn't say so**
 1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
-2. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+2. An operative deleted: the company's other admins are not told (381). The question before deleting somebody does not say how many
+   bookings they have (384, 460): the ones from today on are deleted with them, the earlier ones stay.

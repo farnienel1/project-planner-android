@@ -85,7 +85,7 @@ data class SiteAuditCreateUi(
     val submitting: Boolean = false,
 ) {
     /** iOS `canGoNext`. */
-    val canGoToItems: Boolean get() = draft?.job != null
+    val canGoToItems: Boolean get() = draft?.job != null && draft.authorName.isNotBlank()
     val canPreview: Boolean get() = draft?.items.orEmpty().isNotEmpty() && adding == 0
 
     /** iOS `canSave` of the item editor: a photo, and nothing the rulebook refuses. */
@@ -114,6 +114,8 @@ internal class SiteAuditCreateController(
     private val unreadable: String,
     /** Android's words for a photo the phone could not keep. */
     private val photoNotKept: String,
+    /** The title a Multi-add photo starts with (iOS "Photo item"). */
+    private val photoTitle: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = SiteAuditSender::newId,
 ) : SiteAuditCreateActions {
@@ -319,7 +321,7 @@ internal class SiteAuditCreateController(
     }
 
     /**
-     * "Multi-add": each photo becomes an item with no title yet. [pick] copies the photo when its turn comes (null: it
+     * "Multi-add": each photo becomes an item called [photoTitle] until it is given its own title, as iOS. [pick] copies the photo when its turn comes (null: it
      * could not be read). One after another, so they stay in the order picked. It goes on when the page closes; the draft
      * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft.
      */
@@ -335,7 +337,7 @@ internal class SiteAuditCreateController(
                 val photo = source?.let { keep(it, ::addRefused) }
                 if (photo != null) _ui.update { ui ->
                     val draft = ui.draft ?: return@update ui
-                    val item = SiteAuditDraftItem(newId(), photo.first, source.fileName, source.declaredType, photo.second, draft.nextPlace, assignee = draft.authorName)
+                    val item = SiteAuditDraftItem(newId(), photo.first, source.fileName, source.declaredType, photo.second, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
                     ui.copy(draft = draft.copy(items = draft.items + item, nextPlace = draft.nextPlace + 1))
                 }
                 _ui.update { it.copy(adding = it.adding - 1) }

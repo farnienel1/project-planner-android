@@ -139,6 +139,20 @@ class QualificationsRulesTest {
         assertEquals(null, engine.preferredOperativeRow(emptyList()))
     }
 
+    /** The whole library in one go, an entry with no name left out; and "Filter list" over names alone. */
+    @Test fun theLibraryIsReadAndAListIsFilteredByName() = runTest {
+        val docs = listOf(
+            StoredDocument("EL-1", objOf("""{"name":" CSCS Green ","code":"EL-1","section":"Cards","hasEndDate":false}""")),
+            StoredDocument("X", objOf("""{"code":"X"}""")),
+        )
+        val read = engine.parseQualificationDocuments(docs)!!
+        assertEquals(listOf("CSCS Green", null), read.map { it?.text("name") })
+        assertEquals("Cards", read[0]?.text("section"))
+        val names = objsOf("""[{"name":"CSCS Green"},{"name":"First Aid at Work"},{"name":"IPAF"}]""")
+        assertEquals(listOf(1), engine.rankQualificationRecords("aid", names, "All"))
+        assertEquals(emptyList<Int>(), engine.rankQualificationRecords("zz", names, "All"))
+    }
+
     @Test fun theLibraryIsKeptByAdminsAndManagersWithTheToggle() = runTest {
         suspend fun may(user: String) = engine.canManageOrganisationQualifications(objOf(user))
         assertEquals(true, may("""{"id":"u1","role":"admin","adminAccess":true}"""))

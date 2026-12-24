@@ -275,7 +275,7 @@ class ManagerTimesheetSaver(
             "period" to JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))),
             "nowMs" to JsonPrimitive(prepared.at),
             // Make changes on the signed-off sheet: each decision is recorded, so Cancel changes can put it back (1.90.0).
-            "makingChanges" to JsonPrimitive(standing.makingChanges(request)),
+            "makingChanges" to JsonPrimitive(standing.makingChanges(request, sheet)),
         ))) ?: noAnswer()
         when (plan.text("action")) {
             "update" -> Unit
@@ -328,7 +328,7 @@ class ManagerTimesheetSaver(
         } else {
             // Make changes has ✕ and ⚙, no ✓: a signed entry is already as it was agreed.
             standing.canReview ||
-                standing.makingChanges(request) && (action !is ManagerAction.Decide || action.decision != TimesheetEntryDecisions.APPROVED) ||
+                standing.makingChanges(request, sheet) && (action !is ManagerAction.Decide || action.decision != TimesheetEntryDecisions.APPROVED) ||
                 standing.declinedOpen && (engine.timesheetEntriesDeclinedWaiting(listOf(row)) ?: noAnswer()).single()
         }
         return if (open) null else Step.NotNow
