@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,12 +19,16 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.rulebook.ToolboxPickerGroup
+import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -459,6 +464,100 @@ class HealthSafetyContentTest {
         rule.runOnIdle { tab = "hub" }
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hubMine.I5"))
         rule.onNodeWithTag("healthSafety.hubMine.I5").assertIsDisplayed()
+    }
+
+    // MARK: The Library tab
+
+    private val ladders = ToolboxPickerTalk("TBT-GEN-001", "TBT-GEN-001", "Ladders", "TBT-GEN-001 · library · General")
+    private val hotWorks = ToolboxPickerTalk("up-1", "", "Hot works on the roof", "uploaded · General")
+    private val picker = ToolboxTalkPicker(
+        "2 talks", listOf("All", "General", "Electrical"), listOf(ToolboxPickerGroup("General", listOf(ladders, hotWorks))), "Search toolbox talks", "No talks match this search.",
+    )
+    private var browse by mutableStateOf(ToolboxBrowse())
+    private val issuedFromLibrary = mutableListOf<String>()
+
+    @Composable
+    private fun Library(list: ToolboxTalkPicker = picker, incomplete: Boolean = false) = HealthSafetyContent(
+        PageState.Ready(managerPage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {},
+        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list, incomplete)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
+    )
+
+    /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
+    @Test fun managersReadAndIssueTalksFromTheLibrary() {
+        rule.setContent { Library() }
+        rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.library.count").assertTextEquals("2 talks")
+        rule.onNodeWithTag("healthSafety.library.trade.Electrical").performClick()
+        assertEquals("Electrical", browse.trade)
+        rule.onNodeWithTag("healthSafety.library.search").performTextInput("lad")
+        assertEquals("lad", browse.search)
+        reachRow("healthSafety.library.talk.up-1").performClick()
+        assertEquals("up-1", browse.openTalkId)
+        rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).performClick()
+        assertEquals(listOf("up-1"), issuedFromLibrary)
+    }
+
+    @Test fun aLibraryWithNoMatchOrNotAllReadSaysSo() {
+        rule.setContent { Library(picker.copy(countText = "0 talks", groups = emptyList()), incomplete = true) }
+        reachRow("healthSafety.library.incomplete").assertIsDisplayed()
+        reachRow("healthSafety.library.empty")
+        rule.onNodeWithText("No talks match this search.").assertIsDisplayed()
+    }
+
+    @Test fun operativesHaveNoLibraryTab() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(operativePage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.onNodeWithTag("healthSafety.tab.library").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.library.search").assertDoesNotExist()
+        rule.onNodeWithText("Your talks").assertIsDisplayed()
+    }
+
+    @Test fun theLibraryTabStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { Library() }) { _ ->
+            reachRow("healthSafety.library.search").assertUsable()
+            reachRow("healthSafety.library.talk.up-1").assertUsable()
+            rule.assertTextsNotCut("healthSafety.library.talk.up-1")
+            rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).assertUsable()
+        }
+    }
+
+    private val laddersPage = ToolboxTalkPage(ladders, "General", "Why ladders matter.", listOf("Check the feet", "Three points of contact"), uploaded = false, fileUrl = null)
+    private val uploadedPage = ToolboxTalkPage(hotWorks, "Roofing", "Our own rules.", listOf("Not shown"), uploaded = true, fileUrl = "https://files.test/hot.pdf")
+
+    /** iOS `HSToolboxTalkDetailView`: what a library talk says, and "Issue" from the page. */
+    @Test fun aLibraryTalksPageIsReadAndIssued() {
+        val issued = mutableListOf<ToolboxPickerTalk>()
+        rule.setContent { LibraryTalkContent(PageState.Ready(laddersPage), onClose = {}, onIssue = { issued += it }, onOpenFile = {}, onReportFile = {}) }
+        rule.onNodeWithText("Library · TBT-GEN-001").assertIsDisplayed()
+        rule.onNodeWithText("Purpose").assertIsDisplayed()
+        rule.onNodeWithText("Why ladders matter.").assertIsDisplayed()
+        rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag("toolboxTalk.keyPoints"))
+        rule.onNodeWithText("Three points of contact").assertIsDisplayed()
+        rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag("toolboxTalk.issue"))
+        rule.onNodeWithTag("toolboxTalk.issue").performClick()
+        rule.onNodeWithTag("toolboxTalk.preview").assertDoesNotExist()
+        assertEquals(listOf(ladders), issued)
+    }
+
+    /** iOS: an upload's file is the talk, so its key points are not drawn and the file can be opened or reported. */
+    @Test fun anUploadedTalksPageOpensItsFile() {
+        val opened = mutableListOf<String>()
+        rule.setContent { LibraryTalkContent(PageState.Ready(uploadedPage), onClose = {}, onIssue = {}, onOpenFile = { opened += "${it.ref}|${it.title}|${it.noun}" }, onReportFile = {}) }
+        rule.onNodeWithText("Your upload · up-1").assertIsDisplayed()
+        rule.onNodeWithText("About this talk").assertIsDisplayed()
+        rule.onNodeWithText("Not shown").assertDoesNotExist()
+        rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag("toolboxTalk.preview"))
+        rule.onNodeWithTag("toolboxTalk.preview").performClick()
+        assertEquals(listOf("https://files.test/hot.pdf|Hot works on the roof|toolbox talk"), opened)
+    }
+
+    @Test fun theTalksPageStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { LibraryTalkContent(PageState.Ready(uploadedPage), onClose = {}, onIssue = {}, onOpenFile = {}, onReportFile = {}) }) { _ ->
+            for (tag in listOf("toolboxTalk.header", "toolboxTalk.purpose", "toolboxTalk.issue", "toolboxTalk.preview")) {
+                rule.onNodeWithTag("toolboxTalk.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
     }
 
     @Test fun aManagerWithNothingToSign() {

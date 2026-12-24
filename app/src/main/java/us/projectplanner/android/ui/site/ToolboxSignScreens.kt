@@ -256,13 +256,7 @@ internal fun SignTalkDialog(
                     PPCard(tag = "hsSignTalk.keyPoints") {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmallHeading(stringResource(R.string.hs_key_points))
-                            issue.keyPoints.forEachIndexed { index, point ->
-                                Row {
-                                    Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(point, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
-                                }
-                            }
+                            KeyPoints(issue.keyPoints)
                         }
                     }
                 }
@@ -335,34 +329,57 @@ internal fun SignTalkDialog(
  * file in the app's viewer. A long press offers "Report a problem with this file" (iOS `contextMenu`).
  */
 @Composable
-private fun PreviewButton(issue: HsIssueView, url: String, onOpenFile: (FileViewerRequest) -> Unit, onReportFile: (FileReportTarget) -> Unit) {
-    val noun = stringResource(if (issue.rams) R.string.viewer_noun_rams else R.string.viewer_noun_toolbox_talk)
-    val report = issue.fileParentId?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, it, url, issue.fileName.orEmpty()) }
+private fun PreviewButton(issue: HsIssueView, url: String, onOpenFile: (FileViewerRequest) -> Unit, onReportFile: (FileReportTarget) -> Unit) = PreviewButton(
+    stringResource(if (issue.rams) R.string.hs_preview_rams else R.string.hs_preview_original),
+    FileViewerRequest(url, issue.title, stringResource(if (issue.rams) R.string.viewer_noun_rams else R.string.viewer_noun_toolbox_talk)),
+    issue.fileParentId?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, it, url, issue.fileName.orEmpty()) },
+    "hsSignTalk.preview", onOpenFile, onReportFile,
+)
+
+@Composable
+internal fun PreviewButton(
+    label: String,
+    file: FileViewerRequest,
+    report: FileReportTarget?,
+    tag: String,
+    onOpenFile: (FileViewerRequest) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit,
+) {
     val menu = rememberFileReportMenu(report)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
-                .reportableClickable(menu) { onOpenFile(FileViewerRequest(url, issue.title, noun)) }
-                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsSignTalk.preview"),
+                .reportableClickable(menu) { onOpenFile(file) }
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Visibility, contentDescription = null, tint = HS.Blue)
             Spacer(Modifier.width(8.dp))
             Text(
-                stringResource(if (issue.rams) R.string.hs_preview_rams else R.string.hs_preview_original),
+                label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = PPInk.textFor(HS.Blue),
             )
         }
-        FileReportMenu(menu, "hsSignTalk.preview", onReportFile)
+        FileReportMenu(menu, tag, onReportFile)
+    }
+}
+
+/** A talk's key points, numbered, as iOS lists them. */
+@Composable
+internal fun KeyPoints(points: List<String>, number: Color = PPInk.Ink) = points.forEachIndexed { index, point ->
+    Row {
+        Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = number)
+        Spacer(Modifier.width(8.dp))
+        Text(point, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
     }
 }
 
 @Composable
-private fun SmallHeading(text: String) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+internal fun SmallHeading(text: String, caps: Boolean = true) {
+    Text(if (caps) text.uppercase() else text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
 }
 
 /** The strokes drawn on the pad, in pixels of the pad. */
@@ -598,4 +615,4 @@ internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) 
 }
 
 /** iOS `FileReportTarget(surface: "health_safety", …)` (`HSSignTalkView.reportTarget`). */
-private const val HEALTH_SAFETY_REPORT_SURFACE = "health_safety"
+internal const val HEALTH_SAFETY_REPORT_SURFACE = "health_safety"

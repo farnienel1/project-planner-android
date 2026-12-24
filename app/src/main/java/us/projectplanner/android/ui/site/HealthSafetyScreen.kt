@@ -290,9 +290,15 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             onSign = { signingId = it.id },
             onViewSigned = { viewingSignedId = it.id },
             onTrack = { trackingId = it.id },
-            onIssueTalk = { issuing?.openIssue() },
+            onIssueTalk = {
+                // iOS `managerTab = .library` with the form over it.
+                tab = "library"
+                issuing?.openIssue()
+            },
             onScheduled = { scheduledOpen = true },
+            library = issuing?.takeIf { tab == "library" }?.let { libraryTab(it) } ?: HsLibraryTab(),
         )
+        issuing?.let { LibraryTalkDialog(it, onOpenFile = { file -> viewing = file }, onReportFile = { target -> reporting = target }) }
         if (scheduledOpen && page != null) {
             ScheduledTalksDialog(page.scheduled, onClose = { scheduledOpen = false }, onOpen = { trackingId = it.id })
         }
@@ -372,8 +378,8 @@ internal fun withUnconfirmed(page: HealthSafetyPage, unconfirmed: Set<PendingSig
 )
 
 /**
- * The page for one state (tests drive this). Managers get Hub / Tracking / RAMS / Other (the iPhone's Library is not on
- * Android yet, known issue #372), operatives Toolbox / RAMS / Other as on the iPhone (`HSOperativeTab`), with "N toolbox talks to sign"
+ * The page for one state (tests drive this). Managers get Hub / Library / Tracking / RAMS / Other ([library]: the talks
+ * that can be issued, each with its own page), operatives Toolbox / RAMS / Other as on the iPhone (`HSOperativeTab`), with "N toolbox talks to sign"
  * over each operative tab. [tab] null is the first tab. [onSign] / [onViewSigned] open an issue's sign or signed page:
  * from the operative Toolbox tab, and from Tracking's "Assigned to me" for a manager or admin the talk was issued to
  * (iOS `managerTracking` / `assignedTalkCard`).
@@ -392,10 +398,11 @@ internal fun HealthSafetyContent(
     onTrack: (HsIssueView) -> Unit = {},
     onIssueTalk: () -> Unit = {},
     onScheduled: () -> Unit = {},
+    library: HsLibraryTab = HsLibraryTab(),
 ) {
     val page = (state as? PageState.Ready)?.value
-    // iOS `HSManagerTab` without Library (its talk pages, known issue #372).
-    val tabs = if (page?.operativeMode == false) listOf("hub", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
+    // iOS `HSManagerTab`.
+    val tabs = if (page?.operativeMode == false) listOf("hub", "library", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
     // iOS keeps two flags: `showAllAssignedInHub` (the hub's "See all" sets it and opens Tracking) and
     // `showAllAssignedInTracking` (Tracking's own "See all" / "Show less"). Each list shows three until its flag is set.
@@ -419,6 +426,7 @@ internal fun HealthSafetyContent(
                         val label = stringResource(
                             when (key) {
                                 "hub" -> R.string.hs_tab_hub
+                                "library" -> R.string.tbs_tab_library
                                 "tracking" -> R.string.hs_tab_tracking
                                 "toolbox" -> R.string.hs_tab_toolbox
                                 "rams" -> R.string.hs_tab_rams
@@ -500,6 +508,17 @@ internal fun HealthSafetyContent(
                             Icons.Rounded.CalendarMonth, HS.Violet, HS.VioletBg, stringResource(R.string.tbi_quick_scheduled), stringResource(R.string.tbi_quick_scheduled_detail),
                             tag = "healthSafety.hub.scheduled", badge = ready.scheduled.talks.size, onClick = onScheduled,
                         )
+                    }
+                }
+                "library" -> stateItems(library.page, "healthSafety.library") { list ->
+                    // iOS `managerLibrary`. Left out: the blank template (P471) and "Upload your own" (P473).
+                    toolboxLibraryItems(
+                        list.picker, list.incomplete, library.browse.search, library.browse.trade, "healthSafety.library",
+                        onSearch = { text -> library.onBrowse { it.copy(search = text) } },
+                        onTrade = { trade -> library.onBrowse { it.copy(trade = trade) } },
+                        onOpen = { talk -> library.onBrowse { it.copy(openTalkId = talk.id) } },
+                    ) { talk ->
+                        TalkCardButton(stringResource(R.string.tbs_issue), HS.TealText, PPInk.GreenTint, "healthSafety.library.issue.${talk.id}") { library.onIssue(talk) }
                     }
                 }
                 "toolbox" -> {
