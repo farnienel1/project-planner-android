@@ -32,6 +32,7 @@ import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TasksData
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -111,10 +112,11 @@ sealed interface TasksHubUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel() {
+class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<TasksData?>(null)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     private val scope = MutableStateFlow<String?>(null)
+    private var preference: TaskFilterPreference? = null
     /** Null: `TASK_DEFAULT_TAB` (the first of `TASK_TABS`, Active). */
     private val tab = MutableStateFlow<String?>(null)
     private val choices = TaskFilterChoices(TaskFilterPreference.MAIN)
@@ -131,7 +133,10 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
         if (data.value != null) return
         data.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope)
         filtering.value = TaskListFilters(shared.engine, session.timeZone)
-        viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
+        val preference = TaskFilterPreference(shared.engine, filterStore)
+        this.preference = preference
+        scope.value = preference.shownTo()
+        viewModelScope.launch { choices.load(preference, session.organizationId) }
     }
 
     fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
@@ -140,8 +145,15 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
         viewModelScope.launch { choices.setSort(key) }
     }
 
+    /** Kept on this phone, as iOS (`pp.tasks.scope`). */
     fun chooseScope(key: String) {
         scope.value = key
+        preference?.saveShownTo(key)
+    }
+
+    /** iOS `TasksDetailView`: `tab` is the view's own (Active); the filters, the sort and My tasks / Everyone are kept on the phone. */
+    override fun startAgain() {
+        tab.value = null
     }
 
     fun chooseTab(key: String) {
@@ -217,7 +229,7 @@ class JobTasksViewModel @Inject constructor(
     private val filterStore: TaskFilterStore,
     private val editing: TaskEditor,
     private val attaching: TaskAttachingFactory,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
 
     private val _controller = MutableStateFlow<TaskEditController?>(null)
@@ -230,7 +242,7 @@ class JobTasksViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, TaskBoardState.Loading)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     /** iOS default: Active. */
-    private val pill = MutableStateFlow("active")
+    private val pill = MutableStateFlow(ACTIVE)
     private val choices = TaskFilterChoices(TaskFilterPreference.LOCATION)
 
     val ui: StateFlow<JobTasksUi> = source
@@ -264,6 +276,12 @@ class JobTasksViewModel @Inject constructor(
         pill.value = next
     }
 
+    /** iOS `ProjectDetailView`: `selectedProjectTaskScope` (Active) and "New task" belong to the job's page, so they go when that closes. */
+    override fun startAgain() {
+        pill.value = ACTIVE
+        _controller.value?.pageClosed()
+    }
+
     fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
 
     fun chooseSort(key: String) {
@@ -271,6 +289,8 @@ class JobTasksViewModel @Inject constructor(
     }
 
     companion object {
+        private const val ACTIVE = "active"
+
         /** iOS `jobTaskTab`: "Assigned to me" sorts and labels as Active. */
         internal fun tabOf(pill: String): String = if (pill == "mine") "active" else pill
 

@@ -99,6 +99,13 @@ class ManageUsersDeleteController(
         _ui.value = _ui.value.copy(confirm = null)
     }
 
+    /** The page has closed: its menu and its question go. A delete that is running goes on, and what it says is kept. */
+    fun close() {
+        asking?.cancel()
+        dismissMenu()
+        if (!_ui.value.busy) cancel()
+    }
+
     /** The alert's Delete: the rulebook's delete, then "Could not delete" with its message when it did not go ahead. */
     fun confirm() {
         val target = _ui.value.confirm ?: return

@@ -18,6 +18,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.PlatformConfigSnapshot
@@ -51,7 +52,7 @@ sealed interface LeaveReportPage {
 /** The Annual leave report (iOS `HolidayReportView`), read only. Every figure is [LeaveReportData]'s. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class LeaveReportViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class LeaveReportViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel(), StartsAgain {
     private val source = MutableStateFlow<Pair<LeaveReportData, String>?>(null)
     private val year = MutableStateFlow<String?>(null)
 
@@ -75,6 +76,11 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
 
     fun selectYear(startDayKey: String) {
         year.value = startDayKey
+    }
+
+    /** iOS `HolidayReportView`: `selectedYearStart` is the view's own (nil: the current leave year). */
+    override fun startAgain() {
+        year.value = null
     }
 
     companion object {

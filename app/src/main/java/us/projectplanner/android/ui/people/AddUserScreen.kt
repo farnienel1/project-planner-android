@@ -93,6 +93,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import java.text.DateFormatSymbols
@@ -107,8 +108,9 @@ fun AddUserScreen(
     operativeOnly: Boolean,
     startAsGhost: Boolean,
     onClose: () -> Unit,
+    page: Page? = null,
 ) {
-    LaunchedEffect(session) { viewModel.open(session, shared, operativeOnly, startAsGhost) }
+    LaunchedEffect(session) { viewModel.open(session, shared, operativeOnly, startAsGhost, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     AddUserContent(ui, viewModel.actions, onClose)
 }

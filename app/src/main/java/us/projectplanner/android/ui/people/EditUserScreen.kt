@@ -88,6 +88,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeavePalette
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.profile.SensitiveEditor
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.RemotePhoto
@@ -106,8 +107,9 @@ fun EditUserScreen(
     onBack: () -> Unit,
     onQualifications: () -> Unit,
     onLeaveReport: () -> Unit,
+    page: Page? = null,
 ) {
-    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }

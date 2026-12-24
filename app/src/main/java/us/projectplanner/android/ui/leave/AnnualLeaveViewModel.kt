@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.TeamLeaveTile
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.data.Session
 import java.time.LocalDate
@@ -374,7 +375,7 @@ class AnnualLeaveViewModel @Inject constructor(
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
     changer: OwnLeaveChanger,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val teamMonthOffset = MutableStateFlow(0)
@@ -445,6 +446,21 @@ class AnnualLeaveViewModel @Inject constructor(
             shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
             queue = outbox.entries,
         )
+    }
+
+    /**
+     * iOS `HolidayView`: `leavePage`, both months, `selectedDates`, `teamSearch`, `teamSort`, `teamTradeFilter` and the sheets
+     * are the view's own. Days being sent stay picked until their answer has come.
+     */
+    override fun startAgain() {
+        page.value = LeavePage.Mine
+        monthOffset.value = 0
+        teamMonthOffset.value = 0
+        teamQuery.value = TeamListQuery()
+        if (!saving.value) picks.value = emptyMap()
+        tooltipShown()
+        changes.closeEditor()
+        changes.keep()
     }
 
     /** "Search name or trade". */

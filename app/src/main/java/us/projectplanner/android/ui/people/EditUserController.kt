@@ -392,6 +392,8 @@ class EditUserController(
     private val deleting: UserDeleting? = null,
     /** Where a delete's notice goes: Manage users shows it once Edit user has closed (iOS `userStore.deleteNotice`). */
     private val deleteNotices: UserDeleteNotices? = null,
+    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
+    sharing: SharingStarted = SharingStarted.Eagerly,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -428,7 +430,7 @@ class EditUserController(
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
-        .stateIn(scope, SharingStarted.Eagerly, PageState.Loading)
+        .stateIn(scope, sharing, PageState.Loading)
 
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
 

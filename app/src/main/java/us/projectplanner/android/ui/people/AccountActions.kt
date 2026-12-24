@@ -122,6 +122,8 @@ class AccountActionsController(
     private val reset: suspend (String) -> AuthResult,
     online: Flow<Boolean>,
     private val words: AccountActionWords,
+    /** As [EditUserController]'s: until the page closes. An email being sent runs in [scope]. */
+    sharing: SharingStarted = SharingStarted.Eagerly,
 ) : AccountActions {
     private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean)
     private data class Chrome(val busy: Boolean = false, val note: String? = null, val form: AppAccessForm? = null, val unsent: UnsentInvite? = null)
@@ -144,7 +146,7 @@ class AccountActionsController(
 
     val ui: StateFlow<AccountActionsUi> = combine(shown, chrome, online) { s, c, connected ->
         AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent)
-    }.stateIn(scope, SharingStarted.Eagerly, AccountActionsUi())
+    }.stateIn(scope, sharing, AccountActionsUi())
 
     private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
 

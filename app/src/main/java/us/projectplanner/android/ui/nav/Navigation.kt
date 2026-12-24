@@ -34,7 +34,25 @@ import us.projectplanner.android.ui.components.PPInk
  * [PageRegistry]; [args] are plain strings (ids, day keys), so the stack survives rotation and process death.
  */
 data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
+    /**
+     * Which opening of the page this is; blank until it is opened. Not part of what the page is: two visits to one list are
+     * equal and share its view model ([StartsAgain]). [PAGES_NEW_EACH_VISIT] have it in their [args] too. It is made as the
+     * page goes on the stack, because a push tap can close a page and open the same one in one step, which the page itself
+     * never notices; a page above it, a rotation and a saved stack keep it.
+     */
+    var visit: String = ""
+        private set
+
     fun arg(name: String): String? = args[name]
+
+    /** This page as it goes on the stack: a new visit. */
+    internal fun opened(): Page {
+        val id = UUID.randomUUID().toString()
+        return (if (route in PAGES_NEW_EACH_VISIT) copy(args = args + (VISIT to id)) else copy()).also { it.visit = id }
+    }
+
+    /** The page and its visit, for the saved stack: the visit's line, then [encode]'s. */
+    internal fun saved(): String = "$visit\n${encode()}"
 
     /** One line: `route|k=v|k=v`, keys and values URL-encoded (a typed document id may hold `|` or `=`). */
     fun encode(): String = (listOf(route) + args.map { (k, v) -> "${esc(k)}=${esc(v)}" }).joinToString("|")
@@ -42,6 +60,9 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
     companion object {
         private fun esc(text: String) = URLEncoder.encode(text, "UTF-8")
         private fun unesc(text: String) = URLDecoder.decode(text, "UTF-8")
+
+        /** The page [saved] wrote. */
+        internal fun restored(text: String): Page = decode(text.substringAfter("\n")).also { it.visit = text.substringBefore("\n") }
 
         fun decode(text: String): Page {
             val parts = text.split("|")
@@ -58,7 +79,8 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
  * are the pages that close themselves after a save or a delete, stay on a result, or keep something half typed. A save still
  * running when its page closes goes on to its end: the old view model stays, only the next visit does not see it.
  *
- * Lists are not here: they read for as long as their view model lives, so one more per visit would pile up. Nor are the pages
+ * Lists are not here: they read for as long as their view model lives, so one more per visit would pile up; they are emptied
+ * when the page has closed instead ([StartsAgain]). Nor are the pages
  * that already empty themselves for each visit (bookings, Organisation settings, profile, notifications, password, delete
  * account). A new site audit has its own id ([openNewSiteAudit]); a kept draft is meant to be found again.
  */
@@ -71,14 +93,6 @@ internal val PAGES_NEW_EACH_VISIT: Set<String> = setOf(
 
 /** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT]. */
 internal const val VISIT = "visit"
-
-/**
- * This page as it goes on the stack. The id is part of the page, so a page above it, a rotation and a saved stack keep the
- * visit; and it is made here, not in the page, because a push tap can close a page and open the same one in one step, which
- * the page itself never notices.
- */
-private fun Page.forThisVisit(): Page =
-    if (route in PAGES_NEW_EACH_VISIT) copy(args = args + (VISIT to UUID.randomUUID().toString())) else this
 
 /** Opens and closes pages. Screens get it from [LocalNavigator]. */
 class Navigator internal constructor(
@@ -114,7 +128,7 @@ class Navigator internal constructor(
     val pendingTab: TabRequest? get() = asking.value
 
     fun open(page: Page) {
-        stack.add(page.forThisVisit())
+        stack.add(page.opened())
     }
 
     fun open(route: String, vararg args: Pair<String, String?>) =
@@ -196,8 +210,11 @@ class Navigator internal constructor(
     }
 }
 
-/** The saved-state key of the page at [depth] (1 = first page over the tabs). */
-internal fun key(depth: Int, page: Page) = "$depth:${page.encode()}"
+/**
+ * The saved-state key of the page at [depth] (1 = first page over the tabs), its visit in it: the same page closed and opened
+ * again in one step (a push tap) starts with nothing scrolled, typed or open, as the iPhone's new view does.
+ */
+internal fun key(depth: Int, page: Page) = "$depth:${page.encode()}@${page.visit}"
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator: wrap the screen in PageHost") }
 
@@ -222,8 +239,8 @@ fun PageHost(
     always: @Composable () -> Unit = {},
 ) {
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Page>, String>(
-        save = { list -> list.map { it.encode() } },
-        restore = { saved -> mutableStateListOf(*saved.map(Page::decode).toTypedArray()) },
+        save = { list -> list.map { it.saved() } },
+        restore = { saved -> mutableStateListOf(*saved.map(Page::restored).toTypedArray()) },
     )) { mutableStateListOf() }
     val holder = rememberSaveableStateHolder()
     // Saved with the stack, so pages below the top keep their drafts across a rotation (only the top page re-reports).

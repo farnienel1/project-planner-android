@@ -75,6 +75,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
@@ -137,7 +138,7 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
 class QualificationLibraryViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<QualificationLibraryData?>(null)
     val query = MutableStateFlow("")
     private val section = MutableStateFlow<String?>(null)
@@ -196,6 +197,13 @@ class QualificationLibraryViewModel @Inject constructor(
 
     fun choose(key: String) {
         section.value = key
+    }
+
+    /** iOS `QualificationLibraryBrowser`: `query` and `section` (All) are the view's own, as is the delete question. */
+    override fun startAgain() {
+        query.value = ""
+        section.value = null
+        askDelete(null)
     }
 }
 

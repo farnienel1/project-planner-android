@@ -28,6 +28,7 @@ import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -74,14 +75,16 @@ class EditUserViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountActionsUi())
     val accountActions: AccountActions get() = accountController.value ?: NoAccountActions
 
-    fun open(session: Session, shared: SessionDataViewModel, id: String) {
+    /** [pageOpen]: false once the page has closed; from then nothing is read or asked for it, but a save goes on to its end. */
+    fun open(session: Session, shared: SessionDataViewModel, id: String, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (controller.value != null) return
+        val sharing = whileOpen(pageOpen)
         val people = peopleData(session, shared, config, this)
         val data = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
         accountController.value = AccountActionsController(
-            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources),
+            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing,
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

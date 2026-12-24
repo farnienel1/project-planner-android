@@ -102,6 +102,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.materials.NavyCircleAction
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
@@ -185,7 +186,7 @@ class SubcontractorsViewModel @Inject constructor(
     editor: SubcontractorDocumentEditor,
     private val firmEditing: SubcontractorFirmEditing,
     @ApplicationContext private val context: Context,
-) : ViewModel(), ExpiryDays {
+) : ViewModel(), ExpiryDays, StartsAgain {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val firmId = MutableStateFlow<String?>(null)
     private var engine: RulebookEngine? = null
@@ -289,6 +290,16 @@ class SubcontractorsViewModel @Inject constructor(
         if (data.value != null) return
         _controller.value = SubcontractorFirmEditorController(shared.engine, firmEditing, viewModelScope, session)
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+    }
+
+    /** iOS `SubcontractorsView`: `searchText`, `selectedTradeFilter` and every sheet of it and of a firm's page are the views' own. */
+    override fun startAgain() {
+        search("")
+        chooseTrade(null)
+        // An operative's sheet over the firm's, then the firm's; neither while it is being saved.
+        repeat(2) { _controller.value?.cancel() }
+        docs.cancelPending()
+        docs.cancelEdit()
     }
 
     /** Try again after no rulebook answer: the documents and the gate are asked again. */

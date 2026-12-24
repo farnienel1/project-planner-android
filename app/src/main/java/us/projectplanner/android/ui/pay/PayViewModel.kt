@@ -67,6 +67,7 @@ import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
@@ -112,7 +113,7 @@ class PayViewModel @Inject constructor(
     private val ownNotes: OwnTimesheetNotes,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private var data: PayData? = null
     private var opened: String? = null
     private val states = HashMap<String, StateFlow<PageState<Any?>>>()
@@ -611,6 +612,18 @@ class PayViewModel @Inject constructor(
             form.open(if (edit != null) JsonObject(emptyMap()) else null)
             entryFormState.value = OwnEntryForm(sheetId, kind, form, words, look)
         }
+    }
+
+    /**
+     * Every timesheet and claims page has closed: the forms and the question left open on them go, as the iPhone's sheets do.
+     * One being saved stays until its answer has come.
+     */
+    override fun startAgain() {
+        claimForms.values.forEach { (_, form) -> if (form.ui.value?.saving == null) form.close() }
+        if (entryFormState.value?.form?.ui?.value?.saving == null) closeEntryForm()
+        if (hoursState.value?.sheet?.ui?.value?.review?.saving != true) hoursState.value = null
+        // The question, not what an answer said: that is still to be read.
+        if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()
     }
 
     /** Closes the form; a save still uploading is cancelled and what it uploaded deleted ([ClaimFormController.close]). */
