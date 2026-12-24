@@ -27,13 +27,14 @@ written rulebook, not by running it: one command that read the packed rules was 
 
 **Also found**
 - Quick Add can grey out Full day, AM and PM without a reason. It is rare, and the iPhone does the same (832).
-- If the email service refuses one address on a materials order, the app still says it went to everybody. The iPhone
-  does the same (831).
+- If the email service refused one address on a materials order, the app still said it went to everybody. Fixed: it now
+  names the address, as the website does. The iPhone still doesn't tell the sender; that needs an iOS session (831).
 - Other sentences that send people to the iPhone or web app are true, and the page has no button for it: setting a
   job's pin, adding a qualification to the library, and signing off a timesheet whose hours can't be shown.
 
 **What `NoDeadEndsTest` can see:** words that promise something later, routes with no page, and now also empty buttons,
-Home tiles with no page, and links opened without a message.
+Home tiles with no page, links opened without a message, and photo, file or camera buttons that would stop the app on a
+phone with no app for them (there are none).
 **What it can't see:** a button whose action was left out by mistake, a greyed-out button with no reason, the
 rulebook's own words, and a page that turns away the person who opened it. Those were read by hand. Step 48 of
 `docs/release/PHONE_WALKTHROUGH.md` is still to be done on a phone.

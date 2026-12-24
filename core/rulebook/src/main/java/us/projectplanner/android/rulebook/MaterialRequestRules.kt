@@ -79,6 +79,16 @@ suspend fun RulebookEngine.materialOrderRecipientCheck(
     )
 }
 
+/**
+ * `materialRecipientEmailKey(email)` of each of [emails], in order: what a send compares addresses by, also the ones the
+ * email function answers with (RULEBOOK §16, 1.147.0). Null without an answer. iOS has no wrapper yet; web:
+ * `MaterialsSendListSheet.tsx`.
+ */
+suspend fun RulebookEngine.materialRecipientEmailKeys(emails: List<String>): List<String>? {
+    if (emails.isEmpty()) return emptyList()
+    return batchInTrips(emails.map { RuleCall("materialRecipientEmailKey", args(JsonPrimitive(it))) }).map { it.valueOrNull().asText() ?: return null }
+}
+
 /** `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX` (3): one-off addresses per send. iOS: `materialOrderTypedRecipientsMax`. */
 suspend fun RulebookEngine.materialOrderTypedRecipientsMax(): Int? =
     (constant("MATERIAL_ORDER_TYPED_RECIPIENTS_MAX").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull

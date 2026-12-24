@@ -81,6 +81,20 @@ class NoDeadEndsTest {
     }
 
     /**
+     * Android throws, and the app would stop, when no app on the phone opens a photo, a file or the camera. Photos and
+     * files go through `rememberPhonePicker`, which says so; the pages that open the camera catch it and say so.
+     */
+    @Test fun aPhoneWithNoPickerOrCameraAppNeverStopsTheApp() {
+        val launchers = code.flatMap { (file, text) -> text.lines().filter { "rememberLauncherForActivityResult(" in it && "import " !in it }.map { file to it } }
+        assertTrue("no launcher was read", launchers.size > 3)
+        val picking = launchers.filter { (file, line) -> file != "ui/files/PhonePicker.kt" && "TakePicture()" !in line && "RequestPermission()" !in line }
+        assertEquals("pickers that do not use rememberPhonePicker", emptyList<Pair<String, String>>(), picking)
+        val cameras = launchers.filter { "TakePicture()" in it.second }.map { it.first }
+        val caught = Regex("""catch \(\w+: ActivityNotFoundException\)""")
+        assertEquals("cameras with nothing said", emptyList<String>(), cameras.filter { !caught.containsMatchIn(code.getValue(it)) })
+    }
+
+    /**
      * Every Home tile the rulebook has opens a page. The list is the one `HomeQuickActionRulesTest` checks against the
      * packed rulebook on the emulator, so a tile added there fails here until it has a page.
      */

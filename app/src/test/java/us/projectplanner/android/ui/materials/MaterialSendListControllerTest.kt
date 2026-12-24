@@ -541,6 +541,16 @@ class MaterialSendListControllerTest {
         assertFalse(c.email.value.sending)
     }
 
+    /** The email service refused one address: the sent page counts who got it and names who did not (web, owner decision 3 Nov). */
+    @Test fun anAddressTheEmailServiceRefusedReachesTheSentPage() = runTest {
+        val c = emailController(FakeEmail(result = MaterialSendResult.Sent(recipientCount = 1, itemCount = 2, refused = listOf("one@other.test"))))
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(SendConfirmation(MaterialRequestType.Order, itemCount = 2, recipientCount = 1, refused = listOf("one@other.test")), c.email.value.sent)
+    }
+
     @Test fun aTapAfterTheEmailWentSendsNoSecondOne() = runTest {
         val email = FakeEmail()
         val c = emailController(email)

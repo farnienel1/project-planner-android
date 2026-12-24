@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.canSendMaterialOrders
 import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
 import us.projectplanner.android.rulebook.materialOrderRecipientCheck
 import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
+import us.projectplanner.android.rulebook.materialRecipientEmailKeys
 import us.projectplanner.android.rulebook.materialSendLineQuantityFields
 import us.projectplanner.android.rulebook.materialSendRecordCreateFields
 import us.projectplanner.android.rulebook.materialSendRetryStep
@@ -60,8 +61,11 @@ data class MaterialSendInput(
 
 /** What a Quote / Order press came to. The screen words each one as iOS does. */
 sealed interface MaterialSendResult {
-    /** Sent (iOS "Quote sent" / "Order placed", "Sent to N recipients · M items"). */
-    data class Sent(val recipientCount: Int, val itemCount: Int) : MaterialSendResult
+    /**
+     * Sent (iOS "Quote sent" / "Order placed", "Sent to N recipients · M items"). [refused]: the addresses the email
+     * service refused, which the sender is told and [recipientCount] leaves out (web, owner decision 3 Nov).
+     */
+    data class Sent(val recipientCount: Int, val itemCount: Int, val refused: List<String> = emptyList()) : MaterialSendResult
 
     /** Not sent: the rulebook's own sentence (who may send, the recipient check). */
     data class Refused(val message: String) : MaterialSendResult
@@ -130,6 +134,9 @@ interface MaterialEmailSending {
  *   time, as iOS) as a partial update with `writeMetadataFields(uid, 'android')`, then the send record from
  *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
  *   record write does not undo or hide the send (it is logged).
+ * - **An address the email service refused** (web `MaterialsSendListSheet.tsx`, owner decision 3 Nov; iOS only logs it):
+ *   the sender is told, and the record leaves it out. The lines still move on, as the others got the email. When every
+ *   address is refused the function answers an error: nothing is recorded and no line changes.
  *
  * The one-wholesaler rule for orders (`materialOrderWholesalerCheck`) and the review of lines already quoted or ordered
  * (`partitionMaterialsForResend`) come between [check] and [send], in the Send list's controller, as iOS `beginSend`.
@@ -228,8 +235,14 @@ class MaterialRequestSender(
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                 if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
                 recordStatuses(session, input)
-                recordSend(session, input, lines, sentBy, recordId, delivery)
-                MaterialSendResult.Sent(recipientCount = input.recipients.size, itemCount = input.lines.size)
+                val reached = reached(input.recipients, answer.failed)
+                if (reached == null) log("materials/send: email sent; no rulebook answer for who it reached, so no send record")
+                else recordSend(session, input, reached, lines, sentBy, recordId, delivery)
+                MaterialSendResult.Sent(
+                    recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
+                    itemCount = input.lines.size,
+                    refused = answer.failed,
+                )
             }
             MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
             MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed
@@ -281,8 +294,19 @@ class MaterialRequestSender(
         }
     }
 
-    /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateFields`. */
-    private suspend fun recordSend(session: Session, input: MaterialSendInput, lines: List<JsonObject>, sentBy: String, recordId: String, delivery: String?) {
+    /** [recipients] without the ones the email service [refused], compared by `materialRecipientEmailKey` as web does; null without its answer. */
+    private suspend fun reached(recipients: List<MaterialSendRecipient>, refused: List<String>): List<MaterialSendRecipient>? {
+        if (refused.isEmpty()) return recipients
+        val keys = engine.materialRecipientEmailKeys(recipients.map { it.email } + refused) ?: return null
+        val refusedKeys = keys.drop(recipients.size).toSet()
+        return recipients.filterIndexed { i, _ -> keys[i] !in refusedKeys }
+    }
+
+    /**
+     * The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateFields`,
+     * naming the [recipients] the email reached.
+     */
+    private suspend fun recordSend(session: Session, input: MaterialSendInput, recipients: List<MaterialSendRecipient>, lines: List<JsonObject>, sentBy: String, recordId: String, delivery: String?) {
         val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone)
         val deliveryMs = delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         val record = linkedMapOf<String, JsonElement>(
@@ -291,7 +315,7 @@ class MaterialRequestSender(
             "requestType" to JsonPrimitive(input.requestType),
             "sentAt" to JsonPrimitive(nowMs()),
             "sentBy" to JsonPrimitive(sentBy),
-            "recipients" to JsonArray(input.recipients.map { r ->
+            "recipients" to JsonArray(recipients.map { r ->
                 JsonObject(mapOf("name" to JsonPrimitive(r.name), "email" to JsonPrimitive(r.email), "wholesalerName" to (r.wholesalerName?.let(::JsonPrimitive) ?: JsonNull)))
             }),
             "lines" to JsonArray(lines.map(::recordLine)),
