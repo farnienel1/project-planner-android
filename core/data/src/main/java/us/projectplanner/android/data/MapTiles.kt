@@ -24,10 +24,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * What outside map services see this app as (OpenStreetMap's tile policy asks for a User-Agent that names the app). A
- * generic name only: never an e-mail address, a person or an organisation.
+ * What outside map services see this app as (OpenStreetMap's tile policy asks for a User-Agent that names the app), in the
+ * words the website uses ("ProjectPlannerWeb/1.0 (site-map geocoding)"). The app's name only: never an e-mail address, a
+ * person or an organisation.
  */
-const val MAP_USER_AGENT = "SiteMapAndroid/1.0"
+const val MAP_USER_AGENT = "ProjectPlannerAndroid/1.0 (site-map)"
 
 /** One square of the map: OpenStreetMap's `{z}/{x}/{y}`. */
 data class MapTile(val zoom: Int, val x: Int, val y: Int)

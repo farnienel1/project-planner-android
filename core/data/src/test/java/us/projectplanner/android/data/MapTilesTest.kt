@@ -33,12 +33,12 @@ class MapTilesTest {
     private fun ok(vararg headers: Pair<String, String>, body: ByteArray = picture) = HttpAnswer(200, mapOf(*headers), body)
     private fun source(server: Server, maxBytes: Long = 1_000_000) = OsmTileSource(folder.root, server, maxCacheBytes = maxBytes, nowMs = { now })
 
-    @Test fun asksOpenStreetMapWithAGenericNameAndNothingAboutAnyone() = runTest {
+    @Test fun asksOpenStreetMapWithTheAppsNameAndNothingAboutAnyone() = runTest {
         val server = Server { ok() }
         assertArrayEquals(picture, source(server).tile(tile))
         val (url, headers) = server.asked.single()
         assertEquals("https://tile.openstreetmap.org/12/2046/1361.png", url)
-        assertEquals("SiteMapAndroid/1.0", headers["User-Agent"])
+        assertEquals("ProjectPlannerAndroid/1.0 (site-map)", headers["User-Agent"])
         assertEquals(setOf("User-Agent", "Accept"), headers.keys)
         assertFalse(MAP_USER_AGENT.contains('@'))
     }
