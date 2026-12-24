@@ -78,6 +78,8 @@ import java.io.File
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import us.projectplanner.android.data.RevisionOutcome
+import us.projectplanner.android.data.TimesheetRevisions
 
 /**
  * The pay pages' data for the session: one [PayData] (its listeners shared by every pay page) and one state per open
@@ -92,6 +94,7 @@ class PayViewModel @Inject constructor(
     private val managerSaver: ManagerTimesheetSaver,
     private val bookingEditor: ManagerBookingEditor,
     private val changesUndo: ReviewerChangesUndo,
+    private val revisions: TimesheetRevisions,
     private val entriesSaver: OwnTimesheetEntriesSaver,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
@@ -374,6 +377,36 @@ class PayViewModel @Inject constructor(
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
             if (outcome is ManagerSaveOutcome.BookingChanged) onDone()
+        }
+    }
+
+    /** "Correct this timesheet" on an exported sheet ([TimesheetRevisions.create]); [onOpen] shows the revision. */
+    fun createRevision(request: ManagerSheetRequest, onOpen: (String) -> Unit) = revise(request, onOpen) { revisions.create(it, request) }
+
+    /** "Save changes and send" on a draft revision ([TimesheetRevisions.send]). */
+    fun sendRevision(request: ManagerSheetRequest) = revise(request, {}) { revisions.send(it, request) }
+
+    /** "Cancel revision", agreed to ([TimesheetRevisions.cancel]); [onOpen] shows the version it corrected. */
+    fun cancelRevision(request: ManagerSheetRequest, previousId: String, onOpen: (String) -> Unit) = revise(request, onOpen) { revisions.cancel(it, request, previousId) }
+
+    private fun revise(request: ManagerSheetRequest, onOpen: (String) -> Unit, act: suspend (Session) -> RevisionOutcome) {
+        val session = session ?: return
+        if (reviewState.value.busy != null) return
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = REVISION_KEY)
+        viewModelScope.launch {
+            val outcome = act(session)
+            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            when (outcome) {
+                is RevisionOutcome.Open -> {
+                    outcome.message?.let { removalState.value = BookingRemovalUi(documentId = outcome.documentId, notice = it) }
+                    onOpen(outcome.documentId)
+                }
+                is RevisionOutcome.Told -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = outcome.message)
+                is RevisionOutcome.Stopped -> removalState.value = BookingRemovalUi(
+                    documentId = request.documentId,
+                    notice = managerWords(outcome.outcome, notNow = R.string.pay_manager_revision_not_now, unconfirmed = R.string.pay_manager_booking_unconfirmed),
+                )
+            }
         }
     }
 

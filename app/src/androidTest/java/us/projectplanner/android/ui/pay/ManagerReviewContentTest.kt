@@ -30,9 +30,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.BookingChanges
 import us.projectplanner.android.data.BookingRemoval
+import us.projectplanner.android.data.EarlierVersion
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerCancelChanges
+import us.projectplanner.android.data.ManagerCards
 import us.projectplanner.android.data.ManagerCorrection
+import us.projectplanner.android.data.ManagerDraftRevision
 import us.projectplanner.android.data.ManagerLabourLine
 import us.projectplanner.android.data.ManagerLateExtra
 import us.projectplanner.android.data.ManagerSheet
@@ -41,6 +44,9 @@ import us.projectplanner.android.data.ManagerSignOff
 import us.projectplanner.android.data.ManagerTotals
 import us.projectplanner.android.data.ManagerWait
 import us.projectplanner.android.data.OwnLabourInputs
+import us.projectplanner.android.data.OwnSheetStatus
+import us.projectplanner.android.data.SheetChangeRow
+import us.projectplanner.android.data.SheetChanges
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetNotice
@@ -49,6 +55,7 @@ import us.projectplanner.android.data.SheetReviewer
 import us.projectplanner.android.data.making
 import us.projectplanner.android.rulebook.ReviewBookingWarning
 import us.projectplanner.android.rulebook.ReviewedBooking
+import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -286,6 +293,78 @@ class ManagerReviewContentTest {
                 onSheet("pay.manager.correct.stop")
                 rule.onNode(hasText("Stop making changes"), useUnmergedTree = true).assertStandsOutInDark()
             }
+        }
+    }
+
+    private val drafted = managed.copy(
+        draft = ManagerDraftRevision(
+            RevisionDraft(bookingEdits = 1, canSend = true, sendLabel = "Save changes and send timesheet to Ollie", help = "Sends REV 1 to Ollie to review and sign. You sign it off after.", cancelLabel = "Cancel revision"),
+            question = "Cancel REV 1? The revision is deleted and nothing is sent.", previousId = "timesheet_ollie_0",
+        ),
+    )
+
+    /** RULEBOOK §8 1.77.0: an exported sheet is corrected in a revision, which the same button makes. */
+    @Test fun anExportedSheetIsCorrectedInARevision() {
+        val created = mutableListOf<ManagerSheetRequest>()
+        var ui by mutableStateOf(SheetReviewUi())
+        val exported = signedOff.copy(changes = BookingChanges.NONE, correction = signedOff.correction!!.copy(action = "createRevision", help = "This creates REV 1 as a draft."))
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(exported, managerSigned = true)), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(onCreateRevision = { created += it }))
+        }
+        onSheet("pay.manager.correct.help").assertTextEquals("This creates REV 1 as a draft.")
+        onSheet("pay.manager.correct.button").assertTextContains("Correct this timesheet").performClick()
+        assertEquals(listOf(request), created)
+        rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = REVISION_KEY) }
+        onSheet("pay.manager.correct.button").assertIsNotEnabled()
+        onSheet("pay.manager.correct.saving").assertTextEquals("Saving…")
+    }
+
+    /** RULEBOOK §8 1.90.0, 1.98.0: a draft is sent once something differs, and cancelled after a question. */
+    @Test fun aDraftRevisionIsSentOrCancelledAfterAQuestion() {
+        val sent = mutableListOf<ManagerSheetRequest>()
+        val cancelled = mutableListOf<Pair<ManagerSheetRequest, String>>()
+        var shown by mutableStateOf(drafted.copy(draft = drafted.draft!!.run { copy(draft = draft.copy(canSend = false, help = "Change a booking first.")) }))
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(shown)), onBack = {}, manager = ManagerReviewActions(onSendRevision = { sent += it }, onCancelRevision = { from, previous -> cancelled += from to previous }))
+        }
+        onSheet("pay.manager.revision.send").assertIsNotEnabled()
+        onSheet("pay.manager.revision.help").assertTextEquals("Change a booking first.")
+        rule.runOnIdle { shown = drafted }
+        onSheet("pay.manager.revision.send").assertTextContains("Save changes and send timesheet to Ollie").assertIsEnabled().performClick()
+        assertEquals(listOf(request), sent)
+
+        onSheet("pay.manager.revision.cancel").performClick()
+        rule.onNodeWithText("Cancel REV 1? The revision is deleted and nothing is sent.").assertExists()
+        rule.onNodeWithTag("pay.manager.revision.cancel.keep").performClick()
+        rule.onNodeWithTag("pay.manager.revision.cancel.ask").assertDoesNotExist()
+        assertTrue(cancelled.isEmpty())
+        onSheet("pay.manager.revision.cancel").performClick()
+        rule.onNodeWithTag("pay.manager.revision.cancel.confirm").performClick()
+        assertEquals(listOf(request to "timesheet_ollie_0"), cancelled)
+    }
+
+    private val cards = ManagerCards(
+        OwnSheetStatus("Your turn: check the changes", "action"),
+        SheetChanges("What changed", "1 booking changed", listOf(SheetChangeRow("Mon 30 Nov", "J-1 · Station Road refurbishment", "8h", "6h", "Changed", "amber", "Monday, changed")), 0, null),
+        "Earlier versions", listOf(EarlierVersion("timesheet_ollie_0", "Original", 1796300000000.0)),
+    )
+
+    @Test fun theTopOfThePageSaysWhoseTurnItIsWhatChangedAndTheEarlierVersions() {
+        show(sheet(managed.copy(cards = cards)))
+        onSheet("pay.sheet.statusCard.text").assertTextEquals("Your turn: check the changes")
+        onSheet("pay.sheet.changes")
+        for (text in listOf("1 booking changed", "J-1 · Station Road refurbishment")) words("pay.sheet.changes", text)
+        onSheet("pay.sheet.earlier.timesheet_ollie_0")
+        words("pay.sheet.earlier", "Earlier versions")
+        words("pay.sheet.earlier", "Original")
+    }
+
+    @Test fun theDraftRevisionHoldsUnderEachPhoneCondition() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(drafted.copy(cards = cards))), onBack = {}) }) { condition ->
+            onSheet("pay.manager.revision.send").assertUsable()
+            onSheet("pay.manager.revision.cancel").assertUsable()
+            rule.assertTextsNotCut("pay.manager.revision")
+            if (condition.dark) rule.onNode(hasText("Cancel revision"), useUnmergedTree = true).assertStandsOutInDark()
         }
     }
 

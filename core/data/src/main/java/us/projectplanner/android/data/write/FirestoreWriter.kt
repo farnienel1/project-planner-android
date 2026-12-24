@@ -1037,8 +1037,8 @@ class TransactionWriter internal constructor(
     }
 
     /**
-     * A document that was deleted, made again at [path] (a new id) from what was [stored]: each of its Timestamps is written
-     * as the Timestamp it was ([StoredRows]), so it needs no create builder to name them. [serverTimeFields],
+     * A new document at [path] made of what another one has [stored] (a deleted booking made again, a timesheet's next
+     * revision): each Timestamp is written as the Timestamp it was ([StoredRows]), so it needs no create builder to name them. [serverTimeFields],
      * `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. The [CreateGuard]'s collections as
      * [createDocument].
      */

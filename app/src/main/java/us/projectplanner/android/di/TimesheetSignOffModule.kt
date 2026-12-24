@@ -19,6 +19,8 @@ import us.projectplanner.android.data.ManagerBookingEditor
 import us.projectplanner.android.data.ManagerTimesheetSaver
 import us.projectplanner.android.data.ReviewerChangesUndo
 import us.projectplanner.android.data.SessionNoticeRosters
+import us.projectplanner.android.data.TimesheetRevisionNotifier
+import us.projectplanner.android.data.TimesheetRevisions
 import us.projectplanner.android.data.TimesheetSignedNotifier
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
@@ -61,4 +63,15 @@ object TimesheetSignOffModule {
     @Provides @Singleton
     fun provideReviewerChangesUndo(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): ReviewerChangesUndo =
         ReviewerChangesUndo(engine, writer, gate, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** A revision of an exported timesheet: created as a draft, sent with its notice, or cancelled. */
+    @Provides @Singleton
+    fun provideTimesheetRevisions(
+        engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, replayContext: ReplaySessionContext, reader: DocumentReader,
+        auth: AuthRepository, notices: BookingLeaveNotices, changes: ReviewerChangesUndo,
+    ): TimesheetRevisions {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return TimesheetRevisions(engine, writer, gate, connectivity.isOnline, scope, changes, TimesheetRevisionNotifier(engine, rosters, notices, scope))
+    }
 }

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,10 +112,11 @@ class ManagerSheetTest {
     private suspend fun build(
         stored: JsonObject, rules: Map<String, (JsonArray) -> JsonElement> = answers(), inputs: OwnLabourInputs = this.inputs,
         who: SheetReviewer = SheetReviewer(reviewer = true, subjectSelfSigned = false), late: String? = null, isRevision: Boolean = false,
+        documentId: String = "timesheet_u1_1", context: SheetReviewContext? = null,
     ): ManagerSheet? {
         val loaded = JsonObject(stored + mapOf("exportedAtStored" to (stored["exported"] ?: flag(false))) + listOfNotNull(late?.let { "lateExtras" to Json.parseToJsonElement(it) }))
-        val request = ManagerSheetRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, who, "2026-12-01T09:00:00.000Z")
-        return ManagerSheetBuilder(CannedEngine(rules), "Europe/London", "GBP").build(request, stored, stored, loaded, pat, isRevision)
+        val request = ManagerSheetRequest(documentId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, who, "2026-12-01T09:00:00.000Z")
+        return ManagerSheetBuilder(CannedEngine(rules), "Europe/London", "GBP").build(request, stored, stored, loaded, pat, isRevision, context)
     }
 
     private val signed = json("""{"person":true}""")
@@ -308,5 +310,134 @@ class ManagerSheetTest {
         for (rule in listOf("timesheetMakeChangesAction", "timesheetCorrectionOption", "timesheetRevisionReviewerMayEditBookings", "timesheetReviewerCancelChangesOffered", "personSignatureName", "timesheetTotals", "timesheetSnapshotReady", "signedTimesheetChangeForPeriod", "signedTimesheetActions", "timesheetLabourLineReviewActions", "timesheetLineAmountShown", "timesheetLateExtrasSummary", "isTimesheetManagerSigned")) {
             assertNull(rule, build(signed, answers() - rule))
         }
+    }
+
+    // MARK: - Revisions, and the cards at the top
+
+    private val exportedSheet = json("""{"person":true,"manager":true,"exported":true,"exportedAt":{"seconds":1796300000,"nanoseconds":0}}""")
+    private val draftSheet = json("""{"revisionDraft":true,"reviewerBookingEdits":{"bookings__b1":{}}}""")
+
+    /** The versions rules, as the contract answers them for [exportedSheet] and its REV 1. */
+    private fun versionRules(vararg changes: Pair<String, JsonElement>) = answers(
+        "canCreateTimesheetRevision" to json("""{"allowed":true,"reason":"ok","nextRevision":1,"documentId":"timesheet_u1_1_rev1","message":""}"""),
+        "timesheetRevisionDue" to json("""{"due":false,"label":"","reviewerMessage":null}"""),
+        "signedTimesheetChangeDetails" to json("""{"rows":[],"bookingRows":0,"firstDayLabel":null,"heading":"What changed","summary":"","collapsedCount":0,"showAllLabel":null}"""),
+        "timesheetNextStep" to json("""{"whoseTurn":"nobody","viewerActs":false,"text":"Exported","tone":"done","generateInvoice":false}"""),
+        "timesheetSignedLiveLines" to JsonArray(emptyList()),
+        "timesheetBookingDocuments" to JsonArray(emptyList()),
+        "bookingIdsForAccount" to JsonArray(listOf(JsonPrimitive("u1"))),
+        "timesheetLateExtraFingerprintMap" to JsonObject(emptyMap()),
+        "lineManagerSummary" to json("""{"ids":[{"id":"m1","name":"Pat Lee","resolved":true}],"label":"Pat Lee"}"""),
+        "hasActiveLineManager" to flag(true),
+        "timesheetRevisionIsDraft" to flag(false),
+        "timesheetReviewerSessionRecords" to JsonArray(emptyList()),
+        "TIMESHEET_EARLIER_VERSIONS_LABEL" to JsonPrimitive("Earlier versions"),
+        "TIMESHEET_ORIGINAL_VERSION_LABEL" to JsonPrimitive("Original"),
+        *changes,
+    ) + mapOf<String, (JsonArray) -> JsonElement>(
+        "timesheetVersionsForPeriod" to { a ->
+            asked.getOrPut("timesheetVersionsForPeriod") { mutableListOf() } += a
+            JsonArray(listOf(JsonArray((a[0] as JsonArray).sortedBy { it.jsonObject["documentId"]!!.jsonPrimitive.content }.mapIndexed { i, row ->
+                JsonObject(row.jsonObject + mapOf("revision" to JsonPrimitive(i), "exported" to flag(row.jsonObject["data"]!!.jsonObject["exported"] == JsonPrimitive(true))))
+            })))
+        },
+        "timesheetRevisionLabel" to { a -> JsonPrimitive("REV ${a[0].jsonPrimitive.content}") },
+        "timesheetEarlierVersions" to { a -> JsonArray((a[0] as JsonArray).dropLast(1).reversed()) },
+        "documentInstantMs" to { _ -> JsonPrimitive(1796300000000) },
+        "timesheetLoadedSheet" to { a -> a[0] },
+    )
+
+    private val reviewerInput = json("""{"writerUserId":"m1"}""")
+    private fun context(vararg versions: Pair<String, JsonObject>, read: Boolean = true, label: String = "") = SheetReviewContext(
+        versions = if (read) versions.map { (id, data) -> StoredDocument(id, data) } else null, reviewer = reviewerInput, roster = listOf(person, pat), viewerIsAdmin = false,
+        revisionLabel = label, nowMs = 0,
+    )
+
+    /** RULEBOOK §8 1.77.0, 1.90.0: an exported sheet is corrected in its next revision, named on the button's line. */
+    @Test fun anExportedSheetOffersItsNextRevision() = runTest {
+        val option = json("""{"action":"createRevision","label":"Correct this timesheet","help":"This creates REV 1 as a draft.","hasButton":true}""")
+        val due = json("""{"due":true,"label":"REV 1","reviewerMessage":"The person signs an update."}""")
+        val change = json("""{"changed":true,"exported":true,"reopened":false,"reviewerMessage":"Correct it on the next timesheet."}""")
+        val rules = versionRules("timesheetCorrectionOption" to option, "timesheetRevisionDue" to due, "signedTimesheetChangeForPeriod" to change)
+        val sheet = build(exportedSheet, rules, context = context("timesheet_u1_1" to exportedSheet))!!
+        assertEquals(listOf("createRevision", "This creates REV 1 as a draft."), sheet.correction!!.run { listOf(action, help) })
+        val asks = asked.getValue("timesheetCorrectionOption").last()[0].jsonObject
+        assertEquals(listOf(flag(true), JsonPrimitive("REV 1"), flag(true)), listOf("revisionAllowed", "nextRevisionLabel", "revisionDraft").map(asks::get))
+        assertEquals(reviewerInput, asked.getValue("canCreateTimesheetRevision").single()[0].jsonObject["reviewer"])
+        assertEquals("the due revision's words, not the older note", SheetNotice("change", "The person signs an update."), sheet.notices.first())
+        assertNull(sheet.draft)
+
+        // Not this reviewer's to create, or one is open: no button.
+        val refused = json("""{"allowed":false,"reason":"revision-open","nextRevision":null,"documentId":"","message":"One is open."}""")
+        val none = build(exportedSheet, versionRules("canCreateTimesheetRevision" to refused), context = context("timesheet_u1_1" to exportedSheet))!!
+        assertNull(none.correction)
+        assertEquals(flag(false), asked.getValue("timesheetCorrectionOption").last()[0].jsonObject["revisionAllowed"])
+    }
+
+    @Test fun nothingAboutRevisionsShowsUntilTheVersionsAreRead() = runTest {
+        val change = json("""{"changed":true,"exported":true,"reopened":false,"reviewerMessage":"Correct it on the next timesheet."}""")
+        val sheet = build(exportedSheet, versionRules("signedTimesheetChangeForPeriod" to change), context = context(read = false))!!
+        assertTrue("canCreateTimesheetRevision" !in asked && "timesheetVersionsForPeriod" !in asked)
+        assertEquals(listOf(null, null), listOf(sheet.draft, sheet.cards))
+        assertEquals("whether a revision is due is not known", listOf("overlap"), sheet.notices.map { it.id })
+    }
+
+    /** RULEBOOK §8 1.90.0: Send waits for something that differs from the exported version, bookings changed in the schedule included. */
+    @Test fun aDraftRevisionIsSentOrCancelledByItsReviewer() = runTest {
+        val state = json(
+            """{"draft":true,"reviewerActs":true,"changes":{"bookingEdits":2},"canSend":true,"canCancel":true,"sendLabel":"Save changes and send timesheet to Sam",
+                "help":"Sends REV 1 to Sam.","cancelLabel":"Cancel revision"}""",
+        )
+        val records = json("""{"rows":[{"key":"bookings__b1","kind":"booking","value":{"deleted":true}},{"key":"bookings__b2","kind":"booking","value":{"deleted":false}},{"key":"review__e1","kind":"review","value":{}}]}""")["rows"]!!
+        val rules = versionRules(
+            "timesheetRevisionIsDraft" to flag(true), "timesheetRevisionDraftState" to state, "timesheetReviewerSessionRecords" to records,
+            "timesheetRevisionCancelConfirmMessage" to JsonPrimitive("Cancel REV 1?"), "signedTimesheetChangeForPeriod" to json("""{"changed":true,"bookingsChanged":true}"""),
+        )
+        val sheet = build(draftSheet, rules, isRevision = true, documentId = "timesheet_u1_1_rev1", context = context("timesheet_u1_1" to exportedSheet, "timesheet_u1_1_rev1" to draftSheet, label = "REV 1"))!!
+        val draft = sheet.draft!!
+        assertEquals(listOf("timesheet_u1_1", "Cancel REV 1?", "Save changes and send timesheet to Sam"), listOf(draft.previousId, draft.question, draft.draft.sendLabel))
+        assertTrue(draft.draft.canSend)
+        val asks = asked.getValue("timesheetRevisionDraftState").last()[0].jsonObject
+        assertEquals(listOf(draftSheet, exportedSheet, JsonPrimitive("Sam Jones"), JsonPrimitive("REV 1"), flag(true)), listOf("sheet", "previous", "personName", "revisionLabel", "liveDiffersFromPrevious").map(asks::get))
+        assertEquals("the exported version against the bookings, no pay compared", listOf(exportedSheet, flag(false)), asked.getValue("signedTimesheetChangeForPeriod").last()[0].jsonObject.run { listOf(JsonObject((get("sheet") as JsonObject)), get("payLoaded")) })
+        assertEquals(JsonArray(listOf(JsonPrimitive("REV 1"), JsonPrimitive(2), JsonPrimitive(1))), asked.getValue("timesheetRevisionCancelConfirmMessage").single())
+        assertEquals(listOf(EarlierVersion("timesheet_u1_1", "Original", 1796300000000.0)), sheet.cards!!.earlier)
+
+        // Somebody who does not review it has neither button.
+        val other = build(draftSheet, rules, documentId = "timesheet_u1_1_rev1", who = SheetReviewer(reviewer = false, subjectSelfSigned = false), context = context("timesheet_u1_1" to exportedSheet))!!
+        assertNull(other.draft)
+    }
+
+    @Test fun theStatusCardSaysWhoseTurnItIsAndWhatChanged() = runTest {
+        val change = json("""{"reopened":true,"waitingFor":"lineManager","bookingsChanged":true,"signedEntriesChanged":false,"reviewerMessage":"Changed."}""")
+        val row = """{"dayLabel":"Tue 17 Nov","title":"J-1","beforeText":"8h","afterText":"6h","chipLabel":"Changed","tone":"amber","accessibilityLabel":"x"}"""
+        val details = json("""{"rows":[$row],"bookingRows":1,"firstDayLabel":"Tue 17 Nov","heading":"What changed","summary":"1 booking changed","collapsedCount":0,"showAllLabel":null}""")
+        val step = json("""{"whoseTurn":"lineManager","viewerActs":true,"text":"Your turn: check the changes","tone":"action","generateInvoice":false}""")
+        val stored = json("""{"person":true,"manager":true}""")
+        val rules = versionRules("signedTimesheetChangeForPeriod" to change, "signedTimesheetChangeDetails" to details, "timesheetNextStep" to step)
+        val cards = build(stored, rules, context = context("timesheet_u1_1" to stored))!!.cards!!
+        assertEquals(OwnSheetStatus("Your turn: check the changes", "action"), cards.status)
+        assertEquals("What changed" to listOf("J-1"), cards.changes!!.let { it.heading to it.rows.map { row -> row.title } })
+        assertTrue(cards.earlier.isEmpty())
+        assertEquals("in the reviewer's words", flag(true), asked.getValue("signedTimesheetChangeDetails").last()[0].jsonObject["viewerIsReviewer"])
+        val asks = asked.getValue("timesheetNextStep").last()[0].jsonObject
+        assertEquals(
+            listOf("reviewer", "Sam Jones", "Pat Lee", "Tue 17 Nov").map(::JsonPrimitive) + JsonPrimitive(1) + flag(true),
+            listOf("viewerRole", "personName", "lineManagerName", "changedDayLabel", "changedBookingCount", "hasLineManager").map(asks::get),
+        )
+        // While it waits for the person, what changed is on their page.
+        val theirs = json("""{"reopened":true,"waitingFor":"person","bookingsChanged":true}""")
+        val waiting = build(stored, versionRules("signedTimesheetChangeForPeriod" to theirs, "signedTimesheetChangeDetails" to details, "timesheetNextStep" to step), context = context("timesheet_u1_1" to stored))!!
+        assertNull(waiting.cards!!.changes)
+    }
+
+    @Test fun noAnswerAboutTheVersionsIsNoPage() = runTest {
+        val here = context("timesheet_u1_1" to exportedSheet)
+        assertNotNull(build(exportedSheet, versionRules(), context = here))
+        val needed = listOf(
+            "timesheetVersionsForPeriod", "canCreateTimesheetRevision", "timesheetRevisionDue", "timesheetRevisionLabel", "timesheetRevisionIsDraft", "signedTimesheetChangeDetails", "timesheetNextStep",
+            "timesheetBookingDocuments", "timesheetSignedLiveLines", "bookingIdsForAccount", "lineManagerSummary", "hasActiveLineManager", "timesheetEarlierVersions",
+        )
+        for (rule in needed) assertNull(rule, build(exportedSheet, versionRules() - rule, context = here))
     }
 }

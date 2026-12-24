@@ -9,9 +9,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.TimesheetMakeChanges
+import us.projectplanner.android.rulebook.canCreateTimesheetRevision
 import us.projectplanner.android.rulebook.claimEvidenceCountText
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
@@ -41,17 +43,23 @@ import us.projectplanner.android.rulebook.timesheetLateExtraReviewable
 import us.projectplanner.android.rulebook.timesheetLateExtrasPending
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetMakeChangesAction
 import us.projectplanner.android.rulebook.timesheetMakeChangesHelp
 import us.projectplanner.android.rulebook.timesheetPayrollLines
 import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesConfirmMessage
 import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesOffered
 import us.projectplanner.android.rulebook.timesheetReviewerSessionRecords
+import us.projectplanner.android.rulebook.timesheetRevisionCancelConfirmMessage
 import us.projectplanner.android.rulebook.timesheetRevisionDraft
+import us.projectplanner.android.rulebook.timesheetRevisionDue
+import us.projectplanner.android.rulebook.timesheetRevisionIsDraft
+import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionReviewerMayEditBookings
 import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotals
+import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 
 /** The sheet a reviewer decides on or signs off, and the inputs its figures came from. The sheet itself is read fresh by the saver. */
 data class ManagerSheetRequest(
@@ -262,6 +270,33 @@ data class ManagerCancelChanges(
     val question: String,
 )
 
+/** A revision its reviewer is still preparing (`timesheetRevisionDraftState`): "Save changes and send" and "Cancel revision". */
+data class ManagerDraftRevision(
+    val draft: RevisionDraft,
+    /** `timesheetRevisionCancelConfirmMessage`. */
+    val question: String,
+    /** The exported version it corrects. */
+    val previousId: String,
+)
+
+/** What the reviewer's page knows beyond the sheet itself. */
+data class SheetReviewContext(
+    /**
+     * The pay run's stored versions, from the original to the one after this sheet. Null while they are read or when that
+     * failed: whether a revision is due, open or allowed is then not known, and nothing about one is shown.
+     */
+    val versions: List<StoredDocument>?,
+    /** `timesheetWriterIsReviewer`'s input for this reviewer. */
+    val reviewer: JsonObject,
+    /** Every users row of the organisation (`parseUserDocument`). */
+    val roster: List<JsonObject>,
+    /** `seesEveryUserTimesheet`: an admin. */
+    val viewerIsAdmin: Boolean,
+    /** `timesheetRevisionLabel` of this sheet, '' for the original. */
+    val revisionLabel: String,
+    val nowMs: Long,
+)
+
 /** Why no labour is shown yet: `timesheetSnapshotReady`'s words, or `TIMESHEET_LINES_FAILED_MESSAGE` ([failed]). */
 data class ManagerWait(val message: String, val failed: Boolean)
 
@@ -291,6 +326,9 @@ data class ManagerSheet(
     val cancelChanges: ManagerCancelChanges? = null,
     /** Make changes is on ([making]). */
     val making: Boolean = false,
+    val draft: ManagerDraftRevision? = null,
+    /** Whose turn it is, what changed since the person signed, and the versions before this one ([ManagerSheetCards]). */
+    val cards: ManagerCards? = null,
 )
 
 /** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
@@ -312,6 +350,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
      */
     suspend fun build(
         request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, isRevision: Boolean,
+        context: SheetReviewContext? = null,
     ): ManagerSheet? {
         val inputs = request.inputs
         val signerName = engine.personSignatureName(viewer) ?: return null
@@ -359,6 +398,8 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
         val late = lateExtras(loaded, standing.lateExtrasOpen, exportedAtStored) ?: return null
+        val personName = engine.personSignatureName(inputs.person) ?: return null
+        val versions = if (context?.versions == null) null else versions(request, stored, change, exportedAtStored, context, context.versions) ?: return null
         return ManagerSheet(
             wait = null,
             lines = lines(labour.lines, payroll, stored, decisionsApply, standing) ?: return null,
@@ -367,7 +408,10 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                 shiftCount = (worked["shiftCount"] as? JsonPrimitive)?.intOrNull ?: return null,
             ) ?: return null,
             notices = buildList {
-                standing.message?.let { add(SheetNotice("change", it)) }
+                val due = versions?.due?.takeIf { it.flag("due") == true }?.text("reviewerMessage")
+                // An exported sheet's change is worded by whether a revision of it is due: not known while the versions are read.
+                val message = if (context != null && versions == null && exportedAtStored) null else standing.message
+                (due ?: message)?.let { add(SheetNotice("change", it)) }
                 if (standing.revisionBookingsOpen && !standing.canReview && !standing.reopenable) {
                     add(SheetNotice("revedit", engine.textConstant("TIMESHEET_REVISION_REVIEWER_EDIT_NOTE") ?: return null, info = true))
                 }
@@ -380,7 +424,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                 else -> BookingChanges.NONE
             },
             declinedOpen = standing.declinedOpen,
-            correction = (correction(request, stored, loaded, standing, engine.personSignatureName(inputs.person) ?: return null) ?: return null).value,
+            correction = (correction(request, stored, loaded, standing, personName, versions?.next) ?: return null).value,
             cancelChanges = (cancelChanges(request, stored) ?: return null).value,
             lateExtras = late,
             lateExtrasNote = if (late.any { it.reviewable }) engine.textConstant("TIMESHEET_LATE_EXTRAS_REVIEWER_MESSAGE") ?: return null else null,
@@ -393,16 +437,72 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             signerName = signerName,
             currency = currency,
             request = request,
+            draft = if (versions == null || context == null) null else (draft(request, stored, linesInput, versions, context, personName) ?: return null).value,
+            cards = if (versions == null || context == null) null
+            else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, payroll, change, versions, context, personName) ?: return null,
         )
     }
 
-    /** What a reviewer is offered on a signed-off sheet. An exported one is corrected in a revision, not built here yet. */
+    /** The pay run's versions as the page needs them. */
+    internal class Versions(
+        /** `timesheetVersionsForPeriod`: this sheet's own chain, the original first. */
+        val chain: JsonArray,
+        /** `timesheetRevisionDue(chain, change)`. */
+        val due: JsonObject,
+        /** The label of the revision this reviewer may create now ("REV 1"); null: none. */
+        val next: String?,
+    ) {
+        /** The chain as it was when [documentId] was the latest: a version is drawn from the ones before it. */
+        fun upTo(documentId: String): JsonArray = JsonArray(chain.take(at(documentId) + 1))
+
+        fun at(documentId: String): Int = chain.indexOfFirst { (it as? JsonObject)?.text("documentId") == documentId }
+    }
+
+    private suspend fun versions(
+        request: ManagerSheetRequest, stored: JsonObject, change: JsonElement, exported: Boolean, context: SheetReviewContext, read: List<StoredDocument>,
+    ): Versions? {
+        val documents = read.filter { it.id != request.documentId }.map { it.id to it.data } + (request.documentId to stored)
+        val chain = (engine.timesheetVersionsForPeriod(documents) ?: return null)
+            .firstOrNull { versions -> versions.any { (it as? JsonObject)?.text("documentId") == request.documentId } } ?: JsonArray(emptyList())
+        val check = if (exported) engine.canCreateTimesheetRevision(context.reviewer, chain) ?: return null else null
+        return Versions(
+            chain = chain,
+            due = engine.timesheetRevisionDue(chain, change) ?: return null,
+            next = check?.takeIf { it.allowed }?.let { engine.timesheetRevisionLabel(it.nextRevision ?: return null) ?: return null },
+        )
+    }
+
+    /** The buttons of a revision this reviewer has not sent yet; none on any other sheet. */
+    private suspend fun draft(
+        request: ManagerSheetRequest, stored: JsonObject, linesInput: JsonObject, versions: Versions, context: SheetReviewContext, personName: String,
+    ): Answered<ManagerDraftRevision>? {
+        if (!request.who.reviewer || !(engine.timesheetRevisionIsDraft(stored) ?: return null)) return Answered(null)
+        val previous = versions.chain.getOrNull(versions.at(request.documentId) - 1) as? JsonObject ?: return Answered(null)
+        val previousId = previous.text("documentId") ?: return null
+        val data = previous["data"] as? JsonObject ?: return null
+        // The same comparison that makes a revision due: the exported version against the bookings now (web
+        // `storedVersionBookingsChanged`, which compares no pay).
+        val exported = engine.timesheetLoadedSheet(data, previousId, timeZone, request.ownerUserIds, context.nowMs) ?: return null
+        val since = engine.signedTimesheetChangeForPeriod(JsonObject(changeInput(linesInput, exported, request.who.subjectSelfSigned) + ("payLoaded" to JsonPrimitive(false))))
+            ?: return null
+        val state = (engine.timesheetRevisionDraft(stored, data, personName, context.revisionLabel, liveDiffers = (since as? JsonObject)?.flag("bookingsChanged") == true)
+            ?: return null).value ?: return Answered(null)
+        val removed = engine.timesheetReviewerSessionRecords(stored)?.count { it.booking && it.deleted } ?: return null
+        return Answered(ManagerDraftRevision(
+            draft = state,
+            question = engine.timesheetRevisionCancelConfirmMessage(context.revisionLabel, state.bookingEdits, removed) ?: return null,
+            previousId = previousId,
+        ))
+    }
+
+    /** What a reviewer is offered on a signed-off sheet. [nextRevision]: an exported one is corrected in this revision. */
     private suspend fun correction(
-        request: ManagerSheetRequest, stored: JsonObject, loaded: JsonObject, standing: ReviewStanding, personName: String,
+        request: ManagerSheetRequest, stored: JsonObject, loaded: JsonObject, standing: ReviewStanding, personName: String, nextRevision: String?,
     ): Answered<ManagerCorrection>? {
         val selfSigned = request.who.subjectSelfSigned
-        val option = engine.timesheetCorrectionOption(stored, selfSigned, standing.reopened, revisionAllowed = false, nextRevisionLabel = null, personName) ?: return null
-        val help = option.help ?: (engine.timesheetMakeChangesHelp(null, stored, selfSigned, standing.reopened, revisionAllowed = false) ?: return null).value
+        val allowed = nextRevision != null
+        val option = engine.timesheetCorrectionOption(stored, selfSigned, standing.reopened, revisionAllowed = allowed, nextRevisionLabel = nextRevision, personName) ?: return null
+        val help = option.help ?: (engine.timesheetMakeChangesHelp(null, stored, selfSigned, standing.reopened, revisionAllowed = allowed) ?: return null).value
         if (option.action == null && help == null) return Answered(null)
         return Answered(ManagerCorrection(
             label = option.label,

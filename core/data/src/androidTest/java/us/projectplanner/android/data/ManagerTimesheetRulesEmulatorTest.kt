@@ -39,6 +39,7 @@ import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.TIMESHEET_SIGNED_NOTICE_TYPE
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
+import us.projectplanner.android.rulebook.TimesheetCorrection
 import us.projectplanner.android.rulebook.notificationDocumentId
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parseUsers
@@ -48,6 +49,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesConfirmMessage
+import us.projectplanner.android.rulebook.timesheetRevisionCancelOutcome
 import us.projectplanner.android.rulebook.timesheetSignedNoticeKey
 import java.time.Instant
 
@@ -433,6 +435,88 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals("only the booking made again is remembered", setOf("bookings__b-gone", "bookings__b-again"), (sheet["reviewerBookingEdits"] as Map<*, *>).keys)
         val after = done { it.lines.size == 3 && it.signOff == ManagerSignOff.Done }
         assertEquals(listOf(null, BookingChanges.AFTER_MAKE_CHANGES), listOf(after.cancelChanges, after.changes))
+    }
+
+    /** [who]'s revisions as the app makes them; the notice has been sent (or refused) by the time this returns. */
+    private suspend fun revising(who: WriterRulesRig.Person, work: suspend (TimesheetRevisions) -> RevisionOutcome): RevisionOutcome {
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val rosters = NoticeRosterSource { roster() }
+        val writer = rig().writer(who.db)
+        val gate = OfflineGate(engine)
+        val rows = BookingLeaveNotices(engine, writer, FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
+        val undo = ReviewerChangesUndo(engine, writer, gate, MutableStateFlow(true), scope)
+        val outcome = work(TimesheetRevisions(engine, writer, gate, MutableStateFlow(true), scope, undo, TimesheetRevisionNotifier(engine, rosters, rows, scope)))
+        scope.coroutineContext.job.children.toList().joinAll()
+        return outcome
+    }
+
+    /** Sam's sheet for [period] (07:30 to 19:00 on its day), signed by both and exported, and Pat's page of it, which offers a revision. */
+    private suspend fun exportedSheet(period: Period): Pair<String, ManagerSheet> {
+        val id = signedSheet(period, end = "19:00")
+        val request = patReviews(id, period).request
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, request, ManagerAction.SignOff("cGF0")))
+        fun at(day: String) = JsonObject(mapOf("__seconds" to JsonPrimitive(Instant.parse("${day}T00:00:00Z").epochSecond)))
+        change(id, "weekStart" to at(period.start), "weekEnd" to at(period.end), "exportedAt" to at(period.end))
+        return id to opens(pat, id, period) { page -> page.manager?.takeIf { it.wait == null && it.correction?.action == TimesheetCorrection.CREATE_REVISION } }
+    }
+
+    /** RULEBOOK §8 1.55.0, 1.90.0: an exported sheet stays as it is; its line manager corrects it in a draft, then sends it to be signed. */
+    @Test fun anExportedSheetIsCorrectedInARevisionThePersonIsToldAbout() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-07-16", "2026-07-31", "2026-07-20")
+        val (id, page) = exportedSheet(period)
+        val exported = fields(pat, id)
+        val draftId = "${id}_rev1"
+        assertTrue("the security rules hold somebody else's line manager back", (revising(mo) { it.create(session(mo), page.request) } as RevisionOutcome.Stopped).outcome is ManagerSaveOutcome.Failed)
+
+        assertEquals(RevisionOutcome.Open(draftId), revising(pat) { it.create(session(pat), page.request) })
+        val made = fields(pat, draftId)
+        for (copied in listOf("userId", "weekStart", "weekEnd", "weekStartKey", "weekEndKey", "priceWorkEntries", "expenseEntries", "extraEntryReviews")) assertEquals(copied, exported[copied], made[copied])
+        assertEquals(listOf<Any?>(id, 1L, id, pat.uid, true, "android"), listOf("revisionOf", "revision", "previousVersionId", "revisionCreatedBy", "revisionDraft", "updatedFrom").map(made::get))
+        assertTrue("made at the server's time, with no signature", made["revisionCreatedAt"] is Timestamp && "operativeSignedAt" !in made && "exportedAt" !in made)
+        assertEquals("a second press opens the same one", RevisionOutcome.Open(draftId), revising(pat) { it.create(session(pat), page.request) })
+        assertEquals(made, fields(pat, draftId))
+
+        val draft = opens(pat, draftId, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.draft != null } }
+        assertEquals(id, draft.draft!!.previousId)
+        assertFalse("nothing differs from the exported sheet yet", draft.draft!!.draft.canSend)
+        assertEquals(listOf(id), draft.cards!!.earlier.map { it.documentId })
+        assertEquals(BookingChanges.OPEN, draft.changes)
+        val monday = draft.lines.single { it.id == "op-b-2026-07-20-normal" }
+        val updated = ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEW_BOOKING_UPDATED_MESSAGE")!!)
+        assertEquals(updated, changeHours(pat, draft.request, monday, HoursTyped("07:30", "17:00", breakRemoved = false, rate = null)))
+        val ready = opens(pat, draftId, period) { sheet -> sheet.manager?.takeIf { it.draft?.draft?.canSend == true } }
+
+        assertEquals(RevisionOutcome.Told(engine.textConstant("TIMESHEET_REVISION_DRAFT_SENT_MESSAGE")!!), revising(pat) { it.send(session(pat), ready.request) })
+        val sent = fields(sam, draftId)
+        assertFalse("Sam may sign it now", "revisionDraft" in sent)
+        assertEquals("the exported sheet is as it was", exported, fields(pat, id))
+        val told = rig().stored(sam.db, "organizations/${rig().org}/notifications/${engine.notificationDocumentId("timesheetRevision|$draftId|${sam.uid}")}")
+        assertNotNull("the notice is in Sam's inbox", told)
+        assertEquals(listOf("timesheet_revision_to_sign", "Timesheet revision", sam.uid, pat.uid), listOf("type", "title", "userId", "actorUserId").map { told!!.text(it) })
+        assertEquals("sent once", RevisionOutcome.Stopped(ManagerSaveOutcome.NotNow), revising(pat) { it.send(session(pat), ready.request) })
+        assertEquals("a sent one is not deleted", RevisionOutcome.Stopped(ManagerSaveOutcome.NotNow), revising(pat) { it.cancel(session(pat), ready.request, id) })
+    }
+
+    @Test fun aCancelledRevisionPutsItsBookingBackAndIsDeleted() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-06-16", "2026-06-30", "2026-06-17")
+        val (id, page) = exportedSheet(period)
+        val exported = fields(pat, id)
+        val draftId = "${id}_rev1"
+        val booking = pat.db.document("organizations/${rig().org}/bookings/b-2026-06-17")
+        assertEquals(RevisionOutcome.Open(draftId), revising(pat) { it.create(session(pat), page.request) })
+        val draft = opens(pat, draftId, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.draft != null } }
+        changeHours(pat, draft.request, draft.lines.single { it.id == "op-b-2026-06-17-normal" }, HoursTyped("07:30", "17:00", breakRemoved = false, rate = null))
+        assertEquals("17:00", booking.get().await().getString("workEndTime"))
+
+        val cancelled = engine.timesheetRevisionCancelOutcome(0)!!.message
+        assertEquals(RevisionOutcome.Open(id, cancelled), revising(pat) { it.cancel(session(pat), draft.request, id) })
+        assertFalse(pat.db.document(path(draftId)).get().await().exists())
+        assertEquals("19:00", booking.get().await().getString("workEndTime"))
+        assertEquals(exported, fields(pat, id))
+        assertNotNull("another may be made", opens(pat, id, period) { sheet -> sheet.manager?.correction?.takeIf { it.action == TimesheetCorrection.CREATE_REVISION } })
     }
 
     /** What is stored as the seed takes it: every stored time (`{ seconds, nanoseconds }`) as a time again, whole seconds. */

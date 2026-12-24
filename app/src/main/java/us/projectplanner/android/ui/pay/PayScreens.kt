@@ -202,6 +202,13 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val state = remember(read, makingOn) { read.making(makingOn) }
+            // Another version of this pay run takes this page's place, unless the reviewer has left the page meanwhile.
+            val openVersion = { version: String ->
+                if (nav.top == page) {
+                    nav.back()
+                    nav.open(page.copy(args = page.args + ("doc" to version)))
+                }
+            }
             OwnEntryFormRoute(vm, doc)
             SheetContent(
                 state,
@@ -238,6 +245,9 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onEditHours = vm::editHours,
                     onMakeChanges = { makingOn = it },
                     onCancelChanges = { request -> vm.cancelChanges(request) { makingOn = null } },
+                    onCreateRevision = { request -> vm.createRevision(request, openVersion) },
+                    onSendRevision = vm::sendRevision,
+                    onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, openVersion) },
                 ),
             )
             // iOS presents Edit Hours as a full sheet over the timesheet.

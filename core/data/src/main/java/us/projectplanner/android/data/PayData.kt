@@ -113,6 +113,7 @@ import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
 import us.projectplanner.android.rulebook.timesheetListBucket
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
+import us.projectplanner.android.rulebook.timesheetRevisionDocId
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import us.projectplanner.android.rulebook.timesheetSheetIsRevision
@@ -1131,7 +1132,8 @@ class PayData(
         val selfSigned = selfSigned(listOf(person), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
         val revision = engine.parseTimesheetRevisionDocId(documentId)?.get("revision")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         val revisionLabel = engine.timesheetRevisionLabel(revision) ?: return@then flowOf(PayLoad.RulesUnavailable)
-        val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewerInput = reviewerInput(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewer = engine.timesheetWriterIsReviewer(reviewerInput) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val who = SheetReviewer(reviewer, selfSigned)
         // The person's own sheet shows its labour lines (iOS `MyTimesheetView`), and so does its reviewer's page (A67).
         // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
@@ -1143,19 +1145,43 @@ class PayData(
             reviewer && b.user(personId) != null -> ownLabourReads(b, person, startDayKey, endDayKey, reviewing = true)
             else -> flowOf(null)
         }
-        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
+        val reviewing = reviewer && !own
+        val seesEvery = if (reviewing) engine.seesEveryUserTimesheet(b.role) ?: return@then flowOf(PayLoad.RulesUnavailable) else false
+        val versions: Flow<List<StoredDocument>?> = if (reviewing) otherVersions(documentId, revision) else flowOf(null)
+        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour, versions) { rows, read, others -> Triple(rows, read, others) }
             .distinctUntilChanged()
-            .settled({ listOf(it.first) }) { (rows, read), offline ->
+            .settled({ listOf(it.first) }) { (rows, read, others), offline ->
                 buildSheet(
                     rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read.takeIf { own }, revision,
                     // My Timesheets opens every sheet of theirs as their own users id, an older login's too (known issue #575).
                     signerIds = myIds.takeIf { own && personId == session.uid },
                     signElsewhere = own && personId != session.uid,
                     reviewRead = read.takeIf { !own }, person = person,
+                    context = if (!reviewing) null else SheetReviewContext(
+                        versions = others?.let { it + rows.documents.map { row -> StoredDocument(documentId, row.data) } },
+                        reviewer = reviewerInput, roster = b.users, viewerIsAdmin = seesEvery, revisionLabel = revisionLabel,
+                        nowMs = Instant.parse(b.nowIso).toEpochMilli(),
+                    ),
                 )
             }
         if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
             .with(page, myIds, b.organization, b.users, b.operatives)
+    }.distinctUntilChanged()
+
+    /**
+     * The other stored versions of the pay run of [documentId] (its number is [revision]), for its reviewer: the ones before it
+     * and the one after it, each by its own id (`timesheetRevisionDocId`), as the security rules let a reviewer read them. A
+     * version that is not stored is left out. Null until the server has answered for all of them, and when a read failed.
+     */
+    private fun otherVersions(documentId: String, revision: Int): Flow<List<StoredDocument>?> = flow {
+        emit(null)
+        val base = engine.parseTimesheetRevisionDocId(documentId)?.text("baseDocumentId") ?: return@flow
+        // No id past the last revision there may be.
+        val ids = (0..revision + 1).mapNotNull { engine.timesheetRevisionDocId(base, it)?.takeIf(String::isNotBlank) }.filter { it != documentId }
+        emitAll(combine(ids.map { listener.listenDocument("organizations/$orgId/settings/$it") }) { parts ->
+            if (parts.any { it.failedSources > 0 || cacheOnlyEmpty(it) }) null
+            else parts.toList().zip(ids).flatMap { (rows, id) -> rows.documents.map { StoredDocument(id, it.data) } }
+        })
     }.distinctUntilChanged()
 
     /** The reads behind the person's own labour lines, or what stops them. */
@@ -1302,16 +1328,16 @@ class PayData(
     }
 
     /**
-     * `timesheetWriterIsReviewer` for the viewer and [person], with the inputs iOS `TimesheetApprovalPolicy.writerIsReviewer`
+     * `timesheetWriterIsReviewer`'s input for the viewer and [person], as iOS `TimesheetApprovalPolicy.writerIsReviewer`
      * passes (`InvoicingView.swift` :779): every id the viewer goes by (`personIdSet` over the roster), their former ids,
      * whether they are an admin (`taskViewerRole(...).isAdmin`, the level the rules read) and the subject's line
      * managers (`lineManagerIds`, as web `lineManagerUserIds`). Null: no rulebook answer.
      */
-    private suspend fun reviewerOf(b: Base, person: JsonObject, personId: String): Boolean? {
+    private suspend fun reviewerInput(b: Base, person: JsonObject, personId: String): JsonObject? {
         val roster = JsonArray(b.users)
         val aliases = engine.personIdSet(session.user, roster) ?: return null
         val managers = engine.lineManagerIds(person, b.users) ?: return null
-        return engine.timesheetWriterIsReviewer(JsonObject(mapOf(
+        return JsonObject(mapOf(
             "writerUserId" to JsonPrimitive(session.uid),
             "subjectUserId" to JsonPrimitive(personId),
             "writerIsAdmin" to JsonPrimitive(b.role.flag("isAdmin") == true),
@@ -1319,13 +1345,14 @@ class PayData(
             "writerAliasIds" to JsonArray(aliases.map(::JsonPrimitive)),
             "subjectLineManagerIds" to JsonArray(managers.map(::JsonPrimitive)),
             "roster" to roster,
-        )))
+        ))
     }
 
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
         payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
         signerIds: List<String>? = null, signElsewhere: Boolean = false, reviewRead: OwnLabourRead? = null, person: JsonObject? = null,
+        context: SheetReviewContext? = null,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -1469,6 +1496,7 @@ class PayData(
                 isRevision = engine.timesheetSheetIsRevision(
                     JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
                 ) ?: return unavailable,
+                context = context,
             ) ?: return unavailable
         }
         val labourOffline = ((labourRead ?: reviewRead) as? OwnLabourRead.Ready)?.offline == true
