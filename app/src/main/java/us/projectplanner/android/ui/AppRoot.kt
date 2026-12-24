@@ -57,7 +57,7 @@ import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.session.ClearSessionViewModels
-import us.projectplanner.android.ui.session.ReopenPages
+import us.projectplanner.android.ui.session.ReturnToPlace
 import us.projectplanner.android.ui.session.rememberOpenPlace
 import us.projectplanner.android.ui.session.SessionViewModelScope
 import us.projectplanner.android.ui.session.sessionScopeKey
@@ -314,8 +314,8 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
     // Every day picker under here draws the organisation's calendar in its zone (known issue #135), never the phone's.
     val context = LocalContext.current
     val orgCalendar = remember(session.timeZone) { organizationCalendar(context, session.timeZone) }
-    // The tab and the open pages outlive a change of access (iOS `ContentView.selectedTab`, `isValidTabTag`).
-    val place = rememberOpenPlace(session)
+    // The tab and the open pages come back after a change of access that took nothing away (iOS `ContentView.selectedTab`).
+    val place = rememberOpenPlace(session, access)
     CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
@@ -356,7 +356,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
                     // iOS keeps the bar under a page pushed inside the open tab (Settings' pages); any other page covers it.
                     insideTab = { pages -> pages.all(tab::pushes) },
-                    onPages = { place.at(session, it) },
+                    onPages = { place.at(session, access, it) },
                     tabs = { insidePage ->
                         val nav = LocalNavigator.current
                         val home = { tab = MainTab.Home }
@@ -413,7 +413,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     },
                     page = { page -> PageRegistry(page, session, onSignOut) },
                     always = {
-                        ReopenPages(place, session, sessionData.engine)
+                        ReturnToPlace(place, session, sessionData.engine)
                         DataCheckHost(session)
                         PushTapRouting(session)
                         AppIconNumberHost(session)

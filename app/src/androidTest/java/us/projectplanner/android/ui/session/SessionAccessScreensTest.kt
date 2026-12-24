@@ -16,12 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,7 +89,7 @@ class SessionAccessScreensTest {
     }
 
     /** The answers compared, from the stored role alone. */
-    private object Rules : RulebookEngine {
+    private open class Answers : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
@@ -101,6 +104,16 @@ class SessionAccessScreensTest {
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
     }
+
+    private object Rules : Answers()
+
+    /** Asked only where the person may go back to: waits for [go], and has no answer when that is false. */
+    private class LateRules(private val go: CompletableDeferred<Boolean>) : Answers() {
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            if (go.await()) super.call(function, args, memo) else RuleAnswer.NoAnswer("no rules")
+    }
+
+    private var placeRules: RulebookEngine = Rules
 
     /** `SessionRepository.reopen`'s answer for these accounts (the real one: `SessionRepositoryTest`). */
     private fun gate(user: JsonObject): SessionGate {
@@ -128,7 +141,7 @@ class SessionAccessScreensTest {
     /** As `AppRoot`'s `MainNavigation`: the place stands outside the scope. */
     @Composable
     private fun App(session: Session, access: Int) {
-        val place = rememberOpenPlace(session)
+        val place = rememberOpenPlace(session, access)
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
             PageHost(
                 selectTab = {},
@@ -150,8 +163,8 @@ class SessionAccessScreensTest {
                         OutlinedTextField(typed, onValueChange = { typed = it }, modifier = Modifier.testTag("page.notes"))
                     }
                 },
-                onPages = { place.at(session, it) },
-                always = { ReopenPages(place, session, Rules) },
+                onPages = { place.at(session, access, it) },
+                always = { ReturnToPlace(place, session, placeRules) },
             )
         }
     }
@@ -207,14 +220,36 @@ class SessionAccessScreensTest {
         rule.onNodeWithTag("tab").assertTextContains("Projects")
     }
 
-    @Test fun aPersonWithSomethingTakenAwayKeepsTheTabAndLeavesThePage() {
+    @Test fun aPersonWithSomethingTakenAwayStartsAtHome() {
         account.value = person("manager", "materials" to JsonPrimitive(true))
         show()
         rule.onNodeWithTag("projects").performClick()
         rule.onNodeWithTag("openPage").performClick()
         serverSays(person("manager"))
         rule.onNodeWithTag("page.route").assertDoesNotExist()
-        rule.onNodeWithTag("tab").assertTextContains("Projects")
+        rule.onNodeWithTag("tab").assertTextContains("Home")
+    }
+
+    /** Some tabs have no check of their own, so the old tab never shows before the rulebook said nothing was taken away. */
+    @Test fun theOldTabWaitsForTheRulebook() {
+        val go = CompletableDeferred<Boolean>()
+        placeRules = LateRules(go)
+        show()
+        rule.onNodeWithTag("projects").performClick()
+        serverSays(person("manager", "materials" to JsonPrimitive(true)))
+        rule.onNodeWithTag("tab").assertTextContains("Home")
+        go.complete(true)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Projects") and hasTestTag("tab")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun withoutTheRulebooksAnswerThePersonStaysAtHome() {
+        placeRules = LateRules(CompletableDeferred(false))
+        show()
+        rule.onNodeWithTag("projects").performClick()
+        rule.onNodeWithTag("openPage").performClick()
+        serverSays(person("manager", "materials" to JsonPrimitive(true)))
+        rule.onNodeWithTag("tab").assertTextContains("Home")
+        rule.onNodeWithTag("page.route").assertDoesNotExist()
     }
 
     @Test fun aHeartbeatKeepsThePageAndWhatWasTyped() {

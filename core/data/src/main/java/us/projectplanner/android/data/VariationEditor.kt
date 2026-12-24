@@ -512,7 +512,10 @@ class VariationEditor(
         val rows = engine.parseVariationDocuments(listOf(StoredDocument(id, ofItem), StoredDocument(id, ofLog)))?.takeIf { it.size == 2 } ?: return null
         val shown = engine.mergeVariationSources(emptyList(), fallback = listOf(rows[1]), itemDocs = listOf(rows[0]))?.singleOrNull() ?: return null
         val fromItem = shown == rows[0]
-        return Answered(CopiedVariation(if (fromItem) ofItem else ofLog, fromItem, inLog = true))
+        // Nothing leaves the list of removed files (§24): the newer copy may lack what the other one holds.
+        val removed = listOf(ofItem, ofLog).flatMap { (it[REMOVED_EVIDENCE] as? JsonArray).orEmpty() }.distinct()
+        val newest = if (fromItem) ofItem else ofLog
+        return Answered(CopiedVariation(if (removed.isEmpty()) newest else JsonObject(newest + (REMOVED_EVIDENCE to JsonArray(removed))), fromItem, inLog = true))
     }
 
     /** A copy with what an old one may lack: its id, the organisation's (iOS `payload.orgId = orgId`), and the job it is a copy for. */
@@ -527,10 +530,16 @@ class VariationEditor(
         return JsonObject(copy + whose)
     }
 
-    /** The whole variation [change] leaves of [stored], and the fields its item copy has besides. */
+    /**
+     * The whole variation [change] leaves of [stored]. `variationFields` leaves out the record of removed files, which only
+     * `variationEvidenceRemovalWriteFields` writes: it goes in as it is stored, with what [change] added (§24).
+     */
     private suspend fun TransactionWriter.wholeAfter(id: String, stored: JsonObject, change: Change): WholeVariation {
-        val now = engine.variationSaveRow(id, JsonObject(stored - change.write.remove.toSet() + change.write.set), nowMs()) ?: noAnswer()
-        return WholeVariation(now, engine.variationFields(now) ?: noAnswer())
+        val after = JsonObject(stored - change.write.remove.toSet() + change.write.set)
+        val now = engine.variationSaveRow(id, after, nowMs()) ?: noAnswer()
+        val fields = engine.variationFields(now) ?: noAnswer()
+        val removed = JsonObject(after.filter { (key, value) -> key == REMOVED_EVIDENCE && value !is JsonNull })
+        return WholeVariation(now, VariationSaveFields(JsonObject(fields.fields + removed), fields.timestampFields + instantPaths(removed)))
     }
 
     private class WholeVariation(val row: JsonObject, val document: VariationSaveFields)
@@ -610,5 +619,6 @@ class VariationEditor(
         private const val LINK_PAUSE_MS = 1_000L
 
         private const val PERMISSION_DENIED = "permission-denied"
+        private const val REMOVED_EVIDENCE = "removedEvidence"
     }
 }
