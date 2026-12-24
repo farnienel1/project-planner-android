@@ -76,6 +76,7 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.timesheetPersonMaySign
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
