@@ -67,6 +67,8 @@ data class QualificationsForm(
     val gate: ActionGate = ActionGate.Enabled,
     /** The red line above the list: what the last Save or picked file came to. */
     val problem: String? = null,
+    /** The roster row these qualifications are on: what a reported certificate belongs to (iOS `operative.id`). */
+    val rosterRowId: String = "",
 ) {
     /** iOS `canEditAssignments`: not while it saves, and only when the rulebook lets a change be made now. */
     val canEdit: Boolean get() = !saving && gate == ActionGate.Enabled
@@ -130,7 +132,7 @@ class QualificationsEditorViewModel @Inject constructor(
                         QualificationsForm(
                             now.draft.rows(value.items), now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
-                            hint = now.hint, gate = now.gate, problem = now.problem,
+                            hint = now.hint, gate = now.gate, problem = now.problem, rosterRowId = value.operativeId,
                         ),
                     )
                 },

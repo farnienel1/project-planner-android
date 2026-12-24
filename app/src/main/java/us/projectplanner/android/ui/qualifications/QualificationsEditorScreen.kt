@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +54,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
@@ -66,6 +70,13 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -82,6 +93,7 @@ interface QualificationsFormActions {
     fun upload(id: String) = Unit
     fun view(url: String) = Unit
     fun removeCertificate(id: String) = Unit
+    fun report(file: FileReportTarget) = Unit
     fun save() = Unit
     fun cancel() = Unit
 }
@@ -105,6 +117,8 @@ private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewMod
     LaunchedEffect(saves) { if (personId != null && saves != seen) onBack() }
     var picking by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberFileViewerRequest()
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
     // The qualification the file picker is open for, kept while the activity may be recreated.
     var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -123,12 +137,15 @@ private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewMod
             // The viewer opens only a link `safeExternalUrl` accepts.
             override fun view(url: String) { viewing = FileViewerRequest(url, certificate, noun = "certificate") }
             override fun removeCertificate(id: String) = viewModel.removeCertificate(id)
+            override fun report(file: FileReportTarget) { reporting = file }
             override fun save() = viewModel.save()
             override fun cancel() = viewModel.cancel()
         }
     }
     // The view model outlives the page (it is the session's), so leaving puts the form back as saved.
-    MyQualificationsContent(ui, onBack = { viewModel.cancel(); onBack() }, mine = personId == null, actions = actions)
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        MyQualificationsContent(ui, onBack = { viewModel.cancel(); onBack() }, mine = personId == null, actions = actions)
+    }
     if (picking) {
         val picker by viewModel.picker.collectAsStateWithLifecycle()
         Dialog(onDismissRequest = { picking = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -138,6 +155,7 @@ private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewMod
         }
     }
     viewing?.let { FileViewerDialog(it) { viewing = null } }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 /**
@@ -238,7 +256,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
     } else item {
         PPCard(tag = "$tag.list") {
             form.rows.forEachIndexed { i, row ->
-                QualificationRow(row, form, "$tag.row.${row.id}", actions)
+                QualificationRow(row, form, mine, "$tag.row.${row.id}", actions)
                 if (i < form.rows.lastIndex) RowDivider()
             }
         }
@@ -253,7 +271,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
 }
 
 @Composable
-private fun QualificationRow(row: QualificationDraftRow, form: QualificationsForm, tag: String, actions: QualificationsFormActions) {
+private fun QualificationRow(row: QualificationDraftRow, form: QualificationsForm, mine: Boolean, tag: String, actions: QualificationsFormActions) {
     var picking by rememberSaveable(row.id) { mutableStateOf(false) }
     val small = MaterialTheme.typography.bodySmall
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp).testTag(tag)) {
@@ -296,7 +314,18 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 stringResource(if (url != null) R.string.my_qualifications_certificate else R.string.my_qualifications_no_certificate),
                 style = small, color = if (url != null) PPInk.GreenText else PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("$tag.certificate"),
             )
-            if (url != null) TextButton(onClick = { actions.view(url) }, modifier = Modifier.testTag("$tag.view")) { Text(stringResource(R.string.qualifications_edit_view), color = PPInk.GreenText) }
+            if (url != null) {
+                // iOS: a long press on someone else's certificate offers "Report a problem with this file"; My Qualifications is the person's own.
+                val menu = rememberFileReportMenu(if (mine) null else FileReportTarget("qualification_certificate", form.rosterRowId, url))
+                Box {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).reportableClickable(menu) { actions.view(url) }
+                            .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("$tag.view"),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(stringResource(R.string.qualifications_edit_view), style = MaterialTheme.typography.labelLarge, color = PPInk.GreenText) }
+                    FileReportMenu(menu, tag, actions::report)
+                }
+            }
         }
         if (pending != null || row.certificateUrl != null) {
             TextButton(onClick = { actions.removeCertificate(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.removeCertificate")) {
