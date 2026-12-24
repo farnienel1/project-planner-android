@@ -72,6 +72,7 @@ import us.projectplanner.android.ui.push.AppIconNumberHost
 import us.projectplanner.android.ui.push.DropPushTaps
 import us.projectplanner.android.ui.push.NotificationPermissionPrompt
 import us.projectplanner.android.ui.push.PushTapRouting
+import us.projectplanner.android.ui.reminders.LocalRemindersHost
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
@@ -405,6 +406,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                         DataCheckHost(session)
                         PushTapRouting(session)
                         AppIconNumberHost(session)
+                        LocalRemindersHost(session)
                         NotSyncedHost(sync)
                     },
                 )
