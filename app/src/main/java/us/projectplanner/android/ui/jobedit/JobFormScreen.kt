@@ -3,7 +3,6 @@ package us.projectplanner.android.ui.jobedit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -87,12 +87,12 @@ import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.clients.clientEditorHost
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -221,7 +221,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
                     JobFormUi.RulesUnavailable -> item {
                         Text(stringResource(R.string.engine_failed), color = PPInk.Ink, modifier = Modifier.padding(24.dp).testTag("jobForm.rulesUnavailable"))
                     }
-                    JobFormUi.NotFound, JobFormUi.NotAllowed -> item { EmptyCard(stringResource(R.string.job_unavailable), "jobForm.unavailable") }
+                    JobFormUi.NotFound, JobFormUi.NotAllowed -> item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobForm.unavailable") }
                     is JobFormUi.Ready -> if (ui.creating) {
                         createBody(ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it })
                     } else {

@@ -171,6 +171,14 @@ class TaskEditContentTest {
         assertEquals(1, discards)
     }
 
+    /** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): the task and its job over the checklist. */
+    @Test fun theCompletePageNamesTheTaskAndItsJob() {
+        rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }
+        rule.onNodeWithTag("taskComplete.hero.title", useUnmergedTree = true).assertTextEquals("Fit lights")
+        rule.onNodeWithTag("taskComplete.hero.job", useUnmergedTree = true).assertTextEquals("J-104 · High Street")
+        rule.onNodeWithTag("taskComplete.hero.icon", useUnmergedTree = true).assertExists()
+    }
+
     @Test fun completeIsGreyedOutUntilTheChecklistIsTicked() {
         rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) }
         rule.onNodeWithTag("taskComplete.hint").assertTextEquals("Tick 1 more to complete")
@@ -234,7 +242,9 @@ class TaskEditContentTest {
     }
 
     @Test fun theCompleteStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) }) { _ ->
+        rule.showUnderEachCondition(content = { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }) { _ ->
+            rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.hero"))
+            rule.assertTextsNotCut("taskComplete.hero")
             listOf("taskComplete.item.0", "taskComplete.item.1", "taskComplete.hint", "taskComplete.notes", "taskComplete.saveProgress", "taskComplete.confirm").forEach { tag ->
                 rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()

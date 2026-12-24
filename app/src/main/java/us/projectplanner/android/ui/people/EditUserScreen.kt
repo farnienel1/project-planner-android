@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Payments
@@ -88,6 +89,7 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
@@ -104,6 +106,7 @@ import us.projectplanner.android.ui.profile.SensitiveEditor
 import us.projectplanner.android.ui.profile.rememberProfilePhotoSource
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.RemotePhoto
+import us.projectplanner.android.ui.theme.PPFamily
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
@@ -728,6 +731,12 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
             if (sheet.confirmPromote) {
                 AlertDialog(
                     onDismissRequest = actions::cancelPromote,
+                    // iOS: a key on a purple square over the question (ManageUsersView.swift:3027–3032).
+                    icon = {
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.VioletTint).testTag("$tag.promoteIcon"), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(28.dp))
+                        }
+                    },
                     title = { Text(stringResource(R.string.change_type_promote_title)) },
                     text = { Text(stringResource(R.string.change_type_promote_message, name)) },
                     confirmButton = { TextButton(onClick = { actions.applyType(confirmed = true) }, modifier = Modifier.testTag("$tag.promoteYes")) { Text(stringResource(R.string.change_type_promote_yes)) } },
@@ -943,6 +952,8 @@ internal fun ToggleRow(
     enabled: Boolean,
     tag: String,
     onLockedTap: (() -> Unit)? = null,
+    /** Add user's rows (iOS AddUserView.swift:194, :1056): a 30-point gradient tile and `.subheadline` words, not this page's pale chip. */
+    family: PPFamily? = null,
     onChange: (Boolean) -> Unit,
 ) {
     val base = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -952,11 +963,11 @@ internal fun ToggleRow(
         else -> base
     }
     Row(target.padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        IconChip(icon, tint, background)
+        if (family != null) IconTile(icon, family, size = 30.dp) else IconChip(icon, tint, background)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 11.sp, color = PPInk.Ink2)
+            Text(title, fontSize = if (family != null) 15.sp else 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            if (subtitle.isNotEmpty()) Text(subtitle, fontSize = if (family != null) 12.sp else 11.sp, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = on, onCheckedChange = null, enabled = enabled)

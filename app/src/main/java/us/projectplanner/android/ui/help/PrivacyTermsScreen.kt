@@ -38,7 +38,7 @@ class PrivacyTermsViewModel @Inject constructor(val pack: LegalPack) : ViewModel
 @Composable
 fun PrivacyTermsScreen(pack: LegalPack, onBack: () -> Unit) {
     // iOS `.ppContentSheet()` under the `ppNavyHeader()` title block: the body sits on the rounded page-colour sheet.
-    PPPage(title = stringResource(R.string.privacy_title), tag = "privacyPolicy", onBack = onBack, roundedTitle = true, subtitle = pack.summary, contentSheet = true) {
+    PPPage(title = stringResource(R.string.privacy_title), tag = "privacyPolicy", onBack = onBack, inlineTitle = false, roundedTitle = true, subtitle = pack.summary, contentSheet = true) {
         // iOS: the light sheet holds the links, the disclaimer and the documents, 18 apart, 16 in from the edges.
         item { CustomerLegalWebLinks(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) }
         pack.toolboxTalkDisclaimer?.let { disclaimer ->

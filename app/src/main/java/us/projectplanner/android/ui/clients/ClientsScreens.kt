@@ -54,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -97,6 +96,7 @@ import us.projectplanner.android.rulebook.canOpenJobTypes
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -328,18 +328,6 @@ internal fun ClosesWhenLocked(locked: Boolean, onClose: () -> Unit) {
     LaunchedEffect(locked) { if (locked) onClose() }
 }
 
-/** iOS `PPOverviewTitle` on the navy header: eyebrow, the count and its label. */
-@Composable
-internal fun OverviewTitle(eyebrow: String, count: Int, label: String, subtitle: String?, tag: String) {
-    Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 12.dp))
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text("$count", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.count"))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
-    }
-    subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary) }
-}
-
 @Composable
 internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: String, footnote: String? = null, button: (@Composable () -> Unit)? = null) {
     PPCard(tag = tag) {
@@ -362,12 +350,13 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
     PPPage(
         title = stringResource(R.string.clients_title),
         tag = tag,
+        inlineTitle = true,
         onBack = onBack,
         actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", onClick = onNew) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.clients_eyebrow), list.size,
-                pluralStringResource(R.plurals.clients_count_label, list.size), stringResource(R.string.clients_subtitle), tag,
+                stringResource(R.string.clients_eyebrow), "${list.size}", pluralStringResource(R.plurals.clients_count_label, list.size), tag,
+                Modifier.padding(top = 12.dp), note = stringResource(R.string.clients_subtitle),
             )
         },
     ) {
@@ -527,8 +516,8 @@ internal fun JobTypesContent(
         actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.job_types_eyebrow), list.size,
-                pluralStringResource(R.plurals.job_types_count_label, list.size), stringResource(R.string.job_types_subtitle), tag,
+                stringResource(R.string.job_types_eyebrow), "${list.size}", pluralStringResource(R.plurals.job_types_count_label, list.size), tag,
+                Modifier.padding(top = 12.dp), note = stringResource(R.string.job_types_subtitle),
             )
         },
     ) {

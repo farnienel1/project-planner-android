@@ -13,7 +13,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,6 +68,10 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.NavyEyebrow
+import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -186,15 +192,19 @@ internal fun WholesalersContent(
         actions = { onAdd?.let { WholesalerAddAction(it) } },
         header = {
             if (totals != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.wholesalers_eyebrow), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-                Spacer(Modifier.height(10.dp))
-                val contacts = totals.contacts
-                Row {
-                    HeroStat("${totals.wholesalers}", stringResource(if (totals.wholesalers == 1) R.string.wholesalers_one else R.string.wholesalers_many), "wholesalers.count")
-                    Spacer(Modifier.width(24.dp))
-                    HeroStat("$contacts", stringResource(if (contacts == 1) R.string.wholesalers_contact_one else R.string.wholesalers_contact_many), "wholesalers.contacts")
+                // iOS `heroCard` (WholesalersRevampViews.swift:180–199): the line in capitals beside its icon, then the figures.
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NavyEyebrow(stringResource(R.string.wholesalers_eyebrow), Modifier.weight(1f))
+                    Box(Modifier.testTag("wholesalers.headingIcon")) { IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 36.dp) }
                 }
+                val contacts = totals.contacts
+                NavyStats(
+                    listOf(
+                        NavyStat("${totals.wholesalers}", stringResource(if (totals.wholesalers == 1) R.string.wholesalers_one else R.string.wholesalers_many), "wholesalers.count"),
+                        NavyStat("$contacts", stringResource(if (contacts == 1) R.string.wholesalers_contact_one else R.string.wholesalers_contact_many), "wholesalers.contacts"),
+                    ),
+                    Modifier.padding(top = 16.dp),
+                )
             }
         },
     ) {
@@ -233,15 +243,6 @@ internal fun WholesalersContent(
                 items(rows, key = { it.id }) { w -> WholesalerCard(w) { onWholesaler(w.id) } }
             }
         }
-    }
-}
-
-@Composable
-private fun HeroStat(value: String, label: String, tag: String) {
-    Column {
-        // iOS: `.title2` rounded bold, monospaced digits (WholesalersRevampViews.swift:471–474).
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag(tag))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
     }
 }
 
@@ -363,25 +364,19 @@ internal fun WholesalerContent(
         actions = { onEdit?.let { WholesalerEditAction(it) } },
         header = {
             if (w != null) {
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Monogram(w.name, 54.dp, rounded = true)
                     Spacer(Modifier.width(13.dp))
-                    Column {
-                        // iOS `PPNavyPageTitle(title: wholesaler.name)` (WholesalersRevampViews.swift:440): rounded bold.
-                        Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
-                        // iOS `subtitleLine`: "Electrical · Leeds", else "Wholesaler".
-                        val subtitle = listOfNotNull(w.trade, w.city.ifEmpty { null }).joinToString(" · ")
-                        Text(subtitle.ifEmpty { stringResource(R.string.wholesaler_title) }, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("wholesaler.subtitle"))
-                    }
+                    // iOS `PPNavyPageTitle(title: wholesaler.name, subtitle: subtitleLine)`: "Electrical · Leeds", else "Wholesaler".
+                    val subtitle = listOfNotNull(w.trade, w.city.ifEmpty { null }).joinToString(" · ")
+                    NavyPageTitle(w.name, "wholesaler", subtitle = subtitle.ifEmpty { stringResource(R.string.wholesaler_title) })
                 }
-                Spacer(Modifier.height(12.dp))
                 val sent = activity as? WholesalerActivityUi.Shown
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.padding(top = 16.dp).height(IntrinsicSize.Min)) {
                     // "—" until the server's sends are read, or without a rulebook answer (the page then says so).
                     if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.totalOrders?.toString() ?: "—", stringResource(R.string.wholesaler_total_orders), "wholesaler.totalOrders")
-                    WholesalerStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts")
-                    if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.lastOrder?.let { sentText(it) } ?: "—", stringResource(R.string.wholesaler_last_order), "wholesaler.lastOrder")
+                    WholesalerStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts", divided = activity != WholesalerActivityUi.Hidden)
+                    if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.lastOrder?.let { sentText(it) } ?: "—", stringResource(R.string.wholesaler_last_order), "wholesaler.lastOrder", divided = true)
                 }
             }
         },

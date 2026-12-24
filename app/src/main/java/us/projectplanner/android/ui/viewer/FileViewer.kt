@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +99,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.theme.PPSystem
 import java.io.File
 import kotlin.math.ceil
@@ -254,16 +254,8 @@ private fun problemText(problem: ViewerProblem, noun: String): String = when (pr
 /** iOS `ContentUnavailableView("Couldn’t open {noun}", systemImage: "doc.badge.ellipsis", description: reason)`. */
 @Composable
 private fun Failure(noun: String, reason: String) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp).testTag("fileViewer.failed"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(44.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.viewer_couldnt_open, noun), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text(reason, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileViewer.reason"))
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        UnavailableNotice(Icons.Rounded.Description, stringResource(R.string.viewer_couldnt_open, noun), "fileViewer.failed", detail = reason)
     }
 }
 

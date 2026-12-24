@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -179,6 +181,8 @@ class ClaimFormDialogTest {
         val fake = FakeForm(form(withEvidence = true))
         show(fake)
         scrollTo("pay.claims.form.pending.0")
+        // iOS `ClaimEvidenceEditor` rows: a 34-point tile.
+        rule.assertFamilyTile("pay.claims.form.kept.0", PPFamily.Plan, 34.dp)
         rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).performClick()
         rule.waitForIdle()

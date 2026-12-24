@@ -23,7 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -98,12 +101,15 @@ import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
@@ -358,9 +364,7 @@ private fun VariationsListPage(
     PPPage(
         title = stringResource(R.string.variations_title),
         tag = "variations",
-        roundedTitle = true,
         onBack = onBack,
-        subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
         actions = {
             // iOS toolbar "square.and.arrow.up" ("Export variations to Excel"), greyed with no variations shown.
             if (page != null && page.allowed) ExportButton(export, enabled = page.variations.isNotEmpty()) { onExport(page) }
@@ -372,7 +376,11 @@ private fun VariationsListPage(
             }
         },
         header = {
-            Text(stringResource(R.string.variations_subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))
+            // iOS `summaryCard` (VariationsListView.swift:204–208).
+            NavyPageTitle(
+                stringResource(R.string.variations_title), "variations", Modifier.padding(top = 12.dp),
+                eyebrow = page?.job?.let { jobLine(it.jobNumber, it.siteName) }, subtitle = stringResource(R.string.variations_subtitle),
+            )
             if (page != null && page.allowed) {
                 HeaderStats(
                     listOfNotNull(
@@ -413,7 +421,7 @@ private fun VariationsListPage(
             }
             val shown = if (filter == "all") ready.variations else ready.variations.filter { it.status == filter }
             if (shown.isEmpty()) {
-                item { EmptyCard(stringResource(R.string.variations_empty), "variations.empty") }
+                item { UnavailableNotice(Icons.Rounded.CreateNewFolder, stringResource(R.string.variations_empty), "variations.empty", detail = stringResource(R.string.variations_subtitle)) }
             } else {
                 itemsIndexed(shown, key = { index, variation -> "$index-${variation.id}" }) { _, variation -> VariationCard(variation) { onOpen(variation.id) } }
             }
@@ -600,7 +608,7 @@ internal fun VariationDetailContent(
         stateItems(state, "variation") { ready ->
             val shown = ready.variations.firstOrNull { it.id == variationId }
             if (shown == null || !ready.allowed) {
-                item { EmptyCard(stringResource(R.string.variation_not_found), "variation.notFound") }
+                item { UnavailableNotice(Icons.Rounded.Folder, stringResource(R.string.variation_not_found), "variation.notFound") }
                 return@stateItems
             }
             item {
@@ -739,10 +747,10 @@ private val STATUSES = listOf("open", "submitted", "closed")
 @Composable
 private fun DetailHeader(variation: VariationView) {
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        SitePill(variation.voNumber, Color.White, PPColor.OnNavyFill)
+        NavyPill(variation.voNumber)
         if (variation.fromTracker) {
             Spacer(Modifier.width(8.dp))
-            SitePill(stringResource(R.string.variations_from_tracker), Color.White, PPColor.OnNavyFill)
+            NavyPill(stringResource(R.string.variations_from_tracker), icon = Icons.AutoMirrored.Rounded.ListAlt)
         }
         Spacer(Modifier.weight(1f))
         val colour = VariationColors.of(variation.status)
@@ -754,7 +762,7 @@ private fun DetailHeader(variation: VariationView) {
     }
     if (variation.heading.isNotEmpty()) {
         // iOS: `.title2` rounded bold (VariationDetailView.swift:213–215).
-        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.padding(top = 14.dp))
+        Text(variation.heading, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.padding(top = 14.dp))
     }
     if (variation.description.isNotEmpty()) {
         Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))

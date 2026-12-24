@@ -136,6 +136,10 @@ sealed interface DeadlinesUi {
         /** This person may add and change deadlines. */
         val canManage: Boolean,
         val offline: Boolean,
+        /** The job over the list, as the iPhone's header names it: its number, its site and whether it is a small work. */
+        val jobNumber: String = "",
+        val jobName: String = "",
+        val smallWorks: Boolean = false,
     ) : DeadlinesUi
 }
 
@@ -220,6 +224,9 @@ class DeadlinesViewModel @Inject constructor(
                     reopenLabel = state.reopenLabel,
                     canManage = state.canManage,
                     offline = state.failedSources > 0,
+                    jobNumber = state.job.text("jobNumber").orEmpty(),
+                    jobName = state.job.text("siteName").orEmpty(),
+                    smallWorks = state.job.text("collection") == "smallWorks",
                 )
             }
         }

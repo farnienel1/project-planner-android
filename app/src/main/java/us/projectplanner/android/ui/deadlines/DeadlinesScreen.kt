@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ViewTimeline
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.StartTitleStyle
+import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.files.AttachAuditSheet
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
@@ -77,6 +80,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -85,6 +89,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
@@ -150,7 +155,8 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
     PPPage(
         title = stringResource(R.string.deadlines_title),
         tag = "deadlines",
-        roundedTitle = true,
+        startTitle = StartTitleStyle.Bar,
+        glassBack = true,
         onBack = onBack,
         subtitle = ready?.subtitle?.takeIf { it.isNotBlank() },
         actions = {
@@ -169,7 +175,18 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
             if (ready != null) {
                 val list = ready.list
                 val tab = list.filters.choices.tab ?: list.tabs.firstOrNull()?.first
-                Text(list.summary, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 8.dp).testTag("deadlines.summary"))
+                // iOS `DLNavyContextHeader` (DLScreens.swift:1470–1495): "P-104 · Project", the site's name and the calendar tile.
+                NavyPageTitle(
+                    ready.jobName, "deadlines", Modifier.padding(top = 4.dp),
+                    eyebrow = stringResource(if (ready.smallWorks) R.string.hs_kind_small_work else R.string.hs_kind_project).let { kind ->
+                        ready.jobNumber.takeIf(String::isNotBlank)?.let { stringResource(R.string.hs_eyebrow, it, kind) } ?: kind
+                    },
+                    tile = TitleTileIcon(Icons.Rounded.Event, PPFamily.Plan, 40.dp),
+                )
+                Text(
+                    list.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
+                    modifier = Modifier.padding(top = 12.dp).testTag("deadlines.summary"),
+                )
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     list.tabs.forEach { (key, label, count) ->
                         HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), tab == key, "deadlines.tab.$key") { choose(list.filters.choices.copy(tab = key, search = search)) }
@@ -279,14 +296,12 @@ internal fun DeadlineDetailContent(
                 title = stringResource(R.string.deadline_title),
                 tag = "deadline",
                 onBack = onBack,
+                // iOS `HSNavBar(title: "Deadline", subtitle: contextTitle)`.
+                startTitle = StartTitleStyle.Bar,
+                glassBack = true,
+                subtitle = if (card != null) ui.subtitle.takeIf { it.isNotBlank() } else null,
                 actions = {
                     if (can != null) OnNavyCircleButton(36.dp, "deadline.edit", { if (can.enabled) can.onEdit() }, stringResource(R.string.deadline_edit), Icons.Rounded.Edit, 18.dp)
-                },
-                // iOS `HSNavBar(title: "Deadline", subtitle: contextTitle)`.
-                header = {
-                    if (card != null && ui.subtitle.isNotBlank()) {
-                        Text(ui.subtitle, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("deadline.job"))
-                    }
                 },
             ) {
                 stateItems(ui.pageState(), "deadline") {
@@ -494,7 +509,7 @@ private const val DEADLINE_SURFACE = "deadline"
 /** The menu's Deadlines row opens no job: iOS has deadlines only inside a job. */
 @Composable
 fun DeadlinesNoJob(onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.deadlines_title), tag = "deadlines", onBack = onBack, roundedTitle = true) {
+    PPPage(title = stringResource(R.string.deadlines_title), tag = "deadlines", onBack = onBack, startTitle = StartTitleStyle.Bar, glassBack = true) {
         item { EmptyCard(stringResource(R.string.deadlines_pick_job), "deadlines.pickJob") }
         item { Spacer(Modifier.height(1.dp)) }
     }

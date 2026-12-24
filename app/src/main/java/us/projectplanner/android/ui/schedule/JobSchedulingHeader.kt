@@ -88,6 +88,7 @@ internal fun JobSchedulingHeader(r: JobSchedulingUi.Ready, onShift: (Int) -> Uni
                 NavyStat("${r.people.size}", stringResource(R.string.jobgrid_stat_people), "jobgrid.stat.people"),
                 NavyStat("${r.subcontractors.size}", stringResource(R.string.jobgrid_stat_subcontractors), "jobgrid.stat.subcontractors"),
             ),
+            compact = true,
         )
     }
 }

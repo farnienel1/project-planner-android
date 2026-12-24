@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +13,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +57,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -80,28 +87,33 @@ import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteAuditBrowse
 import us.projectplanner.android.data.SiteAuditData
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditItemView
-import us.projectplanner.android.data.SiteAuditJob
 import us.projectplanner.android.data.SiteAuditJobsData
 import us.projectplanner.android.data.SiteAuditSendState
 import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
+import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
-import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NavyPill
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.OvertimeTile
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -116,6 +128,9 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.materials.MaterialsFormat
+import us.projectplanner.android.ui.materials.SentAgo
+import us.projectplanner.android.ui.materials.sentText
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -234,7 +249,7 @@ class PersonalSiteAuditsViewModel @Inject constructor(
 class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<SiteAuditJobsData?>(null)
 
-    val state: StateFlow<SiteState<List<SiteAuditJob>>> = data
+    val state: StateFlow<SiteState<SiteAuditBrowse>> = data
         .flatMapLatest { it?.browse ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
@@ -297,7 +312,10 @@ internal fun SiteAuditHubContent(
     onDelete: (String) -> Unit = {},
 ) {
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
-    PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, roundedTitle = true, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
+    PPPage(
+        title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack,
+        header = { NavyPageTitle(stringResource(R.string.site_audit_hub_title), "siteAudit", Modifier.padding(top = 12.dp), subtitle = stringResource(R.string.site_audit_hub_subtitle)) },
+    ) {
         if (onCreate != null) {
             item { GroupTitle(stringResource(R.string.site_audit_start)) }
             item {
@@ -363,14 +381,32 @@ fun SiteAuditJobsScreen(viewModel: SiteAuditJobsViewModel, session: Session, sha
 }
 
 @Composable
-internal fun SiteAuditJobsContent(state: PageState<List<SiteAuditJob>>, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    val title = stringResource(if (kind == "smallWorks") R.string.site_audit_small_works else R.string.site_audit_projects)
-    PPPage(title = title, tag = "siteAuditJobs", onBack = onBack, subtitle = stringResource(R.string.site_audits_title)) {
-        stateItems(state, "siteAuditJobs") { jobs ->
+internal fun SiteAuditJobsContent(state: PageState<SiteAuditBrowse>, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val small = kind == "smallWorks"
+    // iOS starts on All (`selectedFilter`).
+    var tab by rememberSaveable { mutableStateOf(ALL_JOBS) }
+    val browse = (state as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(if (small) R.string.site_audit_small_works else R.string.site_audit_projects), tag = "siteAuditJobs", onBack = onBack,
+        header = { if (browse != null) SiteAuditJobsHeader(browse, small) },
+    ) {
+        stateItems(state, "siteAuditJobs") { ready ->
+            item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(R.string.site_audits_chip, stringResource(name), ready.counts[id] ?: 0), tab == id, "siteAuditJobs.tab.$id") { tab = id } } } }
+            val jobs = if (tab == ALL_JOBS) ready.jobs else ready.jobs.filter { it.id in ready.tabs[tab].orEmpty() }
             if (jobs.isEmpty()) item {
-                // iOS `emptyStateView` (SiteAuditView.swift:647–673).
-                if (kind == "smallWorks") EmptyAudits(Icons.Rounded.Construction, PPFamily.Trade, stringResource(R.string.site_audit_jobs_empty), null, "siteAuditJobs.empty")
-                else EmptyAudits(Icons.Rounded.Folder, PPFamily.Sites, stringResource(R.string.site_audit_jobs_empty), null, "siteAuditJobs.empty")
+                // iOS `emptyStateView` (SiteAuditView.swift:645–673): what an operative's list holds, else the way out of the filter.
+                EmptyAudits(
+                    if (small) Icons.Rounded.Construction else Icons.Rounded.Folder, if (small) PPFamily.Trade else PPFamily.Sites,
+                    stringResource(if (small) R.string.site_audit_browse_no_small_works else R.string.site_audit_browse_no_projects),
+                    stringResource(
+                        when {
+                            !ready.operative -> R.string.site_audit_browse_try_all
+                            small -> R.string.site_audit_browse_own_small_works
+                            else -> R.string.site_audit_browse_own_projects
+                        },
+                    ),
+                    "siteAuditJobs.empty",
+                )
             }
             else item {
                 PPCard {
@@ -394,6 +430,19 @@ internal fun SiteAuditJobsContent(state: PageState<List<SiteAuditJob>>, kind: St
     }
 }
 
+/** iOS `browserNavyHeader` (SiteAuditView.swift:584–604): how many jobs, then how many of them are in each filter. */
+@Composable
+private fun SiteAuditJobsHeader(browse: SiteAuditBrowse, small: Boolean) {
+    OverviewTitle(
+        stringResource(R.string.site_audit_eyebrow), "${browse.counts[ALL_JOBS] ?: 0}",
+        stringResource(if (small) R.string.site_audit_count_small_works else R.string.site_audit_count_projects), "siteAuditJobs", Modifier.padding(top = 12.dp),
+    )
+    NavyStats(
+        JOB_TABS.filter { (id, _) -> id != ALL_JOBS }.map { (id, name) -> NavyStat("${browse.counts[id] ?: 0}", stringResource(name), "siteAuditJobs.stat.$id") },
+        Modifier.padding(top = 16.dp),
+    )
+}
+
 // MARK: - A job's audits (iOS SiteAuditProjectListView)
 
 @Composable
@@ -412,14 +461,13 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
     PPPage(
         title = stringResource(R.string.site_audits_title),
         tag = "siteAudits",
-        roundedTitle = true,
         onBack = onBack,
-        subtitle = job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
+        header = { if (job != null) JobAuditsHeader(job, (state as PageState.Ready).value) },
         actions = { if (onAdd != null) BarPill(stringResource(R.string.site_audit_add), "siteAudits.add", label = stringResource(R.string.site_audit_add_label), onClick = onAdd) },
     ) {
         stateItems(state, "siteAudits") { page ->
             val stats = page.stats
-            if (stats != null && page.audits.isNotEmpty()) item {
+            if (stats != null) item {
                 Chips {
                     Chip(stringResource(R.string.site_audits_chip, stringResource(R.string.site_audits_all), stats.auditCount), chosen == null, "siteAudits.chip.all") { chosen = null }
                     stats.chips.forEach { (type, count) -> Chip(stringResource(R.string.site_audits_chip, type, count), chosen == type, "siteAudits.chip.$type") { chosen = type } }
@@ -429,10 +477,37 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
             if (shown.isEmpty()) item {
                 EmptyAudits(
                     Icons.Rounded.FindInPage, PPFamily.System, stringResource(R.string.site_audits_empty),
-                    if (onAdd != null && page.audits.isEmpty()) stringResource(R.string.site_audits_empty_note) else null, "siteAudits.empty",
+                    // To somebody who can add one (iOS says it to everybody).
+                    if (onAdd != null) stringResource(R.string.site_audits_empty_note) else null, "siteAudits.empty",
                 )
             } else itemsIndexed(shown, key = { index, audit -> "$index-${audit.id}" }) { _, audit -> AuditCard(audit) { onOpen(audit.id) } }
         }
+    }
+}
+
+/** iOS `SiteAuditProjectHero` (SiteAuditDesignSystem.swift:393–428): the job, its audits and photos, and who submitted last. */
+@Composable
+private fun JobAuditsHeader(job: SiteJob, page: SiteAuditsPage) {
+    NavyPageTitle(job.jobNumber.ifEmpty { job.siteName }, "siteAudits", Modifier.padding(top = 12.dp), eyebrow = stringResource(R.string.site_audits_eyebrow), subtitle = job.siteName.takeIf { job.jobNumber.isNotEmpty() })
+    page.stats?.let { stats ->
+        NavyStats(
+            listOf(
+                NavyStat("${stats.auditCount}", stringResource(R.string.site_audits_stat_audits), "siteAudits.stat.audits"),
+                NavyStat("${stats.photoCount}", stringResource(R.string.site_audits_stat_photos), "siteAudits.stat.photos"),
+            ),
+            Modifier.padding(top = 16.dp),
+        )
+    }
+    val last = page.lastSubmitted ?: return
+    val ago = MaterialsFormat.sentAgo(last.atMs, System.currentTimeMillis(), last.dayKey, last.daysAgo)
+    // In the middle of a sentence: "Last submitted yesterday by Bo Boss".
+    val time = if (ago == SentAgo.Yesterday) sentText(ago).lowercase() else sentText(ago)
+    Row(Modifier.padding(top = 14.dp).testTag("siteAudits.lastSubmitted"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(15.dp))
+        Text(
+            stringResource(R.string.site_audits_last_submitted, time, page.audits.firstOrNull()?.authorName.orEmpty()),
+            style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -522,12 +597,10 @@ internal fun SiteAuditDetailContent(
 ) {
     val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(
-        title = audit?.jobNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.site_audit_detail_title),
+        title = stringResource(R.string.site_audit_detail_title),
         tag = "siteAuditDetail",
-        roundedTitle = true,
         onBack = onBack,
-        subtitle = audit?.jobName?.takeIf { it.isNotEmpty() },
-        header = { if (audit != null) Eyebrow(audit.chip) },
+        header = { if (audit != null) AuditHeader(audit) },
     ) {
         stateItems(state, "siteAuditDetail") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
@@ -561,6 +634,20 @@ internal fun SiteAuditDetailContent(
                 AuditItemCard(index + 1, item, onOpenPhoto, report, onReportFile)
             }
         }
+    }
+}
+
+/** iOS `SiteAuditDetailView`'s navy header (SiteAuditView.swift:2337–2356): the type, the job, then who, when and how many items. */
+@Composable
+private fun AuditHeader(audit: SiteAuditView) {
+    NavyPageTitle(
+        audit.jobNumber.ifEmpty { audit.jobName }, "siteAuditDetail", Modifier.padding(top = 12.dp), eyebrow = audit.chip,
+        subtitle = audit.jobName.takeIf { it.isNotEmpty() && audit.jobNumber.isNotEmpty() },
+    )
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (audit.authorName.isNotEmpty()) NavyPill(audit.authorName, Modifier.testTag("siteAuditDetail.pill.author"), Icons.Rounded.Person)
+        if (audit.dayText.isNotEmpty()) NavyPill(audit.dayText, Modifier.testTag("siteAuditDetail.pill.date"), Icons.Rounded.CalendarToday)
+        NavyPill(pluralStringResource(R.plurals.site_audit_item_total, audit.items.size, audit.items.size), Modifier.testTag("siteAuditDetail.pill.items"), Icons.Rounded.ViewInAr)
     }
 }
 

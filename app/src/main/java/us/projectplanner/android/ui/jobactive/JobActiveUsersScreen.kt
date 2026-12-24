@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,11 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,19 +50,19 @@ import us.projectplanner.android.rulebook.JobActiveUser
 import us.projectplanner.android.rulebook.JobActiveUserDay
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.site.Eyebrow
 import us.projectplanner.android.ui.site.asPage
 import us.projectplanner.android.ui.site.jobLine
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import javax.inject.Inject
@@ -144,22 +141,12 @@ internal fun JobActiveUsersContent(state: PageState<JobActiveUsersPage>, onBack:
         contentSheet = true,
         header = {
             ready?.job?.let { job ->
-                Spacer(Modifier.size(6.dp))
-                Eyebrow(job.jobNumber)
-                if (job.siteName.isNotBlank()) {
-                    Text(
-                        job.siteName, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
-                        modifier = Modifier.testTag("projectActiveOperatives.siteName"),
-                    )
-                }
                 // How many is said only once every booking is here: this phone's copy alone may miss people.
-                if (ready.users != null && ready.complete) {
-                    val count = ready.rows().size
-                    Text(
-                        pluralStringResource(R.plurals.job_active_count, count, count), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary,
-                        modifier = Modifier.padding(top = 2.dp).testTag("projectActiveOperatives.count"),
-                    )
-                }
+                val count = if (ready.users != null && ready.complete) ready.rows().size else null
+                NavyPageTitle(
+                    job.siteName.ifBlank { job.jobNumber }, "projectActiveOperatives", Modifier.padding(top = 12.dp), eyebrow = job.jobNumber.takeIf { job.siteName.isNotBlank() },
+                    subtitle = count?.let { pluralStringResource(R.plurals.job_active_count, it, it) },
+                )
             }
         },
     ) {
@@ -180,19 +167,8 @@ internal fun JobActiveUsersContent(state: PageState<JobActiveUsersPage>, onBack:
 
 /** iOS `ContentUnavailableView("No booking history", systemImage: "person.3", …)`. */
 @Composable
-private fun NoHistory(siteName: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp).testTag("projectActiveOperatives.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Rounded.Groups, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(48.dp))
-        Text(
-            stringResource(R.string.job_active_empty), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp),
-        )
-        Text(
-            stringResource(R.string.job_active_empty_body, siteName), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
-        )
-    }
-}
+private fun NoHistory(siteName: String) =
+    UnavailableNotice(Icons.Rounded.Groups, stringResource(R.string.job_active_empty), "projectActiveOperatives.empty", detail = stringResource(R.string.job_active_empty_body, siteName))
 
 /** iOS `rowFamily(for:)`: the initials' colour per kind. Colours only. */
 private fun family(kind: String): PPFamily = when (kind) {

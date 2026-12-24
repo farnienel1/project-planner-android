@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LibraryAdd
@@ -77,8 +78,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyEyebrow
+import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
@@ -88,7 +90,7 @@ import us.projectplanner.android.ui.components.QuickActionTile
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
-import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -202,7 +204,6 @@ internal fun JobDetailContent(
         title = title,
         tag = "job",
         onBack = onBack,
-        inlineTitle = ui != JobUi.NotFound,
         roundedTitle = true,
         actions = {
             // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
@@ -218,7 +219,7 @@ internal fun JobDetailContent(
         header = { if (ready != null) Hero(ready) },
     ) {
         if (ui == JobUi.NotFound) {
-            item { EmptyCard(stringResource(R.string.job_unavailable_body), "job.notFound") }
+            item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "job.notFound", detail = stringResource(R.string.job_unavailable_body)) }
             return@PPPage
         }
         stateItems(ui.pageState(), "job") { job ->
@@ -307,10 +308,7 @@ private fun Hero(job: JobUi.Ready) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 job.client?.takeIf { it.isNotBlank() }?.let {
-                    Text(
-                        it.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                        color = PPColor.OnNavySecondary, modifier = Modifier.testTag("job.hero.client"),
-                    )
+                    NavyEyebrow(it, Modifier.testTag("job.hero.client"))
                 }
                 val size = MaterialTheme.typography.headlineLarge.fontSize
                 Text(
@@ -322,17 +320,11 @@ private fun Hero(job: JobUi.Ready) {
                 }
             }
             statusLabel(job.status)?.let { label ->
-                StatusPill(stringResource(label), Color.White, PPColor.OnNavyFill, Modifier.testTag("job.hero.status"))
+                NavyPill(stringResource(label), Modifier.testTag("job.hero.status"), dot = true)
             }
         }
         job.typeLabel?.let { type ->
-            Text(
-                type,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.padding(top = 10.dp).clip(CircleShape).background(PPColor.OnNavyFill).padding(horizontal = 11.dp, vertical = 5.dp).testTag("job.hero.type"),
-            )
+            NavyPill(type, Modifier.padding(top = 10.dp).testTag("job.hero.type"))
         }
         ProgressBar(job.progress, Modifier.padding(top = 18.dp).testTag("job.hero.progress"))
         // iOS `detailHeroCard`: "% Complete", days left, open tasks, with hairlines between.
@@ -374,7 +366,7 @@ private fun HeroStat(value: String, label: String, tag: String, modifier: Modifi
     Column(modifier.testTag(tag)) {
         // `.title` rounded bold (PPHomeComponents.swift:200–202).
         Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

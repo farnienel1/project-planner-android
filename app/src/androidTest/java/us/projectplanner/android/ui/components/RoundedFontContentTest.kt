@@ -43,10 +43,10 @@ class RoundedFontContentTest {
     @Test fun roundedWhereIosIsRoundedAndNowhereElse() {
         rule.setContent {
             Column {
-                PPPage(title = "Annual leave report", tag = "rounded", onBack = {}, roundedTitle = true) {
+                PPPage(title = "Annual leave report", tag = "rounded", onBack = {}, roundedTitle = true, inlineTitle = false) {
                     item { SectionTitle("Upcoming leave") }
                     item { SectionTitle("Approved clashes", rounded = false) }
-                    item { HeroTile("12", "Pending manager signature", PPInk.Amber) }
+                    item { NavyStats(listOf(NavyStat("12", "Pending manager signature", "rounded.stat"))) }
                     item { Avatar("Pat Paye", rounded = true) }
                     item { Avatar("Sam Site") }
                 }
@@ -63,7 +63,7 @@ class RoundedFontContentTest {
     }
 
     @Test fun aSystemTitlePageKeepsTheSystemFont() {
-        rule.setContent { PPPage(title = "Notifications", tag = "plain", onBack = {}) { item { SectionTitle("Today") } } }
+        rule.setContent { PPPage(title = "Notifications", tag = "plain", onBack = {}, inlineTitle = false) { item { SectionTitle("Today") } } }
         assertNotEquals(PPFont.Rounded, layoutOf("Notifications").layoutInput.style.fontFamily)
     }
 
@@ -133,9 +133,9 @@ class RoundedFontContentTest {
     /** The rounded words still fit in light and dark mode, at the largest text and on a small phone. */
     @Test fun roundedTitlesStayWholeUnderEveryCondition() {
         rule.showUnderEachCondition(content = {
-            PPPage(title = "Annual leave report", tag = "rounded", onBack = {}, roundedTitle = true) {
+            PPPage(title = "Annual leave report", tag = "rounded", onBack = {}, roundedTitle = true, inlineTitle = false) {
                 item { SectionTitle("Who is off, and when") }
-                item { HeroTile("12", "Pending manager signature", PPInk.Amber, tag = "rounded.tile") }
+                item { NavyStats(listOf(NavyStat("12", "Pending manager signature", "rounded.stat"))) }
             }
         }) {
             rule.onNode(hasText("Annual leave report")).assertUsable()

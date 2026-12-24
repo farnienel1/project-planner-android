@@ -71,6 +71,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimsUi
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.data.PayDay
 
 @RunWith(AndroidJUnit4::class)
 class PayContentTest {
@@ -86,6 +87,16 @@ class PayContentTest {
 
     private val ollie = SheetRow("ollie|2026-11-30|2026-12-06", "timesheet_ollie_1", "ollie", "Ollie Op", "2026-11-30", "2026-12-06", "awaiting", "REV 1")
 
+    /** iOS `paymentDateLine` (InvoicingView.swift): the weekday, or the days of the month, on a pill under the run. */
+    @Test fun theLandingSaysWhenPeopleArePaid() {
+        var day by mutableStateOf(PayDay(weekday = "Friday"))
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(payDay = day)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("pay.landing.payDay").assertIsDisplayed()
+        rule.onNodeWithText("Paid every Friday").assertIsDisplayed()
+        rule.runOnIdle { day = PayDay(days = listOf("1", "15")) }
+        rule.onNodeWithText("Paid on day 1 & 15").assertIsDisplayed()
+    }
+
     /** iOS's words (InvoicingView.swift:500–501), now that the line manager signs off here too (#410). */
     @Test fun thePeopleTileSaysReviewSignOffAndExport() {
         var every by mutableStateOf(false)
@@ -100,6 +111,8 @@ class PayContentTest {
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing()), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" }) }
         rule.onNodeWithText("Timesheets").assertIsDisplayed()
         rule.onNodeWithTag("pay.landing.run").assertIsDisplayed()
+        // The day people are paid (iOS `paymentDateLine`), when the organisation has one.
+        rule.onNodeWithTag("pay.landing.payDay").assertDoesNotExist()
         rule.onNodeWithText("Operative Timesheets").assertIsDisplayed()
         rule.onNodeWithText("2 new").assertIsDisplayed()
         // iOS's count badge: a white semibold caption on the brand capsule (InvoicingView.swift:546–553), not the
@@ -719,10 +732,11 @@ class PayContentTest {
             rule.onNodeWithTag("pay.users.title").assertUsable().assertTextNotCut()
             listOf("awaiting", "signed", "exported").forEach { tab ->
                 rule.onNodeWithTag("pay.users.tab.$tab").assertUsable()
-                // The tab name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                rule.onNodeWithTag("pay.users.stat.$tab").assertUsable()
+                // The figure's name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
                 // InvoicingView.swift:5514–5518).
-                rule.onNodeWithTag("pay.users.tab.$tab.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
-                rule.assertTextsNotCut("pay.users.tab.$tab", except = hasTestTag("pay.users.tab.$tab.label"))
+                rule.onNodeWithTag("pay.users.stat.$tab.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("pay.users.stat.$tab", except = hasTestTag("pay.users.stat.$tab.label"))
             }
             rule.onNodeWithTag("pay.users.tab.exported").performClick()
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.section.awaiting"))

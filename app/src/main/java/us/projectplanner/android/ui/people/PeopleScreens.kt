@@ -77,6 +77,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
@@ -84,6 +85,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -167,6 +169,9 @@ internal fun RosterContent(
         title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
         tag = tag,
         onBack = onBack,
+        // iOS: Managers hides the bar and draws its title beside the round back button; Operatives has the bar's small title.
+        startTitle = if (managers) StartTitleStyle.Page else null,
+        glassBack = managers,
         refresh = refresh,
         actions = {
             if (!managers && onAdd != null) {
@@ -177,7 +182,7 @@ internal fun RosterContent(
         },
         header = {
             if (ready != null) {
-                StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
+                StatsRow(ready.counts, Modifier.padding(top = if (managers) 18.dp else 14.dp), tag)
                 SegmentCapsule(ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
             }
         },
@@ -228,7 +233,7 @@ internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, mo
     Column(modifier.padding(end = 12.dp).testTag(tag)) {
         // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
         Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (highlight) PPColor.WarningAmber else Color.White)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
     }
 }
 
@@ -477,12 +482,7 @@ internal fun ManageUsersContent(
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
-                Text(roleTitle(ready.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 14.dp))
-                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 14.dp)) {
-                    Text("${ready.rows.size}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.count"))
-                    Spacer(Modifier.width(8.dp))
-                    Text(segmentTitle(ready.segment).lowercase(), style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                OverviewTitle(roleTitle(ready.tab), "${ready.rows.size}", segmentTitle(ready.segment).lowercase(), tag, Modifier.padding(top = 14.dp, bottom = 18.dp))
                 if (ready.admin) RoleCapsule(ready.tab, onTab, tag)
                 StatusChips(ready, onSegment, tag)
             }

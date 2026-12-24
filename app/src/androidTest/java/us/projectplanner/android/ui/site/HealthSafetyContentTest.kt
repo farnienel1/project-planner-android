@@ -55,6 +55,9 @@ import us.projectplanner.android.data.HsYourTalks
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class HealthSafetyContentTest {
@@ -67,6 +70,12 @@ class HealthSafetyContentTest {
         rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "live", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf")),
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
     )
+
+    /** iOS `PPIconTile(symbol: "shield.lefthalf.filled", family: .sites, size: 40)` (ProjectHealthSafetyView.swift:934). */
+    @Test fun theShieldIsAtTheTop() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.assertFamilyTile("healthSafety.headingIcon", PPFamily.Sites, 40.dp)
+    }
 
     @Test fun trackingShowsTheRulebooksStatus() {
         rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }

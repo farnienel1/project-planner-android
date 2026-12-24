@@ -279,8 +279,8 @@ class PersonLeaveContentTest {
         showReport(report())
         // iOS: the page's name in the bar, then the person and their email over the years.
         rule.onNodeWithTag("leaveReport.title").assertTextEquals("Annual leave report")
-        rule.onNodeWithTag("leaveReport.name").assertTextEquals("Ollie Op")
-        rule.onNodeWithTag("leaveReport.email").assertTextEquals("ollie@example.test")
+        rule.onNodeWithTag("leaveReport.heading").assertTextEquals("Ollie Op")
+        rule.onNodeWithTag("leaveReport.headingNote").assertTextEquals("ollie@example.test")
         rule.onNodeWithTag("leaveReport.year.2026").assertIsDisplayed()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithTag("leaveReport.row.h1").assertIsDisplayed()
@@ -315,8 +315,8 @@ class PersonLeaveContentTest {
     @Test fun theReportStaysUsableOnEveryPhone() {
         rule.showUnderEachCondition(content = { LeaveReportContent(report(), onBack = {}, onYear = { years += it }) }) { condition ->
             rule.onNodeWithTag("leaveReport.back").assertUsable()
-            rule.onNodeWithTag("leaveReport.name").assertUsable().assertTextNotCut()
-            rule.onNodeWithTag("leaveReport.email").assertTextNotCut()
+            rule.onNodeWithTag("leaveReport.heading").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leaveReport.headingNote").assertTextNotCut()
             rule.onNodeWithTag("leaveReport.year.2025").assertUsable().assertTextNotCut().performClick()
             listOf("leaveReport.summary", "leaveReport.row.h1").forEach { tag ->
                 rule.onNodeWithTag("leaveReport.page").performScrollToNode(hasTestTag(tag))

@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -112,10 +113,11 @@ internal fun SignOffHero(title: String?, signed: Int, total: Int, tag: String) {
         title?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2) }
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.hs_sign_off_progress), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(stringResource(R.string.hs_sign_off_progress), style = MaterialTheme.typography.labelSmall, letterSpacing = 0.9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(
                     stringResource(R.string.hs_percent, percent),
-                    style = MaterialTheme.typography.displaySmall,
+                    // iOS: 42 and 24 heavy (HSComponents.swift:723–735).
+                    fontSize = 42.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
                     modifier = Modifier.testTag("$tag.percent"),
@@ -125,12 +127,12 @@ internal fun SignOffHero(title: String?, signed: Int, total: Int, tag: String) {
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     stringResource(R.string.hs_signed_of_total, signed, total),
-                    style = MaterialTheme.typography.headlineSmall,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
                     modifier = Modifier.testTag("$tag.count"),
                 )
-                Text(stringResource(R.string.hs_signed_word), style = MaterialTheme.typography.labelMedium, color = Color.White)
+                Text(stringResource(R.string.hs_signed_word), style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
         }
         Bar(fraction, track = Color.White.copy(alpha = 0.26f), fill = Color.White, height = 8)

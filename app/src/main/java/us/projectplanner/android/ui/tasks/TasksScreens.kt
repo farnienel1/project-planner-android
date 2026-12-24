@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -61,7 +63,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -83,7 +84,6 @@ import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
-import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
@@ -93,6 +93,8 @@ import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
+import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -115,6 +117,8 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import androidx.compose.foundation.lazy.LazyListScope
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
@@ -278,9 +282,27 @@ private fun EmptyTasks(title: String, body: String, tag: String, icon: Boolean =
                 Spacer(Modifier.height(14.dp))
             }
             // iOS empty state: `.title3` rounded semibold (TasksDetailView.swift:398–400).
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
+    }
+}
+
+/** iOS `projectStatChip` (ProjectDetailView.swift:2819–2834): the count in 18 medium over its name in 10, centred on a small card. */
+@Composable
+private fun RowScope.JobTaskCount(key: String, label: String, count: Int) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.weight(1f).clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(horizontal = 6.dp, vertical = 10.dp).testTag("jobTasks.stat.$key"),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        val colour = when (key) {
+            "overdue" -> RevampColors.RequiredPillFg
+            "completed" -> RevampColors.ActiveGreen
+            else -> RevampColors.UpcomingAmber
+        }
+        Text("$count", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = colour)
+        Text(label, fontSize = 10.sp, color = RevampColors.Muted, textAlign = TextAlign.Center)
     }
 }
 
@@ -385,16 +407,8 @@ internal fun TasksHubContent(
         refresh = refresh,
         header = {
             if (ready != null) {
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    ready.tabs.forEach { (key, label, count) ->
-                        val colour = when (key) {
-                            "overdue" -> if (count > 0) PPInk.Red else PPInk.Slate
-                            "completed" -> PPInk.Green
-                            else -> PPInk.Amber
-                        }
-                        HeroTile("$count", label, colour, Modifier.weight(1f), tag = "tasks.stat.$key")
-                    }
-                }
+                // iOS `tasksNavyHeader` (TasksDetailView.swift:317–327): overdue in amber while there is any.
+                NavyStats(ready.tabs.map { (key, label, count) -> NavyStat("$count", label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
                 if (ready.scopes.isNotEmpty()) {
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ready.scopes.forEach { (key, label) -> HeaderChip(label, ready.scope == key, "tasks.scope.$key") { onScope(key) } }
@@ -499,15 +513,8 @@ internal fun JobTasksContent(
         actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
         header = {
             if (ready != null) {
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    ready.counts.forEach { (key, label, count) ->
-                        val colour = when (key) {
-                            "overdue" -> PPInk.Red
-                            "completed" -> PPInk.Green
-                            else -> PPInk.Amber
-                        }
-                        HeroTile("$count", label, colour, Modifier.weight(1f), tag = "jobTasks.stat.$key")
-                    }
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ready.counts.forEach { (key, label, count) -> JobTaskCount(key, label, count) }
                 }
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HeaderChip(stringResource(R.string.job_tasks_assigned_to_me), ready.pill == "mine", "jobTasks.pill.mine") { onPill("mine") }
@@ -523,8 +530,7 @@ internal fun JobTasksContent(
         if (ui == JobTasksUi.NotFound) {
             // iOS `ProjectsView.projectDetailDestination` for a job it can't find, the same words as the job's page.
             item {
-                Spacer(Modifier.height(12.dp))
-                EmptyTasks(stringResource(R.string.job_unavailable), stringResource(R.string.job_unavailable_body), "jobTasks.notFound")
+                UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobTasks.notFound", detail = stringResource(R.string.job_unavailable_body))
             }
             return@PPPage
         }
@@ -583,7 +589,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     }
     if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
-        TaskCompleteHost(c, completing)
+        TaskCompleteHost(c, completing, hero = (ui as? TaskDetailUi.Ready)?.card?.let { it.title to it.jobLine })
         return
     }
     if (c != null) {
