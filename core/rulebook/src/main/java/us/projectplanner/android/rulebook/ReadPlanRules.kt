@@ -93,8 +93,17 @@ sealed interface PlannedQuery {
     /** Single documents by id (an operative's jobs). */
     data class Documents(override val collection: String, val ids: List<String>) : PlannedQuery
 
-    /** `field in values` (or `==` when [op] is "=="). */
-    data class Where(override val collection: String, val field: String, val op: String, val values: List<String>) : PlannedQuery
+    /**
+     * `field in values` (or `==` when [op] is "=="; `field != null` when it is "!=", with no [values]).
+     *
+     * [skipRefused]: a list read under many ids where the security rules may refuse some (an old login whose people
+     * record is gone). When they refuse the whole read, each value is asked on its own and only the refused ones are left
+     * out, named in `PlannedRows.skipped` (web `queryIdsSkippingRefused`). Never set where the answer is signed or paid
+     * from: a refused read there must stay a failed one.
+     */
+    data class Where(
+        override val collection: String, val field: String, val op: String, val values: List<String>, val skipRefused: Boolean = false,
+    ) : PlannedQuery
 
     /** `a in [...] OR b in [...]` (own leave). Parts with no values are left out by the caller. */
     data class AnyOf(override val collection: String, val parts: List<Pair<String, List<String>>>) : PlannedQuery
