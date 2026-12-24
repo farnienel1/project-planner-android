@@ -289,6 +289,53 @@ class SiteAuditContentTest {
         }
     }
 
+    /** Launch checklist 6.7, as above: the hub, a job list, a saved audit and a personal one (parity A53). */
+    @Test fun theHubStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London", onCreate = {}) }) {
+            for (tag in listOf("siteAudit.new", "siteAudit.projects", "siteAudit.smallWorks", "siteAudit.personal")) {
+                rule.onNodeWithTag("siteAudit.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun theJobListStaysUsableUnderEachCondition() {
+        val browse = SiteAuditBrowse(listOf(SiteAuditJob("p1", "projects", "P1", "High Street", "1 High St")), mapOf("all" to 1))
+        rule.showUnderEachCondition(content = { SiteAuditJobsContent(PageState.Ready(browse), "projects", onBack = {}, onOpen = {}) }) {
+            for (tag in listOf("siteAuditJobs.tab.all", "siteAuditJobs.row.p1")) {
+                rule.onNodeWithTag("siteAuditJobs.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun aSavedAuditStaysUsableUnderEachCondition() {
+        val item = audit.items.first().copy(comments = "The frame has moved and the door sticks", takenText = "7 Dec 2026")
+        val shown = page.copy(audits = listOf(audit.copy(reference = "SA-P1-1796634000", items = listOf(item))))
+        rule.showUnderEachCondition(content = { SiteAuditDetailContent(PageState.Ready(shown), "a1", onBack = {}, onOpenPhoto = {}) }) { condition ->
+            for (tag in listOf("siteAuditDetail.share", "siteAuditDetail.summary", "siteAuditDetail.item.i1")) {
+                rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).assertUsable()
+            if (condition.dark) rule.textOf("siteAuditDetail.item.i1").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun aPersonalAuditStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}) }) { condition ->
+            for (tag in listOf("personalAudit.share", "personalAudit.summary", "personalAudit.item.it1")) {
+                rule.onNodeWithTag("personalAudit.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.textOf("personalAudit.item.it1").assertStandsOutInDark()
+        }
+    }
+
     @Test fun noCreateButtonWithoutAHandler() {
         rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("personalAudits.create").assertDoesNotExist()
