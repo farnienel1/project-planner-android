@@ -493,7 +493,11 @@ private fun PersonRow(person: PersonChoice, on: Boolean, tag: String, onToggle: 
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(person.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            // A surname wider than the line at the largest text is drawn smaller, never split.
+            Text(
+                person.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink,
+                autoSize = WholeWordsAutoSize(14.sp, minScale = 1f, lines = Int.MAX_VALUE),
+            )
             val detail = person.detail()
             if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = PPInk.Ink2)
         }

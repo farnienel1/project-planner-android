@@ -398,9 +398,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
-        // The line manager's decisions count before anyone signs too, as in the copy a signature makes; an exported sheet keeps
-        // the figures it was exported with (RULEBOOK §8, 1.167.0; web `decisionsApply`).
-        val decisionsApply = managerSigned || !exportedAtStored || stored["weeklyReportOverride"] is JsonObject
+        // The line manager's decisions count here once they have signed and while they review (iOS `applyLiveReview`). Whether
+        // they count on any other sheet waits for the rulebook's own answer (P764).
+        val decisionsApply = managerSigned || standing.canReview
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
             managerSigned = decisionsApply, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, isRevision = isRevision,

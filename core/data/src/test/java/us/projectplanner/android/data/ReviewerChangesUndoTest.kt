@@ -125,7 +125,7 @@ class ReviewerChangesUndoTest {
 
     @Test fun aBookingThatCannotGoBackKeepsItsRecordAndSaysWhy() = runTest {
         val (undo, sink) = rig(rules(mapOf("b1" to refuse("bookings__b1", "b1"), "b2" to recreate)))
-        assertEquals(ManagerSaveOutcome.BookingChanged("Changes cancelled. b1 was changed again."), undo.cancel(session, request))
+        assertEquals(ManagerSaveOutcome.BookingChanged("Changes cancelled. b1 was changed again.", complete = false), undo.cancel(session, request))
         assertTrue(sink.committedUpdates.none { it.first == "$org/bookings/b1" || "reviewerBookingEdits.bookings__b1" in it.second })
 
         // The security rules refuse it: in the rulebook's words, and the rest still goes back.

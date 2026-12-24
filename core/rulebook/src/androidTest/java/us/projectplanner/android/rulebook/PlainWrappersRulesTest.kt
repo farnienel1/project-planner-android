@@ -102,6 +102,15 @@ class PlainWrappersRulesTest {
             listOf(listOf("L6", "expense", "pending"), listOf("P9", "priceWork", "pending")),
             rows.map { row -> listOf("id", "kind", "managerDecision").map { row.getValue(it).jsonPrimitive.content } },
         )
+        // The day is the organisation's, never the phone's: 23:10 in London is the next day in Auckland.
+        val evening = objOf(
+            """{"userId":"u","managerSignedAt":{"seconds":1794481200,"nanoseconds":0},"lateExtras":[
+               {"kind":"expense","id":"L7","title":"Late L7","date":{"seconds":1794525000,"nanoseconds":0},"amount":12}]}""",
+        )
+        suspend fun day(zone: String) =
+            answered(engine.parseTimesheetLateExtras("timesheet_u_1", evening, zone, "ORG", listOf("u"))).single().jsonObject.getValue("dayKey").jsonPrimitive.content
+        assertEquals("2026-11-12", day("Europe/London"))
+        assertEquals("2026-11-13", day("Pacific/Auckland"))
     }
 
     // MARK: - Materials

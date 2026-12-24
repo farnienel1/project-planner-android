@@ -121,7 +121,7 @@ class TimesheetRevisionsTest {
     @Test fun oneThatIsThereAlreadyIsOpenedAndNothingIsWritten() = runTest {
         val (revisions, sink) = rig()
         sink.docs[draftPath] = storedDraft
-        assertEquals(RevisionOutcome.Open(draftId), revisions.create(session, exported))
+        assertEquals(RevisionOutcome.Open(draftId, alreadyOpen = true), revisions.create(session, exported))
         nothingWritten("made by another reviewer", sink)
     }
 
@@ -176,7 +176,7 @@ class TimesheetRevisionsTest {
             "timesheetReviewerSessionRecords" to JsonArray(listOf(record)), "timesheetReviewerUndoPlan" to plan, "bookingTombstonePath" to JsonPrimitive("$org/deletedBookings/b1"),
         ))
         sink.docs[draftPath] = storedDraft
-        assertEquals(RevisionOutcome.Told("The revision was kept. It was changed again."), revisions.cancel(session, draft, exportedId))
+        assertEquals(RevisionOutcome.Told("The revision was kept. It was changed again.", kept = true), revisions.cancel(session, draft, exportedId))
         nothingWritten("kept", sink)
     }
 

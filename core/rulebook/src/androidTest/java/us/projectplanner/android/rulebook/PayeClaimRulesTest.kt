@@ -138,7 +138,7 @@ class PayeClaimRulesTest {
         fun sheet(id: String, amount: Int) = StoredDocument(
             id,
             obj(
-                """{"userId":"old1","priceWorkEntries":[{"id":"p1","title":"Extra wall","jobNumber":"C646","startDayKey":"2026-11-14","amount":$amount,"managerDecision":"approved",
+                """{"userId":"old1","priceWorkEntries":[{"id":"p1","title":"Extra wall","jobNumber":"C646","startDate":{"seconds":1794657600,"nanoseconds":0},"amount":$amount,"managerDecision":"approved",
                 "evidence":[{"id":"x1","kind":"photo","name":"Photo 1","path":"organizations/orgA/payeClaims/u1/u1_1700000000000.jpg","contentType":"image/jpeg","size":1000}]}]}""",
             ),
         )
