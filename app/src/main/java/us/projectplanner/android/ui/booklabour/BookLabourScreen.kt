@@ -73,6 +73,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BlockUi
 import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
+import us.projectplanner.android.ui.booking.BreakWarningSheet
 import us.projectplanner.android.ui.booking.CheckDaysSheet
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.HoursBreakdownCard
@@ -128,6 +129,13 @@ data class BookLabourActions(
     val onClockBreak: (Boolean) -> Unit = {},
     val onClockSave: () -> Unit = {},
     val onClockAdvanced: () -> Unit = {},
+    /** Book yourself in's hours page. */
+    val onHoursSlot: (String) -> Unit = {},
+    val onHoursField: (TimeField) -> Unit = {},
+    val onHoursStart: (Int) -> Unit = {},
+    val onHoursEnd: (Int) -> Unit = {},
+    val onHoursRate: (Double) -> Unit = {},
+    val onHoursSave: () -> Unit = {},
 )
 
 @Composable
@@ -166,6 +174,7 @@ fun BookLabourScreen(
     val sheet by m.sheet.collectAsStateWithLifecycle()
     val second by m.secondBooking.collectAsStateWithLifecycle()
     val breakAsk by m.breakAsk.collectAsStateWithLifecycle()
+    val hoursAsk by m.hoursAsk.collectAsStateWithLifecycle()
     BackHandler(onBack = m::back)
     Box(Modifier.fillMaxSize()) {
         BookLabourContent(
@@ -192,6 +201,12 @@ fun BookLabourScreen(
                 onClockBreak = m::clockBreak,
                 onClockSave = m::clockSave,
                 onClockAdvanced = m::clockAdvanced,
+                onHoursSlot = m::hoursSlot,
+                onHoursField = m::hoursField,
+                onHoursStart = m::hoursStart,
+                onHoursEnd = m::hoursEnd,
+                onHoursRate = m::hoursRate,
+                onHoursSave = m::hoursSave,
             ),
             selfBooking,
         )
@@ -218,6 +233,7 @@ fun BookLabourScreen(
     }
     second?.let { SecondBookingDialog(it, onAdd = m::confirmSecondBooking, onCancel = m::cancelSecondBooking) }
     breakAsk?.let { BreakWarningDialog(it, onSave = m::confirmBreak, onBack = m::cancelBreak) }
+    hoursAsk?.let { BreakWarningSheet(it.warning, it.timeline, onKeepBreak = m::hoursKeepBreak, onPayFullDay = m::hoursPayFullDay, onGoBack = m::hoursGoBack) }
     BookLabourAlertHost(alert, onDone = m::alertDone)
 }
 
@@ -326,7 +342,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                             }
                         }
                         is BookLabourStep.Jobs -> jobItems(r, step.smallWorks, actions)
-                        is BookLabourStep.Slot -> {
+                        is BookLabourStep.Slot -> if (r.selfBooking) r.hours?.let { bookYourselfHoursItems(r, it, actions) } else {
                             item { PartyCard(r) }
                             item { SlotCard(r, actions) }
                         }
@@ -843,7 +859,7 @@ private fun SlotCard(r: BookLabourUi.Ready, actions: BookLabourActions) {
 
 /** iOS `ManagerTimeSlot.displayName`: "FULL DAY", "AM", "PM"; anything else as the rulebook words it. */
 @Composable
-private fun slotLabel(value: String): String = when (value) {
+internal fun slotLabel(value: String): String = when (value) {
     WizardSlot.FULL_DAY -> stringResource(R.string.book_labour_slot_full_day)
     "AM" -> stringResource(R.string.book_labour_slot_am)
     "PM" -> stringResource(R.string.book_labour_slot_pm)
