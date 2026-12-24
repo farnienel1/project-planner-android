@@ -14,8 +14,11 @@ import us.projectplanner.android.rulebook.personPayProfile
 import us.projectplanner.android.rulebook.personPayProfileIds
 import us.projectplanner.android.rulebook.text
 
-/** The pay profile that counts for the person, if they have one. Not [loaded]: it may hold pay nobody has read yet, so nothing is priced. */
-internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean)
+/**
+ * The pay profile that counts for the person, if they have one. Not [loaded]: it may hold pay nobody has read yet, so
+ * nothing is priced. [refused]: because the server refused their own id (web `refused`), not because it has not answered.
+ */
+internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean, val refused: Boolean = false)
 
 /**
  * The person's own private pay, live, wherever it is stored (RULEBOOK §8, P495; web `profileFrom`, iOS's overlay): under
@@ -34,7 +37,7 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
         val known = when (roster) {
             RosterPayProfiles.Off -> return flowOf(OwnPay(null, loaded = true))
             RosterPayProfiles.RulesUnavailable -> return flowOf(null)
-            RosterPayProfiles.Loading, is RosterPayProfiles.Unavailable -> return flowOf(OwnPay(null, loaded = false))
+            RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading, is RosterPayProfiles.Unavailable -> return flowOf(OwnPay(null, loaded = false))
             is RosterPayProfiles.Read -> roster.bySubject
         }
         val ids = engine.personPayProfileIds(person) ?: return flowOf(null)
@@ -47,7 +50,8 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
             val answered = rows.mapIndexed { i, row -> if (row.failedSources > 0) others[i] != person.text("id") else !row.fromCache }
             val found = rows.filter { it.failedSources == 0 && !it.fromCache }.flatMap { it.documents }
                 .map { engine.parsePayProfileDocument(it.id, it.data) ?: return@combine null }
-            pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })
+            val refused = rows.indices.any { rows[it].failedSources > 0 && !answered[it] }
+            pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })?.let { if (it.loaded) it else it.copy(refused = refused) }
         }.onStart { emit(OwnPay(null, loaded = false)) }.distinctUntilChanged()
     }
 

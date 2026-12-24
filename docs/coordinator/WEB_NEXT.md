@@ -80,3 +80,10 @@ Names below are in web's manifest at efde2c3b. The rest is what the web chat sai
 - **Site map, audits, H&S hub, sign-in, reminders (1.157.0):** `materialCutOffReminderPlan` takes null when the settings did not load and `{}` when none are stored.
 
 **Merged on web since (1.158.0 to 1.161.0):** see the two rows for them in the table at the top.
+
+## For web, still open (24 Dec)
+
+- **P602** (`docs/reports/WEB_PROMPT_P602.md`, found with #399): `timesheetTimestampMs` drops the nanoseconds of a stored time, so Android reads a signature's time to the whole second.
+- **`docs/RULEBOOK.md:2271`**, an old changelog entry, says "Rules 1.148.0" where it said "Rules x.y.z": a find-and-replace changed it by mistake.
+- **P601 is not agreed.** Do not build it on any app until the owner has.
+- The other new files are listed under "New since 23 Dec" in `docs/reports/WEB_ASKS_FOR_LAUNCH.md`.

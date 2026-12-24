@@ -119,6 +119,20 @@ private fun rememberClaimWords(vm: PayViewModel, kind: String): Pair<PageState<C
     return words to { attempt += 1 }
 }
 
+/**
+ * [now], or while the page is [loading] what it was before, for the same [key]. The page reads its lists again whenever the
+ * people or the organisation document change: an open form stays, so a photo being added to it is not lost (known issue #632).
+ */
+@Composable
+internal fun <T : Any> keptWhileLoading(key: String, loading: Boolean, now: T?): T? {
+    val last = remember(key) { mutableListOf<T>() }
+    if (!loading) {
+        last.clear()
+        now?.let(last::add)
+    }
+    return if (loading) last.firstOrNull() else now
+}
+
 /** The Price work / Expenses page of one person and range, with its sheets. */
 @Composable
 internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBack: () -> Unit) {
@@ -134,7 +148,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     val ready = (words as? PageState.Ready)?.value
     var openId by rememberSaveable(key) { mutableStateOf<String?>(null) }
     // The form lives in the view model (by page), so it and a save in progress survive rotation and the camera.
-    val form = claims?.let { vm.claimForm(key, kind, it) }
+    val form = keptWhileLoading(key, state == PageState.Loading, claims?.let { vm.claimForm(key, kind, it) })
     val online by controller.online.collectAsStateWithLifecycle()
     LaunchedEffect(online) {
         controller.refreshGates()

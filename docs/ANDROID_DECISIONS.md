@@ -7,7 +7,7 @@ Decisions for the Android app only. Cross-platform decisions go to the owner for
 | 8 Dec 2026 | App id `us.projectplanner.android` | Owner | |
 | 8 Dec 2026 | Minimum Android 10 (API 29) | Owner (delegated) | Android 8 failed the engine test (WebView 58, `isSupported()` false). Android 8 and 9 stopped getting WebView updates at version 138. A "this phone needs an update" screen is acceptable. Replaces the first answer, API 26. |
 | 8 Dec 2026 | Maps: OpenStreetMap tiles, no Google Maps key, no location permission | Owner | Same idea as iOS (MapKit with OSM tiles). |
-| 8 Dec 2026 | No Crashlytics; errors go through the existing `clientErrors` reports | Owner | Needs web P8 (`platform: 'android'`). |
+| 8 Dec 2026 | ~~No Crashlytics; errors go through the existing `clientErrors` reports~~ **Replaced 23 Dec 2026: Firebase Crashlytics** | Owner | In since #379. It collects only from released builds; the owner switches it on in the Firebase console. P8 is no longer needed. |
 | 8 Dec 2026 | `google-services.json` is committed, like the iOS plist; its API key restricted to the app id and fingerprints | Owner | `.gitignore` changed in Phase 4. |
 | 8 Dec 2026 | Lapsed subscription: same as iOS (a message only, no billing link, for admins too) | Owner | No Google Play Billing. |
 | 8 Dec 2026 | Phone layouts now, tablet layouts later | Owner | |

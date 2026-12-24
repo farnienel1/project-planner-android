@@ -276,6 +276,25 @@ class DeadlineEditControllerTest {
         assertEquals("First fix, block B", c.form.value!!.fields.title)
     }
 
+    /** Save pressed before the day just picked is in words: a refusal keeps that day's words, never the old day's (known issue #631). */
+    @Test fun aRefusedSaveKeepsTheWordsOfADayPickedJustBefore() = runTest {
+        for (answer in listOf(DeadlineSave.Failed("unavailable"), DeadlineSave.Refused("Not saved, changed", newerD1()))) {
+            editing.hold = { if (it.dueDayKey == "2027-01-15") DeadlineSave.Refused("Too late") else null }
+            val c = controller()
+            c.openEdit("D-1")
+            runCurrent()
+            c.change(c.form.value!!.fields.copy(dueDayKey = "2027-01-15"))
+            editing.answers += answer
+            c.saveForm()
+            runCurrent()
+            val ui = c.form.value!!
+            assertEquals("2027-01-15" to "Fri 15 Jan 2027", ui.fields.dueDayKey to ui.dueText)
+            assertEquals("what Save waits for is that day's too", DeadlineSave.Refused("Too late"), ui.hold)
+            assertEquals(false to answer.takeIf { it is DeadlineSave.Refused }, ui.busy to ui.overtaken)
+        }
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
     /** Closing the form gives up on pressing again, so a save whose answer never came is looked up. */
     @Test fun closingTheFormLooksUpALostSave() = runTest {
         val c = controller()
@@ -420,6 +439,25 @@ class DeadlineEditControllerTest {
         c.openEdit("D-2")
         runCurrent()
         assertEquals(null to "", c.form.value!!.let { it.draft.dueDayKey to it.dueText })
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** The same on Reschedule, where Confirm stops the day check: a refusal runs it again (known issue #631). */
+    @Test fun aRefusedRescheduleKeepsTheWordsOfADayPickedJustBefore() = runTest {
+        for (answer in listOf(DeadlineSave.Failed("unavailable"), DeadlineSave.Refused("Not saved, changed", newerD1()))) {
+            editing.holdMove = { day, _, _ -> if (day == "2027-01-15") DeadlineSave.Refused("Too late") else null }
+            val c = controller()
+            c.openReschedule("D-1")
+            runCurrent()
+            c.pickDay("2027-01-15")
+            editing.answers += answer
+            c.confirmReschedule()
+            runCurrent()
+            val ui = c.reschedule.value!!
+            assertEquals(listOf("2027-01-15", "Fri 15 Jan", "Mon 11 Jan", "Moved 7 days from 8 Jan"), listOf(ui.dayKey, ui.dayText, ui.dayWeek, ui.movedNote))
+            assertEquals("what Confirm waits for is that day's too", DeadlineSave.Refused("Too late"), ui.hold)
+            assertEquals(false to answer.takeIf { it is DeadlineSave.Refused }, ui.busy to ui.overtaken)
+        }
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 

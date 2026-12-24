@@ -17,7 +17,7 @@
 | 3 | **minSdk 29 (Android 10)**, targetSdk 37 (Android 17, raised 12 Dec 2026; known issue #2), compileSdk 37.2 (see §16). Android 8 failed the engine test, and Android 8 and 9 no longer get WebView updates | [Owner] (delegated), Phase 2 addendum |
 | 4 | Rule engine = **JavaScriptSandbox** (`androidx.javascriptengine`) running the packed `canonical-business.js` | [Certain] Phase 2 |
 | 5 | Maps = **OpenStreetMap tiles**, no Google key, no location permission | [Owner] |
-| 6 | No Crashlytics; errors go through `clientErrors` (needs P8) | [Owner] |
+| 6 | Crash reports go to **Firebase Crashlytics**, from released builds only (owner, 23 Dec 2026, #379; it replaces "No Crashlytics" of 8 Dec) | [Owner] |
 | 7 | Phones now, tablets later | [Owner] |
 | 8 | Lapsed subscription: message only, no billing link (same as iOS) | [Owner] |
 | 9 | Web-only screens stay web-only | [Owner] |

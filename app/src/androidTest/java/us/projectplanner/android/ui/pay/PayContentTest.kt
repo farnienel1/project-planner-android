@@ -135,6 +135,16 @@ class PayContentTest {
         rule.onNodeWithText("Timesheets unavailable").assertDoesNotExist()
     }
 
+    /** Offline with no copy on the phone: the iPhone's `ownOfflineMessage` (#632). */
+    @Test fun offlineTheLandingAsksForTheInternet() {
+        rule.setContent {
+            TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false).copy(ownPay = OwnPayWait(true, "Loading pay details…", offline = true))), {}, {}, {}, {})
+        }
+        rule.onNodeWithText("Pay details unavailable").assertIsDisplayed()
+        rule.onNodeWithText("Connect to the internet to load your pay details.").assertIsDisplayed()
+        rule.onNodeWithText(ownFailed).assertDoesNotExist()
+    }
+
     @Test fun aManagerWhoseOwnPayIsNotKnownKeepsTheirTeamsTiles() {
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(ownPay = OwnPayWait(true, "Loading pay details…"))), {}, {}, {}, {}) }
         rule.onNodeWithText(ownFailed).assertIsDisplayed()
@@ -223,6 +233,21 @@ class PayContentTest {
         rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
         rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
+    }
+
+    /** Known issue #575: their older login's sheet opened from User timesheets has no button to sign, and says where to sign it. */
+    @Test fun aSheetUnderAnOlderLoginSaysWhereToSign() {
+        val sheet = SheetDetail(
+            documentId = "timesheet_old_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+            exists = true, bucket = "awaiting", operativeSigned = false, operativeSignedBy = "", operativeSignedDayKey = null,
+            managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+            expenses = emptyList(), labourTotal = null, extrasTotal = null, total = null, managerNote = null, signElsewhere = true,
+        )
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) {
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signElsewhere"))
+            rule.onNodeWithTag("pay.sheet.signElsewhere", useUnmergedTree = true).assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.sign").assertDoesNotExist()
+        }
     }
 
     /** Review Timesheet (A67): a reviewer of a sheet the person signed, as the rulebook answered it. */

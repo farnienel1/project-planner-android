@@ -59,7 +59,7 @@ class PayRateNoticeBuilder(private val engine: RulebookEngine, private val timeZ
         annualLeaveDefaults: JsonObject?,
     ): PayRateNotice {
         val rows = when (profiles) {
-            RosterPayProfiles.Loading -> return PayRateNotice.Loading
+            RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading -> return PayRateNotice.Loading
             RosterPayProfiles.RulesUnavailable -> return PayRateNotice.RulesUnavailable
             is RosterPayProfiles.Unavailable -> return PayRateNotice.Hidden
             RosterPayProfiles.Off -> active

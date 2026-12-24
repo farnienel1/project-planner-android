@@ -6,13 +6,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,6 +27,9 @@ import us.projectplanner.android.rulebook.textConstant
 sealed interface RosterPayProfiles {
     /** `privatePay` is off: the pay is on the users documents. */
     data object Off : RosterPayProfiles
+
+    /** `privatePay` itself is still being read, so it may be on or off. Only where `unreadSwitchIsOff` is false. */
+    data object SwitchLoading : RosterPayProfiles
     data object Loading : RosterPayProfiles
 
     /** The engine had no answer. */
@@ -36,8 +38,9 @@ sealed interface RosterPayProfiles {
     /**
      * Only the phone's cache, or a failed read, could give them: never read as "no profile", and nothing is priced or
      * signed from it. [cached]: the profiles the phone holds, for a page that only shows (iOS `answeredFromCache`).
+     * [phoneOnly]: the server gave no answer at all (the phone is offline), rather than an error or a refusal.
      */
-    data class Unavailable(val offline: Boolean, val cached: Map<String, JsonObject> = emptyMap()) : RosterPayProfiles
+    data class Unavailable(val offline: Boolean, val cached: Map<String, JsonObject> = emptyMap(), val phoneOnly: Boolean = false) : RosterPayProfiles
     data class Read(val bySubject: Map<String, JsonObject>) : RosterPayProfiles
 }
 
@@ -73,15 +76,18 @@ class RosterPayOverlay(
      */
     fun profiles(users: List<JsonObject>, organization: JsonObject): Flow<RosterPayProfiles> {
         val switch: Flow<Any?> = combine(
-            platformConfig
-                .map<PlatformConfigSnapshot, ConfigRead?> { snap -> if (snap.failed || (snap.config == null && snap.fromCache)) null else ConfigRead.Read(snap.config) }
-                .filterNotNull()
-                .onStart { emit(ConfigRead.Unread) },
+            platformConfig.runningFold<PlatformConfigSnapshot, ConfigRead>(ConfigRead.Unread(failed = false)) { held, snap ->
+                when {
+                    !snap.failed && (snap.config != null || !snap.fromCache) -> ConfigRead.Read(snap.config)
+                    held is ConfigRead.Read -> held
+                    else -> ConfigRead.Unread(snap.failed)
+                }
+            },
             waited(),
         ) { read, waited ->
             when {
                 read is ConfigRead.Read -> read
-                waited -> if (unreadSwitchIsOff) ConfigRead.Read(null) else Unanswered
+                waited -> if (unreadSwitchIsOff) ConfigRead.Read(null) else RosterPayProfiles.Unavailable(offline = true, phoneOnly = !(read as ConfigRead.Unread).failed)
                 else -> Unknown
             }
         }.distinctUntilChanged()
@@ -89,22 +95,21 @@ class RosterPayOverlay(
             .distinctUntilChanged()
         return switch.flatMapLatest { on ->
             when (on) {
-                Unknown -> flowOf(RosterPayProfiles.Loading)
-                Unanswered -> flowOf(RosterPayProfiles.Unavailable(offline = true))
+                Unknown -> flowOf(if (unreadSwitchIsOff) RosterPayProfiles.Loading else RosterPayProfiles.SwitchLoading)
+                is RosterPayProfiles.Unavailable -> flowOf(on)
                 null -> flowOf(RosterPayProfiles.RulesUnavailable)
                 false -> flowOf(RosterPayProfiles.Off)
-                else -> flow { emitAll(readProfiles(users, organization)) }
+                else -> flow { emit(RosterPayProfiles.Loading); emitAll(readProfiles(users, organization)) }
             }
         }.distinctUntilChanged()
     }
 
     private sealed interface ConfigRead {
-        data object Unread : ConfigRead
+        data class Unread(val failed: Boolean) : ConfigRead
         data class Read(val config: JsonObject?) : ConfigRead
     }
 
     private data object Unknown
-    private data object Unanswered
 
     private suspend fun readProfiles(users: List<JsonObject>, organization: JsonObject): Flow<RosterPayProfiles> {
         val creator = organization.text("creatorUserId")
@@ -131,7 +136,7 @@ class RosterPayOverlay(
                 r.failedSources > 0 -> RosterPayProfiles.Unavailable(offline = true)
                 !r.fromCache -> parsed()?.let(RosterPayProfiles::Read) ?: RosterPayProfiles.RulesUnavailable
                 !waited -> RosterPayProfiles.Loading
-                else -> parsed()?.let { RosterPayProfiles.Unavailable(offline = true, cached = it) } ?: RosterPayProfiles.RulesUnavailable
+                else -> parsed()?.let { RosterPayProfiles.Unavailable(offline = true, cached = it, phoneOnly = true) } ?: RosterPayProfiles.RulesUnavailable
             }
         }.distinctUntilChanged()
     }
