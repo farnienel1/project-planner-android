@@ -1,0 +1,128 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The reminders a phone sets on itself (LocalReminderRules.kt, RULEBOOK §13, P243, known issue #156) answer from the real
+ * packed rulebook with the contract's own samples. iOS main cd9b924 still works these out in Swift.
+ */
+@RunWith(AndroidJUnit4::class)
+class LocalReminderRulesTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }
+        .filter { it["function"]?.jsonPrimitive?.content == function }
+
+    private fun JsonObject.input() = getValue("args").jsonArray[0].jsonObject
+    private fun JsonObject.name() = getValue("name").jsonPrimitive.content
+
+    @Test fun everyCutOffSampleAnswersAsTheContract() = runTest {
+        val all = samples("materialCutOffReminderPlan")
+        assertTrue("the contract has samples", all.size >= 7)
+        all.forEach { sample ->
+            val input = sample.input()
+            val expected = (sample["expected"] as? JsonObject)?.let { plan ->
+                MaterialCutOffReminder(
+                    plan.text("title")!!, plan.text("body")!!, plan.getValue("hour").jsonPrimitive.long.toInt(), plan.getValue("minute").jsonPrimitive.long.toInt(),
+                    plan.getValue("isoWeekdays").jsonArray.map { it.jsonPrimitive.long.toInt() },
+                )
+            }
+            assertEquals(sample.name(), Maybe(expected), engine.materialCutOffReminderPlan(input.getValue("user").jsonObject, input["materialCutOff"] as? JsonObject))
+        }
+    }
+
+    @Test fun everyQualificationSampleAnswersAsTheContract() = runTest {
+        val all = samples("qualificationExpiryReminders")
+        assertTrue("the contract has samples", all.size >= 4)
+        all.forEach { sample ->
+            val input = sample.input()
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }
+                .map { QualificationReminder(it.text("key")!!, it.text("title")!!, it.text("body")!!, it.getValue("fireAtMs").jsonPrimitive.long) }
+            assertEquals(sample.name(), expected, engine.qualificationExpiryReminders(
+                input.getValue("viewer").jsonObject, input.getValue("people").jsonArray.map { it.jsonObject }, input.getValue("operatives").jsonArray.map { it.jsonObject },
+                input.getValue("nowMs").jsonPrimitive.long, input.text("timeZone")!!,
+            ))
+        }
+    }
+
+    /** The app passes the rows as the rulebook's own readers give them (`parseUserDocument`, `parseOperativeDocument`). */
+    @Test fun rowsReadByTheRulebookGiveTheSameReminders() = runTest {
+        val sample = samples("qualificationExpiryReminders").first { it.name().startsWith("a line manager") }
+        val input = sample.input()
+        fun documents(name: String) = input.getValue(name).jsonArray.map { it.jsonObject }.map { StoredDocument(it.text("id")!!, JsonObject(it - "id" + ("name" to JsonPrimitive("Pat Lee")))) }
+        val people = engine.parseUsers(documents("people"), null, zone)!!
+        val operatives = engine.parseOperatives(documents("operatives"), zone)!!
+        val got = engine.qualificationExpiryReminders(input.getValue("viewer").jsonObject, people, operatives, input.getValue("nowMs").jsonPrimitive.long, zone)!!
+            .filter { "-q1-" in it.key } // The sample's other one has no name, which the reader may leave out.
+        val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.filter { "-q1-" in it.text("key")!! }
+        assertTrue(expected.isNotEmpty())
+        assertEquals(expected.map { it.text("key") }, got.map { it.key })
+        assertEquals(expected.map { it.getValue("fireAtMs").jsonPrimitive.long }, got.map { it.fireAtMs })
+    }
+
+    @Test fun everyDeadlineSampleAnswersAsTheContract() = runTest {
+        val all = samples("deadlineReminderNotices")
+        assertTrue("the contract has samples", all.size >= 5)
+        all.forEach { sample ->
+            val input = sample.input()
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }
+                .map { DeadlineReminderNotice(it.text("type")!!, it.text("title")!!, it.text("message")!!, it.getValue("fireAtMs").jsonPrimitive.long) }
+            val of = DeadlineOfJob(input.getValue("deadline").jsonObject, input.text("jobName")!!)
+            assertEquals(sample.name(), listOf(expected), engine.deadlineReminderNotices(listOf(of), input.text("timeZone")!!))
+        }
+        assertEquals(emptyList<List<DeadlineReminderNotice>>(), engine.deadlineReminderNotices(emptyList(), zone))
+    }
+
+    /** A person is matched under an id from before their account was joined, whatever their level. */
+    @Test fun aPersonsDeadlinesAreFoundUnderEveryIdTheyGoBy() = runTest {
+        fun deadline(id: String, person: String) = JsonObject(mapOf("id" to JsonPrimitive(id), "title" to JsonPrimitive(id), "assigneeUserIds" to JsonArray(listOf(JsonPrimitive(person)))))
+        val roster = listOf(
+            JsonObject(mapOf("id" to JsonPrimitive("u-lou"), "role" to JsonPrimitive("manager"), "formerUserIds" to JsonArray(listOf(JsonPrimitive("OLD-LOU"))))),
+            JsonObject(mapOf("id" to JsonPrimitive("u-pat"), "role" to JsonPrimitive("operative"))),
+        )
+        val all = listOf(deadline("D1", "u-lou"), deadline("D2", "u-pat"), deadline("D3", "old-lou"))
+        val now = 1774440000000L // 2026-03-25T12:00:00Z
+        assertEquals(listOf("D1", "D3"), engine.deadlinesResponsibleFor(all, "u-lou", roster, now, zone)!!.map { it.text("id") })
+        assertEquals(listOf("D2"), engine.deadlinesResponsibleFor(all, "u-pat", roster, now, zone)!!.map { it.text("id") })
+        assertEquals(emptyList<JsonObject>(), engine.deadlinesResponsibleFor(all, "u-nobody", roster, now, zone))
+    }
+
+    /** 15:30 by the organisation's clock on each side of the day the clocks change. */
+    @Test fun theCutOffsMomentsFollowTheOrganisationsClock() = runTest {
+        assertEquals(listOf("2026-03-28T15:30:00.000Z", "2026-03-30T14:30:00.000Z"), engine.organizationClockInstants(listOf("2026-03-28", "2026-03-30"), 15 * 60 + 30, zone))
+        assertEquals(listOf("2026-03-30T19:30:00.000Z"), engine.organizationClockInstants(listOf("2026-03-30"), 15 * 60 + 30, "America/New_York"))
+    }
+
+    /**
+     * Nobody is told twice (§13): the server pushes none of the types this phone sets its own alert for, and each follows
+     * its My notifications toggle. The ones it does push are not set here.
+     */
+    @Test fun noneOfTheseTypesIsPushedAndEachHasItsToggle() = runTest {
+        val toggles = mapOf(
+            "material_order_cut_off" to "materialOrderCutOff", "qualification_expiry" to "qualificationExpiry",
+            "deadline_reminder" to "tasksAssignedOrCompleted", "deadline_due" to "tasksAssignedOrCompleted",
+        )
+        val known = engine.parseUserNotificationPreferences(null)!!
+        for ((type, toggle) in toggles) {
+            assertEquals(type, false, engine.notificationDeliversDevicePush(type))
+            assertEquals(type, true, engine.notificationAlertAllowed(null, type))
+            assertTrue("$toggle is a toggle", toggle in known)
+            assertEquals(type, false, engine.notificationAlertAllowed(JsonObject(mapOf(toggle to JsonPrimitive(false))), type))
+        }
+        assertEquals(true, engine.notificationDeliversDevicePush("deadline_assigned"))
+    }
+}
