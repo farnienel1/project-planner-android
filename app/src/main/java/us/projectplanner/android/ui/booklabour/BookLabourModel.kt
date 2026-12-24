@@ -260,6 +260,8 @@ sealed interface BookLabourUi {
         val smallWorksCount: Int = 0,
         /** The clock page, on [BookLabourStep.Clock]. */
         val clock: BookLabourClockUi? = null,
+        /** Book yourself in's hours page, on [BookLabourStep.Slot]. */
+        val hours: BookYourselfHoursUi? = null,
     ) : BookLabourUi
 }
 
@@ -301,6 +303,10 @@ class BookLabourModel(
         /** The clock page's hours once changed (`bookLabourOperativeDraft`'s `draft`); null: as the rulebook opens them. */
         val clock: BookLabourDraftSet? = null,
         val clockField: TimeField? = null,
+        /** Book yourself in's hours page once changed; null: as it opens ([BookYourselfHours]). */
+        val own: BookYourselfSet? = null,
+        /** The rulebook's refusal of the last Save there; gone with the next change. */
+        val ownError: String? = null,
     )
 
     /** A save waiting on its rows' decisions ("Check these days"). */
@@ -340,6 +346,15 @@ class BookLabourModel(
 
     /** The clock page's "Unpaid break" confirm (`customHoursBreakWarning`'s words) while it is open. */
     val breakAsk: StateFlow<String?> = _breakAsk.asStateFlow()
+
+    private val own = BookYourselfHours(engine, source, session.timeZone, ::customWord)
+    private val _ownAsk = MutableStateFlow<BookYourselfBreakAsk?>(null)
+
+    /** Book yourself in's unpaid-break question (`customHoursBreakWarning`) while it is open. */
+    val hoursAsk: StateFlow<BookYourselfBreakAsk?> = _ownAsk.asStateFlow()
+
+    /** Book yourself in's hours as last shown (what a change starts from, and what Save books before any change). */
+    @Volatile private var ownShown: BookYourselfSet? = null
 
     /** The clock page's hours as last shown (what Save books). */
     @Volatile private var clockShown: BookLabourDraft? = null
@@ -425,7 +440,13 @@ class BookLabourModel(
         }
         var slots = emptyList<WizardSlotUi>()
         var notes = emptyList<String>()
-        if (step is BookLabourStep.Slot) {
+        var hours: BookYourselfHoursUi? = null
+        if (step is BookLabourStep.Slot && selfBooking) {
+            notes = source.weekendNotes(snap) ?: return unavailable
+            val page = own.page(snap, d.own, d.clockField, d.ownError) ?: return unavailable
+            ownShown = page.set
+            hours = page.ui
+        } else if (step is BookLabourStep.Slot) {
             val offered = source.slots(snap) ?: return unavailable
             // iOS `managerSlotOffered`: FULL DAY / AM / PM as the day offers them; Custom is always its own button.
             slots = offered.filter { it != WizardSlot.CUSTOM }.map { WizardSlotUi(it, enabled = true) }
@@ -466,6 +487,7 @@ class BookLabourModel(
             projectsCount = snap.projects.size,
             smallWorksCount = snap.smallWorks.size,
             clock = clock,
+            hours = hours,
         )
     }
 
@@ -739,7 +761,10 @@ class BookLabourModel(
      */
     private fun toSlot(place: BookLabourPlace, back: BookLabourStep) {
         val snap = snapshot ?: return
-        draft.update { it.copy(step = BookLabourStep.Slot(place, back), search = "") }
+        // Book yourself in's hours page opens afresh for each place (iOS makes a new `ManagerSelfBookingEntryView`).
+        ownShown = null
+        draft.update { it.copy(step = BookLabourStep.Slot(place, back), search = "", clockField = null, own = null, ownError = null) }
+        if (selfBooking) return
         val covers = partyOf(snap, draft.value).map { it.leaveCover }
         val first = covers.firstOrNull()
         val start = first?.start
@@ -812,6 +837,103 @@ class BookLabourModel(
                 if (chosen != null) book(place, chosen, warned = warned)
             }
         }
+    }
+
+    // MARK: - Book yourself in's hours page (iOS `ManagerSelfBookingEntryView`)
+
+    /** "FULL DAY", "AM" or "PM": the slot, with its own times (iOS `presetButton`). */
+    fun hoursSlot(slot: String) {
+        val preset = (_ui.value as? BookLabourUi.Ready)?.hours?.presets?.firstOrNull { it.slot == slot } ?: return
+        setHours(closesWheel = true) { it.copy(slot = slot, start = preset.start, end = preset.end) }
+    }
+
+    /** Start or End tapped: its wheel opens (again: it closes). */
+    fun hoursField(field: TimeField) = clockField(field)
+
+    /** The Start wheel moved: custom hours now, as iOS. */
+    fun hoursStart(minutes: Int) = setHours { it.copy(slot = null, start = BookingEditorController.clock(minutes)) }
+
+    /** The End wheel moved: custom hours now, as iOS. */
+    fun hoursEnd(minutes: Int) = setHours { it.copy(slot = null, end = BookingEditorController.clock(minutes)) }
+
+    /** A rate on "Overtime rate" (iOS `BookingCreateOvertimeRateField`). */
+    fun hoursRate(rate: Double) {
+        val snap = snapshot ?: return
+        scope.launch {
+            val kept = own.rateKept(snap, rate) ?: return@launch post(BookLabourAlert.RulesUnavailable)
+            setHours { it.copy(rate = kept.value) }
+        }
+    }
+
+    /** One change on the hours as last set (not as last drawn), or, before any, on the hours the page opened with. */
+    private fun setHours(closesWheel: Boolean = false, change: (BookYourselfSet) -> BookYourselfSet) {
+        draft.update { d ->
+            if (!selfBooking || d.step !is BookLabourStep.Slot || d.saving) return@update d
+            val shown = ownShown
+            val base = d.own ?: shown ?: return@update d
+            d.copy(
+                own = change(base).copy(midnight = base.midnight || shown?.midnight == true),
+                ownError = null,
+                clockField = if (closesWheel) null else d.clockField,
+            )
+        }
+    }
+
+    /** Set while Save booking asks the rulebook, so a second tap books nothing more. */
+    @Volatile private var ownSaving = false
+
+    /**
+     * "Save booking" (iOS `validateAndSave`): a named slot is booked as it is; custom hours once `customHoursBookingFields`
+     * takes them (else its words show on the page) and the unpaid-break question, when the rulebook asks it, is answered.
+     */
+    fun hoursSave() {
+        val d = draft.value
+        val step = d.step as? BookLabourStep.Slot ?: return
+        val snap = snapshot ?: return
+        val set = d.own ?: ownShown ?: return
+        if (!selfBooking || d.saving || ownSaving || _ownAsk.value != null) return
+        ownSaving = true
+        scope.launch {
+            try {
+                when (val answer = own.save(snap, set)) {
+                    BookYourselfSave.RulesUnavailable -> post(BookLabourAlert.RulesUnavailable)
+                    is BookYourselfSave.Refused -> draft.update { if (it.step == step) it.copy(ownError = answer.message) else it }
+                    is BookYourselfSave.Ask -> {
+                        ownHeld = step.place to answer.hours
+                        _ownAsk.value = answer.ask
+                        // Feedback guide §4 `warningShown`: the unpaid-break warning stops this save.
+                        Feedback.play(FeedbackEvent.WARNING_SHOWN)
+                    }
+                    is BookYourselfSave.Book -> book(step.place, answer.hours, namedSlot = answer.namedSlot)
+                }
+            } finally {
+                ownSaving = false
+            }
+        }
+    }
+
+    @Volatile private var ownHeld: Pair<BookLabourPlace, ScheduleHoursChoice>? = null
+
+    private fun takeHeld(): Pair<BookLabourPlace, ScheduleHoursChoice>? {
+        val held = ownHeld
+        ownHeld = null
+        _ownAsk.value = null
+        return held
+    }
+
+    /** "Keep the break": booked as asked. The question already played `warningShown`. */
+    fun hoursKeepBreak() {
+        takeHeld()?.let { (place, hours) -> book(place, hours, warned = true) }
+    }
+
+    /** "Pay the full day": booked with the unpaid break off. */
+    fun hoursPayFullDay() {
+        takeHeld()?.let { (place, hours) -> book(place, hours.copy(breakRemoved = true), warned = true) }
+    }
+
+    /** "Go back and change the hours": nothing is saved. */
+    fun hoursGoBack() {
+        takeHeld()
     }
 
     private var customWordCache: String? = null

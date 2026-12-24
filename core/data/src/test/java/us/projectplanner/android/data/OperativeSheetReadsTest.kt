@@ -163,6 +163,8 @@ class OperativeSheetReadsTest {
         "overtimeUserSubjects" to { a -> list(if (a[0].id() == "mia") listOf("sam", "pia") else emptyList()) },
         "isPayeAccount" to { a -> JsonPrimitive(a[0].jsonObject["employmentType"] == JsonPrimitive("paye")) },
         "formatPayePayrunDay" to { a -> a[0] },
+        "PAYE_PAGES_COPY" to { json("""{"currentPayrun":"Current","pastPayruns":"Past","customRange":"Custom","noPastPayruns":"None yet","rangeStart":"Start","rangeEnd":"End","savedOvertimeReports":"Saved","savedReportsForRange":"Saved here","savedReportsFailed":"Not loaded","savedReportSaving":"saving…","waitingForApproval":"Waiting"}""") },
+        "payeRangeText" to { a -> JsonPrimitive("${a[0].jsonObject.getValue("start").jsonPrimitive.content} – ${a[0].jsonObject.getValue("end").jsonPrimitive.content}") },
         "OVERTIME_REPORT_TOTAL_LABEL" to { JsonPrimitive("Total overtime") },
         "OVERTIME_NO_LINES_MESSAGE" to { JsonPrimitive("There is no overtime in this range.") },
         // The lines are stood in for by the bookings the rule was given.
@@ -185,7 +187,15 @@ class OperativeSheetReadsTest {
         "canEditPayeClaim" to { JsonPrimitive(true) },
         "claimEvidenceCountText" to { JsonPrimitive("") },
         "payeClaimReportReady" to { JsonPrimitive(false) },
+        // A self-employed person's claims: one entry for each sheet the rule was given.
+        "overtimeReportsNewestFirst" to { a -> a[0] },
+        "timesheetClaimRows" to { a ->
+            claimSheetsAskedWith = a[0].jsonArray
+            JsonArray(a[0].jsonArray.map { obj("sheetId" to it.jsonObject.getValue("id"), "id" to JsonPrimitive("e1"), "title" to JsonPrimitive("Tiling"), "amount" to JsonPrimitive(255), "startDate" to JsonPrimitive("2026-12-07"), "endDate" to JsonPrimitive("2026-12-07"), "receiptName" to JsonPrimitive("Receipt noted")) })
+        },
+        "priceWorkJobNumberText" to { JsonPrimitive("—") },
     )
+    private var claimSheetsAskedWith: JsonArray? = null
     private var linesAskedWith: JsonObject? = null
 
     /**
@@ -384,6 +394,7 @@ class OperativeSheetReadsTest {
     /** The reviewer's page stops at its own "not yet" here ([ManagerSheetBuilder]): what it read is in its request. */
     private val reviewing: Map<String, (JsonArray) -> JsonElement> = rules + mapOf(
         "timesheetWriterIsReviewer" to { JsonPrimitive(true) },
+        "seesEveryUserTimesheet" to { JsonPrimitive(false) },
         "isTimesheetExported" to { JsonPrimitive(false) },
         "currencySymbol" to { JsonPrimitive("£") },
         "isTimesheetFullySigned" to { JsonPrimitive(false) },
@@ -433,6 +444,27 @@ class OperativeSheetReadsTest {
         advanceTimeBy(60_000)
         assertEquals(PayLoad.RulesUnavailable, seen.last())
         assertTrue("$seen", seen.none { (it as? PayLoad.Ready)?.value?.manager != null })
+    }
+
+    /**
+     * The ⚙ box opens on what the person asks now for an item they changed after it was declined (RULEBOOK §8, 1.167.0:
+     * `pending` with a revised amount of 0), never on that £0. Fails without the fix. The others keep the reviewer's own
+     * revised amount, or the item's.
+     */
+    @Test fun theAmountBoxOpensOnWhatADeclinedItemsOwnerAsksNow() = runTest(UnconfinedTestDispatcher()) {
+        fun row(id: String, decision: String, revised: String) =
+            """{"id":"$id","title":"Tolls","dayKey":"2026-12-08","amount":20,"managerDecision":"$decision","managerRevisedAmount":$revised}"""
+        val rows = listOf(row("changed", "pending", "0"), row("edited", "edited", "12.5"), row("declined", "declined", "null"), row("new", "pending", "null"))
+        val answers = reviewing + cannedMakeChangesRules + mapOf(
+            "parseTimesheetEntries" to { _: JsonArray -> json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
+            "timesheetEntryEffectiveAmount" to { a: JsonArray -> if (a[0] == JsonPrimitive("declined")) JsonPrimitive(0) else if (a[1] == JsonNull) a[2] else a[1] },
+            "formatMoney" to { a: JsonArray -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
+        )
+        val sheet = settled(pages("mia", Rules("mia", enforced = true), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        assertEquals(listOf("changed" to 20.0, "edited" to 12.5, "declined" to 20.0, "new" to 20.0), sheet.expenses.map { it.id to it.editAmount })
+        assertEquals(listOf("£20.0", "£12.5", "£20.0", "£20.0"), sheet.expenses.map { it.editAmountText })
+        assertEquals("it counts £0 until it is reviewed again", listOf("£0.0", "£12.5", "£0.0", "£20.0"), sheet.expenses.map { it.decidedAmount })
+        assertEquals(listOf("changed"), sheet.expenses.filter { it.declinedWaiting != null }.map { it.id })
     }
 
     /** An old copy of the lists may lack an id of the person's, or have their old pay. */
@@ -547,6 +579,33 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("pw1"), claims.value.rows.map { it.id })
         assertFalse(claims.offline)
         assertTrue("${reads.asked}", "priceWorkItems personUserId pia" in reads.asked)
+    }
+
+    /**
+     * A self-employed person has no items of their own: the page lists the entries on their timesheets, read under every id
+     * they go by. The older login's refused read hides nothing; their own refused says the timesheets could not be loaded.
+     */
+    @Test fun aSelfEmployedPersonsClaimsComeFromTheirTimesheets() = switchOffAndOn { on ->
+        val sheets = listOf("sam", "sam-old").map { StoredDocument("timesheet_${it}_1", json("""{"userId":"$it"}""")) } + StoredDocument("payroll", json("""{"userId":"sam"}"""))
+        val latest = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            // As the packed rule: only a timesheet's own document is one.
+            "timesheetVersionsForPeriod" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject.text("documentId")!!.startsWith("timesheet_") }) },
+            "timesheetLatestVersion" to { a -> a[0] },
+            "parseTimesheetEntries" to { a -> obj("owners" to (a[2].jsonObject["ownerUserIds"] ?: JsonNull)) },
+        )
+        for (viewer in listOf("sam", "mia")) {
+            val reads = Rules(viewer, on, data = stored + ("settings" to sheets))
+            val load = settled(pages(viewer, reads, on, latest).pay.claims("sam", "priceWork", FROM, TO))
+            val claims = load.value.timesheets!!
+            assertFalse(load.offline)
+            assertEquals(listOf("sam", "sam-old"), reads.askedFor("settings"))
+            assertEquals(if (viewer == "mia") listOf("timesheet_sam_1|e1", "timesheet_sam-old_1|e1") else listOf("timesheet_sam_1|e1"), claims.rows.map { it.key })
+            assertEquals("files uploaded under another login are still theirs", list(listOf("sam", "sam-old")), claimSheetsAskedWith!!.first().jsonObject.getValue("entries").jsonObject["owners"])
+            assertEquals(listOf("Tiling", "£255.00", "2026-12-07", "—", true, "£255.00"), claims.rows.first().let { listOf(it.title, it.figure, it.dates, it.jobNumber, it.receiptOnlyNoted, claims.total) })
+            assertTrue("nothing to add, tick or report", !load.value.paye && !load.value.writable && !load.value.reportReady)
+        }
+        val refused = settled(pages("sam", Rules("sam", on, refused = setOf("settings")), on, latest).pay.claims("sam", "priceWork", FROM, TO))
+        assertTrue(refused.value.timesheets!!.failed)
     }
 
     private companion object {

@@ -345,23 +345,26 @@ internal fun PreviewButton(
     tag: String,
     onOpenFile: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit,
+    /** iOS `HSFilledButton(tone: .blue)` (a document's own page), not `HSGhostButton`. */
+    filled: Boolean = false,
 ) {
+    val ink = if (filled) Color.White else HS.Blue
     val menu = rememberFileReportMenu(report)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (filled) HS.BlueButton else HS.BlueBg)
                 .reportableClickable(menu) { onOpenFile(file) }
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = HS.Blue)
+            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = ink)
             Spacer(Modifier.width(8.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = PPInk.textFor(HS.Blue),
+                color = if (filled) ink else PPInk.textFor(HS.Blue),
             )
         }
         FileReportMenu(menu, tag, onReportFile)

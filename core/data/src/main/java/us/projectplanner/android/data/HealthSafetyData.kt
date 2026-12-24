@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyTextEach
@@ -159,12 +160,19 @@ data class HsYourTalks(
 /**
  * A RAMS document. [url] is the file reference a viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link, or
  * a `gs://` / Storage path the rulebook names; null: "No file"). [uploadedText] is `variationDateText`
- * of [uploadedAtMs] in the organisation zone (null when there is no upload moment).
+ * of [uploadedAtMs] in the organisation zone (null when there is no upload moment); its own page says the time too
+ * ([uploadedTimeText], `savedReportTimeText`) and the [reviewText] day, when it has one.
  */
-data class HsRamsView(val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?)
+data class HsRamsView(
+    val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
+    val uploadedTimeText: String? = null, val reviewText: String? = null,
+)
 
-/** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] as on [HsRamsView]. */
-data class HsOtherView(val id: String, val title: String, val trade: String?, val category: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?)
+/** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView]. */
+data class HsOtherView(
+    val id: String, val title: String, val trade: String?, val category: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
+    val uploadedTimeText: String? = null, val issuableToClient: Boolean = false,
+)
 
 /** A talk still waiting for its time: "Scheduled for 17 Dec 2026, 08:00", "3 recipients" (`toolboxScheduledTalks`). */
 data class HsScheduledTalk(val issue: HsIssueView, val title: String, val whenText: String, val recipientsText: String)
@@ -294,8 +302,10 @@ class HealthSafetyData(
         // Day texts from the rulebook: `taskDateText` for the week's day key, `variationDateText` for moments.
         val weekKeys = issues.map { if (it.text("ramsDocumentId") == null) it.text("weekCommencingDayKey") else null }
         val weekTexts = engine.dayKeyTextEach(weekKeys.map { it.orEmpty() }) ?: return Built(SiteState.RulesUnavailable)
-        val moments = issues.map { it.siteNumber("issuedAtMs") } + (ramsRows + otherRows).map { it.siteNumber("uploadedAtMs") }
+        val uploads = (ramsRows + otherRows).map { it.siteNumber("uploadedAtMs") }
+        val moments = issues.map { it.siteNumber("issuedAtMs") } + uploads + ramsRows.map { it.siteNumber("reviewDateMs") }
         val momentTexts = engine.variationDateTextEach(moments, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
+        val uploadTimes = engine.dayAndTimeTextEach(uploads, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
 
         val ownIds = ownIds(viewer.viewer.viewer)
         val lists = engine.toolboxTalksToSign(issues, signerRows, talkNames, libraryNames, ramsRows, ownIds, null, at, session.timeZone)
@@ -384,6 +394,8 @@ class HealthSafetyData(
                 uploadedText = momentTexts[issues.size + index].ifEmpty { null },
                 fileName = row.text("fileName"),
                 url = urls[index],
+                uploadedTimeText = uploadTimes[index].ifEmpty { null },
+                reviewText = momentTexts[issues.size + uploads.size + index].ifEmpty { null },
             )
         }
         val otherViews = otherRows.mapIndexed { index, row ->
@@ -396,6 +408,8 @@ class HealthSafetyData(
                 uploadedText = momentTexts[issues.size + ramsRows.size + index].ifEmpty { null },
                 fileName = row.text("fileName"),
                 url = urls[ramsRows.size + index],
+                uploadedTimeText = uploadTimes[ramsRows.size + index].ifEmpty { null },
+                issuableToClient = (row["issuableToClient"] as? JsonPrimitive)?.booleanOrNull == true,
             )
         }
         val page = SiteState.Ready(

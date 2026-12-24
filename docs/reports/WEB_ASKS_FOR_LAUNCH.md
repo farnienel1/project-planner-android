@@ -96,7 +96,8 @@ None of these holds a core flow up. The web chat reads the files itself, so the 
 | P550 | "Booking cancelled": its input from a stored booking | `docs/reports/WEB_PROMPT_P550.md` |
 | P569 | Annual leave: "Remaining after", "Days booked", team search, person page | `docs/reports/WEB_PROMPT_P569.md` |
 | P581, P584 | Book labour: two small questions (known issues #503, #504) | none: write it from the known issue |
-| P586 | The payment run lines "At a glance" | `docs/reports/WEB_PROMPT_P585_P586.md` |
+| P586 | The payment run lines "At a glance": **written on web** (1.169.0, `paymentRunGlanceLines`); Android builds it once synced | `docs/reports/WEB_PROMPT_P585_P586.md` |
+| P773 | The payment run lines in the Weekly report: **written on web** (1.170.0, `paymentRunScheduleRows`), not merged yet; nothing to paste | `docs/reports/WEB_PROMPT_P773.md` |
 | P590, P592 to P596 (a), (b) | The variation form: standard trades, merging lines, blank quantity, the writer's name | `docs/reports/WEB_PROMPT_P590_P596.md` |
 
 ## Open proposals, in paste order

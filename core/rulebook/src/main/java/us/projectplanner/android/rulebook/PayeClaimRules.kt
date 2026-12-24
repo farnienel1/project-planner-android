@@ -181,6 +181,9 @@ suspend fun RulebookEngine.payeClaimEditDraft(item: JsonObject): JsonObject? =
 suspend fun RulebookEngine.priceWorkJobNumberText(value: String?): String? =
     call("priceWorkJobNumberText", args(str(value)), memo = true).valueOrNull().textValue()
 
+/** `PRICE_WORK_JOB_NUMBER_MAX`: how long a price work job number may be (60). iOS: `priceWorkJobNumberMax`. */
+suspend fun RulebookEngine.priceWorkJobNumberMax(): Int? = (constant("PRICE_WORK_JOB_NUMBER_MAX").valueOrNull() as? JsonPrimitive)?.intOrNull
+
 // MARK: - Evidence
 
 /** `PAYE_CLAIM_EVIDENCE_MAX`: how many files one item may carry (20). iOS: `payeClaimEvidenceMax`. */
@@ -225,6 +228,13 @@ suspend fun RulebookEngine.payeClaimEvidenceToDelete(evidence: List<JsonObject>,
 /** `claimEvidenceCountText(count)`: "2 evidence files" (empty for none). iOS: `claimEvidenceCountText`. */
 suspend fun RulebookEngine.claimEvidenceCountText(count: Int): String? =
     call("claimEvidenceCountText", args(JsonPrimitive(count)), memo = true).valueOrNull().textValue()
+
+/**
+ * `claimEvidenceHeadingText({ kind })` for `priceWork` or `expense`: "Evidence (at least one)" for an expense, else
+ * "Evidence (optional)" (P92). iOS: `ClaimEvidenceEditor`'s card title.
+ */
+suspend fun RulebookEngine.claimEvidenceHeadingText(kind: String): String? =
+    call("claimEvidenceHeadingText", args(options("kind" to JsonPrimitive(kind))), memo = true).valueOrNull().textValue()
 
 /**
  * `claimEvidencePhotoStampText(atMs, timeZone)` for many instants: "21 Dec 2026, 14:05" in the organisation's zone. iOS:
@@ -272,6 +282,50 @@ suspend fun RulebookEngine.payeClaimReportRows(report: JsonObject, timeZone: Str
 /** `payeClaimEvidencePages(report)`: one page per evidence file, with `drawAs`. iOS: `payeClaimEvidencePages`. */
 suspend fun RulebookEngine.payeClaimEvidencePages(report: JsonObject): List<JsonObject>? =
     call("payeClaimEvidencePages", args(report)).valueOrNull().objects()
+
+/** The captions of a claim report PDF (`PAYE_CLAIM_REPORT_CAPTIONS`), printed in capitals. */
+data class PayeClaimReportCaptions(
+    val company: String, val name: String, val generated: String, val period: String, val items: String, val evidence: String,
+    val date: String, val jobNumber: String, val amount: String, val approvedBy: String,
+)
+
+/** `PAYE_CLAIM_REPORT_CAPTIONS` (P94); null when a caption is missing. iOS writes them in `PayeClaimReportPDF.drawSummary`. */
+suspend fun RulebookEngine.payeClaimReportCaptions(): PayeClaimReportCaptions? {
+    val all = constant("PAYE_CLAIM_REPORT_CAPTIONS").valueOrNull() as? JsonObject ?: return null
+    fun caption(key: String) = all[key].textValue()
+    return PayeClaimReportCaptions(
+        company = caption("company") ?: return null, name = caption("name") ?: return null,
+        generated = caption("generated") ?: return null, period = caption("period") ?: return null,
+        items = caption("items") ?: return null, evidence = caption("evidence") ?: return null,
+        date = caption("date") ?: return null, jobNumber = caption("jobNumber") ?: return null,
+        amount = caption("amount") ?: return null, approvedBy = caption("approvedBy") ?: return null,
+    )
+}
+
+/** `payeClaimEvidencePagesText(pages)`: "The file's 3 pages follow." (P94). iOS: `PayeClaimReportPDF.drawEvidencePage`. */
+suspend fun RulebookEngine.payeClaimEvidencePagesText(pages: Int): String? =
+    call("payeClaimEvidencePagesText", args(JsonPrimitive(pages)), memo = true).valueOrNull().textValue()
+
+/**
+ * `payeClaimReportNotice({ pdfMade, notDrawn, delivery: 'shared' })`: what a phone says once the report is made (P94), or
+ * that it was saved without its PDF. [notDrawn]: the pieces of evidence the PDF only lists. iOS: `PayeClaimReportPDF.notice`.
+ */
+suspend fun RulebookEngine.payeClaimReportNotice(pdfMade: Boolean, notDrawn: Int): String? =
+    call(
+        "payeClaimReportNotice",
+        args(options("pdfMade" to JsonPrimitive(pdfMade), "notDrawn" to JsonPrimitive(notDrawn), "delivery" to JsonPrimitive("shared"))),
+    ).valueOrNull().textValue()
+
+/**
+ * `timesheetClaimRows(sheets, kind, { start, end })`: a self-employed person's price work or expenses from their timesheets,
+ * read only, oldest first. [sheets]: `{ id, entries }` with `parseTimesheetEntries`' answer for each stored sheet; the
+ * function lists each pay run once, from its latest version (`timesheetClaimLatestSheets`). iOS: `timesheetClaimRows`.
+ */
+suspend fun RulebookEngine.timesheetClaimRows(sheets: List<JsonObject>, kind: String, start: String, end: String): List<JsonObject>? =
+    call(
+        "timesheetClaimRows",
+        args(JsonArray(sheets), JsonPrimitive(kind), options("start" to JsonPrimitive(start), "end" to JsonPrimitive(end))),
+    ).valueOrNull().objects()
 
 /**
  * `reportGeneratedText({ generatedAtMs, timeZone, generatedBy, userId, userName, generatedByName })`: `{ generated }`,

@@ -24,8 +24,8 @@ import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
-import us.projectplanner.android.ui.theme.PPInk
 
 @RunWith(AndroidJUnit4::class)
 class JobFormContentTest {
@@ -95,6 +95,18 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.create").assertIsNotEnabled()
         // The rulebook's one message (`jobFormRequiredProgress`'s `firstError`), as given.
         rule.onNodeWithTag("jobForm.createHint").assertIsDisplayed().assertTextEquals("Fill the 7 required fields to continue")
+    }
+
+    /** Edit job: a greyed Save says why, in the rulebook's words, as Create does. */
+    @Test fun anUnfinishedEditSaysWhySaveIsGrey() {
+        show(ready(creating = false, input = filled.copy(siteName = "")).copy(requiredMessage = "Fill the required fields to continue"))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.saveHint"))
+        rule.onNodeWithTag("jobForm.saveHint").assertIsDisplayed().assertTextEquals("Fill the required fields to continue")
+    }
+
+    @Test fun aFinishedEditHasNoHint() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.saveHint").assertDoesNotExist()
     }
 
     @Test fun editShowsTheRulebooksDuration() {

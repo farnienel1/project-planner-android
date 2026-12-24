@@ -83,7 +83,7 @@
     <string name="reset_password_title">Reset password</string>
     <string name="reset_password_sent">A password reset email has been sent to %1$s.</string>
     <string name="reset_password_failed">The password reset email was not sent: %1$s</string>
-    <string name="coming_later">This part of the Android app arrives in a later update.</string>
+    <string name="page_not_opened">This page couldn\'t be opened. Go back and try again.</string>
     <!-- Daily Overview (wording from iOS DailyOverviewView). -->
     <string name="close">Close</string>
     <string name="overview_title">Daily overview</string>
@@ -161,7 +161,7 @@
     <string name="sign_out_anyway">Sign out anyway</string>
     <string name="overview_unbooked_title">Unbooked labour</string>
     <string name="overview_annual_leave">Annual leave</string>
-    <string name="overview_leave_unavailable">Annual leave for this day could not be worked out. Pull to refresh or try again shortly.</string>
+    <string name="overview_leave_unavailable">Annual leave for this day could not be worked out. Try again shortly.</string>
     <string name="overview_annual_leave_slot">Annual leave · %1$s</string>
     <string name="overview_other">Other</string>
     <string name="overview_site_survey">Site survey</string>

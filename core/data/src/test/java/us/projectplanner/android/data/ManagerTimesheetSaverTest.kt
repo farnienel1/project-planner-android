@@ -117,7 +117,7 @@ class ManagerTimesheetSaverTest {
             "timesheetSheetChangedByReviewer" to { _ -> JsonPrimitive(false) },
             "timesheetSavePlan" to { a -> if (a[0].jsonObject["next"]!!.jsonObject["managerSignatureImageBase64"] == JsonPrimitive("bmV3")) signPlan else reviewPlan },
         ) + mapOf(*changes).mapValues { (_, answer) -> { _: JsonArray -> answer } }
-        return cannedWriteRules + stand.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
+        return cannedWriteRules + cannedMakeChangesRules + stand.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
     }
 
     private fun loaded(data: JsonObject) = JsonObject(mapOf("exportedAtStored" to JsonPrimitive("exportedAt" in data), "revision" to JsonPrimitive(0)) + data)
@@ -334,6 +334,43 @@ class ManagerTimesheetSaverTest {
         val refused = rig(answers("timesheetReviewAmountEdit" to json("""{"sheet":null,"refusal":"invalidAmount","message":"Enter an amount."}""")))
         assertEquals(ManagerSaveOutcome.Refused("Enter an amount."), refused.save(ManagerAction.Amount(expenses, "e1", "ten")))
         refused.nothingHappened()
+    }
+
+    /** RULEBOOK §8 1.76.0, 1.90.0: ✕ and ⚙ on a signed-off entry once the reviewer pressed Make changes; ✓ and signing stay shut. */
+    @Test fun makingChangesOpensASignedOffEntryForCrossAndCog() = runTest {
+        val signOff = "2026-11-30T00:53:20.000Z"
+        val read = "timesheetLoadedSheet" to { a: JsonArray -> JsonObject(loaded(a[0].jsonObject) + ("managerSignedAt" to JsonPrimitive(signOff))) }
+        val rules = answers("timesheetMakeChangesAction" to JsonPrimitive("reopenReview")) + read
+        val making = request().copy(makingChangesOn = signOff)
+        for (action in listOf(ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.DECLINED), ManagerAction.Amount(expenses, "e1", "10"))) {
+            val r = rig(rules, stored = signedOff)
+            assertEquals(ManagerSaveOutcome.Saved, r.save(action, making))
+            assertEquals("the rule records what it was, for Cancel changes", JsonPrimitive(true), input("timesheetSavePlan")["makingChanges"])
+            assertTrue(r.told.sheets.isEmpty())
+        }
+        for (action in listOf(approve, sign, ManagerAction.ApproveLine("op-b9-normal"))) {
+            val r = rig(rules, stored = signedOff)
+            assertEquals("$action", ManagerSaveOutcome.NotNow, r.save(action, making))
+            r.nothingHappened()
+        }
+        // Not pressed, pressed on an earlier sign-off, or the sheet no longer offers it (exported meanwhile).
+        val earlier = request().copy(makingChangesOn = "2026-11-29T00:53:20.000Z")
+        for ((r, request) in listOf(rig(rules, stored = signedOff) to request(), rig(rules, stored = signedOff) to earlier, rig(answers() + read, stored = signedOff) to making)) {
+            assertEquals(ManagerSaveOutcome.NotNow, r.save(ManagerAction.Decide(expenses, "e1", TimesheetEntryDecisions.DECLINED), request))
+            r.nothingHappened()
+        }
+    }
+
+    /** RULEBOOK §8 1.167.0: nobody counter-signs a self-signed sheet, so what its person changed after a decline is decided here. */
+    @Test fun aDeclinedEntryItsOwnerChangedIsDecidedOnASelfSignedSheet() = runTest {
+        val own = request(who = SheetReviewer(reviewer = true, subjectSelfSigned = true))
+        val waiting = JsonObject(sheet + ("expenseEntries" to list("""[{"id":"e1","amount":12.5,"managerDecision":"pending","managerRevisedAmount":0}]""")))
+        assertEquals(ManagerSaveOutcome.Saved, rig(stored = waiting).save(approve, own))
+        for (stored in listOf(sheet, JsonObject(waiting + ("exportedAt" to JsonPrimitive(1))))) {
+            val r = rig(stored = stored)
+            assertEquals(ManagerSaveOutcome.NotNow, r.save(approve, own))
+            r.nothingHappened()
+        }
     }
 
     /** RULEBOOK §8 1.54.0: a late extra is decided on the signed-off sheet by itself, and the signed copy follows it. */
