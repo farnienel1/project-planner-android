@@ -40,9 +40,11 @@ import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.PhotoRedraw
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.profilePhotoProcessFailedMessage
+import us.projectplanner.android.rulebook.profilePhotoRedraw
 import us.projectplanner.android.rulebook.profilePhotoTooLargeMessage
 import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.ui.feedback.Feedback
@@ -91,8 +93,8 @@ internal class ProfilePhotoChange(
     private val photos: ProfilePhotoSaving,
     private val sendScope: CoroutineScope = scope,
     private val files: CoroutineDispatcher = Dispatchers.IO,
-    private val prepare: suspend (File, Long, PhotoSquare?) -> ProfilePhotoFit.Result = { file, maxBytes, square ->
-        withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, OTHER_PHOTO_REDRAW, square) }
+    private val prepare: suspend (File, Long, PhotoRedraw, PhotoSquare?) -> ProfilePhotoFit.Result = { file, maxBytes, numbers, square ->
+        withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, numbers, square) }
     },
     private val target: () -> PhotoTarget?,
 ) {
@@ -155,8 +157,8 @@ internal class ProfilePhotoChange(
     /**
      * A photo was picked or taken and copied to [file] (deleted here when done). iOS `uploadPickedProfilePhoto` and
      * `UserStore.updateUserProfilePhoto`: the 40 MB / 50 MP check on the picked photo (`photoPrepareRefusal`, its words
-     * alone, iOS `onRefused`), the redraw as JPEG under `UPLOAD_ALLOWED_TYPES.profile_photo.maxBytes`
-     * ([ProfilePhotoJpeg], the rulebook's `PROFILE_PHOTO_TOO_LARGE_MESSAGE` / `PROFILE_PHOTO_PROCESS_FAILED_MESSAGE`),
+     * alone, iOS `onRefused`), the redraw as JPEG under `UPLOAD_ALLOWED_TYPES.profile_photo.maxBytes` with the numbers of
+     * `PROFILE_PHOTO_PHONE_REDRAW` ([ProfilePhotoJpeg], the rulebook's `PROFILE_PHOTO_TOO_LARGE_MESSAGE` / `PROFILE_PHOTO_PROCESS_FAILED_MESSAGE`),
      * then [ProfilePhotoSaving.save] (upload, then the person's `users` document). The alert then says "Profile photo
      * updated." or "Could not upload profile photo: …", as iOS.
      */
@@ -181,7 +183,8 @@ internal class ProfilePhotoChange(
                     val maxBytes = e.uploadMaxBytes(PROFILE_PHOTO_UPLOAD_KIND) ?: return@run PhotoAlert.RulesUnavailable
                     val tooLarge = e.profilePhotoTooLargeMessage() ?: return@run PhotoAlert.RulesUnavailable
                     val failed = e.profilePhotoProcessFailedMessage() ?: return@run PhotoAlert.RulesUnavailable
-                    val bytes = when (val fit = prepare(file, maxBytes, square)) {
+                    val numbers = e.profilePhotoRedraw() ?: return@run PhotoAlert.RulesUnavailable
+                    val bytes = when (val fit = prepare(file, maxBytes, numbers, square)) {
                         is ProfilePhotoFit.Result.Fits -> fit.bytes
                         ProfilePhotoFit.Result.TooLarge -> return@run PhotoAlert.CouldNotUpload(tooLarge)
                         ProfilePhotoFit.Result.EncodeFailed -> return@run PhotoAlert.CouldNotUpload(failed)

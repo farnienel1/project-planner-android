@@ -53,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -87,6 +86,7 @@ import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.pay.TotalsRow
 import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.GlanceHeadline
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -711,7 +711,7 @@ private fun BreakCardView(card: BreakCard, actions: BookingEditorActions) {
                     modifier = Modifier.testTag("bookingEditor.breakCaption"),
                 )
             }
-            Switch(checked = card.on, onCheckedChange = null)
+            PPSwitch(checked = card.on, onCheckedChange = null)
         }
     }
 }

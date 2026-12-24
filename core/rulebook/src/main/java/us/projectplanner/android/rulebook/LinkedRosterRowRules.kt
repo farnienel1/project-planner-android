@@ -128,3 +128,25 @@ suspend fun RulebookEngine.profileSaveStepFailedText(step: ProfileSaveStep, acto
             "reason" to (reason?.let { JsonPrimitive(it) } ?: JsonNull),
         ))),
     ).valueOrNull().asText()?.takeIf { it.isNotBlank() }
+
+/**
+ * `userEmailClaimPath(organizationId, email)` (P61, §14): where the claim of [email] in a company is kept
+ * (`organizations/{orgId}/userEmails/{email}`). `Answered(null)`: there is no such claim (no company or email, or a "/" in
+ * one). Null: no answer. iOS and web build the same path in their own code (`FirebaseBackend.linkedRowEmailClaims`).
+ */
+suspend fun RulebookEngine.userEmailClaimPath(organizationId: String, email: String): Answered<String>? =
+    textOrNull("userEmailClaimPath", args(JsonPrimitive(organizationId), JsonPrimitive(email)))
+
+/**
+ * `parseUserEmailClaim(data)` (P61, §14): whose email the claim document [data] says it is (null: no document).
+ * `Answered(null)`: nobody's. Null: no answer. iOS and web read its `userId` in their own code.
+ */
+suspend fun RulebookEngine.parseUserEmailClaim(data: JsonObject?): Answered<String>? =
+    textOrNull("parseUserEmailClaim", args(data ?: JsonNull))
+
+private suspend fun RulebookEngine.textOrNull(function: String, args: JsonArray): Answered<String>? =
+    when (val value = call(function, args).valueOrNull()) {
+        null -> null
+        is JsonNull -> Answered(null)
+        else -> value.asText()?.let { Answered(it) }
+    }

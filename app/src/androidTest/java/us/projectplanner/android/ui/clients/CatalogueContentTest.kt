@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -15,8 +16,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,6 +84,23 @@ class CatalogueContentTest {
         rule.onNodeWithTag("clientDetails.page").performScrollToNode(hasTestTag("clientDetails.job.s1"))
         rule.onNodeWithTag("clientDetails.job.s1").performClick()
         assertEquals(listOf(project, smallWork), jobs)
+    }
+
+    /** A long name keeps its words whole beside the number, and all of the email shows (iOS `ClientCardView`). */
+    @Test fun aClientsCardIsWholeUnderEachCondition() {
+        val client = ClientUi("c1", "Example Construction", "020 7946 0001", "office@construction.example", "1 Sample Street, Exampleton")
+        rule.showUnderEachCondition(content = { ClientsContent(PageState.Ready(listOf(client)), {}, {}) }) { condition ->
+            rule.onNodeWithTag("clients.page").performScrollToNode(hasTestTag("clients.row.c1"))
+            rule.onNodeWithTag("clients.row.c1").assertUsable()
+            for (text in listOf("Example Construction", "020 7946 0001")) rule.onNodeWithText(text, useUnmergedTree = true).assertTextNotCut()
+            fun layoutOf(text: String) = mutableListOf<TextLayoutResult>().also {
+                rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(it)
+            }.first()
+            // One word with no space may take two lines, but every line of it is there.
+            assertFalse("the email is cut", layoutOf("office@construction.example").multiParagraph.didExceedMaxLines)
+            // Its light-mode green is 3.4:1 on the dark card.
+            if (condition.dark) assertEquals(PPInk.GreenText, layoutOf("020 7946 0001").layoutInput.style.color)
+        }
     }
 
     @Test fun aClientsPageUnderEachCondition() {

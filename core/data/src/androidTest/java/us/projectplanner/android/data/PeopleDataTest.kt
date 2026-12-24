@@ -156,17 +156,23 @@ class PeopleDataTest {
     /**
      * Known issue #462: Mia looks after operatives. Max is a manager who works as an operative: web, the iPhone
      * (`userDeleteRefusal` with `staffAccountRole`) and `firestore.rules` (`manageableOperative`) let her neither edit nor
-     * delete him, on his page or on his row in Manage users. Ollie is only an operative: hers to delete on both.
+     * delete him, on his page or on his row in Manage users. Nor Moe, an operative whose Manager permission was left on
+     * (P775). Ollie is only an operative: hers to delete on both.
      */
     @Test fun anOperativesManagerDeletesOperativesOnly() = runTest(timeout = 120.seconds) {
         val max = doc(
             "max", "organizationId" to "orgA", "role" to "manager", "firstName" to "Max", "surname" to "Mode", "email" to "max@example.test",
             "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operativeMode" to true),
         )
-        val (_, edit) = pages("mia", stored() + ("users" to stored().getValue("users") + max))
+        val moe = doc(
+            "moe", "organizationId" to "orgA", "role" to "operative", "firstName" to "Moe", "surname" to "Mixed", "email" to "moe@example.test",
+            "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operativeMode" to true),
+        )
+        val (_, edit) = pages("mia", stored() + ("users" to stored().getValue("users") + max + moe))
         suspend fun ready(id: String) = edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
         fun EditUserState.Ready.answers() = Triple(canEdit, canDelete, deleteAllowed)
         assertEquals(Triple(false, false, false), ready("max").answers())
+        assertEquals(Triple(false, false, false), ready("moe").answers())
         assertEquals(Triple(true, true, true), ready("ollie").answers())
         // Herself: neither.
         assertEquals(Triple(false, false, false), ready("mia").answers())

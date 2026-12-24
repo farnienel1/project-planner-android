@@ -573,10 +573,10 @@ class ScheduleDataTest {
         assertEquals(listOf("Period 1" to "1st – 15th of each month", "Period 2" to "16th – 31st of each month"), ready.paymentRuns.map { it.label to it.text })
     }
 
-    /** A payment run over the year end is one run, before and after midnight on 31 December, by the company's day (London). */
+    /** A payment run over the year end is one run, before and after midnight on 31 December, by the company's day: London, and New York five hours behind. */
     @Test fun aPaymentRunCrossesTheYearEnd() = runTest(timeout = 120.seconds) {
-        suspend fun period(nowIso: String, invoicing: Map<String, Any?>): ReportRange {
-            val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "invoicing" to invoicing)))
+        suspend fun period(nowIso: String, invoicing: Map<String, Any?>, country: String = "GB"): ReportRange {
+            val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to country, "invoicing" to invoicing)))
             val state = WeeklyReportData(engine, sources("ada", docs, nowIso = nowIso)).ranges().first { it !is WeeklyReportState.Loading }
             assertTrue("got $state", state is WeeklyReportState.Ready)
             return (state as WeeklyReportState.Ready).invoicingPeriod
@@ -590,6 +590,10 @@ class ScheduleDataTest {
         for (now in listOf("2026-12-21T00:00:00Z", "2026-12-31T23:59:00Z", "2027-01-01T00:00:00Z", "2027-01-04T23:59:00Z")) assertEquals(now, overNewYear, period(now, dates))
         assertEquals(ReportRange("2026-12-05", "2026-12-20", "5–20 Dec"), period("2026-12-20T23:59:00Z", dates))
         assertEquals(ReportRange("2027-01-05", "2027-01-20", "5–20 Jan"), period("2027-01-05T00:00:00Z", dates))
+        // New York is still on the day before until 05:00 UTC.
+        for (now in listOf("2026-12-21T05:00:00Z", "2027-01-05T04:59:00Z")) assertEquals(now, overNewYear.startDayKey to overNewYear.endDayKey, period(now, dates, "US").let { it.startDayKey to it.endDayKey })
+        assertEquals("2026-12-05" to "2026-12-20", period("2026-12-21T04:59:00Z", dates, "US").let { it.startDayKey to it.endDayKey })
+        assertEquals("2027-01-05" to "2027-01-20", period("2027-01-05T05:00:00Z", dates, "US").let { it.startDayKey to it.endDayKey })
 
         val weekly = mapOf("paymentRunMode" to "recurring_timeframe", "recurringRunStartDay" to "monday", "recurringRunEndDay" to "sunday")
         val lastWeekOfTheYear = ReportRange("2026-12-28", "2027-01-03", "28 Dec 2026 – 3 Jan 2027")

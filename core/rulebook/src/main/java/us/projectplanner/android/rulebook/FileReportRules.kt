@@ -84,12 +84,26 @@ suspend fun RulebookEngine.fileReportReasonCopy(reason: String): String? =
     call("fileReportReasonCopy", reportArgs(JsonPrimitive(reason)), memo = true).valueOrNull().reportText()
 
 /**
- * `isFileReportSurface(surface)`: true when [surface] is one of `FILE_REPORT_SURFACES` (a place a file may be reported
- * from). Null when the engine had no answer. iOS reads the same list as `CanonicalBusinessEngine.fileReportSurfaces`.
+ * `fileReportAllowed({ surface, viewerUserId, uploadedByUserId, ownerUserId })` (1.172.0): whether the viewer may report
+ * this file: any known surface, but not variation evidence they uploaded themselves, and a certificate only when it is
+ * known to be somebody else's ([ownerUserId] the person's sign-in id). Null when the engine had no answer. iOS decides both
+ * in its views (`VariationDetailView`, `OperativeQualificationsEditorView`).
  */
-suspend fun RulebookEngine.isFileReportSurface(surface: String): Boolean? =
-    (call("isFileReportSurface", reportArgs(JsonPrimitive(surface)), memo = true).valueOrNull() as? JsonPrimitive)
-        ?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+suspend fun RulebookEngine.fileReportAllowed(
+    surface: String,
+    viewerUserId: String?,
+    uploadedByUserId: String? = null,
+    ownerUserId: String? = null,
+): Boolean? {
+    val input = buildMap {
+        put("surface", JsonPrimitive(surface))
+        viewerUserId?.let { put("viewerUserId", JsonPrimitive(it)) }
+        uploadedByUserId?.let { put("uploadedByUserId", JsonPrimitive(it)) }
+        ownerUserId?.let { put("ownerUserId", JsonPrimitive(it)) }
+    }
+    return (call("fileReportAllowed", reportArgs(JsonObject(input)), memo = true).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+}
 
 /** `FILE_REPORT_REASONS`, in the script's order. Null when the engine had no answer. iOS: `fileReportReasons`. */
 suspend fun RulebookEngine.fileReportReasons(): List<String>? {

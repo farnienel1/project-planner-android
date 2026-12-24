@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -71,6 +70,7 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.theme.PPFamily
@@ -375,7 +375,7 @@ fun AppLockSettingsRow(state: AppLockState, onChange: (Boolean) -> Unit) {
                 Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("settings.appLockSubtitle"))
             }
             Spacer(Modifier.width(8.dp))
-            Switch(checked = state.enabled, onCheckedChange = null, enabled = AppLockPolicy.settingsToggleEnabled(state))
+            PPSwitch(checked = state.enabled, onCheckedChange = null, enabled = AppLockPolicy.settingsToggleEnabled(state))
         }
     }
 }

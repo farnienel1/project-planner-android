@@ -28,6 +28,7 @@ import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.PhotoRedraw
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -59,6 +60,9 @@ class ProfilePhotoChangeTest {
         "UPLOAD_ALLOWED_TYPES" to Json.parseToJsonElement("""{"profile_photo":{"maxBytes":2097152}}"""),
         "PROFILE_PHOTO_TOO_LARGE_MESSAGE" to JsonPrimitive(tooLarge),
         "PROFILE_PHOTO_PROCESS_FAILED_MESSAGE" to JsonPrimitive("Failed to process image"),
+        "PROFILE_PHOTO_PHONE_REDRAW" to Json.parseToJsonElement(
+            """{"maxLongEdge":2000,"targetBytes":900,"firstQuality":0.8,"lowerQualities":[0.5],"firstShrinkFactor":0.7,"shrinkFactor":0.6,"shrinkSteps":3,"minLongEdge":400}""",
+        ),
         "OFFLINE_PENDING_SYNC_LABEL" to JsonPrimitive("Pending sync"),
     )
 
@@ -101,7 +105,8 @@ class ProfilePhotoChangeTest {
         page: CoroutineScope = backgroundScope,
         fit: ProfilePhotoFit.Result = ProfilePhotoFit.Result.Fits("redrawn".toByteArray()),
         open: Boolean = true,
-    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, _ -> fit }) {
+        asked: MutableList<PhotoRedraw> = mutableListOf(),
+    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }) {
         if (open) PhotoTarget(session, engine, "o1") else null
     }
 
@@ -154,6 +159,21 @@ class ProfilePhotoChangeTest {
         assertEquals(PhotoAlert.Message("This photo is too large to prepare."), said(change()))
         assertEquals("nothing of these was sent", emptyList<Any>(), photos.sent)
         assertFalse("SUCCESS" in spy.played)
+    }
+
+    /** P263: the redraw's numbers are the rulebook's; without them nothing is drawn or sent. */
+    @Test fun noNumbersNoUpload() = runTest {
+        val asked = mutableListOf<PhotoRedraw>()
+        val silent = change(Engine(constants - "PROFILE_PHOTO_PHONE_REDRAW"), asked = asked)
+        silent.send(photo())
+        runCurrent()
+        assertEquals(PhotoAlert.RulesUnavailable, silent.ui.value.alert)
+        assertEquals(emptyList<Any>(), photos.sent + asked)
+        val change = change(asked = asked)
+        change.send(photo())
+        runCurrent()
+        assertEquals(PhotoAlert.Updated, change.ui.value.alert)
+        assertEquals(listOf(PhotoRedraw(2000, 900, 0.8, listOf(0.5), 0.7, 0.6, 3, 400)), asked)
     }
 
     @Test fun offlineTheCameraSaysSoAndOpensNothing() = runTest {

@@ -9,10 +9,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.detectUploadContentType
-import us.projectplanner.android.rulebook.fileReportStoragePath
+import us.projectplanner.android.rulebook.StoredFileTarget
 import us.projectplanner.android.rulebook.safeExternalUrl
-import us.projectplanner.android.rulebook.safeExternalUrls
-import us.projectplanner.android.rulebook.storedFileKind
+import us.projectplanner.android.rulebook.storedFileTarget
+import us.projectplanner.android.rulebook.storedFileTargets
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -25,9 +25,9 @@ import java.util.UUID
 /** How a viewer may reach a stored file. */
 enum class FetchMode {
     /**
-     * The document viewer (iOS `InAppRemoteDocumentViewer` through `StoredFileLink.resolvedURL`): a link
-     * `safeExternalUrl` accepts, or a Storage object (from a `gs://` URL, a bare path or a download URL without its
-     * token) whose fresh download link `safeExternalUrl` accepts.
+     * The document viewer (iOS `InAppRemoteDocumentViewer` through `StoredFileLink.resolvedURL`): what `storedFileTarget`
+     * answers, a link, or a Storage object (from a `gs://` URL, a bare path or a download URL without its token) whose
+     * fresh download link `safeExternalUrl` accepts.
      */
     Document,
 
@@ -113,15 +113,12 @@ class HttpDownloader : Downloader {
 
 /**
  * Fetches a stored file for the in-app viewers (parity A24), read only. Which references may be opened comes from the
- * rulebook: `safeExternalUrl` for a link, `fileReportStoragePath` and `storedFileKind` for a Storage object (§24). A
+ * rulebook: `storedFileTarget` for the document viewer, `safeExternalUrl` for the attachment viewer (§24). A
  * Storage object's download link comes from [links] (the signed-in member's read rule, as iOS
  * `Storage.reference(withPath:).downloadURL()`), and is opened only when `safeExternalUrl` accepts it.
  *
- * Strictly as the rulebook answers: a reference `safeExternalUrl` accepts is opened as that link only; otherwise one whose
- * `fileReportStoragePath` names an object `storedFileKind` knows is read through Storage; anything else is no file. iOS
- * and web also send a Firebase link without `token=` to Storage, with a pattern in app code (`StoredFileTarget`, web
- * `lib/healthSafety/storedFile.ts`); Android does not copy it (AGENTS.md rule 3), so such a link the server refuses shows
- * "Server returned status 403." until the rulebook exports the choice (proposal P78, known issue #64).
+ * Strictly as the rulebook answers: a link opens as that link, and a Storage object, a saved link without its access key
+ * among them, through a fresh one; anything else is no file.
  *
  * Writes nothing anywhere but [folder] (the app's cache). The caller deletes the file when the viewer closes.
  */
@@ -134,14 +131,15 @@ class StoredFileFetcher(
     private val downloadTimeoutMs: Long = DOWNLOAD_TIMEOUT_MS,
 ) {
     suspend fun fetch(ref: String, mode: FetchMode): FetchOutcome {
-        val safe = engine.safeExternalUrl(ref) ?: return FetchOutcome.RulesUnavailable
-        safe.value?.let { return download(it) }
-        if (mode == FetchMode.Attachment) return FetchOutcome.CannotOpen
-        val path = engine.fileReportStoragePath(ref) ?: return FetchOutcome.RulesUnavailable
-        val storagePath = path.value ?: return FetchOutcome.CannotOpen
-        val kind = engine.storedFileKind(storagePath) ?: return FetchOutcome.RulesUnavailable
-        if (kind.value == null) return FetchOutcome.CannotOpen
-        return fromStorage(storagePath)
+        if (mode == FetchMode.Attachment) {
+            val safe = engine.safeExternalUrl(ref) ?: return FetchOutcome.RulesUnavailable
+            return download(safe.value ?: return FetchOutcome.CannotOpen)
+        }
+        return when (val target = (engine.storedFileTarget(ref) ?: return FetchOutcome.RulesUnavailable).value) {
+            is StoredFileTarget.Url -> download(target.url)
+            is StoredFileTarget.Storage -> fromStorage(target.path)
+            null -> FetchOutcome.CannotOpen
+        }
     }
 
     /**
@@ -240,21 +238,9 @@ class StoredFileFetcher(
 }
 
 /**
- * `safeExternalUrl` of each reference, asking the rulebook only about the references that are there (through
- * `safeExternalUrls`, which sends them in trips of 250 with `batchInTrips`): a missing one keeps null in its place, as
- * the rulebook answers for it (`typeof url !== "string"` gives null). Null for the whole list when the engine had no
- * answer, so the caller shows "Couldn't load the rules" rather than a partial list.
- */
-suspend fun RulebookEngine.safeExternalUrlsOfPresent(refs: List<String?>): List<String?>? {
-    val present = refs.filterNotNull()
-    val answers = safeExternalUrls(present) ?: return null
-    return placeAnswersOfPresent(refs, answers)
-}
-
-/**
  * Puts [answers] (one per non-null entry of [refs], in order) back in the rows they belong to; a null entry stays null.
- * Null when the count does not match, so the all-or-nothing promise of [safeExternalUrlsOfPresent] holds here and does
- * not rest on how `safeExternalUrls` batches its trips.
+ * Null when the count does not match, so the all-or-nothing promise of [openableStoredFileRefs] holds here and does
+ * not rest on how `storedFileTargets` batches its trips.
  */
 internal fun placeAnswersOfPresent(refs: List<String?>, answers: List<String?>): List<String?>? {
     val present = refs.withIndex().filter { it.value != null }
@@ -265,18 +251,22 @@ internal fun placeAnswersOfPresent(refs: List<String?>, answers: List<String?>):
 }
 
 /**
- * Which stored file references a viewer may open, for rows that show "View" or "No file" (iOS
- * `StoredFileTarget.canOpen` through `storedFileURL`), exactly as [StoredFileFetcher.fetch] will open them. [safe] is
- * `safeExternalUrl` of each reference (already asked by the caller). A reference the rulebook accepts as a link gives that
- * link; otherwise one naming a Storage object that `storedFileKind` knows (a `gs://` URL, a bare `organizations/…` path)
- * gives the reference itself, which the viewer reads through Storage; anything else gives null ("No file"). Null for the whole list when the engine had no answer.
+ * Which stored file references the document viewer may open, for rows that show "View" or "No file" (iOS
+ * `StoredFileTarget.canOpen` through `storedFileURL`), exactly as [StoredFileFetcher.fetch] will open them
+ * (`storedFileTarget`): a link gives that link; a Storage object (a `gs://` URL, a bare path, a saved link without its
+ * access key) gives the reference itself, which the viewer reads through Storage; anything else gives null ("No file").
+ * Only the references that are there are asked about; a missing one keeps null in its place. Null for the whole list when
+ * the engine had no answer, so the caller shows "Couldn't load the rules" rather than a partial list.
  */
-suspend fun RulebookEngine.openableStoredFileRefs(refs: List<String?>, safe: List<String?>): List<String?>? =
-    refs.mapIndexed { index, ref ->
-        safe.getOrNull(index)?.let { return@mapIndexed it }
-        if (ref.isNullOrBlank()) return@mapIndexed null
-        val path = fileReportStoragePath(ref) ?: return null
-        val storagePath = path.value ?: return@mapIndexed null
-        val kind = storedFileKind(storagePath) ?: return null
-        if (kind.value != null) ref.trim() else null
+suspend fun RulebookEngine.openableStoredFileRefs(refs: List<String?>): List<String?>? {
+    val present = refs.filterNotNull()
+    val targets = storedFileTargets(present) ?: return null
+    val open = targets.mapIndexed { index, target ->
+        when (target) {
+            is StoredFileTarget.Url -> target.url
+            is StoredFileTarget.Storage -> present[index].trim()
+            null -> null
+        }
     }
+    return placeAnswersOfPresent(refs, open)
+}

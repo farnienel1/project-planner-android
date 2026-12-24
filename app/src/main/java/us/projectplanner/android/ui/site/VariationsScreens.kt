@@ -672,8 +672,7 @@ internal fun VariationDetailContent(
                 item {
                     FlowRow(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         shown.evidence.forEach { file ->
-                            // iOS also leaves the menu off the person's own uploads; Android has no rulebook answer for
-                            // that yet, so it offers it on every stored file (known issue #66, proposal P80).
+                            // Not on the person's own uploads, as iOS (`fileReportAllowed`).
                             val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
                             EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), onReportFile) { onOpenFile(file) }
                         }

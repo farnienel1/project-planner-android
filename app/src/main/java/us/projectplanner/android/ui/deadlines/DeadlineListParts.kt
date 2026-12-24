@@ -40,7 +40,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,6 +73,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.materials.SearchField
@@ -348,7 +348,7 @@ internal fun DeadlineFilterContent(filters: DeadlineFiltersUi, words: Map<String
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(words["criticalOnly"].orEmpty(), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                    Switch(checked = now.criticalOnly, onCheckedChange = null)
+                    PPSwitch(checked = now.criticalOnly, onCheckedChange = null)
                 }
             }
             FilterTitle(stringResource(R.string.deadlines_filter_sort))

@@ -70,6 +70,14 @@ class MyTimesheetsContentTest {
         )
     }
 
+    /** A past run's page has no "Generate Timesheet" on Android yet (known issue #699): its row does not promise one (#866). */
+    @Test fun aPastPayRunDoesNotPromiseToMakeTheTimesheetAgain() {
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(past = listOf(untouched))), onBack = {}, onOpen = { _, _, _ -> }) }
+        to("pay.mine.past.${untouched.key}").assertIsDisplayed()
+        rule.onNodeWithText("View breakdown and signatures.").assertExists()
+        rule.onNodeWithText("generate", substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
     /**
      * iOS `hubCard` and `SignedTimesheetChangedTriangle` (known issue #837): a sheet whose bookings changed says so in both
      * lists, and its yellow triangle, not the card under it, says why. Fails without the fix: the row read "Signed off".

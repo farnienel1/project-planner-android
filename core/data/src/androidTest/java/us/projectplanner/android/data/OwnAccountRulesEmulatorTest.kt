@@ -363,7 +363,7 @@ class OwnAccountRulesEmulatorTest {
     @Test fun myNewNumberIsCopiedOntoMyOperativesRow() = runBlocking<Unit> {
         val r = rig()
         val (rowId, inputs) = linkedRow()
-        val copier = LinkedRowCopier(engine, r.writer(me.db), FirestoreLinkedRowReads(FirestoreDocumentReader(me.db)))
+        val copier = LinkedRowCopier(engine, r.writer(me.db), FirestoreLinkedRowReads(engine, FirestoreDocumentReader(me.db)))
         assertEquals(LinkedRowCopyResult.Written(rowId), copier.copyOwnMobile(r.session(me), inputs, "07700 900456"))
         val stored = me.db.document("organizations/${r.org}/operatives/$rowId").get().await()
         assertEquals("07700 900456", stored.getString("phone"))

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -52,6 +53,13 @@ class UserAdderTest {
             val hit = calls.firstOrNull {
                 it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
             }
+            // Stand-ins for the two claim rules (1.172.0, P61) with this class's company and emails; the real ones are
+            // tested on the emulator (`LinkedRosterRowRulesTest`).
+            if (hit == null && function == "userEmailClaimPath") {
+                val (organizationId, email) = args.map { it.jsonPrimitive.content }
+                return RuleAnswer.Value(if ('/' in email) JsonNull else JsonPrimitive("organizations/$organizationId/userEmails/$email"))
+            }
+            if (hit == null && function == "parseUserEmailClaim") return RuleAnswer.Value((args[0] as? JsonObject)?.get("userId") ?: JsonNull)
             if (hit == null) {
                 missed += "$function $args"
                 return RuleAnswer.NoAnswer("not canned: $function")
@@ -464,6 +472,25 @@ class UserAdderTest {
         val result = s.adder.invite(session(), context(), invite(), nameConfirmed = false)
         assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused)
         assertTrue(s.sink.written.isEmpty())
+    }
+
+    /** P61: where the claim is and whose it is are the rulebook's; without its answer nothing is written. */
+    @Test
+    fun withoutTheClaimRulesNobodyIsInvited() = runTest {
+        val pointer = StoredDocument("nia@x.test", json("""{"userId":"u9"}"""))
+        val path = json("""{"function":"userEmailClaimPath","args":["org1","nia@x.test"]}""")
+        val owner = json("""{"function":"parseUserEmailClaim","args":[{"userId":"u9"}]}""")
+        for (silent in listOf(path, owner)) {
+            val s = setup(docs = mapOf("organizations/org1/userEmails/nia@x.test" to pointer), first = listOf(silent))
+            assertEquals(AddUserResult.RulesUnavailable, s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+            assertTrue(s.sink.batches.isEmpty() && s.sink.written.isEmpty() && s.emails.sent.isEmpty())
+            val access = setup(docs = mapOf("organizations/org1/userEmails/nia@x.test" to pointer), first = listOf(silent) + upgradeAnswers())
+            assertEquals(AppAccessResult.RulesUnavailable, access.adder.giveAppAccess(session(), storedGhost, "Nia@X.test "))
+            assertTrue(access.sink.batches.isEmpty() && access.emails.sent.isEmpty())
+        }
+        val none = setup(first = listOf(json("""{"function":"userEmailClaimPath","args":["org1","nia@x.test"],"answer":null}""")))
+        assertTrue(none.adder.invite(session(), context(), invite(), nameConfirmed = false) is AddUserResult.Refused)
+        assertTrue(none.sink.batches.isEmpty() && none.sink.written.isEmpty())
     }
 
     @Test
