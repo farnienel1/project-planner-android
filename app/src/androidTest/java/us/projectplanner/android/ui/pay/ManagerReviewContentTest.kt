@@ -365,7 +365,8 @@ class ManagerReviewContentTest {
 
     @Test fun theTopOfThePageSaysWhoseTurnItIsWhatChangedAndTheEarlierVersions() {
         show(sheet(managed.copy(cards = cards)))
-        onSheet("pay.sheet.statusCard.text").assertTextEquals("Your turn: check the changes")
+        onSheet("pay.sheet.statusCard")
+        rule.onNodeWithTag("pay.sheet.statusCard.text", useUnmergedTree = true).assertTextEquals("Your turn: check the changes")
         onSheet("pay.sheet.changes")
         for (text in listOf("1 booking changed", "J-1 · Station Road refurbishment")) words("pay.sheet.changes", text)
         onSheet("pay.sheet.earlier.timesheet_ollie_0")

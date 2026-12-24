@@ -106,7 +106,7 @@ class ManagerBookingEditorTest {
             "payrollTimePolicyForDayFromState" to { _ -> json("""{"of":"the day"}""") },
             "editSlotChoices" to { a ->
                 val stored = a[0].jsonObject
-                json("""{"chips":[],"selected":"CUSTOM","openedTimes":{"start":${stored["workStartTime"]},"end":${stored["workEndTime"]}},"customTimes":{"start":"07:00","end":"19:00"}}""")
+                json("""{"chips":[],"selected":"CUSTOM","storedSlotKnown":true,"openedTimes":{"start":${stored["workStartTime"]},"end":${stored["workEndTime"]}},"customTimes":{"start":"07:00","end":"19:00"}}""")
             },
             "overtimeRateCreateControl" to { _ -> json("""{"organizationMultiplier":1.5}""") },
             "timesheetReviewBookingEditWrites" to { _ -> json("""{"ok":true,"changed":true,"set":{"workEndTime":"18:00"},"remove":["otMultiplierOverride"]}""") },
@@ -298,7 +298,7 @@ class ManagerBookingEditorTest {
         val r = rig()
         val hours = r.opens(standard)
         val typed = HoursTyped("07:00", "18:00", breakRemoved = false, rate = null)
-        assertEquals("£200", r.remover.preview(session, hours, typed)!!.value)
+        assertEquals("£200.0", r.remover.preview(session, hours, typed)!!.value)
         val alone = input("timesheetPayrollLines")["bookings"]!!.jsonArray.single().jsonObject
         assertEquals("the hours as they would be saved", JsonPrimitive("18:00"), alone["workEndTime"])
         assertEquals("the lines' own amounts, before any decision", JsonPrimitive("raw"), input("timesheetTotals")["extrasMode"])

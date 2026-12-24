@@ -54,7 +54,8 @@ class BookingReviewHoursContentTest {
         words("bookingEditor.review.amount", "Revised amount (this booking)")
         words("bookingEditor.review.amount", "£350.63")
         rule.onNodeWithTag("bookingEditor.review.note").assertTextEquals(note)
-        rule.onNodeWithText("Save to booking").performClick()
+        rule.onNodeWithTag("bookingEditor.saveTop").assertTextEquals("Save to booking")
+        rule.onNodeWithTag("bookingEditor.save").assertTextEquals("Save to booking").performClick()
         assertEquals(listOf("save"), presses)
     }
 

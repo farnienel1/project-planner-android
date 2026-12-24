@@ -33,7 +33,20 @@ import us.projectplanner.android.ui.booking.EditorMessage
 @OptIn(ExperimentalCoroutinesApi::class)
 class WizardHoursReviewTest {
     private val day = "2026-12-14"
-    private val answers = SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + mapOf(
+    private val recorded = SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS
+
+    /** The recorded question of [function] for these hours with their break removed, asked for 16:00 to 16:00. */
+    private fun sameTimes(function: String): String {
+        val hours = """"workStartTime":"07:30","workEndTime":"16:00""""
+        return recorded.keys.first { it.startsWith("$function ") && day in it && """$hours,"isBreakRemoved":true,"otMultiplierOverride":null""" in it }
+            .replace(hours, """"workStartTime":"16:00","workEndTime":"16:00"""")
+    }
+    private val sameTimesHours = """{"totalPaidHours":8.5,"standardHours":8.5,"outsideHours":0,"outsideMultiplier":1.5,"workedHours":8.5,"unpaidBreakHours":0,"segments":[{"kind":"standardWindow","clockStart":"07:30","clockEnd":"16:00","baseHours":8.5,"multiplier":1,"paidHours":8.5,"workedHours":8.5}],"standardPartDayHours":8,"overtimePartDayHours":8}"""
+    private val answers = recorded + mapOf(
+        // What the page shows for 16:00 to 16:00 (node, rulebook 1.167.0).
+        sameTimes("payrollHoursResult") to sameTimesHours,
+        "payrollMultipliedHours [$sameTimesHours]" to "null",
+        sameTimes("bookingHoursBreakdownDays") to "null",
         // `customHoursTimesError(…, { allowOvernight: true })` (node, rulebook 1.167.0).
         """customHoursTimesError ["07:30","16:00",{"allowOvernight":true}]""" to "null",
         """customHoursTimesError ["16:00","16:00",{"allowOvernight":true}]""" to "\"Enter a start and a finish time that are different.\"",
