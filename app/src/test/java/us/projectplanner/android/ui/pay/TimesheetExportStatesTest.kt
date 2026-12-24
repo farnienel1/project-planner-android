@@ -93,4 +93,22 @@ class TimesheetExportStatesTest {
         job.cancel()
         cache.deleteRecursively()
     }
+
+    /** A restart after an interrupted export: the sign-in arrives a moment later, and the note must still be there to show. */
+    @Test fun theNoteOfAnInterruptedExportOutlivesARestart() = runTest {
+        val cache = Files.createTempDirectory("export-restart").toFile()
+        val folder = TimesheetExportFiles.uploads(cache).apply { mkdirs() }
+        unfinished.start("ada/org1", listOf("Luke"))
+        val uid = MutableStateFlow<String?>(null)
+        val job = launch { TimesheetExportFiles.clearWhenSignedOut(uid, cache, unfinished) }
+        suspend fun until(done: () -> Boolean) = withContext(Dispatchers.Default) { withTimeout(5_000) { while (!done()) { testScheduler.runCurrent(); delay(5) } } }
+        until { !folder.exists() }
+        uid.value = "ada"
+        testScheduler.runCurrent()
+        assertEquals(listOf("Luke"), unfinished.names("ada/org1"))
+        uid.value = null
+        until { unfinished.held.isEmpty() }
+        job.cancel()
+        cache.deleteRecursively()
+    }
 }

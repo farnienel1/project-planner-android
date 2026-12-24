@@ -70,8 +70,8 @@ sealed interface ExportInputs {
 /** Reads an export's inputs. A fake in tests. */
 fun interface TimesheetExportSource {
     /**
-     * The inputs of [personIds]. With [labour] false the bookings, the rates and their private pay are not read (a PDF drawn
-     * from its signed copy uses none of them); [ExportPerson.pay] then says only whether the viewer may see their pay.
+     * The inputs of [personIds]. With [labour] false the bookings and rates are not read (a PDF drawn from its signed copy);
+     * their pay still is, because web and the iPhone hold that PDF back too when it cannot be read.
      */
     suspend fun read(personIds: List<String>, labour: Boolean): ExportInputs
 }
@@ -119,7 +119,7 @@ class TimesheetExportReads(
         val roster = PayrunSnapshotBuilder(engine, zone).people(b.users, null, orgId, creator, organizationAnnualLeaveDefaultsMap(b.organization))
             ?: return ExportInputs.RulesUnavailable
         val viewer = roster.firstOrNull { it.text("id") == session.uid } ?: return ExportInputs.RulesUnavailable
-        val profiles = if (labour) profiles(b) else RosterPayProfiles.Off
+        val profiles = profiles(b)
         if (profiles == RosterPayProfiles.RulesUnavailable) return ExportInputs.RulesUnavailable
         val wholeHistory = CompletableDeferred<PlannedRows?>()
         val limit = Semaphore(PEOPLE_AT_ONCE)
@@ -215,7 +215,7 @@ class TimesheetExportReads(
             bookingsLoaded = false,
             bookingsFailed = false,
             bookingsFromServer = false,
-            payProfileLoaded = labour && pay == ExportPayStatus.READY,
+            payProfileLoaded = pay == ExportPayStatus.READY,
             rateHistoryLoaded = false,
         )
         if (!labour || pay != ExportPayStatus.READY) return PersonRead.Read(ExportPerson(id, name, owners, base, pay))

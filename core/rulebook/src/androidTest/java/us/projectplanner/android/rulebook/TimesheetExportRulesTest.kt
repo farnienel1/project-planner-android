@@ -90,7 +90,6 @@ class TimesheetExportRulesTest {
         every("timesheetExportWriteFields", 1) { a -> engine.timesheetExportWriteFields(a[0].jsonPrimitive.content.toLong()) }
     }
 
-    /** The contract has no sample of these: the answers are read from the rule (`exportIncludesSensitiveFields`, RULEBOOK §8). */
     /** What tells this export's own stamp from another's. */
     @Test fun aStoredTimeKeepsItsMilliseconds() = runTest {
         val stored = JsonObject(mapOf("seconds" to JsonPrimitive(1796061600), "nanoseconds" to JsonPrimitive(123_000_000)))
@@ -98,6 +97,7 @@ class TimesheetExportRulesTest {
         assertEquals(Answered<Long>(null), engine.documentInstantMs(JsonNull))
     }
 
+    /** The contract has no sample of these: the answers are read from the rule (`exportIncludesSensitiveFields`, RULEBOOK §8). */
     @Test fun taxIdsNeedBothTheAskAndTheAccess() = runTest {
         assertEquals(true, engine.exportIncludesSensitiveFields(requested = true, canView = true))
         assertEquals(false, engine.exportIncludesSensitiveFields(requested = true, canView = false))

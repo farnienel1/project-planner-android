@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,11 +118,12 @@ class TimesheetExportReadsTest {
         assertFalse("bookings" in listener.asked)
     }
 
-    /** Nor their private pay, which may not even be readable just then. */
-    @Test fun aDrawnCopyNeedsNoPrivatePay() = runBlocking<Unit> {
+    /** Their private pay is still asked for: web and the iPhone hold a signed copy's PDF back too when it cannot be read. */
+    @Test fun aDrawnCopyStillWaitsForTheirPrivatePay() = runBlocking<Unit> {
         val listener = Listener(stored, cached = setOf("payProfiles"))
-        assertEquals(ExportPayStatus.READY, ready(listOf("ollie"), listener, privatePay, labour = false).people.getValue("ollie").pay)
-        assertFalse("payProfiles" in listener.asked)
+        val read = read(listOf("ollie"), listener, privatePay, waitMs = 3_000, labour = false) as ExportInputs.Ready
+        assertNotEquals(ExportPayStatus.READY, read.people.getValue("ollie").pay)
+        assertFalse("bookings" in listener.asked)
     }
 
     @Test fun bookingsOnlyThePhoneHasAreNotLoaded() = runBlocking<Unit> {

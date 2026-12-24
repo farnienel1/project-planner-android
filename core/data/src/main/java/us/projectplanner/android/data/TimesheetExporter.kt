@@ -296,7 +296,7 @@ class TimesheetExporter(
     private suspend fun prepare(
         session: Session, listed: List<ExportSheet>, includeTaxIds: Boolean, source: TimesheetExportSource, words: TimesheetExportWords, left: LeftOut,
     ): Work {
-        val found = foundSaved(session, words)
+        val found = foundSaved(session)
         val sheets = listed.filter { row -> found.none { (doubt, _) -> doubt.row.documentId == row.documentId } }
         val runs = runNames(sheets + found.map { (doubt, _) -> doubt.row })
         val inputs = when (val read = source.read(sheets.map { it.personId } + found.map { (doubt, _) -> doubt.row.personId }, labour = true)) {
@@ -335,11 +335,13 @@ class TimesheetExporter(
 
     /**
      * The sheets an earlier press stamped without hearing so: the server has that very stamp now. They have left Signed off
-     * by then, so they are looked for here, not among the page's rows.
+     * by then, so they are looked for here, not among the page's rows. One that cannot be read now stays in doubt for the
+     * next press; the others go on.
      */
-    private suspend fun foundSaved(session: Session, words: TimesheetExportWords): List<Pair<Doubt, JsonObject>> =
+    private suspend fun foundSaved(session: Session): List<Pair<Doubt, JsonObject>> =
         doubts.entries.filter { (path, doubt) -> doubt.uid == session.uid && path == path(session, doubt.row.documentId) }.mapNotNull { (_, doubt) ->
-            val stored = stored(session, doubt.row, words) ?: return@mapNotNull null
+            val read = reader.serverThenCache(path(session, doubt.row.documentId)) as? DocumentRead.Found
+            val stored = read?.takeIf { !it.fromCache }?.let { FirestoreJson.of(it.data) as? JsonObject } ?: return@mapNotNull null
             (doubt to stored).takeIf { (exportedAt(stored) ?: rulesGone()).value == doubt.at }
         }
 
@@ -577,6 +579,9 @@ class TimesheetExporter(
         /** "{name} (reason)" of each PDF that could not be made. */
         val notSent = mutableListOf<String>()
         val backupSkipped = mutableListOf<String>()
+
+        /** Storage gave no answer for one backup copy: the rest are not waited for, so the email goes soon. */
+        var backupGaveUp = false
         val runs = mutableListOf<JsonObject>()
 
         /** The whole delivery could not start: no answer about the pay runs. */
@@ -652,7 +657,7 @@ class TimesheetExporter(
         if (fileName == null || document == null) { delivery.notSent += "${stamped.label} (${words.rules})"; return null }
         val bytes = drawn(document)
         if (bytes == null) { delivery.notSent += "${stamped.label} (${words.pdfFailed})"; return null }
-        val url = backup(session, fileName, bytes)
+        val url = if (delivery.backupGaveUp) null else backup(session, fileName, bytes, delivery)
         if (url == null) delivery.backupSkipped += stamped.label
         return Built(fileName, bytes, url)
     }
@@ -668,19 +673,20 @@ class TimesheetExporter(
     private var lastStampSeconds = 0L
 
     /** The backup copy in Storage and its download link; null when either could not be had in time (the email still goes). */
-    private suspend fun backup(session: Session, fileName: String, bytes: ByteArray): String? {
+    private suspend fun backup(session: Session, fileName: String, bytes: ByteArray, delivery: Delivery): String? {
         // Two people can have the same name: each file has its own second, so one never takes the other's place.
         lastStampSeconds = maxOf(lastStampSeconds + 1, nowMs() / 1000)
         val seconds = lastStampSeconds
         val file = File(folder(), "export-$seconds.pdf")
         return try {
             withContext(io) { file.parentFile?.mkdirs(); file.writeBytes(bytes) }
+            var answered = false
             withTimeoutOrNull(BACKUP_WAIT_MS) {
                 val outcome = uploader.upload(BACKUP_KIND, UploadSource(file, fileName, "application/pdf", photo = false), pathFor = {
                     engine.timesheetExportStoragePath(session.organizationId, fileName, seconds, session.uid)
                 })
-                (outcome as? UploadOutcome.Uploaded)?.let { links.downloadUrl(it.path) }?.ifBlank { null }
-            }
+                (outcome as? UploadOutcome.Uploaded)?.let { links.downloadUrl(it.path) }?.ifBlank { null }.also { answered = true }
+            }.also { delivery.backupGaveUp = !answered }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -784,8 +790,8 @@ class TimesheetExporter(
     /**
      * An exported sheet's PDF again (iOS `downloadExportedPDF`, web `downloadExportedPdf`): from its stored signed copy,
      * never stamped or priced again. An export from before signed copies were kept (`timesheetExportIsRebuilt`) is rebuilt from
-     * today's bookings and rates, after the person says yes ([confirmedRebuild]), and says so on the page. Only that one needs
-     * their pay loaded; a signed copy holds its own figures (`timesheetInvoiceRows` reads nothing else).
+     * today's bookings and rates, after the person says yes ([confirmedRebuild]), and says so on the page. Either way it
+     * waits for their pay, as web and the iPhone do (`timesheetExportPayRefusal`), though a signed copy holds its own figures.
      */
     suspend fun download(
         session: Session, row: ExportSheet, includeTaxIds: Boolean, confirmedRebuild: Boolean, source: TimesheetExportSource, words: TimesheetExportWords,

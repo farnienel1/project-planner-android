@@ -43,12 +43,20 @@ object TimesheetExportFiles {
         }
     }
 
-    /** Each time [uid] says nobody is signed in, also at app start: every PDF and the note of an [unfinished] export go. */
-    suspend fun clearWhenSignedOut(uid: Flow<String?>, cache: File, unfinished: UnfinishedExports) = uid.distinctUntilChanged().collect { signedIn ->
-        if (signedIn == null) withContext(Dispatchers.IO) {
-            shared(cache).deleteRecursively()
-            uploads(cache).deleteRecursively()
-            unfinished.clear()
+    /**
+     * Each time [uid] says nobody is signed in, also at app start: every PDF goes. The note of an [unfinished] export goes
+     * only when somebody signs out: at app start "nobody" may only mean that the sign-in has not been read yet, and the
+     * note is there to be shown after a restart (it is kept per account, so nobody else sees it).
+     */
+    suspend fun clearWhenSignedOut(uid: Flow<String?>, cache: File, unfinished: UnfinishedExports) {
+        var wasSignedIn = false
+        uid.distinctUntilChanged().collect { signedIn ->
+            if (signedIn == null) withContext(Dispatchers.IO) {
+                shared(cache).deleteRecursively()
+                uploads(cache).deleteRecursively()
+                if (wasSignedIn) unfinished.clear()
+            }
+            wasSignedIn = signedIn != null
         }
     }
 

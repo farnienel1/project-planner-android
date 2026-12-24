@@ -206,8 +206,11 @@ class TimesheetExporterTest {
         /** Once set, the sheets are read as the server has them now, what an export wrote included. */
         var server: FakeSink? = null
         var refuses = false
+
+        /** The one path that gives no answer. */
+        var refused: String? = null
         override suspend fun serverThenCache(path: String): DocumentRead = when {
-            refuses -> DocumentRead.Failed(IllegalStateException("no answer"))
+            refuses || path == refused -> DocumentRead.Failed(IllegalStateException("no answer"))
             server != null && "/settings/" in path -> server!!.docs[path]?.let { doc -> DocumentRead.Found(doc.mapValues { (it.value as JsonPrimitive).content }, false) } ?: DocumentRead.Missing
             else -> docs[path] ?: DocumentRead.Missing
         }
@@ -537,6 +540,28 @@ class TimesheetExporterTest {
         }
     }
 
+    /** A sheet in doubt that cannot be read now (its person is no longer the exporter's to see) never holds the others; it is finished when it can. */
+    @Test fun aSheetInDoubtThatCannotBeReadHoldsNobodyElse() = runTest {
+        val r = Rig(scope = this, through = { LostReply(it, runsAgain = false).apply { between = { onceLost() } } })
+        r.reader.server = r.sink
+        onceLost = { r.reader.refuses = true }
+        r.export()
+        r.reader.refuses = false
+        r.reader.refused = "organizations/org1/settings/${luke.documentId}"
+        r.clock += 60_000
+        val zoe = ExportSheet("timesheet_zoe_1", "zoe", "Zoe", luke.startDayKey, luke.endDayKey)
+        r.store(zoe.documentId)
+        val people = ready(person("luke", "Luke"), person("zoe", "Zoe"))
+        assertEquals(1, (r.export(people, sheets = listOf(zoe)) as ExportOutcome.Done).stamped)
+        assertEquals(listOf("Zoe stamp-2026-11-16.pdf"), r.sent.last().files.map { it.fileName })
+        r.reader.refused = null
+        r.clock += 60_000
+        val yan = ExportSheet("timesheet_yan_1", "yan", "Yan", luke.startDayKey, luke.endDayKey)
+        r.store(yan.documentId)
+        r.export(ready(person("luke", "Luke"), person("yan", "Yan")), sheets = listOf(yan))
+        assertEquals(listOf("Luke stamp-2026-11-16.pdf", "Yan stamp-2026-11-16.pdf"), r.sent.last().files.map { it.fileName })
+    }
+
     /** Sent, never saved, and the server cannot be asked: still not "not exported", whichever way it failed. */
     @Test fun aStampSentWithoutAnAnswerIsInDoubt() = runTest {
         for (code in listOf("unavailable", "deadline-exceeded", "unknown")) {
@@ -660,12 +685,12 @@ class TimesheetExporterTest {
         assertNull(r.sent.single().data["downloadLinks"])
     }
 
-    /** Storage never answers: the backup is said to be skipped, and the email goes on without its link. */
+    /** Storage never answers: every backup is said to be skipped after one wait, not one for each PDF, and the email goes on without its link. */
     @Test fun aBackupThatHangsNeverHoldsTheEmail() = runTest {
         val r = Rig(scope = this)
         val hold = CompletableDeferred<Unit>().also { r.store.hold = it }
         val export = async { r.export() }
-        advanceTimeBy(5 * 60_000)
+        advanceTimeBy(45_000)
         val inTime = export.isCompleted
         hold.complete(Unit)
         assertTrue("ended although Storage had not answered", inTime)
@@ -761,7 +786,7 @@ class TimesheetExporterTest {
 
     // MARK: - Download PDF
 
-    /** Whether each read asked for the person's bookings, rates and private pay. */
+    /** Whether each read asked for the person's bookings and rates. */
     private val labourAsked = mutableListOf<Boolean>()
     private suspend fun Rig.download(confirmed: Boolean = false, inputs: ExportInputs = both) =
         exporter.download(session, luke, false, confirmed, { _, labour -> labourAsked += labour; inputs }, words)
@@ -773,7 +798,7 @@ class TimesheetExporterTest {
         assertEquals("Luke stamp-2026-11-16.pdf", file.fileName)
         assertArrayEquals("PDF Luke".toByteArray(), file.bytes)
         assertEquals(json("""{"signed":{"kept":true},"live":[]}"""), r.drawn.single()["lines"]!!.jsonArray[0])
-        assertEquals("a signed copy needs no pay", listOf(false), labourAsked)
+        assertEquals("a signed copy needs no bookings", listOf(false), labourAsked)
         // Never priced, stamped or sent again.
         assertFalse("timesheetPayrollLines" in r.engine.calls)
         r.nothingHappened()
