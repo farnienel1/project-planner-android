@@ -232,7 +232,7 @@ class AnnualLeaveDataTest {
         assertEquals(listOf("h-pending"), s.waiting.map { it.text("id") })
         // The "Waiting for you" card in the rulebook's words (1.144.0, P20): its day, `leaveDaysInRange` over it (a morning), nobody else off.
         assertEquals(
-            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"))),
+            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"), 0.5)),
             s.waitingWords,
         )
         assertEquals(mapOf("h-pending" to ""), s.alsoOff)

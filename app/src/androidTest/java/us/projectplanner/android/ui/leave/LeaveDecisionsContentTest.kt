@@ -25,6 +25,8 @@ import us.projectplanner.android.data.LeaveDayColours
  */
 @RunWith(AndroidJUnit4::class)
 class LeaveDecisionsContentTest {
+    private val noLeave = LeaveListUi("", "", emptyList())
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val days = (1..31).map { d ->
@@ -35,9 +37,9 @@ class LeaveDecisionsContentTest {
 
     private fun team(row: LeaveRow) = LeaveUi.Ready(
         page = LeavePage.Team, teamVisible = true, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        teamYearLabel = "Jan 2026 – Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = listOf(row), people = emptyList(),
+        teamHero = null, upcoming = emptyList(), requests = emptyList(), waiting = listOf(row), team = TeamListUi(),
         teamEmptyMessage = "Nobody reports to you yet.", teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
-        teamDays = emptyList(), awayToday = 0, soonText = "0 soon", offline = false,
+        teamDays = emptyList(), offline = false,
     )
 
     private val calls = mutableListOf<String>()
@@ -103,7 +105,7 @@ class LeaveDecisionsContentTest {
 
     private fun person(ui: LeaveDecisionsUi) {
         val page = PersonLeavePage.Shown(
-            "ollie", "Ollie Op", null, false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
+            "ollie", "Ollie Op", null, false, "December 2026", 1, days, noLeave, noLeave, noLeave, emptyList(),
             pendingDays = mapOf("2026-12-18" to PendingDayUi("2026-12-18", "h2", "18 Dec 2026 · AM")),
         )
         rule.setContent { PersonLeaveContent(PageState.Ready(page), onBack = {}, onMonth = {}, onReport = {}, decisions = LeaveDecisionsBinding(ui, actions)) }

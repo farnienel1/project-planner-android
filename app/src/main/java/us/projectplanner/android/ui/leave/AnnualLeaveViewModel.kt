@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +34,11 @@ import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.TeamFigures
+import us.projectplanner.android.data.TeamLeaveBasis
+import us.projectplanner.android.data.TeamListQuery
+import us.projectplanner.android.data.TeamListing
+import us.projectplanner.android.data.TeamPersonBalance
 import us.projectplanner.android.data.leavePersonName
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
@@ -44,6 +50,7 @@ import us.projectplanner.android.rulebook.LeavePersonRow
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
+import us.projectplanner.android.rulebook.TeamLeaveTile
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.rulebook.text
@@ -191,6 +198,10 @@ data class LeaveRow(
     val cancellation: Boolean,
     /** "Also off: Bob Fox" (`leaveAlsoOff`, 1.144.0 P20); null when nobody is. */
     val alsoOff: String? = null,
+    /** Their trade, as on their Team row (`annualLeaveTeamPersonRow`); null for somebody not on the list. */
+    val trade: String? = null,
+    /** "Remaining after: 12 of 25" (`leaveRemainingAfterText`); null without an allowance or until their balance is in. */
+    val remainingAfter: String? = null,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -264,8 +275,41 @@ sealed interface BalanceUi {
     data object RulesUnavailable : BalanceUi
 }
 
-/** A person on the Team list. */
-data class TeamPersonRow(val id: String, val name: String, val role: String?)
+/** The balance at the end of a Team row (iOS `teamPersonRow`), every figure the rulebook's. */
+data class TeamRowBalance(
+    /** Days left with an allowance (may be below zero), else the days taken this leave year. */
+    val figure: String,
+    val hasAllowance: Boolean,
+    /** What [figure] is out of ("of 25 left"); null while this leave year has adjustments (known issue #661): "days left". */
+    val allowance: String?,
+    /** Below zero: red, as on iOS. */
+    val over: Boolean,
+)
+
+/** A person on the Team list, in the rulebook's words (`annualLeaveTeamPersonRow`). [balance] null: none, or not in yet. */
+data class TeamPersonRow(val id: String, val name: String, val trade: String, val balance: TeamRowBalance? = null)
+
+/** "Your team": what was typed and chosen, the trades offered, and the people it leaves (iOS `teamPeopleSection`). */
+data class TeamListUi(
+    val query: TeamListQuery = TeamListQuery(),
+    val trades: List<String> = emptyList(),
+    /** Null while the rulebook is asked (a moment after a change the last list stays). */
+    val people: List<TeamPersonRow>? = emptyList(),
+    /** The rulebook had no answer: "Couldn't load the rules — try again" in place of the list. */
+    val rulesUnavailable: Boolean = false,
+    /** The team is empty, whatever is typed: the rulebook's own line instead of "No one on the team matches". */
+    val teamIsEmpty: Boolean = false,
+    /** Some balance could not be had: a line under the search says so. */
+    val balancesMissing: Boolean = false,
+    /** The figures' rules had no answer: the same line says that instead. */
+    val balancesUnavailable: Boolean = false,
+)
+
+/** A tile at the foot of Team's figures. [value] null: not known yet. */
+data class TeamTile(val key: String, val label: String, val value: String?)
+
+/** The figures at the top of Team, every word `teamLeaveHero`'s. */
+data class TeamHeroUi(val eyebrow: String, val awayToday: String, val awayTodayLabel: String, val ring: Float, val soonText: String, val tiles: List<TeamTile>)
 
 sealed interface LeaveUi {
     data object Loading : LeaveUi
@@ -283,17 +327,13 @@ sealed interface LeaveUi {
         /** "Your requests": `leaveRowsForPerson`'s `requests`, then its `declined`, each in its order. */
         val requests: List<LeaveListRow>,
         val waiting: List<LeaveRow>,
-        val people: List<TeamPersonRow>,
+        val team: TeamListUi,
         val teamEmptyMessage: String,
         val teamMonthTitle: String,
         val teamLeadingBlanks: Int,
         val teamDays: List<TeamDayCell>,
-        /** The leave year on the team hero, "Jan 2026 – Dec 2026" (iOS `teamLeaveYearLabel`). */
-        val teamYearLabel: String,
-        /** Team people away today (`teamLeaveSoon`). */
-        val awayToday: Int,
-        /** "3 soon": those away today or in the next days (`teamLeaveSoon`). */
-        val soonText: String,
+        /** The figures at the top of Team; null draws none (no Team). */
+        val teamHero: TeamHeroUi?,
         val offline: Boolean,
         val balance: BalanceUi? = null,
         /** Some bank holidays did not load: a small notice under the calendar. */
@@ -360,8 +400,24 @@ class AnnualLeaveViewModel @Inject constructor(
     /** The queue's and Firestore's unconfirmed writes (iOS `PendingSyncIndicator(leave:)`: outbox or `SDKPendingWrites`). */
     private val marking: Flow<PendingMarks> = combine(BookingPendingSync.snapshots(outbox, pendingWrites), pendingLabel, organizationId, ::PendingMarks)
 
-    val ui: StateFlow<LeaveUi> = combine(combine(state, marking, ::Pair), page, picks, preview, saving) { (s, marks), p, chosen, summary, busy ->
-        present(s, p, chosen, summary, busy, marks)
+    private val basis: Flow<TeamLeaveBasis?> = state.map { (it as? AnnualLeaveState.Ready)?.team }.distinctUntilChanged()
+
+    /** What the person typed and chose above "Your team". */
+    private val teamQuery = MutableStateFlow(TeamListQuery())
+
+    /** The Team list for [teamQuery], asked of the rulebook again when the list or the query changes; null until it answers. */
+    private val teamListing: Flow<TeamListing?> = combine(data, basis.map { it?.people }.distinctUntilChanged(), teamQuery, ::Triple)
+        .mapLatest { (d, people, query) -> if (d == null || people == null) null else d.teamListing(people, query) ?: NO_LISTING }
+
+    /** Everybody's balance: read only while the Team page is open. */
+    private val teamFigures: Flow<TeamFigures> = combine(data, page) { d, p -> d.takeIf { p == LeavePage.Team } }
+        .distinctUntilChanged()
+        .flatMapLatest { d -> d?.teamFigures(basis) ?: flowOf(TeamFigures.Loading) }
+
+    private val teamPart: Flow<TeamPart> = combine(teamQuery, teamListing.onStart { emit(null) }, teamFigures, ::TeamPart)
+
+    val ui: StateFlow<LeaveUi> = combine(combine(state, marking, teamPart, ::Triple), page, picks, preview, saving) { (s, marks, team), p, chosen, summary, busy ->
+        present(s, p, chosen, summary, busy, marks, team)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveUi.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
@@ -373,6 +429,21 @@ class AnnualLeaveViewModel @Inject constructor(
             shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
             queue = outbox.entries,
         )
+    }
+
+    /** "Search name or trade". */
+    fun searchTeam(text: String) {
+        teamQuery.update { it.copy(search = text) }
+    }
+
+    /** "Sort by": one of [us.projectplanner.android.rulebook.AnnualLeaveTeamSort]. */
+    fun sortTeam(sort: String) {
+        teamQuery.update { it.copy(sort = sort) }
+    }
+
+    /** "Trade"; null for all trades. */
+    fun filterTeam(trade: String?) {
+        teamQuery.update { it.copy(trade = trade) }
     }
 
     /** A day tapped on My leave ([tap]). */
@@ -451,8 +522,11 @@ class AnnualLeaveViewModel @Inject constructor(
         teamMonthOffset.value += by
     }
 
-    private fun present(state: AnnualLeaveState, chosen: LeavePage, picked: Map<String, String>, summary: BookPreviewUi, busy: Boolean, marks: PendingMarks): LeaveUi =
-        when (val ui = present(state, chosen)) {
+    /** What the Team page draws besides the calendar: the query, the rulebook's list for it, and the figures. */
+    internal data class TeamPart(val query: TeamListQuery, val listing: TeamListing?, val figures: TeamFigures)
+
+    private fun present(state: AnnualLeaveState, chosen: LeavePage, picked: Map<String, String>, summary: BookPreviewUi, busy: Boolean, marks: PendingMarks, team: TeamPart): LeaveUi =
+        when (val ui = present(state, chosen, team)) {
             is LeaveUi.Ready -> {
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
@@ -476,7 +550,7 @@ class AnnualLeaveViewModel @Inject constructor(
             else -> ui
         }
 
-    private fun present(state: AnnualLeaveState, chosen: LeavePage): LeaveUi = when (state) {
+    private fun present(state: AnnualLeaveState, chosen: LeavePage, team: TeamPart): LeaveUi = when (state) {
         AnnualLeaveState.Loading -> LeaveUi.Loading
         AnnualLeaveState.RulesUnavailable -> LeaveUi.RulesUnavailable
         is AnnualLeaveState.Ready -> {
@@ -493,17 +567,17 @@ class AnnualLeaveViewModel @Inject constructor(
                 requests = requests(state),
                 waiting = state.waiting.map { record ->
                     val id = record.text("id").orEmpty()
-                    row(record, names[record.text("userId")] ?: names[record.text("operativeId")], state.waitingWords.getValue(id), state.alsoOff.getValue(id))
+                    val listed = state.team?.personOf(id)?.row
+                    row(record, listed?.displayName ?: names[record.text("userId")] ?: names[record.text("operativeId")], state.waitingWords.getValue(id), state.alsoOff.getValue(id))
+                        .copy(trade = listed?.tradeLabel, remainingAfter = (team.figures as? TeamFigures.Ready)?.remainingAfter?.get(id))
                 },
                 waitingRecords = state.waiting.associateBy { it.text("id").orEmpty() },
-                people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
+                team = teamList(state.team, team),
                 teamEmptyMessage = state.teamEmptyMessage,
                 teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),
                 teamLeadingBlanks = YearMonth.parse(state.teamMonthKey).atDay(1).dayOfWeek.value - 1,
                 teamDays = teamCells(state),
-                teamYearLabel = state.yearLabel,
-                awayToday = state.teamSoon.awayTodayCount,
-                soonText = state.teamSoon.soonText,
+                teamHero = teamHero(state.team, team.figures),
                 offline = state.failedSources > 0,
                 balance = balance(state.balance),
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
@@ -529,6 +603,50 @@ class AnnualLeaveViewModel @Inject constructor(
         /** `leaveDayKind`'s half-day kinds (RULEBOOK §9 "The leave calendar"). */
         private val HALF_DAY_KINDS = setOf("approvedHalf", "pendingHalf")
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
+        /** The rulebook had no answer for the Team list (told apart from "not asked yet"). */
+        internal val NO_LISTING = TeamListing(emptyList(), emptyList())
+
+        /** "Your team" from the rulebook's list and balances: only matched up by id here. */
+        internal fun teamList(basis: TeamLeaveBasis?, part: TeamPart): TeamListUi {
+            val figures = part.figures as? TeamFigures.Ready
+            val people = basis?.people.orEmpty().associateBy { it.id }
+            return TeamListUi(
+                query = part.query,
+                trades = part.listing?.trades.orEmpty(),
+                people = part.listing?.ids?.mapNotNull { id ->
+                    val person = people[id] ?: return@mapNotNull null
+                    TeamPersonRow(id, person.row.displayName, person.row.tradeLabel, figures?.balances?.get(id)?.let(::rowBalance))
+                },
+                rulesUnavailable = part.listing === NO_LISTING,
+                teamIsEmpty = people.isEmpty(),
+                balancesMissing = figures?.missing == true,
+                balancesUnavailable = part.figures == TeamFigures.RulesUnavailable,
+            )
+        }
+
+        private fun rowBalance(balance: TeamPersonBalance) = TeamRowBalance(
+            figure = balance.figureText,
+            hasAllowance = balance.hasAllowance,
+            allowance = balance.allowanceText,
+            over = (balance.remaining ?: 0.0) < 0,
+        )
+
+        /** The figures at the top: "Days booked" has no value until everybody's balance is in. */
+        internal fun teamHero(basis: TeamLeaveBasis?, figures: TeamFigures): TeamHeroUi? {
+            val ready = figures as? TeamFigures.Ready
+            val hero = basis?.hero ?: return null
+            // The counts are the page's own (live); only the days come from the figures.
+            val booked = ready?.takeIf { it.daysBookedKnown }?.hero?.tiles?.firstOrNull { it.key == TeamLeaveTile.DAYS_BOOKED }?.value
+            return TeamHeroUi(
+                eyebrow = hero.eyebrow,
+                awayToday = hero.awayToday,
+                awayTodayLabel = hero.awayTodayLabel,
+                ring = hero.ringFraction.toFloat(),
+                soonText = hero.soonText,
+                tiles = hero.tiles.map { TeamTile(it.key, it.label, if (it.key == TeamLeaveTile.DAYS_BOOKED) booked else it.value) },
+            )
+        }
+
 
         /**
          * "Upcoming leave" (iOS `upcomingLeaveSection`): `leaveRowsForPerson`'s `upcoming`, each with what its record

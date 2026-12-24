@@ -157,4 +157,27 @@ class PlannedSourceStatesTest {
         s.snapshot(0, emptyList(), fromCache = true, pendingWrites = false, liveMerge = false)
         assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
     }
+
+    /** Annual leave → Team reads several people in one listener: each source's own answer is told apart. */
+    @Test
+    fun eachSourceSaysWhereItStands() {
+        val s = PlannedSourceStates(4)
+        (0..3).forEach(s::attached)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("b"), fromCache = true, pendingWrites = false)
+        s.failed(2)
+        s.refused(3)
+        assertEquals(listOf(SourceAnswer.Server, SourceAnswer.Waiting, SourceAnswer.Failed, SourceAnswer.Refused), s.rows().sources)
+        // Allowed again: its answer counts.
+        s.snapshot(3, docs(), fromCache = false, pendingWrites = false)
+        assertEquals(SourceAnswer.Server, s.rows().source(3))
+    }
+
+    /** A listener that names no sources: the whole answer's flags. */
+    @Test
+    fun withoutSourcesTheWholeAnswerSpeaks() {
+        assertEquals(SourceAnswer.Failed, PlannedRows(emptyList(), fromCache = false, failedSources = 1).source(0))
+        assertEquals(SourceAnswer.Waiting, PlannedRows(emptyList(), fromCache = true, failedSources = 0).source(0))
+        assertEquals(SourceAnswer.Server, PlannedRows(emptyList(), fromCache = false, failedSources = 0).source(0))
+    }
 }
