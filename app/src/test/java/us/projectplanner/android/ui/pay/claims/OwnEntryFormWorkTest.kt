@@ -185,6 +185,7 @@ class OwnEntryFormWorkTest {
                 else json("""{"allowed":true,"contentType":"image/jpeg"}""")
             },
             "uploadRefusalMessage" to { _ -> JsonPrimitive("Too big.") },
+            "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
             "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
             "imageDimensionsFromHeader" to { _ -> json("""{"width":40,"height":30}""") },
             "photoPrepareRefusal" to { _ -> JsonNull },
@@ -194,7 +195,7 @@ class OwnEntryFormWorkTest {
         val form = form(engine, OwnEntryRef("expense", "L1")) { _, _ -> PreparedEvidence.Ready(drawn, redrawn = true) }
         form.open(null)
         advanceUntilIdle()
-        form.addEvidence(PendingClaimEvidence(UploadSource(picked, "camera.jpg", null, true), "Photo 1", "photo"))
+        form.addEvidence(PendingClaimEvidence(UploadSource(picked, "camera.jpg", "image/jpeg", true), "Photo 1", "photo"))
         advanceUntilIdle()
         assertEquals(null, form.ui.value!!.evidenceError)
         assertEquals(listOf(PendingClaimEvidence(drawn, "Photo 1", "photo")), form.ui.value!!.pending)

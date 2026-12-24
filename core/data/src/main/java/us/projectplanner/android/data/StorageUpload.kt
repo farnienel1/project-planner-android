@@ -78,8 +78,8 @@ sealed interface UploadOutcome {
  * 5. the upload is cancelled with the calling coroutine.
  *
  * iOS: `StorageUploadPolicy.checkedUploadContentType` and `FirebaseBackend.uploadPayeClaimEvidence` /
- * `putPayeClaimData`. iOS redraws photos as JPEG first and names the object by the detected type; Android uploads the
- * picked bytes as they are (known issue #71).
+ * `putPayeClaimData`. Claim evidence photos are redrawn as JPEG before they come here, as on iOS ([checkPick]); any other
+ * upload's photos go as picked (known issue #76). iOS names the object by the detected type, Android by the file's name.
  */
 class StorageUploader(
     private val engine: RulebookEngine,
