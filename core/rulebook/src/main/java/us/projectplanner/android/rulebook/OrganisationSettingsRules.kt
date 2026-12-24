@@ -153,6 +153,23 @@ suspend fun RulebookEngine.parseInvoicing(raw: JsonObject?): JsonObject? =
 suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowIso: String, timeZone: String): JsonObject? =
     answer("activePaymentRunSummary", invoicing ?: JsonNull, JsonPrimitive(nowIso), JsonPrimitive(timeZone)) as? JsonObject
 
+/** One payment run as the Weekly report lists it: "Period 1", "1st – 15th of each month". */
+data class PaymentRunRow(val label: String, val text: String)
+
+/**
+ * `paymentRunScheduleRows(settings)`: a row for each payment run that has its days, or one for a weekly run. An empty list
+ * is an answer (no days set yet); null is none. iOS: `CanonicalBusinessEngine.paymentRunScheduleRows` (`InvoicingPeriodResolver.scheduleRows`).
+ */
+suspend fun RulebookEngine.paymentRunScheduleRows(settings: JsonObject): List<PaymentRunRow>? =
+    answer("paymentRunScheduleRows", settings).objects()?.map { PaymentRunRow(it["label"].asText() ?: return null, it["text"].asText() ?: return null) }
+
+/**
+ * `paymentRunGlanceLines(settings)`: "Run 1: work from the 1st–15th, paid on the 20th" for each run, or a weekly run's two
+ * lines. iOS: `CanonicalBusinessEngine.paymentRunGlanceLines` (`glanceLines`).
+ */
+suspend fun RulebookEngine.paymentRunGlanceLines(settings: JsonObject): List<String>? =
+    (answer("paymentRunGlanceLines", settings) as? JsonArray)?.map { it.asText() ?: return null }
+
 /** `monthDayOrdinal(day)`: "15th". iOS: `CanonicalBusinessEngine.monthDayOrdinal`. */
 suspend fun RulebookEngine.monthDayOrdinal(day: JsonElement): String? =
     answer("monthDayOrdinal", day).asText()

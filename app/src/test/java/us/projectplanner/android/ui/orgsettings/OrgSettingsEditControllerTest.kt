@@ -119,6 +119,11 @@ class OrgSettingsEditControllerTest {
             if (!glanceConfigured) return Answered(null)
             return Answered(if (draft.runMode == "recurring_timeframe") "Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan" else "Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan")
         }
+        var linesAnswer = true
+        var weekAnswer: String? = "In arrears"
+        override suspend fun payRunWeek(draft: PayRunsDraft): String? = weekAnswer
+        override suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = if (!linesAnswer) null
+        else if (draft.runMode == "recurring_timeframe") listOf("weekly") else draft.ranges.map { "${it.first} to ${it.second}" }
         /** Held until completed, when set: the rulebook still answering. */
         var datesHold: CompletableDeferred<Unit>? = null
         override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft {
@@ -601,17 +606,28 @@ class OrgSettingsEditControllerTest {
     @Test fun atAGlanceFollowsTheUnsavedChoices() = scope {
         // Review of #372 (M3): iOS `currentRunLine` over the draft, in the organisation's zone.
         val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"))))
-        assertEquals(PayRunGlance.Current("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), c.state.value.payRunGlance)
+        assertEquals(PayRunGlance.Current("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan", listOf("1 to 15", "16 to 31")), c.state.value.payRunGlance)
         c.payRunMode("recurring_timeframe")
-        assertEquals(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"), c.state.value.payRunGlance)
+        assertEquals(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan", listOf("weekly")), c.state.value.payRunGlance)
+        assertEquals("In arrears", c.state.value.payRunWeek)
+        saves.weekAnswer = null
+        c.payRuns(c.currentPayRuns()!!.copy(note = "w"))
+        assertEquals("no words for the week", PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
+        saves.weekAnswer = "In arrears"
         assertEquals("recurring_timeframe" to session.timeZone, saves.glanceAsks.last().let { it.first.runMode to it.second })
         c.payRunMode("date_ranges")
-        assertEquals(PayRunGlance.Current("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), c.state.value.payRunGlance)
+        assertEquals(PayRunGlance.Current("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan", listOf("1 to 15", "16 to 31")), c.state.value.payRunGlance)
         saves.glanceConfigured = false
         c.payRuns(c.currentPayRuns()!!.copy(note = "y"))
         assertEquals(PayRunGlance.NotConfigured, c.state.value.payRunGlance)
         saves.glanceAnswers = false
         c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
+        // The runs' own lines not answered: the card says so too, and never shows the current run alone as if there were none.
+        saves.glanceAnswers = true
+        saves.glanceConfigured = true
+        saves.linesAnswer = false
+        c.payRunMode("recurring_timeframe")
         assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
     }
 

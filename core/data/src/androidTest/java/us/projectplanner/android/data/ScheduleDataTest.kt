@@ -569,6 +569,8 @@ class ScheduleDataTest {
         assertEquals("2026-11-30" to "2026-12-06", ready.lastWeek.startDayKey to ready.lastWeek.endDayKey)
         assertTrue(ready.thisWeek.text.isNotBlank())
         assertTrue(ready.invoicingPeriod.startDayKey <= "2026-12-08" && ready.invoicingPeriod.endDayKey >= "2026-12-08")
+        // Nothing stored: the rulebook's two default runs, in its words (`paymentRunScheduleRows`).
+        assertEquals(listOf("Period 1" to "1st – 15th of each month", "Period 2" to "16th – 31st of each month"), ready.paymentRuns.map { it.label to it.text })
     }
 
     @Test fun aSavedNumberOfDaysThatCantBeUsedSaysSo() = runTest(timeout = 120.seconds) {

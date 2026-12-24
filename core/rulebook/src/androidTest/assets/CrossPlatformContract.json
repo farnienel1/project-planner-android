@@ -58984,8 +58984,7 @@
       "expected": {
         "action": "update",
         "update": {
-          "managerNote": "Please check Tuesday",
-          "operativeSignedBookings": null
+          "managerNote": "Please check Tuesday"
         },
         "deleteKeys": [],
         "timestampFields": [],
@@ -58995,7 +58994,8 @@
         "withWriteMetadata": true,
         "refusal": null,
         "signatureRemoved": false,
-        "entryReviews": null
+        "entryReviews": null,
+        "changedElsewhere": true
       }
     },
     {
@@ -65792,7 +65792,8 @@
         "withWriteMetadata": true,
         "refusal": null,
         "signatureRemoved": false,
-        "entryReviews": {}
+        "entryReviews": {},
+        "changedElsewhere": true
       }
     },
     {
@@ -137267,6 +137268,3771 @@
           "id": "N2"
         }
       ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "nothing changed elsewhere: as the page has it",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 45,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 5,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": 1,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "one added here and one added elsewhere: both",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P3",
+            "title": "Work P3",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 5,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                "name": "P3.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": 1,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": null,
+          "stored": 1,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "one deleted elsewhere, another added here",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P3",
+            "title": "Work P3",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 5,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                "name": "P3.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": 2,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "deleted elsewhere, declined here: it stays deleted",
+      "input": {
+        "stored": [],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "declined",
+            "managerRevisedAmount": 0
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "deleted elsewhere, its amount changed here: it stays",
+      "input": {
+        "stored": [],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 45,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "deleted here, changed elsewhere: it goes",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 60,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": []
+      },
+      "expected": []
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "its amount changed elsewhere, declined here: both",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 60,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "declined",
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [
+            "amount"
+          ],
+          "storedFiles": [],
+          "waits": true
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "its amount changed elsewhere, a new amount decided here: it waits for a review",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 150,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 60
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [
+            "amount"
+          ],
+          "storedFiles": [],
+          "waits": true
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "its amount changed elsewhere, approved here",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 150,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "pending",
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "approved",
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [
+            "amount"
+          ],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "declined elsewhere, another decided here: both",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "declined",
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "declined",
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [
+            "managerDecision",
+            "managerRevisedAmount"
+          ],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": 1,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "a new amount decided elsewhere, another added here: it stays",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 120
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "P3",
+            "title": "Work P3",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 5,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                "name": "P3.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [
+            "managerDecision",
+            "managerRevisedAmount"
+          ],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": 1,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "a new amount decided elsewhere, its amount changed here: this page’s, and no decision",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 60
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 150,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "declined elsewhere, approved here while it still waited: approved",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "declined",
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "pending",
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "approved",
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "decided on both: this page’s",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "declined",
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 100,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 60
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "its amount changed here, its title elsewhere: both",
+      "input": {
+        "stored": [
+          {
+            "id": "p1",
+            "title": "New title",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 45,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [
+            "title"
+          ],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "the same field changed on both: this page’s",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 60,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 45,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "a file added on both: both files",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              },
+              {
+                "path": "organizations/ORG/payeClaims/SAM/there.jpg",
+                "name": "there.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              },
+              {
+                "path": "organizations/ORG/payeClaims/SAM/here.jpg",
+                "name": "here.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [],
+          "storedFiles": [
+            1
+          ],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "a file taken off here, another added elsewhere",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              },
+              {
+                "path": "organizations/ORG/payeClaims/SAM/there.jpg",
+                "name": "there.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": 0,
+          "storedFields": [],
+          "storedFiles": [
+            1
+          ],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "nothing was stored when the page opened: everything stored stays",
+      "input": {
+        "stored": [
+          {
+            "id": "P1",
+            "title": "Work P1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                "name": "P1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": null,
+        "next": [
+          {
+            "id": "P3",
+            "title": "Work P3",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 5,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                "name": "P3.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        },
+        {
+          "next": null,
+          "stored": 0,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEntryRowsForSave",
+      "name": "a stored entry without an id of its own: the list as the page has it",
+      "input": {
+        "stored": [
+          {
+            "id": "D1",
+            "title": "Work D1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/D1.jpg",
+                "name": "D1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null,
+            "idStored": false
+          },
+          {
+            "id": "P2",
+            "title": "Work P2",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 50,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                "name": "P2.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "loaded": [
+          {
+            "id": "D1",
+            "title": "Work D1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 40,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/D1.jpg",
+                "name": "D1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ],
+        "next": [
+          {
+            "id": "D1",
+            "title": "Work D1",
+            "details": "",
+            "jobNumber": "J100",
+            "agreedManagerName": "Al",
+            "startDate": {
+              "seconds": 1796299200,
+              "nanoseconds": 0
+            },
+            "endDate": null,
+            "amount": 45,
+            "evidence": [
+              {
+                "path": "organizations/ORG/payeClaims/SAM/D1.jpg",
+                "name": "D1.jpg",
+                "kind": "photo",
+                "contentType": "image/jpeg"
+              }
+            ],
+            "managerDecision": null,
+            "managerRevisedAmount": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "next": 0,
+          "stored": null,
+          "storedFields": [],
+          "storedFiles": [],
+          "waits": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetEmptyFields",
+      "name": "every kind of empty, and what is not",
+      "input": {
+        "note": "",
+        "at": null,
+        "rows": [],
+        "map": {},
+        "zero": 0,
+        "no": false,
+        "one": [
+          1
+        ],
+        "text": " "
+      },
+      "expected": [
+        "at",
+        "map",
+        "note",
+        "rows"
+      ]
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: nothing stored when the page opened, a note stored since: signing keeps the note",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "Please check Tuesday",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": null,
+        "next": {
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "c2ln",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "operativeSignedAt": 1796990400000,
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "c2ln"
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "operativeSignedAt"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: nothing stored when the page opened, price work and an expense stored since: a note keeps both",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": null,
+        "next": {
+          "managerNote": "Mine",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "managerNote": "Mine"
+        },
+        "deleteKeys": [],
+        "timestampFields": [],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: nothing stored when the page opened, a signature stored since: a note keeps it",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796904000,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": null,
+        "next": {
+          "managerNote": "Mine",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "managerNote": "Mine"
+        },
+        "deleteKeys": [],
+        "timestampFields": [],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: nothing stored when the page opened, price work stored since: own price work is added beside it and takes a signature off",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796904000,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": null,
+        "next": {
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P3",
+              "title": "Work P3",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 5,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                  "name": "P3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "operativeSignedBookings": null,
+          "operativeSignedBookingsAt": null,
+          "operativeSignedBookingsSignedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P3",
+              "title": "Work P3",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": 1796299200000,
+              "endDate": null,
+              "amount": 5,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                  "name": "P3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ]
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "priceWorkEntries.0.startDate",
+          "priceWorkEntries.1.startDate"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": true,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: nothing stored when the page opened, late extras stored since: a note keeps them",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796904000,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "lateExtras": [
+            {
+              "kind": "expense",
+              "id": "L1",
+              "title": "Fuel L1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796472000,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/L1.jpg",
+                  "name": "L1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ]
+            }
+          ]
+        },
+        "loaded": null,
+        "next": {
+          "managerNote": "Mine",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "managerNote": "Mine"
+        },
+        "deleteKeys": [],
+        "timestampFields": [],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: nothing stored when the page opened, price work stored since: signing is refused",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": null,
+        "next": {
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "c2ln",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "update": {},
+        "deleteKeys": [],
+        "serverTimestampFields": [],
+        "timestampFields": [],
+        "withWriteMetadata": false,
+        "signatureRemoved": false,
+        "action": "refused",
+        "refusal": "This timesheet changed after you opened it. Check the new figures, then sign.",
+        "entryReviews": null
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: price work added on another phone since: own price work is added beside it",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P2",
+              "title": "Work P2",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 50,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                  "name": "P2.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": {
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "next": {
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P3",
+              "title": "Work P3",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 5,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                  "name": "P3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": 1796299200000,
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P3",
+              "title": "Work P3",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": 1796299200000,
+              "endDate": null,
+              "amount": 5,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P3.jpg",
+                  "name": "P3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P2",
+              "title": "Work P2",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 50,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                  "name": "P2.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ]
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "priceWorkEntries.0.startDate",
+          "priceWorkEntries.1.startDate",
+          "priceWorkEntries.2.startDate"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: price work added since: the line manager declines another entry",
+      "input": {
+        "writerUserId": "BOSS",
+        "writerIsReviewer": true,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P2",
+              "title": "Work P2",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 50,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                  "name": "P2.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "loaded": {
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "next": {
+          "managerNote": "",
+          "operativeSignedAt": null,
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": 1796299200000,
+              "endDate": null,
+              "amount": 40,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "P2",
+              "title": "Work P2",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 50,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P2.jpg",
+                  "name": "P2.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews.P1": {
+            "decision": "declined",
+            "revisedAmount": null,
+            "reviewedAmount": 40,
+            "reviewedByUserId": "BOSS",
+            "reviewedAtMs": 1797724800000
+          }
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "priceWorkEntries.0.startDate",
+          "priceWorkEntries.1.startDate"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": {
+          "P1": {
+            "decision": "declined",
+            "revisedAmount": null,
+            "reviewedAmount": 40,
+            "reviewedByUserId": "BOSS",
+            "reviewedAtMs": 1797724800000,
+            "reviewedFingerprint": null,
+            "lateExtra": false
+          }
+        },
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "1.171.0: a late extra added on another phone since: own late extra is added beside it",
+      "input": {
+        "writerUserId": "SAM",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "SAM",
+        "documentId": "timesheet_SAM_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797724800000,
+        "stored": {
+          "userId": "SAM",
+          "weekStart": {
+            "seconds": 1796083200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1797292800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796904000,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "lateExtras": [
+            {
+              "kind": "expense",
+              "id": "L1",
+              "title": "Fuel L1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796472000,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/L1.jpg",
+                  "name": "L1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ]
+            }
+          ]
+        },
+        "loaded": {
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796904000,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null
+        },
+        "next": {
+          "managerNote": "",
+          "operativeSignedAt": {
+            "seconds": 1796904000,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "exportedAt": null,
+          "priceWorkEntries": [],
+          "expenseEntries": [],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "lateExtras": [
+            {
+              "kind": "expense",
+              "id": "L2",
+              "title": "Fuel L2",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796472000,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/L2.jpg",
+                  "name": "L2.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "lateExtras": [
+            {
+              "kind": "expense",
+              "id": "L2",
+              "title": "Fuel L2",
+              "details": "",
+              "jobNumber": "",
+              "date": 1796472000000,
+              "amount": 7,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/L2.jpg",
+                  "name": "L2.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ]
+            },
+            {
+              "kind": "expense",
+              "id": "L1",
+              "title": "Fuel L1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796472000,
+                "nanoseconds": 0
+              },
+              "amount": 9,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/L1.jpg",
+                  "name": "L1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ]
+            }
+          ]
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "lateExtras.0.date",
+          "lateExtras.1.date"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": null,
+        "changedElsewhere": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "nobody signed",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": null,
+        "operativeSignedByName": "",
+        "operativeSignatureImageBase64": "",
+        "managerSignedAt": null,
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": null,
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "the person signed",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": {
+          "seconds": 1796904000,
+          "nanoseconds": 0
+        },
+        "operativeSignedByName": "Sam",
+        "operativeSignatureImageBase64": "b2xk",
+        "managerSignedAt": null,
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": null,
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "the line manager signed",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": null,
+        "operativeSignedByName": "",
+        "operativeSignatureImageBase64": "",
+        "managerSignedAt": {
+          "seconds": 1797076800,
+          "nanoseconds": 0
+        },
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": null,
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "exported, no line manager signed, no signed copy",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": {
+          "seconds": 1796904000,
+          "nanoseconds": 0
+        },
+        "operativeSignedByName": "Sam",
+        "operativeSignatureImageBase64": "b2xk",
+        "managerSignedAt": null,
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": {
+          "seconds": 1797422400,
+          "nanoseconds": 0
+        },
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null
+      },
+      "expected": {
+        "onLines": false,
+        "inTotals": false
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "exported with a signed copy",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": {
+          "seconds": 1796904000,
+          "nanoseconds": 0
+        },
+        "operativeSignedByName": "Sam",
+        "operativeSignatureImageBase64": "b2xk",
+        "managerSignedAt": null,
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": {
+          "seconds": 1797422400,
+          "nanoseconds": 0
+        },
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": {
+          "lines": [],
+          "priceWork": [],
+          "expenses": []
+        }
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "exported, the line manager signed",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": null,
+        "operativeSignedByName": "",
+        "operativeSignatureImageBase64": "",
+        "managerSignedAt": {
+          "seconds": 1797076800,
+          "nanoseconds": 0
+        },
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": {
+          "seconds": 1797422400,
+          "nanoseconds": 0
+        },
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "an older sign-off held as approvedAt, exported",
+      "input": {
+        "approvedAt": {
+          "seconds": 1797076800,
+          "nanoseconds": 0
+        },
+        "exportedAt": {
+          "seconds": 1797422400,
+          "nanoseconds": 0
+        }
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "a revision being changed",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": null,
+        "operativeSignedByName": "",
+        "operativeSignatureImageBase64": "",
+        "managerSignedAt": null,
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": null,
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null,
+        "revision": 1,
+        "revisionOf": "timesheet_SAM_1796083200"
+      },
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "a revision exported without a signed copy",
+      "input": {
+        "managerNote": "",
+        "operativeSignedAt": null,
+        "operativeSignedByName": "",
+        "operativeSignatureImageBase64": "",
+        "managerSignedAt": null,
+        "managerSignedByName": "",
+        "managerSignedByUserId": "",
+        "managerSignatureImageBase64": "",
+        "exportedAt": {
+          "seconds": 1797422400,
+          "nanoseconds": 0
+        },
+        "priceWorkEntries": [],
+        "expenseEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null,
+        "revision": 1
+      },
+      "expected": {
+        "onLines": false,
+        "inTotals": true
+      }
+    },
+    {
+      "function": "timesheetDecisionsApply",
+      "name": "no sheet",
+      "input": null,
+      "expected": {
+        "onLines": true,
+        "inTotals": true
+      }
     },
     {
       "function": "overtimeReopenedNotifications",
