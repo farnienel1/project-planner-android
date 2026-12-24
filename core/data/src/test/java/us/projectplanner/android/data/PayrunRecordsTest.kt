@@ -1,5 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -13,6 +19,7 @@ import us.projectplanner.android.rulebook.StoredDocument
  * The Payrun Snapshot's reads (known issue #570, RULEBOOK §7 "Built only from complete reads"), as web's
  * `loadPayrunSnapshotInputs`: everyone's timesheets under every id and the six collections, all of them or none.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PayrunRecordsTest {
     private val org = "organizations/org-1"
     private val names = mapOf(
@@ -77,5 +84,49 @@ class PayrunRecordsTest {
         assertEquals(listOf(people[0]), engine.payrunSnapshotPeople(listOf(figuresObj("id" to "ollie"))))
         engine.answers -= "weeklyReportPersonName"
         assertEquals(null, engine.payrunSnapshotPeople(listOf(figuresObj("id" to "ollie"))))
+    }
+
+    /** The signal goes while the page is open: what was read before is taken down and `reportReadsCheck` stops the page. */
+    @Test fun theSignalGoingWhileThePageIsOpenStopsIt() = runTest {
+        val lost = MutableStateFlow(false)
+        val seen = mutableListOf<PayrunRecords?>()
+        val watching = launch { payrunRecordsWhileOpen(null, lost, ::read).collect { seen += it } }
+        runCurrent()
+        assertEquals(2, seen.size)
+        assertEquals(null, seen[0])
+        assertTrue("got ${seen[1]}", seen[1] is PayrunRecords.Read)
+
+        reads.failing += "$org/settings?userId=ollie"
+        lost.value = true
+        runCurrent()
+        assertEquals(4, seen.size)
+        assertEquals(null, seen[2])
+        assertTrue("got ${seen[3]}", seen[3] is PayrunRecords.Stopped)
+        // Coming back does not read by itself: the page offers "Try again".
+        lost.value = false
+        runCurrent()
+        assertEquals(4, seen.size)
+        watching.cancel()
+    }
+
+    /** What is held is shown without a read; with the signal already gone at opening, the first read is the only one. */
+    @Test fun nothingIsReadTwiceWithoutALoss() = runTest {
+        var asked = 0
+        suspend fun counted(): PayrunRecords { asked += 1; return read() }
+        val held = read() as PayrunRecords.Read
+        assertEquals(listOf(held), payrunRecordsWhileOpen(held, flowOf(false), ::counted).toList())
+        assertEquals(0, asked)
+        payrunRecordsWhileOpen(null, flowOf(true, false), ::counted).toList()
+        assertEquals(1, asked)
+    }
+
+    /** Only a list the server had given and no longer answers for: not one still loading, being retried, or up to date. */
+    @Test fun theSignalIsLostOnlyAfterTheServerAnswered() {
+        fun rows(fromCache: Boolean, answered: Boolean, failed: Int = 0) = Live.Rows(emptyList(), fromCache, failed, serverAnswered = answered)
+        assertEquals(true, signalLost(rows(fromCache = true, answered = true)))
+        assertEquals(false, signalLost(rows(fromCache = false, answered = true)))
+        assertEquals(false, signalLost(rows(fromCache = true, answered = false)))
+        assertEquals(false, signalLost(rows(fromCache = true, answered = true, failed = 1)))
+        assertEquals(false, signalLost(null))
     }
 }

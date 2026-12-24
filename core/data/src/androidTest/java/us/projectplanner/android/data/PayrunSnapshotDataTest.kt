@@ -3,11 +3,16 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -80,18 +85,22 @@ class PayrunSnapshotDataTest {
         private val fromCache: Boolean = false,
         /** Collections whose snapshot is the phone's cache even when the rest is the server's. */
         private val cached: Set<String> = emptySet(),
+        /** True while there is no signal: every list a query gives becomes the phone's copy. */
+        private val phone: Flow<Boolean> = flowOf(false),
     ) : PlannedListener {
         val asked = mutableListOf<PlannedQuery>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             asked += queries
-            return flowOf(PlannedRows(queries.flatMap { q ->
+            val rows = queries.flatMap { q ->
                 val docs = stored[q.collection].orEmpty()
                 when (q) {
                     is PlannedQuery.Where -> docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
                     is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
                     else -> docs
                 }
-            }.distinctBy { it.id }, fromCache || queries.any { it.collection in cached }, 0))
+            }.distinctBy { it.id }
+            val saved = fromCache || queries.any { it.collection in cached }
+            return phone.map { lost -> PlannedRows(rows, saved || lost, 0, serverAnswered = !saved) }
         }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
@@ -391,6 +400,35 @@ class PayrunSnapshotDataTest {
         ))
         val load = snapshot("ada", Listener(stored, fromCache = true), server = offline).load.first { it !is PayrunSnapshotLoad.Loading }
         assertTrue("got $load", load is PayrunSnapshotLoad.Stopped)
+    }
+
+    /**
+     * The signal goes while the page is open: the figures read before it went are taken down, the server is asked again
+     * and `reportReadsCheck` stops the page. "Try again" with a signal (a new page) shows them again.
+     */
+    @Test fun theSignalGoingWhileThePageIsOpenStopsIt() = runTest(timeout = 120.seconds) {
+        val phone = MutableStateFlow(false)
+        val server = Server(stored)
+        val listener = Listener(stored, phone = phone)
+        val data = snapshot("ada", listener, server = server)
+        val seen = Collections.synchronizedList(mutableListOf<PayrunSnapshotLoad>())
+        val watching = CoroutineScope(Dispatchers.Default).launch { data.load.collect { seen += it } }
+        suspend fun until(what: String, found: (List<PayrunSnapshotLoad>) -> Boolean) = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(30_000) { while (!found(seen.toList())) delay(20) } ?: throw AssertionError("$what: got ${seen.toList().map { it::class.simpleName }}")
+        }
+        until("the page opens") { it.lastOrNull() is PayrunSnapshotLoad.Ready }
+
+        server.failing += listOf(
+            "settings/ada", "settings/mia", "settings/ollie", "settings/pat", "overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWorkItems", "expenseItems",
+        )
+        phone.value = true
+        until("the page stops") { it.lastOrNull() is PayrunSnapshotLoad.Stopped }
+        assertTrue((seen.last() as PayrunSnapshotLoad.Stopped).message.startsWith("Could not load "))
+        watching.cancel()
+
+        server.failing.clear()
+        phone.value = false
+        ready(snapshot("ada", listener, server = server))
     }
 
     /** iOS passes `displayUser`: a signed-in admin the roster does not list is the viewer from their own document. */

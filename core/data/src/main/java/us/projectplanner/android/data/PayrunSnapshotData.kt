@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -39,7 +40,8 @@ import java.time.Instant
  * opens, from the server (web `loadPayrunSnapshot.ts`, [readPayrunRecords]): every overtime request, review and report,
  * every claim report, price work and expense item, and the timesheets of everyone on the roster, with the people whose
  * document names another company ([AnchoredPeople]). When any of them could not be read there is no Snapshot, and
- * `reportReadsCheck` says whose or what (RULEBOOK §7, known issue #570). While `privatePay` is on the pay profiles
+ * `reportReadsCheck` says whose or what (RULEBOOK §7, known issue #570); they are read again when the signal goes while
+ * the page is open, so it then stops the same way. While `privatePay` is on the pay profiles
  * `payProfileReadPlan` names are read too ([RosterPayOverlay]). Bookings and jobs are this phone's loaded ones
  * (`OrganizationData`), as iOS passes its stores' bookings; a period that needs earlier ones asks for them ([need]).
  * A signed sheet whose bookings changed since is `payrunSnapshotBookingChanges`' answer (RULEBOOK §7, P84), read only
@@ -136,13 +138,10 @@ class PayrunSnapshotData(
         val subjects = engine.userTimesheetSubjects(JsonObject(mapOf("viewer" to b.timesheetViewer, "members" to JsonArray(b.members)))) ?: return unavailable
         val people = builder.people(b.users, null, orgId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization)) ?: return unavailable
         val owners = engine.payrunSnapshotPeople(people) ?: return unavailable
-        val records: Flow<PayrunRecords?> = flow {
-            val held = kept.value?.takeIf { it.people == owners }?.records
-            if (held != null) return@flow emit(PayrunRecords.Read(held))
-            emit(null)
-            val answer = readPayrunRecords(engine, reads, orgId, owners)
-            if (answer is PayrunRecords.Read) kept.value = Kept(owners, answer.stored)
-            emit(answer)
+        val lost = combine(org.bookings, org.managerBookings) { labour, site -> signalLost(labour) || signalLost(site) }.distinctUntilChanged()
+        val records = payrunRecordsWhileOpen(kept.value?.takeIf { it.people == owners }?.let { PayrunRecords.Read(it.records) }, lost) {
+            kept.value = null
+            readPayrunRecords(engine, reads, orgId, owners).also { if (it is PayrunRecords.Read) kept.value = Kept(owners, it.stored) }
         }
         return combine(listOf(records, profiles(b), org.bookings, org.managerBookings, org.jobs, org.downloadStartUnanswered)) { it.toList() }
             .mapLatest { values -> build(b, values, texts, periods, organization, subjects) }
@@ -185,6 +184,7 @@ class PayrunSnapshotData(
         val input = builder.input(organization, people, viewer, subjects, changes.sheets, stored, labour.items, site.items, jobs.items, b.operatives, orgId)
             ?: return PayrunSnapshotLoad.RulesUnavailable
         // "Last updated" while the bookings or jobs are not the server's answer yet, as the other pages' `fromCache`.
+        // `reportReadsCheck` has no input for them before rulebook 1.166.0 (known issue #646).
         val cached = listOf(labour, site, jobs).any { it.fromCache || it.failedSources > 0 }
         return PayrunSnapshotLoad.Ready(
             PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value, downloadUnanswered = values[5] as Boolean),
@@ -225,6 +225,28 @@ internal sealed interface PayrunRecords {
     /** Something could not be read: `reportReadsCheck`'s message. */
     data class Stopped(val message: String) : PayrunRecords
     data object RulesUnavailable : PayrunRecords
+}
+
+/** The server gave this list and has stopped answering since: what is held now is only the phone's copy. */
+internal fun signalLost(list: Live?): Boolean = list is Live.Rows && list.serverAnswered && list.fromCache && list.failedSources == 0
+
+/**
+ * The records while the page is open: [held] ones as they are, else [read] (null while it runs). When the signal goes
+ * ([lost] turns true) what was read before is not shown again: the server is asked anew, and with no signal
+ * `reportReadsCheck` stops the page, as when it is opened offline.
+ */
+internal fun payrunRecordsWhileOpen(held: PayrunRecords.Read?, lost: Flow<Boolean>, read: suspend () -> PayrunRecords): Flow<PayrunRecords?> = flow {
+    if (held != null) emit(held) else {
+        emit(null)
+        emit(read())
+    }
+    // A signal already gone when the page opened is what the first read met.
+    lost.dropWhile { it }.collect { gone ->
+        if (gone) {
+            emit(null)
+            emit(read())
+        }
+    }
 }
 
 /**
