@@ -39,7 +39,7 @@ class FileShareOutcomeTest {
         val shares = show { here.await() }
         rule.onNodeWithText("Loading RAMS…").assertIsDisplayed()
         rule.onNodeWithTag("fileViewer.share").assertDoesNotExist()
-        val file = File(rule.activity.cacheDir, "viewer/view-share").apply { writeText("a locked PDF") }
+        val file = File(rule.activity.cacheDir, "viewer/view-share").apply { parentFile!!.mkdirs(); writeText("a locked PDF") }
         here.complete(FetchOutcome.Fetched(file, "rams.pdf", "application/pdf"))
         rule.waitUntil(5_000) { shared.isNotEmpty() }
         rule.waitForIdle()

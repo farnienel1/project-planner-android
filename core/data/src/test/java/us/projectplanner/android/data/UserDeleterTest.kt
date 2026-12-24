@@ -172,6 +172,15 @@ class UserDeleterTest {
         assertEquals("delete", s.jobs.single()["kind"]!!.jsonPrimitive.content)
     }
 
+    /** Known issue #462: a manager who works as an operative is not an Operatives manager's to delete, whatever role was passed. */
+    @Test
+    fun somebodyWhoseProfileIsNotTheirsToChangeIsNotDeleted() = runTest {
+        val s = setup()
+        val result = s.deleter.delete(session, loaded().copy(canEdit = false))
+        assertEquals(UserDeleteResult.Refused("With the Operatives permission you can delete operatives only."), result)
+        assertEquals("nothing is read or written", emptyList<Any>(), s.reads.asked + s.sink.batches + s.sink.committed)
+    }
+
     @Test
     fun theInputHasWhatIosPasses() = runTest {
         val inputs = mutableListOf<JsonObject>()

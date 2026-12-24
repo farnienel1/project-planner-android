@@ -143,6 +143,8 @@ class OwnPayTypeTest {
         "overtimeReportRows" to { json("""{"rows":[],"totalValue":"2.5h","generated":"8 Dec 2026, 10:00 by Pia"}""") },
         "overtimeReportsNewestFirst" to { a -> JsonArray(a[0].jsonArray.reversed()) },
         "hasActiveLineManager" to { JsonPrimitive(true) },
+        // Asked for on somebody else's page only.
+        "canDecideOvertimeRequest" to { JsonPrimitive(true) },
         "overtimeEditableUntil" to { JsonPrimitive("2026-12-31") },
     )
 

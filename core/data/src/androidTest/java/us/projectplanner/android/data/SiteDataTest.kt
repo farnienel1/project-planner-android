@@ -473,7 +473,9 @@ class SiteDataTest {
                 "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "trade" to "Roofing", "version" to 2, "uploadedAt" to "2026-12-01T09:00:00Z", "reviewDate" to "2027-12-01T09:00:00Z")),
             )),
             "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
-                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "fileURL" to "https://files.test/rams.pdf")),
+                // The copy with the file link is the one kept, whole (`mergeHealthSafetyRowCopies`), so its own days are shown.
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "fileURL" to "https://files.test/rams.pdf",
+                    "uploadedAt" to "2026-12-01T09:00:00Z", "reviewDate" to "2027-12-01T09:00:00Z")),
                 "signatures" to listOf(mapOf("id" to "S2", "issueId" to "I1", "userId" to "b", "status" to "signed")),
                 "otherDocuments" to listOf(mapOf("id" to "O1", "title" to "COSHH", "category" to "site_wide", "issuableToClient" to true)),
             )),

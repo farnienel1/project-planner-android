@@ -154,20 +154,22 @@ class PeopleDataTest {
     }
 
     /**
-     * Known issue #462: Mia looks after operatives. Max is a manager who works as an operative: she may not edit him
-     * (`editUserAccess`), and `userDeleteRefusal` lets her delete him, so the iPhone's page (`canDeleteUser`) has Delete.
+     * Known issue #462: Mia looks after operatives. Max is a manager who works as an operative: web, the iPhone
+     * (`userDeleteRefusal` with `staffAccountRole`) and `firestore.rules` (`manageableOperative`) let her neither edit nor
+     * delete him, on his page or on his row in Manage users. Ollie is only an operative: hers to delete on both.
      */
-    @Test fun somebodyTheRuleLetsTheViewerDeleteHasDeleteOnTheirPage() = runTest(timeout = 120.seconds) {
+    @Test fun anOperativesManagerDeletesOperativesOnly() = runTest(timeout = 120.seconds) {
         val max = doc(
             "max", "organizationId" to "orgA", "role" to "manager", "firstName" to "Max", "surname" to "Mode", "email" to "max@example.test",
             "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operativeMode" to true),
         )
         val (_, edit) = pages("mia", stored() + ("users" to stored().getValue("users") + max))
-        val ready = edit.state("max").first { it is EditUserState.Ready } as EditUserState.Ready
-        assertFalse(ready.canEdit)
-        assertTrue(ready.canDelete)
-        // Another manager, and herself: neither.
-        assertFalse((edit.state("mia").first { it is EditUserState.Ready } as EditUserState.Ready).canDelete)
+        suspend fun ready(id: String) = edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
+        fun EditUserState.Ready.answers() = Triple(canEdit, canDelete, deleteAllowed)
+        assertEquals(Triple(false, false, false), ready("max").answers())
+        assertEquals(Triple(true, true, true), ready("ollie").answers())
+        // Herself: neither.
+        assertEquals(Triple(false, false, false), ready("mia").answers())
     }
 
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */

@@ -22,6 +22,8 @@ import us.projectplanner.android.data.TimesheetExportSource
 import us.projectplanner.android.data.TimesheetExportWords
 import us.projectplanner.android.data.TimesheetExporter
 import us.projectplanner.android.data.UnfinishedExports
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 
 /**
  * Runs an export or a download outside the page (parity A66), so leaving User timesheets neither stops a run nor loses
@@ -45,7 +47,7 @@ class TimesheetExportRunner @Inject constructor(
     fun export(session: Session, sheets: List<ExportSheet>, includeTaxIds: Boolean, source: (CoroutineScope) -> TimesheetExportSource) {
         if (sheets.isEmpty() || !states.begin(ownerOf(session), TimesheetExportUi(exporting = true), ::held)) return
         run(session, source) { reads ->
-            when (val done = exporter.export(session, sheets, includeTaxIds, reads, words())) {
+            when (val done = exporter.export(session, sheets, includeTaxIds, reads, words()).also { Feedback.saved(FeedbackOutcomes.timesheetExport(it)) }) {
                 is ExportOutcome.Stopped -> TimesheetExportUi(message = done.message, failed = true)
                 ExportOutcome.RulesUnavailable -> TimesheetExportUi(message = context.getString(R.string.engine_failed), failed = true)
                 ExportOutcome.AlreadyRunning -> TimesheetExportUi(message = held(), failed = true)

@@ -612,7 +612,7 @@ private fun SendFooter(
             }
         }
         // Why neither can be pressed, in the rulebook's words (the iPhone only greys them).
-        (email.refused ?: email.onlineOnly.takeIf { !online })?.let {
+        (email.refused ?: email.onlineOnly.takeIf { !online } ?: email.noRecipient.takeIf { recipients == 0 })?.let {
             Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("materialsSendList.emailHeld"))
         }
         OutlinedButton(
