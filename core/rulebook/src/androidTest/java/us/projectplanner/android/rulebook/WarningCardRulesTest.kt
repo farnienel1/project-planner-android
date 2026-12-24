@@ -82,6 +82,20 @@ class WarningCardRulesTest {
         }
     }
 
+    /** Every active admin and super admin, never the person who dismissed it (node, packed script; the contract has no sample). */
+    @Test fun theActiveAdminsAreToldButNotTheActor() = runTest {
+        val roster = objsOf(
+            """[
+              {"id":"admin1","isActive":true,"role":{"isAdmin":true,"isSuperAdmin":false,"isManager":false,"isOperativeMode":false}},
+              {"id":"admin2","isActive":false,"role":{"isAdmin":true}},
+              {"id":"admin3","isActive":true,"role":{"isSuperAdmin":true}},
+              {"id":"m1","isActive":true,"role":{"isManager":true}}
+            ]""",
+        )
+        assertEquals(listOf("admin1", "admin3"), engine.companyActivityRecipients(objOf("""{"id":"m1"}"""), roster))
+        assertEquals(listOf("admin3"), engine.companyActivityRecipients(objOf("""{"id":"admin1"}"""), roster))
+    }
+
     @Test fun theDismissQuestionIsTheRulebooksWords() = runTest {
         assertEquals(
             WarningDismissCopy(

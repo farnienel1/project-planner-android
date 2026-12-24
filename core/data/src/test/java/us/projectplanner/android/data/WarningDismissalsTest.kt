@@ -28,7 +28,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 /**
  * Warnings' Dismiss ([WarningDismissals]) with a stand-in engine and a fake sink. Every canned answer is what node gave
  * from the packed script for the same input (`warningDismissWrites`, `qualificationDismissWriteFields`,
- * `warningRemovedNotice`, `offlineAvailability`, `annualLeaveAdjustedRecipients`, `notificationDocumentId`). The real
+ * `warningRemovedNotice`, `offlineAvailability`, `companyActivityRecipients`, `notificationDocumentId`). The real
  * rulebook answers each wrapper on the emulator (`WarningCardRulesTest`), and web's rules judge the writes there
  * (`ClashApprovalsRulesEmulatorTest`).
  */
@@ -68,7 +68,7 @@ class WarningDismissalsTest {
             val i = a[0].jsonObject
             if (i["qualificationId"] == JsonPrimitive("")) JsonNull else json("""{"collection":"dismissedWarnings","documentId":"qual|op1|cscs|2026-12-05","set":{"kind":"qualification_expired","dismissKey":"qual|op1|cscs|2026-12-05","operativeId":"op1","qualificationId":"cscs","expiryDayKey":"2026-12-05","dismissedByUserId":"u1","updatedBy":"u1","updatedFrom":"android"},"serverTimeFields":["dismissedAt","updatedAt"],"merge":true}""")
         },
-        "annualLeaveAdjustedRecipients" to { a ->
+        "companyActivityRecipients" to { a ->
             assertEquals(JsonPrimitive("u1"), a[0].jsonObject["id"])
             json("""["admin1","admin2"]""")
         },

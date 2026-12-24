@@ -18,7 +18,7 @@ data class CardWords(val text: String, val strong: Boolean)
 /** A person on a card: the name and the missing hours ("−8h"), null for none. */
 data class CardPerson(val name: String, val badge: String?)
 
-/** What a card's Dismiss does. Null on a card: it has no Dismiss. */
+/** What a card's Dismiss does. Null on a card: the rulebook gives it no Dismiss (a qualification not expired yet). */
 sealed interface NoticeDismiss {
     /**
      * Asks first, then dismisses for everyone (`warningDismissRequest`): [request] is the rulebook's whole answer
@@ -54,7 +54,7 @@ data class NoticeCard(
 /** The page's cards by the key of each row they stand for, and the Dismiss question's words. */
 data class NoticeCards(
     val byRow: Map<String, NoticeCard> = emptyMap(),
-    /** `WARNING_DISMISS_COPY`; null without an answer: no card then offers Dismiss (it could not be asked about). */
+    /** `WARNING_DISMISS_COPY`; null without an answer: nothing can then be dismissed (it could not be asked about), and the cards say so. */
     val copy: WarningDismissCopy? = null,
 )
 
@@ -69,21 +69,21 @@ data class NoticeCards(
  * - **qualification** rows: `warningCard`; Dismiss only when its `dismissible` says so (expired).
  *
  * The figures and chips still count rows, as iOS (`filterCounts`). A family with no answer keeps its plain rows
- * ([NoticeRow.title] and [NoticeRow.message], the rulebook's too) with no Dismiss, never one with made-up words. Clash
- * cards are not here: their card and Dismiss need `clashCardEntry` (P544).
+ * ([NoticeRow.title] and [NoticeRow.message], the rulebook's too) with "Couldn't load the rules — try again" where
+ * Dismiss would be, never one with made-up words. Clash cards are not here: their card and Dismiss need
+ * `clashCardEntry` (P544).
  */
 internal object WarningCards {
     suspend fun of(engine: RulebookEngine, active: List<WarningRow>): NoticeCards {
         val rows = active.filterIsInstance<NoticeRow>().filter { it.rule != null }
         if (rows.isEmpty()) return NoticeCards()
-        val copy = engine.warningDismissCopy()
         val (unbooked, single) = rows.partition { it.kind == NoticeRow.UNBOOKED }
-        val cards = (unbookedDays(engine, unbooked, copy) ?: emptyList()) + singles(engine, single, copy)
-        return NoticeCards(cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), copy)
+        val cards = (unbookedDays(engine, unbooked) ?: emptyList()) + singles(engine, single)
+        return NoticeCards(cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), engine.warningDismissCopy())
     }
 
     /** One card per day (`unbookedWarningDays`). Null without an answer. */
-    private suspend fun unbookedDays(engine: RulebookEngine, rows: List<NoticeRow>, copy: WarningDismissCopy?): List<NoticeCard>? {
+    private suspend fun unbookedDays(engine: RulebookEngine, rows: List<NoticeRow>): List<NoticeCard>? {
         if (rows.isEmpty()) return emptyList()
         val days = engine.unbookedWarningDays(rows.mapNotNull { it.rule }) ?: return null
         return days.map { day ->
@@ -93,25 +93,24 @@ internal object WarningCards {
                 key = "unbooked-day-$dayKey", kind = NoticeRow.UNBOOKED, dayKey = dayKey,
                 answer = day["card"] as? JsonObject ?: return null,
                 rowKeys = rowKeys,
-                dismiss = copy?.let { ask(day["dismiss"] as? JsonObject ?: return null) ?: return null },
+                dismiss = ask(day["dismiss"] as? JsonObject ?: return null) ?: return null,
             ) ?: return null
         }
     }
 
     /** The other families, one card a row. Those of a family with no answer are left out (their plain rows stay). */
-    private suspend fun singles(engine: RulebookEngine, rows: List<NoticeRow>, copy: WarningDismissCopy?): List<NoticeCard> =
-        rows.groupBy { it.kind }.flatMap { (kind, family) -> family(engine, kind, family, copy) ?: emptyList() }
+    private suspend fun singles(engine: RulebookEngine, rows: List<NoticeRow>): List<NoticeCard> =
+        rows.groupBy { it.kind }.flatMap { (kind, family) -> family(engine, kind, family) ?: emptyList() }
 
-    private suspend fun family(engine: RulebookEngine, kind: String, rows: List<NoticeRow>, copy: WarningDismissCopy?): List<NoticeCard>? {
+    private suspend fun family(engine: RulebookEngine, kind: String, rows: List<NoticeRow>): List<NoticeCard>? {
         // [NoticeRow.kind]'s own names are the rule's `kind` words ("leave", "materials", "unverified", "qualification").
         val inputs = rows.map { JsonObject(mapOf("kind" to JsonPrimitive(kind), "row" to (it.rule ?: return null))) }
         val answers = engine.warningCards(inputs) ?: return null
         val qualification = kind == NoticeRow.QUALIFICATION
-        val requests = if (qualification || copy == null) null else engine.warningDismissRequests(inputs) ?: return null
+        val requests = if (qualification) null else engine.warningDismissRequests(inputs) ?: return null
         return rows.mapIndexed { i, row ->
             val answer = answers[i]
             val dismiss = when {
-                copy == null -> null
                 !qualification -> ask(requests!![i]) ?: return null
                 // The rule says which qualification may be dismissed (an expired one).
                 (answer["dismissible"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true -> qualification(row)

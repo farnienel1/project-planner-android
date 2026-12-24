@@ -103,12 +103,16 @@ class WarningCardsTest {
         assertEquals(setOf(ada.key, bob.key), noRequest.keys)
     }
 
-    /** Without the question's words nothing can be asked, so nothing offers Dismiss; the cards still show. */
-    @Test fun withoutTheQuestionsWordsNoCardOffersDismiss() = runTest {
+    /**
+     * Without the question's words nothing can be asked. The cards still show and still say which of them has a Dismiss,
+     * so the page can say "Couldn't load the rules — try again" where it would be.
+     */
+    @Test fun withoutTheQuestionsWordsTheCardsStillSayWhichHaveADismiss() = runTest {
         val cards = WarningCards.of(CannedEngine(answers - "WARNING_DISMISS_COPY"), listOf(ada, bob, leave, expired))
         assertNull(cards.copy)
         assertEquals(4, cards.byRow.size)
-        assertTrue(cards.byRow.values.all { it.dismiss == null })
+        assertEquals(WarningCards.of(CannedEngine(answers), listOf(ada, bob, leave, expired)).byRow, cards.byRow)
+        assertTrue(cards.byRow.values.all { it.dismiss != null })
     }
 
     @Test fun nothingButClashesAsksNothing() = runTest {

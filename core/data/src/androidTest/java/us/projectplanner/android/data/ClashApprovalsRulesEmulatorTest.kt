@@ -227,7 +227,7 @@ class ClashApprovalsRulesEmulatorTest {
         return card.dismiss as NoticeDismiss.Ask
     }
 
-    /** A day's unbooked people dismissed in one batch, each with the server's time; an approved key is left alone. */
+    /** A day's unbooked people dismissed in one batch, each with the server's time ([WarningDismissNoticeRulesEmulatorTest]: its notice). */
     @Test fun aDismissedDayIsOneAcceptedBatch() = runBlocking<Unit> {
         val db = manager()
         val run = UUID.randomUUID().toString().take(8)

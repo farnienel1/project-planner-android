@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -342,11 +343,48 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.card.${soon.key}.dismiss").assertDoesNotExist()
     }
 
-    /** No Dismiss on a clash (P544), and none anywhere when its action or its words have no answer. */
-    @Test fun dismissIsNotOfferedWithoutTheRulebook() {
-        show(WarningsUi.Ready(listOf(clash, material), emptyList(), "oldest", null, false, cards = cards(materialCard), dismissGate = ActionGate.RulesUnavailable))
-        scrollTo("warnings.card.${material.key}")
+    /** No Dismiss on a clash (P544). With no answer for the action, a card says so where its Dismiss would be. */
+    @Test fun aCardSaysWhenTheRulesCouldNotBeLoaded() {
+        val soon = expiredCard.copy(key = qualification.key, note = null, dismiss = null)
+        show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false, cards = cards(materialCard, soon), dismissGate = ActionGate.RulesUnavailable))
+        assertNoDismissBut("warnings.card.${material.key}.dismiss.noRules")
         rule.onNodeWithTag("warnings.card.${material.key}.sentence", useUnmergedTree = true).assertExists()
+        // A card the rulebook gives no Dismiss says nothing.
+        scrollTo("warnings.card.${qualification.key}")
+        rule.onNodeWithTag("warnings.card.${qualification.key}.dismiss.noRules").assertDoesNotExist()
+    }
+
+    /** The same without the question's own words: nothing could be asked. "Open daily overview" stays. */
+    @Test fun aCardSaysWhenTheQuestionsWordsCouldNotBeLoaded() {
+        show(WarningsUi.Ready(listOf(leaveClash, material), emptyList(), "oldest", null, false, cards = cards(leaveCard, materialCard).copy(copy = null)))
+        assertNoDismissBut("warnings.card.${leaveClash.key}.dismiss.noRules")
+        rule.onNodeWithTag("warnings.card.${leaveClash.key}.openDailyOverview").performClick()
+        assertEquals(listOf("2026-11-17"), openedDays)
+        assertNoDismissBut("warnings.card.${material.key}.dismiss.noRules")
+    }
+
+    /** A row whose card had no answer keeps its own words and says why there is no Dismiss. */
+    @Test fun aRowWithoutItsCardSaysTheRulesCouldNotBeLoaded() {
+        show(WarningsUi.Ready(listOf(material.copy(rule = JsonObject(emptyMap()))), emptyList(), "oldest", null, false, cards = cards()))
+        scrollTo("warnings.notice.${material.key}")
+        rule.onNodeWithTag("warnings.notice.${material.key}.noRules", useUnmergedTree = true).assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithText("Dismiss").assertDoesNotExist()
+    }
+
+    /** Approve and Un-approve say it too. */
+    @Test fun approveAndUnapproveSayWhenTheRulesCouldNotBeLoaded() {
+        show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = ActionGate.RulesUnavailable))
+        scrollTo("warnings.clash.b1|b2.approve.noRules")
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve.noRules").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertDoesNotExist()
+        scrollTo("warnings.approved.b3|b4.noRules")
+        rule.onNodeWithTag("warnings.approved.b3|b4.noRules").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertDoesNotExist()
+    }
+
+    private fun assertNoDismissBut(tag: String) {
+        scrollTo(tag)
+        rule.onNodeWithTag(tag, useUnmergedTree = true).assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithText("Dismiss").assertDoesNotExist()
     }
 

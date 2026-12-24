@@ -15,7 +15,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.annualLeaveAdjustedRecipients
+import us.projectplanner.android.rulebook.companyActivityRecipients
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
 import us.projectplanner.android.rulebook.notificationDocumentId
 import us.projectplanner.android.rulebook.qualificationDismissWriteFields
@@ -107,15 +107,14 @@ class WarningDismissals(
     }
 
     /**
-     * The admins' "Warning dismissed by …" (`warningRemovedNotice`, §13): to `companyActivityRecipients` (asked through
-     * `annualLeaveAdjustedRecipients`, the packed export that is the same list), named as the other notices name their
-     * actor (`annualLeaveAdjustmentAuthorName`). Best effort, as iOS: nothing here undoes the dismissal, and no answer
-     * writes nothing.
+     * The admins' "Warning dismissed by …" (`warningRemovedNotice`, §13): to `companyActivityRecipients`, named as the
+     * other notices name their actor (`annualLeaveAdjustmentAuthorName`). Best effort, as iOS: nothing here undoes the
+     * dismissal, and no answer writes nothing.
      */
     private suspend fun tell(session: Session, request: JsonObject) {
         try {
             val roster = rosters.roster(session.organizationId) ?: return
-            val recipients = engine.annualLeaveAdjustedRecipients(JsonObject(mapOf("id" to JsonPrimitive(session.uid))), roster) ?: return
+            val recipients = engine.companyActivityRecipients(JsonObject(mapOf("id" to JsonPrimitive(session.uid))), roster) ?: return
             if (recipients.isEmpty()) return
             val name = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(session.uid))), roster) ?: return
             val notice = engine.warningRemovedNotice(name, request) ?: return

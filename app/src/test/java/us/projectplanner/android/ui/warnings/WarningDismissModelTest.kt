@@ -176,6 +176,35 @@ class WarningDismissModelTest {
         assertNull(model.question.first())
     }
 
+    /** The page was closed and opened again while it ran: the failure has no question left, so the page says it. */
+    @Test fun aFailureAfterANewVisitIsSaidOnThePage() = runTest {
+        hold = CompletableDeferred()
+        result = ClashApprovalResult.Failed("x", null)
+        model.press(state, day.key)
+        val running = launch { model.confirm(session) { state } }
+        runCurrent()
+        model.reset()
+        hold!!.complete(Unit)
+        running.join()
+        assertNull(model.question.first())
+        assertEquals(listOf(WarningsMessage(1, WarningsMessageKind.DISMISS_FAILED, copy.failed)), shown)
+    }
+
+    /** As above, with another card's question open by then: that question is left alone. */
+    @Test fun aLateFailureLeavesTheNextQuestionAlone() = runTest {
+        hold = CompletableDeferred()
+        result = ClashApprovalResult.Failed("x", null)
+        model.press(state, day.key)
+        val running = launch { model.confirm(session) { state } }
+        runCurrent()
+        model.reset()
+        model.press(state, day.key)
+        hold!!.complete(Unit)
+        running.join()
+        assertEquals(DismissQuestion(ask.title, ask.detail, copy), model.question.first())
+        assertEquals(1, shown.size)
+    }
+
     /** A new visit forgets the question the last one left open. */
     @Test fun aNewVisitHasNoQuestion() = runTest {
         model.press(state, day.key)

@@ -70,6 +70,7 @@ class WarningDismissModel(
         val busy = open.copy(question = open.question.copy(busy = true, problem = null))
         if (!asked.compareAndSet(open, busy)) return
         var after: Asked? = open
+        var failure: WarningsMessage? = null
         try {
             val now = latest() ?: open.state
             // The rows left once this card's have gone (iOS counts its list after the dismissal).
@@ -84,11 +85,15 @@ class WarningDismissModel(
                     after = null
                     said?.let(show)
                 }
-                else -> after = open.copy(question = open.question.copy(problem = said))
+                else -> {
+                    failure = said
+                    after = open.copy(question = open.question.copy(problem = said))
+                }
             }
         } finally {
-            // Never left on "Dismissing…"; a question opened by a later visit is left alone.
-            asked.compareAndSet(busy, after)
+            // Never left on "Dismissing…". The page was opened again meanwhile: its question is left alone, and a
+            // failure with no question left to say it in is said at the foot of the page.
+            if (!asked.compareAndSet(busy, after)) failure?.let(show)
         }
     }
 

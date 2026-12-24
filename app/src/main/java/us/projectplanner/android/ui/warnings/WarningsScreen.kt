@@ -566,13 +566,22 @@ private fun WarningsMessageHost(message: WarningsMessage?, onShown: (Long) -> Un
     SnackbarHost(snackbar, modifier.padding(16.dp).testTag("warnings.message"))
 }
 
-/** The rulebook's greyed-out reason under a control, when offline (`OFFLINE_ONLINE_ONLY_MESSAGE`). */
+/**
+ * Why a control is greyed or not there: the rulebook's reason when offline (`OFFLINE_ONLINE_ONLY_MESSAGE`), and
+ * "Couldn't load the rules — try again" when the rulebook did not say whether it may be used.
+ */
 @Composable
 private fun GateReason(gate: ActionGate, tag: String) {
-    if (gate is ActionGate.Disabled) {
-        Text(gate.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp).testTag(tag))
+    when (gate) {
+        ActionGate.Enabled -> Unit
+        is ActionGate.Disabled -> ControlReason(gate.message, "$tag.offline")
+        ActionGate.RulesUnavailable -> ControlReason(stringResource(R.string.engine_failed), "$tag.noRules")
     }
 }
+
+@Composable
+private fun ControlReason(text: String, tag: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp).testTag(tag))
 
 /** iOS clash card: title, lede, one line per booking, then Approve. */
 @Composable
@@ -612,8 +621,8 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.warnings_approve), fontWeight = FontWeight.SemiBold)
                 }
-                GateReason(r.approveGate, "warnings.clash.${card.key}.approve.offline")
             }
+            GateReason(r.approveGate, "warnings.clash.${card.key}.approve")
             // iOS `BookingClashWarningCard.footer`: "Open daily overview" on the clash's day (the sheet iOS opens is a
             // page here), under a hairline. Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
             // iOS's "Dismiss" beside it waits for the rulebook's clash entries (P544).
@@ -715,13 +724,16 @@ private fun CardPersonRow(name: String, badge: String?, tag: String) {
 /**
  * iOS's card footer: "Open daily overview" (unbooked and leave cards) beside Dismiss, a hairline between them; one
  * under the other when the phone's text is well above standard. Dismiss only where the rulebook gives one ([NoticeCard.dismiss])
- * and its action is known; greyed with the rulebook's words offline.
+ * and its action is known; greyed with the rulebook's words offline, and "Couldn't load the rules — try again" in its
+ * place when the rulebook had no answer for it.
  */
 @Composable
 private fun NoticeCardFooter(card: NoticeCard, r: WarningsUi.Ready, tag: String, onOpenDay: () -> Unit, onDismiss: () -> Unit) {
     val opensDay = card.kind in OPENS_DAY && card.dayKey.isNotEmpty()
-    val copy = r.cards.copy?.takeIf { card.dismiss != null && r.dismissGate !is ActionGate.RulesUnavailable }
-    if (!opensDay && copy == null) return
+    // Without the question's words there is nothing to ask with, as with no answer for the action itself.
+    val gate = if (r.cards.copy == null) ActionGate.RulesUnavailable else r.dismissGate
+    val copy = r.cards.copy?.takeIf { card.dismiss != null && gate !is ActionGate.RulesUnavailable }
+    if (!opensDay && card.dismiss == null) return
     val open: @Composable (Modifier) -> Unit = { modifier ->
         TextButton(onClick = onOpenDay, modifier = modifier.heightIn(min = 46.dp).testTag("$tag.openDailyOverview")) {
             Text(stringResource(R.string.warnings_open_daily_overview), fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
@@ -743,7 +755,8 @@ private fun NoticeCardFooter(card: NoticeCard, r: WarningsUi.Ready, tag: String,
     }
     Spacer(Modifier.height(10.dp))
     RowDivider(start = 0.dp)
-    if (LocalDensity.current.fontScale > 1.3f) {
+    if (!opensDay && copy == null) Unit
+    else if (LocalDensity.current.fontScale > 1.3f) {
         if (opensDay) open(Modifier.fillMaxWidth())
         if (opensDay && copy != null) RowDivider(start = 0.dp)
         dismiss(Modifier.fillMaxWidth())
@@ -754,7 +767,7 @@ private fun NoticeCardFooter(card: NoticeCard, r: WarningsUi.Ready, tag: String,
             if (copy != null) dismiss(Modifier.weight(1f))
         }
     }
-    if (copy != null) GateReason(r.dismissGate, "$tag.dismiss.offline")
+    if (card.dismiss != null) GateReason(gate, "$tag.dismiss")
 }
 
 /** The cards with "Open daily overview", as on the iPhone. */
@@ -762,7 +775,8 @@ private val OPENS_DAY = setOf(NoticeRow.UNBOOKED, NoticeRow.LEAVE)
 
 /**
  * A row whose card the rulebook did not answer for: the row's own title (an unbooked row has none) and message, a
- * material row's job (`projectLabel`), and the day when it has one, with no Dismiss. TalkBack reads the card as one item.
+ * material row's job (`projectLabel`), the day when it has one, and "Couldn't load the rules — try again" where Dismiss
+ * would be. TalkBack reads the card as one item.
  */
 @Composable
 private fun NoticeRowView(row: NoticeRow) {
@@ -785,6 +799,7 @@ private fun NoticeRowView(row: NoticeRow) {
             if (row.dayKey.isNotEmpty()) {
                 Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
             }
+            if (row.rule != null) ControlReason(stringResource(R.string.engine_failed), "warnings.notice.${row.key}.noRules")
         }
     }
 }
@@ -897,7 +912,7 @@ private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () ->
                     }
                 }
             }
-            GateReason(r.approveGate, "warnings.approved.${card.key}.offline")
+            GateReason(r.approveGate, "warnings.approved.${card.key}")
         }
     }
 }
