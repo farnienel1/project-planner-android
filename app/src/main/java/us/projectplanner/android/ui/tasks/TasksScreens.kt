@@ -106,7 +106,6 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionDialogs
 import us.projectplanner.android.ui.leave.LeaveDecisionsBinding
-import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
 import us.projectplanner.android.ui.leave.leaveApprovals
 import us.projectplanner.android.ui.leave.leaveDecisionsBinding
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -420,16 +419,12 @@ fun TasksHubScreen(
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "tasks.refresh"),
-    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "tasks.leaveDecisions"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
-    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val cardActions by viewModel.cardActions.collectAsStateWithLifecycle()
     val approvals by viewModel.approvals.collectAsStateWithLifecycle()
-    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
-    val waiting = (approvals as? LeaveApprovalsUi.Shown)?.records
-    LaunchedEffect(decisions, waiting) { if (decisions != null && waiting != null) decisions.check(waiting) }
+    val decisions = viewModel.decisions.collectAsStateWithLifecycle().value
     val c = viewModel.controller.collectAsStateWithLifecycle().value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value
     val writes = c?.cardWrites?.collectAsStateWithLifecycle()?.value ?: TaskCardWrites()
@@ -458,12 +453,11 @@ fun TasksHubScreen(
                 onAction = viewModel::act,
                 onRetryActions = viewModel::retryActions,
                 approvals = approvals,
-                // iOS `HolidayApprovalTaskCard` declines at once: no reason is asked here, as in a Team person's calendar.
-                decisions = decisions?.let { leaveDecisionsBinding(it) }?.let { it.copy(actions = it.actions.copy(onDecline = { id, _, _ -> it.actions.onDeclineNow(id) })) },
+                decisions = decisions?.let { leaveDecisionsBinding(it.controller, it.actions) },
             )
         }
     }
-    decisions?.let { LeaveDecisionDialogs(it) }
+    decisions?.let { LeaveDecisionDialogs(it.controller) }
 }
 
 @Composable

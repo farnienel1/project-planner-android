@@ -55,7 +55,7 @@ class TaskEditControllerTest {
     private val canned: JsonObject = Json.parseToJsonElement(javaClass.getResource("/tasks-controller-canned.json")!!.readText()).jsonObject
     private val refs = canned["refs"]!!.jsonObject
 
-    private class Canned(private val calls: List<JsonObject>) : RulebookEngine {
+    internal class Canned(private val calls: List<JsonObject>) : RulebookEngine {
         val asked = mutableListOf<String>()
         val missed = mutableListOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -73,7 +73,7 @@ class TaskEditControllerTest {
         }
     }
 
-    private class FakeEditing : TaskEditing {
+    internal class FakeEditing : TaskEditing {
         override val connection: StateFlow<Boolean> = MutableStateFlow(true)
         val answers = ArrayDeque<TaskSave>()
         val created = mutableListOf<TaskDraft>()

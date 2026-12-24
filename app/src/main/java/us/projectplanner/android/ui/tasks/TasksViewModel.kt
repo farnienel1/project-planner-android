@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -23,6 +24,7 @@ import us.projectplanner.android.data.FilteredTasks
 import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.LeaveApprovalsData
 import us.projectplanner.android.data.LeaveApprovalsState
+import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.data.TaskBoardState
@@ -35,10 +37,13 @@ import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TasksData
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.leave.HubLeaveDecisions
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
+import us.projectplanner.android.ui.leave.LeaveDecisionsController
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
+import javax.inject.Provider
 
 /** One task card, copied from the rulebook's answers ([TaskBoardState.Ready]). Display only. */
 data class TaskCardUi(
@@ -125,12 +130,14 @@ sealed interface TasksHubUi {
 @HiltViewModel
 class TasksHubViewModel @Inject constructor(
     private val filterStore: TaskFilterStore,
-    private val editing: TaskEditor,
-    private val attaching: TaskAttachingFactory,
+    private val editing: Provider<TaskEditor>,
+    private val attaching: Provider<TaskAttachingFactory>,
+    private val decider: Provider<LeaveDecider>,
 ) : ViewModel(), StartsAgain {
-    private val data = MutableStateFlow<TasksData?>(null)
+    /** [TasksData.hub] of the open session. */
+    private val source = MutableStateFlow<((Flow<String?>) -> Flow<TaskHubState>)?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
-    private val leave = MutableStateFlow<LeaveApprovalsData?>(null)
+    private val leave = MutableStateFlow<Flow<LeaveApprovalsState>?>(null)
 
     /** Each "Try again" on the cards' buttons: a new value, so they are asked of the rulebook again. */
     private val retries = MutableStateFlow(0)
@@ -145,8 +152,8 @@ class TasksHubViewModel @Inject constructor(
     private val tab = MutableStateFlow<String?>(null)
     private val choices = TaskFilterChoices(TaskFilterPreference.MAIN)
 
-    private val hub: StateFlow<TaskHubState> = data
-        .flatMapLatest { it?.hub(scope) ?: flowOf(TaskHubState.Loading) }
+    private val hub: StateFlow<TaskHubState> = source
+        .flatMapLatest { it?.invoke(scope) ?: flowOf(TaskHubState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskHubState.Loading)
 
     val ui: StateFlow<TasksHubUi> = combine(hub, choices.state, tab, filtering) { h, r, t, f -> Inputs(h, r, t, f) }
@@ -159,21 +166,47 @@ class TasksHubViewModel @Inject constructor(
     val cardActions: StateFlow<TaskCardActionsState> = cardActionsOf(hub, engine, retries)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskCardActionsState.Loading)
 
-    /** "Annual leave approvals" above the tasks: on its own, so neither waits for the other. */
+    private val _decisions = MutableStateFlow<HubLeaveDecisions?>(null)
+    /** Approve, Decline and the rest on "Annual leave approvals"; null until [open]. */
+    internal val decisions: StateFlow<HubLeaveDecisions?> = _decisions
+
+    /**
+     * "Annual leave approvals" above the tasks: on its own, so neither waits for the other. Each list is passed to
+     * [decisions] to ask what every request offers: without that a card has no buttons.
+     */
     val approvals: StateFlow<LeaveApprovalsUi> = leave
-        .flatMapLatest { it?.state ?: flowOf(LeaveApprovalsState.Loading) }
+        .flatMapLatest { it ?: flowOf(LeaveApprovalsState.Loading) }
         .map(LeaveApprovalsUi::of)
+        .onEach { if (it is LeaveApprovalsUi.Shown) _decisions.value?.controller?.check(it.records) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveApprovalsUi.None)
 
     fun open(session: Session, shared: SessionDataViewModel) {
-        if (data.value != null) return
+        if (source.value != null) return
         val org = shared.organization(session)
-        data.value = TasksData(shared.engine, org, session, viewModelScope)
-        engine.value = shared.engine
-        leave.value = LeaveApprovalsData(shared.engine, org, session)
-        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session, attaching = attaching.of(shared.engine, shared.listener, session, org.viewer))
-        filtering.value = TaskListFilters(shared.engine, session.timeZone)
-        val preference = TaskFilterPreference(shared.engine, filterStore)
+        val decider = decider.get()
+        open(
+            session, shared.engine, TasksData(shared.engine, org, session, viewModelScope)::hub, LeaveApprovalsData(shared.engine, org, session).state,
+            TaskEditController(shared.engine, editing.get(), viewModelScope, session, attaching = attaching.get().of(shared.engine, shared.listener, session, org.viewer)),
+            LeaveDecisionsController(decider, viewModelScope, session) { decider.basis(session, org) },
+        )
+    }
+
+    /** [open] with its parts given: the tasks, the leave waiting, and what a card's button and a decision go through. */
+    internal fun open(
+        session: Session,
+        engine: RulebookEngine,
+        tasks: (Flow<String?>) -> Flow<TaskHubState>,
+        leave: Flow<LeaveApprovalsState>,
+        cards: TaskEditController,
+        decisions: LeaveDecisionsController,
+    ) {
+        this.engine.value = engine
+        _controller.value = cards
+        _decisions.value = HubLeaveDecisions(decisions)
+        source.value = tasks
+        this.leave.value = leave
+        filtering.value = TaskListFilters(engine, session.timeZone)
+        val preference = TaskFilterPreference(engine, filterStore)
         this.preference = preference
         scope.value = preference.shownTo()
         viewModelScope.launch { choices.load(preference, session.organizationId) }

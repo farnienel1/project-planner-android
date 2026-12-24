@@ -299,13 +299,13 @@ internal fun AnnualLeaveContent(
 
 /** iOS `HolidayView`'s card over either page while the leave could not be read: what the phone holds stays below it. */
 @Composable
-private fun LeaveNotRead(onRetry: () -> Unit) {
+internal fun LeaveNotRead(onRetry: () -> Unit, tag: String = "leave") {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("leave.syncFailed"),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("$tag.syncFailed"),
     ) {
-        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.syncFailed.title"))
-        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("leave.syncFailed.note"))
-        TextButton(onClick = onRetry, modifier = Modifier.testTag("leave.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
+        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.syncFailed.title"))
+        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("$tag.syncFailed.note"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("$tag.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
     }
 }
 

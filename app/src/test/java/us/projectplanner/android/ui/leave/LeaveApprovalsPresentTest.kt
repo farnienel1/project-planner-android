@@ -23,7 +23,7 @@ class LeaveApprovalsPresentTest {
             "h2" to words("Wed 30 Dec", "0.5 days", "cancelling"),
             "h3" to words("Thu 31 Dec", "1 day", "pending"),
         ),
-        people = listOf(obj("id" to "ollie", "displayName" to "Ollie Op"), obj("id" to "op-bob", "name" to "Bob Fox")),
+        people = listOf(obj("id" to "op-bob", "name" to "Bob Fox"), obj("id" to "ollie", "displayName" to "Ollie Op")),
     )
 
     /** The rulebook's queue and order, iOS `requesterName`'s names, and the days with a half day's slot but no day count. */
@@ -43,6 +43,20 @@ class LeaveApprovalsPresentTest {
     @Test fun nothingWaitingIsNoSectionAndNoAnswerSaysSo() {
         assertEquals(LeaveApprovalsUi.None, LeaveApprovalsUi.of(LeaveApprovalsState.Loading))
         assertEquals(LeaveApprovalsUi.None, LeaveApprovalsUi.of(ready.copy(waiting = emptyList())))
-        assertEquals(LeaveApprovalsUi.RulesUnavailable, LeaveApprovalsUi.of(LeaveApprovalsState.RulesUnavailable))
+        assertEquals(LeaveApprovalsUi.RulesUnavailable, LeaveApprovalsUi.of(LeaveApprovalsState.RulesUnavailable(approver = true)))
+        assertEquals("nobody known to approve leave is told of approvals", LeaveApprovalsUi.None, LeaveApprovalsUi.of(LeaveApprovalsState.RulesUnavailable(approver = false)))
+    }
+
+    @Test fun leaveThatCouldNotBeReadShowsTheSectionWithOrWithoutRows() {
+        assertEquals(LeaveApprovalsUi.Shown(emptyList(), emptyMap(), leaveFailed = true), LeaveApprovalsUi.of(ready.copy(waiting = emptyList(), leaveFailed = true)))
+        val shown = LeaveApprovalsUi.of(ready.copy(leaveFailed = true)) as LeaveApprovalsUi.Shown
+        assertEquals(true to 3, shown.leaveFailed to shown.rows.size)
+    }
+
+    /** iOS `requesterName` looks in the accounts first: an operatives row under the same id never renames them. */
+    @Test fun underASharedIdTheAccountsNameWins() {
+        val people = listOf(obj("id" to "ollie", "name" to "O. Catalogue"), obj("id" to "ollie", "displayName" to "Ollie Op"))
+        val shown = LeaveApprovalsUi.of(ready.copy(waiting = listOf(byUser), people = people)) as LeaveApprovalsUi.Shown
+        assertEquals("Ollie Op", shown.rows.single().name)
     }
 }

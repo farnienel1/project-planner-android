@@ -275,20 +275,19 @@ internal fun PendingDayPanel(day: PendingDayUi, binding: LeaveDecisionsBinding) 
 
 /** The controller's state and actions for a page's buttons. */
 @Composable
-internal fun leaveDecisionsBinding(controller: LeaveDecisionsController): LeaveDecisionsBinding {
+internal fun leaveDecisionsBinding(controller: LeaveDecisionsController, actions: LeaveDecisionActions = leaveDecisionActions(controller)): LeaveDecisionsBinding {
     val ui by controller.ui.collectAsStateWithLifecycle()
-    return LeaveDecisionsBinding(
-        ui,
-        LeaveDecisionActions(
-            onApprove = controller::approve,
-            onApproveCancellation = controller::approveCancellation,
-            onKeepBooking = controller::keepBooking,
-            onDecline = controller::openDecline,
-            onDeclineNow = controller::declineNow,
-            onRetry = controller::retry,
-        ),
-    )
+    return LeaveDecisionsBinding(ui, actions)
 }
+
+internal fun leaveDecisionActions(controller: LeaveDecisionsController) = LeaveDecisionActions(
+    onApprove = controller::approve,
+    onApproveCancellation = controller::approveCancellation,
+    onKeepBooking = controller::keepBooking,
+    onDecline = controller::openDecline,
+    onDeclineNow = controller::declineNow,
+    onRetry = controller::retry,
+)
 
 /**
  * The Decline sheet and the "Not saved" alert of [controller]. [toast] (a Team person's page) leaves a saved decision

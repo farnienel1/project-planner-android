@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -111,6 +112,23 @@ class LeaveApprovalsContentTest {
         assertEquals(listOf("refresh"), calls)
     }
 
+    /** The Team page's words, over what the phone holds. */
+    @Test fun leaveThatCouldNotBeReadSaysSoWithRetry() {
+        val shown = mutableStateOf(LeaveApprovalsUi.Shown(emptyList(), emptyMap(), leaveFailed = true))
+        rule.setContent { hub(approvals = shown.value)() }
+        rule.onNodeWithTag("tasks.leave.title").assertTextEquals("Annual leave approvals")
+        rule.onNodeWithTag("tasks.leave.syncFailed.title").assertTextEquals("Some annual leave data could not be synced.")
+        rule.onNodeWithTag("tasks.leave.syncFailed.note").assertTextEquals("What this phone already has may still be shown.")
+        rule.onNodeWithTag("tasks.leave.retry2").assertTextEquals("Retry").performClick()
+        assertEquals(listOf("refresh"), calls)
+        shown.value = LeaveApprovalsUi.Shown(rows, emptyMap(), leaveFailed = true)
+        scrollTo("tasks.leave.h1.approve")
+        rule.onNodeWithTag("tasks.leave.h1.approve").performClick()
+        assertEquals("approve h1", calls.last())
+        shown.value = LeaveApprovalsUi.Shown(rows, emptyMap())
+        rule.onNodeWithTag("tasks.leave.syncFailed").assertDoesNotExist()
+    }
+
     /** No rules at all: the page's own message, once. */
     @Test fun withNoRulesForTheTasksEitherThePageSaysItOnce() {
         rule.setContent(hub(approvals = LeaveApprovalsUi.RulesUnavailable, tasks = TasksHubUi.RulesUnavailable))
@@ -127,7 +145,10 @@ class LeaveApprovalsContentTest {
 
     /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
     @Test fun theApprovalsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = hub()) { condition ->
+        rule.showUnderEachCondition(content = hub(approvals = LeaveApprovalsUi.Shown(rows, emptyMap(), leaveFailed = true))) { condition ->
+            scrollTo("tasks.leave.retry2")
+            rule.onNodeWithTag("tasks.leave.retry2").assertUsable()
+            rule.assertTextsNotCut("tasks.leave.syncFailed")
             for (tag in listOf("h1.decline", "h1.approve", "h2.keepBooking", "h2.approve")) {
                 scrollTo("tasks.leave.$tag")
                 rule.onNodeWithTag("tasks.leave.$tag").assertUsable().performClick()
