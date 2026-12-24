@@ -475,11 +475,14 @@ class OrgSettingsEditController(
         val text = mutable.value.newItem
         if (text.isBlank()) return
         mutable.update { it.copy(newItem = "") }
+        val generation = discards
         scope.launch {
             while (true) {
                 val now = currentSchedule() ?: return@launch
                 val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
                 val cleaned = saves.cleanedScheduleOptions(added)
+                // Discarded, or a save began, while the rulebook answered: the item is dropped.
+                if (generation != discards || mutable.value.saving != null) return@launch
                 if (cleaned == null) {
                     mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.Schedule to OrgNote.RulesUnavailable)) }
                     return@launch

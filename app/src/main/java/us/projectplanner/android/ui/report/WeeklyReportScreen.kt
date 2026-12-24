@@ -38,10 +38,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
@@ -99,7 +99,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
         header = { ready?.let { WeeklyReportHeading(it.heading, it.selected) } },
     ) {
         stateItems(state, "report", loadingText = opening) { r ->
-            item { GroupTitle(stringResource(R.string.report_quick_select), icon = Icons.Rounded.Bolt, iconTint = ReportCyan) }
+            item { ReportCardTitle(stringResource(R.string.report_quick_select), Icons.Rounded.Bolt, ReportCyan) }
             item {
                 PPCard(tag = "report.quick") {
                     QuickRow(Icons.Rounded.CalendarMonth, stringResource(R.string.report_this_week), r.thisWeek.text, r.quick == QuickRange.ThisWeek, "report.thisWeek") { onPick(QuickRange.ThisWeek) }
@@ -118,7 +118,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                     }
                 }
             }
-            item { GroupTitle(stringResource(R.string.report_invoicing_card), icon = Icons.Rounded.CalendarMonth, iconTint = PPInk.Blue) }
+            item { ReportCardTitle(stringResource(R.string.report_invoicing_card), Icons.Rounded.CalendarMonth, PPInk.Blue) }
             item {
                 PPCard(tag = "report.invoicingCard", onClick = { onPick(QuickRange.Invoicing) }) {
                     // iOS draws the current period on green (`WeeklyReportColors.greenBg`).
@@ -131,7 +131,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             }
             // RULEBOOK 1.33.0 §7: Payrun Snapshot, under the invoicing period as on iOS (`payrunSnapshotButton`). The page
             // already asked `canOpenWeeklyReport`; the Snapshot asks it again itself.
-            item { GroupTitle(stringResource(R.string.payrun_card), icon = Icons.AutoMirrored.Rounded.Assignment, iconTint = ReportCyan) }
+            item { ReportCardTitle(stringResource(R.string.payrun_card), Icons.AutoMirrored.Rounded.Assignment, ReportCyan) }
             item {
                 PPCard(tag = "report.payrunCard") {
                     MenuRow(
@@ -168,6 +168,20 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                 onCustom(start, end)
                 picking = Picking.None
             },
+        )
+    }
+}
+
+/** A card's title behind its icon (iOS `reportSectionCard`: footnote semibold, 4 in from the page's 16). */
+@Composable
+private fun ReportCardTitle(text: String, icon: ImageVector, tint: Color) {
+    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+        Text(
+            text.uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.Ink2,
         )
     }
 }

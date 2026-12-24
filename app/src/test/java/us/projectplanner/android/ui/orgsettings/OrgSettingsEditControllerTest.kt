@@ -455,10 +455,23 @@ class OrgSettingsEditControllerTest {
         c.schedule(c.currentSchedule()!!.copy(showOffice = false))
         c.removeItem("Yard")
         saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
         val schedule = c.state.value.schedule!!
         assertFalse(schedule.showOffice)
         assertEquals(listOf("Depot"), schedule.customItems)
         assertEquals(mapOf("Depot" to true), schedule.customItemEnabled)
+    }
+
+    /** Discarded while the rulebook was still answering: the answer does not bring the item back. */
+    @Test fun discardWhileAnItemIsAddedDropsIt() = scope {
+        val (c, saves) = controller()
+        saves.scheduleHold = CompletableDeferred()
+        c.newItem("Yard")
+        c.addItem()
+        c.discard()
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertNull(c.state.value.schedule)
     }
 
     @Test fun noAnswerWhileAddingAnItemSaysSo() = scope {
