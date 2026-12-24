@@ -95,10 +95,12 @@ import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.MaterialLineEditor
+import us.projectplanner.android.data.MaterialNotifier
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
+import us.projectplanner.android.data.TaskNotifier
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxIssuer
@@ -600,6 +602,7 @@ object DataModule {
     /**
      * A job's material lines (parity A48): Add material, Edit material and Delete, online only, through
      * `materialQuantityError`, `materialContentError`, `materialLineFields`, `materialLineWriteFields` and the writer.
+     * "Material added" goes to the job's managers once a new line is saved ([MaterialNotifier]).
      */
     @Provides @Singleton
     fun provideMaterialLineEditor(
@@ -607,7 +610,20 @@ object DataModule {
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
-    ): MaterialLineEditor = MaterialLineEditor(engine, writer, reader, connectivity.isOnline)
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): MaterialLineEditor = MaterialLineEditor(
+        engine, writer, reader, connectivity.isOnline,
+        MaterialNotifier(
+            engine = engine,
+            context = replayContext,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("MaterialNotices", it) },
+        ),
+    )
 
     /**
      * Signing a toolbox talk or RAMS (parity A54): `healthSafetySignatureWriteFields` through the writer, allowed offline
@@ -757,6 +773,7 @@ object DataModule {
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
      * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     * "New Task Assigned" and "Task Completed" go out once the task is saved ([TaskNotifier]).
      */
     @Provides @Singleton
     fun provideTaskEditor(
@@ -764,7 +781,20 @@ object DataModule {
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
-    ): TaskEditor = TaskEditor(engine, writer, reader, connectivity.isOnline)
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): TaskEditor = TaskEditor(
+        engine, writer, reader, connectivity.isOnline,
+        TaskNotifier(
+            engine = engine,
+            context = replayContext,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            log = { Log.w("TaskNotices", it) },
+        ),
+    )
 
     /** The catalogue CSV download and the picked file's checks (parity A50), read on the phone only. */
     @Provides @Singleton

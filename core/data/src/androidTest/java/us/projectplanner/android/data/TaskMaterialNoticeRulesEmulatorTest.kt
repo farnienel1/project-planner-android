@@ -1,0 +1,168 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Collections
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OpenSessionReads
+import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.offline.ReplayBookingAccess
+import us.projectplanner.android.data.offline.ReplaySessionContext
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.text
+
+/**
+ * "New Task Assigned", "Task Completed" and "Material added" ([TaskNotifier], [MaterialNotifier]) against **web's real
+ * security rules** on the Firebase emulator (web's `firestore.rules` read in place, never copied), with the app's own
+ * writer and the real rulebook: the task or line is saved first, then each row is created in somebody else's inbox
+ * (`actorUserId` is the sender) and they can read it.
+ *
+ * Skipped (not failed) when the emulators are not running. To run it (owner, on the Mac, from the Android folder):
+ *
+ *     firebase emulators:start --only firestore,auth --project demo-pp-rules --config ../project-planner-web/firebase.json
+ *
+ * then, in a second Terminal window, `./gradlew :core:data:connectedDebugAndroidTest
+ * -Pandroid.testInstrumentationRunnerArguments.class=us.projectplanner.android.data.TaskMaterialNoticeRulesEmulatorTest`.
+ */
+@RunWith(AndroidJUnit4::class)
+class TaskMaterialNoticeRulesEmulatorTest {
+    companion object {
+        private var rig: WriterRulesRig? = null
+        private lateinit var manager: WriterRulesRig.Person
+        private lateinit var operative: WriterRulesRig.Person
+
+        @BeforeClass @JvmStatic
+        fun setUp() {
+            if (!WriterRulesRig.emulatorsUp) return
+            runBlocking {
+                val r = WriterRulesRig("tasknotices")
+                r.organisation()
+                r.person("ada", "admin")
+                manager = r.person("mia", "manager")
+                operative = r.person("ollie", "operative")
+                rig = r
+            }
+        }
+    }
+
+    private fun rig(): WriterRulesRig {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        return rig!!
+    }
+
+    private val engine get() = TestEngine.engine
+    private val managerRow get() = rigObj("id" to "row-mia", "email" to manager.email)
+    private val operativeRow get() = rigObj("id" to "row-ollie", "email" to operative.email)
+
+    /** What the notifiers logged: a notice that was not sent. */
+    private val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    private object NoQueue : OutboxFile {
+        override fun read(): String? = null
+        override fun write(text: String) = Unit
+        override fun keepAside(text: String) = Unit
+    }
+
+    /** The company as [who]'s phone has it open: one job with Mia as its manager, one Operatives row and one manager row. */
+    private suspend fun open(who: WriterRulesRig.Person): ReplaySessionContext {
+        val session = rig().session(who)
+        val job = engine.parseJobs(
+            listOf(StoredDocument("JOB-1", rigObj("jobNumber" to "J-1", "siteName" to "Station Road", "managerIds" to listOf("row-mia")))), "projects", WriterRulesRig.ZONE,
+        )!!
+        return ReplaySessionContext().apply {
+            opened(object : OpenSessionReads {
+                override val session: Session = session
+                override suspend fun bookingAccess() = ReplayBookingAccess(JsonObject(emptyMap()), job, listOf(managerRow))
+                override suspend fun linkedRowInputs(): LinkedRowInputs? = null
+                override suspend fun operatives() = listOf(operativeRow)
+            })
+        }
+    }
+
+    /** [work] with the app's own notice writer for [who]; its notices have been sent (or refused) by the time this returns. */
+    private suspend fun <T> withNotices(who: WriterRulesRig.Person, work: suspend (NoticeRosterSource, NoticeRowWriter, ReplaySessionContext, CoroutineScope) -> T): T {
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val rosters = NoticeRosterSource { rig().roster() }
+        val rows = BookingLeaveNotices(engine, rig().writer(who.db), FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
+        val result = work(rosters, rows, open(who), scope)
+        scope.coroutineContext.job.children.toList().joinAll()
+        return result
+    }
+
+    private suspend fun tasks(who: WriterRulesRig.Person, id: String, work: suspend (TaskEditor) -> TaskSave): TaskSave =
+        withNotices(who) { rosters, rows, context, scope ->
+            work(TaskEditor(
+                engine, rig().writer(who.db), FirestoreDocumentReader(who.db), MutableStateFlow(true),
+                TaskNotifier(engine, context, rosters, rows, scope) { log += it }, newId = { id },
+            ))
+        }
+
+    /** What is in [who]'s inbox about [relatedId], as their own phone reads it. */
+    private suspend fun inbox(who: WriterRulesRig.Person, relatedId: String): List<JsonObject> =
+        who.db.collection("organizations/${rig().org}/notifications").whereEqualTo("userId", who.uid).get().await().documents
+            .map { FirestoreJson.document(it.data) }.filter { it.text("relatedId") == relatedId }
+
+    private fun JsonObject.said() = listOf("type", "title", "message", "actorUserId", "organizationId").map { text(it) }
+
+    @Test fun theAssigneeIsToldOfANewTaskAndItsCreatorWhenItIsDone() = runBlocking<Unit> {
+        val r = rig()
+        val id = "TASK-${r.run.uppercase()}"
+        val draft = TaskDraft(title = "Fit sockets", locationId = "JOB-1", operativeIds = listOf("row-ollie"), managerIds = listOf("row-mia"), dueDayKey = "2027-01-08", items = listOf(TaskDraftItem("i1", "First fix")))
+        val mia = r.session(manager)
+        assertEquals(TaskSave.Saved, tasks(manager, id) { it.create(mia, draft) })
+        val name = r.stored(manager.db, "organizations/${r.org}/tasks/$id")!!.text("createdBy")
+        assertEquals(listOf("task_created", "New Task Assigned", "$name assigned you a new task: Fit sockets", manager.uid, r.org), inbox(operative, id).single().said())
+        assertTrue("whoever made the task is not told of it", inbox(manager, id).isEmpty())
+
+        val ollie = r.session(operative)
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.complete(ollie, id, listOf("i1"), "Done", isAssignee = true) })
+        val by = r.stored(manager.db, "organizations/${r.org}/tasks/$id")!!.text("completedBy")
+        assertEquals(listOf("task_completed", "Task Completed", "$by completed the task: Fit sockets", operative.uid, r.org), inbox(manager, id).single().said())
+
+        assertEquals("every row was written", emptyList<String>(), log)
+
+        // Reopened and completed again: the creator has that notice already, so there is still one.
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.act(ollie, id, "reopen", isAssignee = true) })
+        assertEquals(TaskSave.Saved, withNotices(operative) { rosters, rows, context, scope ->
+            TaskEditor(engine, r.writer(operative.db), FirestoreDocumentReader(operative.db), MutableStateFlow(true), TaskNotifier(engine, context, rosters, rows, scope))
+                .complete(ollie, id, listOf("i1"), "Done", isAssignee = true)
+        })
+        assertEquals(1, inbox(manager, id).size)
+    }
+
+    @Test fun theJobsManagerIsToldOfAMaterialSomebodyElseAdds() = runBlocking<Unit> {
+        val r = rig()
+        val line = MaterialLineInput(name = "Pipe", dayKey = "2027-01-08")
+        suspend fun add(who: WriterRulesRig.Person) = withNotices(who) { rosters, rows, context, scope ->
+            MaterialLineEditor(
+                engine, r.writer(who.db), FirestoreDocumentReader(who.db), MutableStateFlow(true),
+                MaterialNotifier(engine, context, rosters, rows, scope, { log += it }),
+            ).create(r.session(who), "JOB-1", line)
+        }
+        assertEquals(MaterialLineSave.Saved, add(operative))
+        val told = inbox(manager, "JOB-1").single()
+        assertEquals("material_order_placed", told.text("type"))
+        assertEquals("Material added", told.text("title"))
+        assertTrue("$told", told.text("message").orEmpty().endsWith("added Pipe on Station Road."))
+        assertEquals(listOf(operative.uid, "projects"), listOf(told.text("actorUserId"), told.text("catalogue")))
+        // The manager's own material tells them nothing.
+        assertEquals(MaterialLineSave.Saved, add(manager))
+        assertEquals(1, inbox(manager, "JOB-1").size)
+        assertEquals(emptyList<JsonObject>(), inbox(operative, "JOB-1"))
+        assertEquals("every row was written", emptyList<String>(), log)
+    }
+}
