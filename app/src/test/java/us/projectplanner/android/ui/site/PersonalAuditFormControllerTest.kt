@@ -105,6 +105,8 @@ class PersonalAuditFormControllerTest {
         "PERSONAL_SITE_AUDIT_PRIVATE_NOTE" to { _ -> s("Only you can see your personal site audits.") },
         "PERSONAL_SITE_AUDITS_COLLECTION" to { _ -> s("personalSiteAudits") },
         "SITE_AUDIT_FIELD_LABELS" to { _ -> obj("jobNumber" to s("Job number"), "jobName" to s("Job name"), "customTitle" to s("Title (optional)"), "title" to s("Title"), "location" to s("Location"), "comments" to s("Comments")) },
+        "SITE_AUDIT_TYPES" to { _ -> JsonArray(listOf("Pre-Start", "General", "Variations", "Snags").map(::s)) },
+        "siteAuditTypeChip" to { a -> s(a[0].jsonPrimitive.content.ifEmpty { "General" }) },
         "siteAuditFieldCounter" to { a -> val n = a[1].jsonPrimitive.content.length; obj("label" to s("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10)) },
         "dayKeyInOrganizationZone" to { _ -> s("2026-12-11") },
         "taskDateText" to { a -> s("text " + a[0].jsonPrimitive.content) },
@@ -173,6 +175,8 @@ class PersonalAuditFormControllerTest {
         assertEquals("Create Personal Site Audit", ui.words!!.title)
         assertEquals("Only you can see your personal site audits.", ui.words!!.note)
         assertEquals("Job name", ui.words!!.label("jobName"))
+        assertEquals(listOf("Pre-Start", "General", "Variations", "Snags"), ui.words!!.types)
+        assertEquals("General", ui.draft.type)
         assertEquals("2026-12-11", ui.draft.date)
         assertEquals("text 2026-12-11", ui.dateText)
         assertEquals("Pat Paye", ui.draft.authorName)
@@ -259,7 +263,7 @@ class PersonalAuditFormControllerTest {
         val r = rig()
         r.form.open()
         advanceUntilIdle()
-        r.form.edit { it.copy(jobName = "Shop") }
+        r.form.edit { it.copy(jobName = "Shop", type = "Snags") }
         r.form.addPhoto(photoFile())
         advanceUntilIdle()
         r.form.editPhoto("p1") { it.copy(title = "Door") }
@@ -273,10 +277,10 @@ class PersonalAuditFormControllerTest {
         val (path, fields) = r.sink.sets.single()
         assertEquals("organizations/org1/personalSiteAudits/a1", path)
         assertEquals("SERVER_TIME", fields["createdAt"])
-        // The draft handed to the builder: the typed fields, a blank type (stored as "General", Q91) and the photo.
+        // The draft handed to the builder: the typed fields, the chosen type and the photo.
         val draft = r.engine.asked.last { it.first == "personalSiteAuditWriteFields" }.second[0].jsonObject["draft"]!!.jsonObject
         assertEquals("Shop", draft["jobName"]!!.jsonPrimitive.content)
-        assertEquals("", draft["type"]!!.jsonPrimitive.content)
+        assertEquals("Snags", draft["type"]!!.jsonPrimitive.content)
         assertEquals("2026-12-11", draft["date"]!!.jsonPrimitive.content)
         val item = draft["items"]!!.jsonArray.single().jsonObject
         assertEquals("Door", item["title"]!!.jsonPrimitive.content)

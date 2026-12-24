@@ -1,0 +1,729 @@
+package us.projectplanner.android.ui.site
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.util.UUID
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteAuditDraft
+import us.projectplanner.android.data.SiteAuditDraftItem
+import us.projectplanner.android.data.SiteAuditDraftJob
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.SiteAuditJobChoice
+import us.projectplanner.android.data.SiteAuditJobsData
+import us.projectplanner.android.data.SiteAuditSendState
+import us.projectplanner.android.data.SiteAuditSender
+import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.siteAuditJob
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+
+/**
+ * A new site audit's form ([SiteAuditCreateController]) and the jobs it may be made on ([SiteAuditJobsData]), kept here so
+ * they outlive a rotation or the camera recreating the activity. One per page.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SiteAuditCreateViewModel @Inject constructor(
+    private val sender: SiteAuditSender,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
+    private var form: SiteAuditCreateController? = null
+    private val sources = MutableStateFlow<Map<String, SiteAuditJobsData>>(emptyMap())
+
+    /** The jobs to pick from, by kind (`projects`, `smallWorks`). */
+    val projects: StateFlow<SiteState<SiteAuditJobChoice>> = choice("projects")
+    val smallWorks: StateFlow<SiteState<SiteAuditJobChoice>> = choice("smallWorks")
+
+    /** Each submitted audit's state ([SiteAuditSender.states]). */
+    val states: StateFlow<Map<String, SiteAuditSendState>> = sender.states
+
+    private fun choice(kind: String) = sources
+        .flatMapLatest { it[kind]?.create ?: flowOf(SiteState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    init {
+        // Picks left by a process that was killed before they were kept (a day old or more).
+        viewModelScope.launch(Dispatchers.IO) {
+            val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            folder().listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
+        }
+    }
+
+    /** The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), or the kept draft [draftId]. */
+    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?): SiteAuditCreateController {
+        form?.let { return it }
+        val jobs = listOf("projects", "smallWorks")
+            .associateWith { SiteAuditJobsData(shared.engine, shared.organization(session), shared.listener, session, it, viewModelScope) }
+        sources.value = jobs
+        val made = SiteAuditCreateController(
+            engine = shared.engine, sender = sender, store = sender.store, session = session, scope = viewModelScope,
+            persistIn = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+            locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+            unreadable = context.getString(R.string.pay_claims_file_unreadable),
+            photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
+        )
+        form = made
+        viewModelScope.launch {
+            // A job this person may not add an audit on is left out, so they pick one of theirs instead.
+            val job = if (jobId == null || kind == null) null
+            else (withTimeoutOrNull(JOB_LIMIT_MS) { jobs[kind]?.create?.first { it !is SiteState.Loading } } as? SiteState.Ready)
+                ?.let { shared.engine.siteAuditJob(it.value, jobId) }
+            made.open(job?.let { SiteAuditDraftJob(it.id, it.kind, it.jobNumber, it.siteName) }, draftId)
+            if (draftId == null) return@launch
+            // A kept draft whose job they no longer see is given another one (iOS `bootstrapFromDraft`).
+            val kept = made.ui.first { it.draft != null }.draft?.takeIf { !it.submitted }?.job ?: return@launch
+            val seen = jobs[kept.kind]?.create?.first { it is SiteState.Ready && !it.offline } as? SiteState.Ready ?: return@launch
+            if (shared.engine.siteAuditJob(seen.value, kept.id) == null) made.jobGone()
+        }
+        return made
+    }
+
+    fun retry(session: Session, id: String) = sender.retry(session, id)
+
+    fun discard(session: Session, id: String, done: () -> Unit) {
+        viewModelScope.launch {
+            sender.discard(session, id)
+            done()
+        }
+    }
+
+    /** Photos picked and not kept yet (`cache/siteAudits`): out of the viewer folder, which is swept every hour. */
+    fun folder(): File = File(context.cacheDir, "siteAudits").apply { mkdirs() }
+
+    private companion object {
+        const val JOB_LIMIT_MS = 10_000L
+    }
+}
+
+/** What the create pages can ask for; the controller in the app, a recorder in screen tests. */
+internal interface SiteAuditCreateActions {
+    fun next()
+    fun back(): Boolean
+    fun edit(change: (SiteAuditDraft) -> SiteAuditDraft)
+    fun newItem()
+    fun openItem(id: String)
+    fun editItem(change: (SiteAuditDraftItem) -> SiteAuditDraftItem)
+    fun saveItem()
+    fun closeItem()
+    fun removeItem(id: String)
+    fun submit()
+    fun photo(item: SiteAuditDraftItem): File?
+}
+
+/** The camera and the photo library. */
+internal class SiteAuditPickers(val take: () -> Unit = {}, val library: () -> Unit = {}, val many: () -> Unit = {})
+
+/** What a submitted audit's page offers. */
+internal class SiteAuditSendActions(val retry: () -> Unit = {}, val discard: () -> Unit = {}, val open: () -> Unit = {})
+
+/** The most photos one Multi-add takes (iOS `maxSelectionCount: 20`). */
+private const val MOST_PHOTOS_AT_ONCE = 20
+
+/** "New site audit" (parity A53), from the hub, a job's "+ Add" or a kept draft. */
+@Composable
+fun SiteAuditCreateScreen(
+    viewModel: SiteAuditCreateViewModel,
+    session: Session,
+    shared: SessionDataViewModel,
+    jobId: String?,
+    kind: String?,
+    draftId: String?,
+    onClose: () -> Unit,
+    onOpenAudit: (audit: String, job: SiteAuditDraftJob) -> Unit,
+) {
+    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId) }
+    val ui by form.ui.collectAsStateWithLifecycle()
+    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val smallWorks by viewModel.smallWorks.collectAsStateWithLifecycle()
+    val states by viewModel.states.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val noCamera = stringResource(R.string.pay_claims_no_camera)
+    // The camera's file is kept across the activity being recreated while the camera is open.
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    // The item the camera or library was opened for: another one may be open by the time the photo is ready.
+    var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val shot = cameraPath?.let(::File)
+        val itemId = photoFor
+        cameraPath = null
+        if (shot == null) return@rememberLauncherForActivityResult
+        if (!taken) {
+            shot.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            // Out of the viewer's swept folder; then checked, its location removed, and kept with the draft.
+            val file = withContext(Dispatchers.IO) {
+                if (shot.length() <= 0) null
+                else File(viewModel.folder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+            }
+            // A camera photo is JPEG; its bytes are checked by `uploadAllowed`.
+            if (file == null) form.photoRefused(itemId) else form.itemPhoto(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), itemId)
+        }
+    }
+
+    /** Copies a picked photo out of the library; null (with the reason given to [refused]) when it could not be, or is too big. */
+    suspend fun adopt(uri: Uri, unreadable: () -> Unit, refused: (String) -> Unit): UploadSource? {
+        val picked = pickedFacts(context, uri)
+        if (picked == null) {
+            unreadable()
+            return null
+        }
+        val size = picked.size
+        if (size != null && !form.mayCopy(picked.name, picked.type, size, refused)) return null
+        val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
+        if (copied == null) unreadable()
+        return copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
+    }
+    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val itemId = photoFor
+        if (uri != null) scope.launch {
+            adopt(uri, { form.photoRefused(itemId) }, { form.photoRefused(itemId, it) })?.let { form.itemPhoto(it, itemId) }
+        }
+    }
+    val many = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS_AT_ONCE)) { uris ->
+        form.multiAdd(uris.map { uri -> suspend { adopt(uri, form::addRefused, form::addRefused) } })
+    }
+    val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+
+    val draft = ui.draft
+    BackHandler { if (!form.back()) onClose() }
+    SiteAuditCreateContent(
+        ui = ui,
+        actions = form,
+        onClose = onClose,
+        projects = projects.asPage(),
+        smallWorks = smallWorks.asPage(),
+        pickers = SiteAuditPickers(
+            take = {
+                // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
+                val file = File(File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER).apply { mkdirs() }, "audit-photo-${UUID.randomUUID()}.jpg")
+                cameraPath = file.path
+                photoFor = ui.item?.id
+                try {
+                    camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
+                } catch (_: ActivityNotFoundException) {
+                    cameraPath = null
+                    form.photoRefused(photoFor, noCamera)
+                }
+            },
+            library = {
+                photoFor = ui.item?.id
+                library.launch(images)
+            },
+            many = { many.launch(images) },
+        ),
+        sending = draft?.let { states[it.id] },
+        send = SiteAuditSendActions(
+            retry = { draft?.let { viewModel.retry(session, it.id) } },
+            discard = { draft?.let { viewModel.discard(session, it.id, onClose) } },
+            open = { draft?.job?.let { onOpenAudit(draft.id, it) } },
+        ),
+    )
+}
+
+@Composable
+internal fun SiteAuditCreateContent(
+    ui: SiteAuditCreateUi,
+    actions: SiteAuditCreateActions,
+    onClose: () -> Unit,
+    projects: PageState<SiteAuditJobChoice> = PageState.Loading,
+    smallWorks: PageState<SiteAuditJobChoice> = PageState.Loading,
+    pickers: SiteAuditPickers = SiteAuditPickers(),
+    sending: SiteAuditSendState? = null,
+    send: SiteAuditSendActions = SiteAuditSendActions(),
+) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val draft = ui.draft
+    val item = ui.item
+    when {
+        draft == null -> PPPage(stringResource(R.string.site_audit_create_title), "siteAuditCreate", onClose) {
+            if (ui.retry != null) lines(ui) else stateItems(PageState.Loading, "siteAuditCreate") { _: Unit -> }
+        }
+        ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, onClose)
+        item != null -> ItemPage(ui, item, actions, pickers)
+        picking && !ui.jobLocked -> {
+            BackHandler { picking = false }
+            JobPickerPage(projects, smallWorks, onClose = { picking = false }) { job ->
+                actions.edit { it.copy(job = SiteAuditDraftJob(job.id, job.kind, job.jobNumber, job.siteName)) }
+                picking = false
+            }
+        }
+        ui.step == SiteAuditStep.Details -> DetailsPage(ui, draft, actions, onClose) { picking = true }
+        ui.step == SiteAuditStep.Items -> ItemsPage(ui, draft, actions, pickers)
+        else -> PreviewPage(ui, draft, actions)
+    }
+}
+
+/** The bar's "Next" / "Preview" (iOS `SiteAuditToolbarPill`). */
+@Composable
+internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: String? = null, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })) {
+        Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** What stops the page, under its content: a photo, the phone, or the rulebook. */
+private fun LazyListScope.lines(ui: SiteAuditCreateUi) {
+    (if (ui.item != null) ui.photoError else ui.addError)?.let { item { AuditLine(it, "siteAuditCreate.photoError", PPInk.Red) } }
+    ui.retry?.let { retry ->
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("siteAuditCreate.rulesUnavailable"))
+                TextButton(onClick = retry, modifier = Modifier.testTag("siteAuditCreate.retryRules")) { Text(stringResource(R.string.try_again)) }
+            }
+        }
+    }
+    when (val notice = ui.notice) {
+        is SiteAuditNotice.Text -> item { AuditLine(notice.message, "siteAuditCreate.notice", PPInk.Red) }
+        SiteAuditNotice.NotAllowed -> item { AuditLine(stringResource(R.string.personal_audit_cannot_save), "siteAuditCreate.notice", PPInk.Red) }
+        SiteAuditNotice.NotKept -> item { AuditLine(stringResource(R.string.site_audit_not_kept), "siteAuditCreate.notice", PPInk.Red) }
+        null -> Unit
+    }
+}
+
+// MARK: - Details (iOS SiteAuditDetailsStepView)
+
+/** The four types, one chosen (iOS `SiteAuditTypeTile`); also on the personal audit's form. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SiteAuditTypeTiles(types: List<String>, chosen: String, tag: String, enabled: Boolean = true, onPick: (String) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        types.forEach { type ->
+            val on = type == chosen
+            val (colour, tint) = auditTypeColour(type)
+            Text(
+                type,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (on) PPInk.textFor(colour) else PPInk.Ink,
+                modifier = Modifier.clip(CircleShape).background(if (on) tint else PPInk.Card).border(if (on) 2.dp else 1.dp, if (on) colour else PPInk.Line, CircleShape)
+                    .clickable(enabled = enabled, role = Role.RadioButton) { onPick(type) }.semantics { selected = on }
+                    .padding(horizontal = 16.dp, vertical = 14.dp).testTag("$tag.$type"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, onClose: () -> Unit, onPickJob: () -> Unit) {
+    PPPage(
+        title = stringResource(R.string.site_audit_create_title), tag = "siteAuditCreate", onBack = onClose,
+        actions = { BarPill(stringResource(R.string.site_audit_next), "siteAuditCreate.next", ui.canGoToItems, onClick = actions::next) },
+    ) {
+        item { SectionTitle(stringResource(R.string.site_audit_type)) }
+        item { SiteAuditTypeTiles(ui.types, draft.type, "siteAuditCreate.type") { type -> actions.edit { it.copy(type = type) } } }
+        item { SectionTitle(stringResource(R.string.site_audit_details)) }
+        item {
+            PPCard(tag = "siteAuditCreate.details") {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    val job = draft.job
+                    val name = job?.let { jobLine(it.jobNumber, it.siteName) }
+                    if (ui.jobLocked) {
+                        LabelledValue(stringResource(kindName(job?.kind.orEmpty())), name.orEmpty(), "siteAuditCreate.job")
+                    } else {
+                        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onPickJob).padding(horizontal = 16.dp, vertical = 8.dp).testTag("siteAuditCreate.job")) {
+                            Text(stringResource(R.string.site_audit_job_field), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                            Text(
+                                if (name == null) stringResource(R.string.site_audit_job_pick) else "${stringResource(kindName(job.kind))} · $name",
+                                color = if (name == null) PPColor.Brand else PPInk.Ink, fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    AuditField(ui.labels["customTitle"].orEmpty(), draft.customTitle, stringResource(R.string.personal_audit_title_hint), ui.counters["customTitle"], "siteAuditCreate.customTitle", true) { text -> actions.edit { it.copy(customTitle = text) } }
+                    LabelledValue(stringResource(R.string.site_audit_author), draft.authorName, "siteAuditCreate.author")
+                    AuditDayField(stringResource(R.string.site_audit_date), draft.date, ui.dateText, "siteAuditCreate.date", true) { day -> actions.edit { it.copy(date = day) } }
+                }
+            }
+        }
+        item { SectionTitle(stringResource(R.string.site_audit_visibility)) }
+        item {
+            PPCard(tag = "siteAuditCreate.visibility") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(stringResource(R.string.site_audit_visible), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(stringResource(R.string.site_audit_visible_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                }
+            }
+        }
+        lines(ui)
+    }
+}
+
+private fun kindName(kind: String) = if (kind == "smallWorks") R.string.site_audit_small_works else R.string.site_audit_project
+
+// MARK: - The job (iOS SiteAuditProjectPickerView)
+
+@Composable
+private fun JobPickerPage(projects: PageState<SiteAuditJobChoice>, smallWorks: PageState<SiteAuditJobChoice>, onClose: () -> Unit, onPick: (SiteAuditJob) -> Unit) {
+    var small by rememberSaveable { mutableStateOf(false) }
+    // iOS starts on Active.
+    var tab by rememberSaveable { mutableStateOf("active") }
+    PPPage(title = stringResource(if (small) R.string.site_audit_small_works else R.string.site_audit_projects), tag = "siteAuditJob", onBack = onClose) {
+        item {
+            Chips {
+                Chip(stringResource(R.string.site_audit_projects), !small, "siteAuditJob.projects") { small = false }
+                Chip(stringResource(R.string.site_audit_small_works), small, "siteAuditJob.smallWorks") { small = true }
+            }
+        }
+        item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(name), tab == id, "siteAuditJob.tab.$id") { tab = id } } } }
+        stateItems(if (small) smallWorks else projects, "siteAuditJob") { choice ->
+            val jobs = if (tab == ALL_JOBS) choice.jobs else choice.jobs.filter { it.id in choice.tabs[tab].orEmpty() }
+            if (jobs.isEmpty()) item { EmptyCard(stringResource(if (small) R.string.site_audit_no_small_works else R.string.site_audit_no_projects), "siteAuditJob.empty") }
+            else itemsIndexed(jobs, key = { index, job -> "$index-${job.id}" }) { _, job ->
+                PPCard {
+                    MenuRow(
+                        jobLine(job.jobNumber, job.siteName), if (small) Icons.Rounded.Construction else Icons.Rounded.Folder, "siteAuditJob.row.${job.id}",
+                        onClick = { onPick(job) }, subtitle = job.address, family = if (small) PPFamily.Trade else PPFamily.Sites, titleWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val ALL_JOBS = "all"
+
+/** `worksInTab`'s chips in iOS's order (`SiteAuditProjectFilter`). */
+private val JOB_TABS = listOf(ALL_JOBS to R.string.works_all, "active" to R.string.works_active, "upcoming" to R.string.works_upcoming, "completed" to R.string.works_completed)
+
+/** A row of chips that scrolls sideways. */
+@Composable
+internal fun Chips(content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
+
+@Composable
+internal fun Chip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = if (chosen) Color.White else PPInk.Ink,
+        modifier = Modifier.clip(CircleShape).background(if (chosen) PPInk.BrandFill else PPInk.Card).border(1.dp, if (chosen) PPInk.BrandFill else PPInk.Line, CircleShape)
+            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = chosen }.padding(horizontal = 15.dp, vertical = 14.dp).testTag(tag),
+    )
+}
+
+// MARK: - Items (iOS SiteAuditItemsStepView)
+
+@Composable
+private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
+    PPPage(
+        title = stringResource(R.string.site_audit_items), tag = "siteAuditItems", onBack = { actions.back() },
+        subtitle = "${draft.type} · ${draft.job?.let { jobLine(it.jobNumber, it.siteName) }.orEmpty()}",
+        actions = { BarPill(stringResource(R.string.site_audit_preview), "siteAuditItems.preview", ui.canPreview, onClick = actions::next) },
+    ) {
+        if (draft.items.isNotEmpty()) item {
+            AuditLine(stringResource(R.string.site_audit_saved_here, pluralStringResource(R.plurals.site_audit_item_total, draft.items.size, draft.items.size)), "siteAuditItems.count", PPInk.Ink2)
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = actions::newItem, modifier = Modifier.weight(1f).testTag("siteAuditItems.add")) { Text(stringResource(R.string.site_audit_add_item)) }
+                OutlinedButton(onClick = pickers.many, modifier = Modifier.weight(1f).testTag("siteAuditItems.multiAdd")) { Text(stringResource(R.string.site_audit_multi_add)) }
+            }
+        }
+        if (ui.adding > 0) item { AuditLine(pluralStringResource(R.plurals.site_audit_loading_photos, ui.adding, ui.adding), "siteAuditItems.loading", PPInk.Ink2) }
+        lines(ui)
+        if (draft.items.isEmpty()) {
+            if (ui.adding == 0) item {
+                PPCard(tag = "siteAuditItems.empty") {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.site_audit_no_items), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        Text(stringResource(R.string.site_audit_no_items_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                    }
+                }
+            }
+        } else {
+            // What still stops Submit, in the rulebook's words (an item with no title after Multi-add).
+            ui.problem?.let { item { AuditLine(it, "siteAuditItems.problem", PPInk.Amber) } }
+            itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item ->
+                ItemCard(index + 1, item, ui.taken[item.id].orEmpty(), actions.photo(item), onClick = { actions.openItem(item.id) }) {
+                    IconButton(onClick = { actions.removeItem(item.id) }, modifier = Modifier.testTag("siteAuditItems.row.${item.id}.delete")) {
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.site_audit_delete_item, index + 1), tint = PPInk.RedText)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemCard(number: Int, item: SiteAuditDraftItem, taken: String, photo: File?, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    PPCard(tag = "siteAuditItems.row.${item.id}", onClick = onClick) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) }),
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
+                )
+                trailing()
+            }
+            photo?.let { PhotoPreview(it, "siteAuditItems.row.${item.id}.photo") }
+            if (taken.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, taken), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            if (item.comments.isNotBlank()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = 3)
+            if (item.assignee.isNotBlank()) Text(item.assignee, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        }
+    }
+}
+
+// MARK: - One item (iOS SiteAuditAddItemView)
+
+@Composable
+private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
+    PPPage(
+        title = stringResource(if (ui.itemIsNew) R.string.site_audit_new_item else R.string.site_audit_edit_item), tag = "siteAuditItem", onBack = null,
+        leading = { BarPill(stringResource(R.string.cancel), "siteAuditItem.cancel", onClick = actions::closeItem) },
+    ) {
+        val photo = actions.photo(item)
+        item { SectionTitle(stringResource(R.string.site_audit_photo)) }
+        if (photo != null) item {
+            PPCard {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PhotoPreview(photo, "siteAuditItem.photo")
+                    ui.taken[item.id]?.takeIf { it.isNotBlank() }?.let {
+                        Text(stringResource(R.string.site_audit_photo_taken, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("siteAuditItem.taken"))
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = pickers.take, modifier = Modifier.weight(1f).testTag("siteAuditItem.take")) {
+                    Text(stringResource(if (photo == null) R.string.site_audit_add_photo else R.string.site_audit_retake))
+                }
+                OutlinedButton(onClick = pickers.library, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { Text(stringResource(R.string.site_audit_library)) }
+            }
+        }
+        lines(ui)
+        item { SectionTitle(stringResource(R.string.site_audit_details)) }
+        item {
+            PPCard {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    ItemField(ui, "title", item.title, R.string.site_audit_item_title_hint) { text -> actions.editItem { it.copy(title = text) } }
+                    ItemField(ui, "comments", item.comments, null, singleLine = false) { text -> actions.editItem { it.copy(comments = text) } }
+                    ItemField(ui, "assignee", item.assignee, R.string.site_audit_item_assignee_hint) { text -> actions.editItem { it.copy(assignee = text) } }
+                    ItemField(ui, "location", item.location, R.string.site_audit_item_location_hint) { text -> actions.editItem { it.copy(location = text) } }
+                    ItemField(ui, "annotations", item.annotations, null, singleLine = false) { text -> actions.editItem { it.copy(annotations = text) } }
+                }
+            }
+        }
+        item {
+            Button(onClick = actions::saveItem, enabled = ui.canSaveItem, modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("siteAuditItem.save")) {
+                Text(stringResource(R.string.site_audit_save_item))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemField(ui: SiteAuditCreateUi, name: String, value: String, hint: Int?, singleLine: Boolean = true, onChange: (String) -> Unit) =
+    AuditField(ui.labels[name].orEmpty(), value, hint?.let { stringResource(it) }, ui.counters[name], "siteAuditItem.field.$name", true, singleLine, onChange)
+
+// MARK: - Preview (iOS SiteAuditPreviewStepView)
+
+@Composable
+private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions) {
+    PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }, subtitle = stringResource(R.string.site_audit_report), header = { Eyebrow(draft.type) }) {
+        item { SectionTitle(stringResource(R.string.site_audit_summary)) }
+        item {
+            PPCard(tag = "siteAuditPreview.summary") {
+                val job = draft.job
+                InfoRow(stringResource(kindName(job?.kind.orEmpty())), job?.let { jobLine(it.jobNumber, it.siteName) })
+                RowDivider(14.dp)
+                if (draft.customTitle.isNotBlank()) {
+                    InfoRow(stringResource(R.string.site_audit_custom_title), draft.customTitle)
+                    RowDivider(14.dp)
+                }
+                InfoRow(stringResource(R.string.site_audit_date), ui.dateText)
+                RowDivider(14.dp)
+                InfoRow(stringResource(R.string.site_audit_author), draft.authorName)
+                RowDivider(14.dp)
+                InfoRow(stringResource(R.string.site_audit_items), pluralStringResource(R.plurals.site_audit_photo_items, draft.items.size, draft.items.size))
+            }
+        }
+        item { SectionTitle(stringResource(R.string.site_audit_items), detail = draft.items.size.toString()) }
+        itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item -> ItemCard(index + 1, item, ui.taken[item.id].orEmpty(), actions.photo(item)) }
+        ui.problem?.let { item { AuditLine(it, "siteAuditPreview.problem", PPInk.Amber) } }
+        lines(ui)
+        item {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = { actions.back() }, enabled = !ui.submitting, modifier = Modifier.weight(1f).testTag("siteAuditPreview.edit")) { Text(stringResource(R.string.site_audit_edit)) }
+                Button(onClick = actions::submit, enabled = ui.canSubmit, modifier = Modifier.weight(1f).testTag("siteAuditPreview.submit")) {
+                    Text(stringResource(if (ui.submitting) R.string.site_audit_working else R.string.site_audit_submit))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Submitted (iOS SiteAuditSubmitSuccessView)
+
+/** Where a submitted audit is, in one line. Null [state]: it waits its turn. */
+@Composable
+internal fun siteAuditSendText(state: SiteAuditSendState?): String = when (state) {
+    is SiteAuditSendState.Uploading -> stringResource(R.string.site_audit_uploading, state.number, state.total)
+    SiteAuditSendState.Saving -> stringResource(R.string.site_audit_saving)
+    is SiteAuditSendState.NotSent -> stringResource(R.string.site_audit_not_uploaded)
+    SiteAuditSendState.Saved -> stringResource(R.string.site_audit_saved)
+    SiteAuditSendState.Waiting, null -> stringResource(R.string.site_audit_waiting)
+}
+
+@Composable
+private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, send: SiteAuditSendActions, onDone: () -> Unit) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val saved = state == SiteAuditSendState.Saved
+    val busy = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
+    PPPage(
+        title = stringResource(R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
+        subtitle = draft.job?.let { jobLine(it.jobNumber, it.siteName) },
+    ) {
+        item {
+            PPCard(tag = "siteAuditSubmitted.status") {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(siteAuditSendText(state), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("siteAuditSubmitted.text"))
+                    }
+                    if (state is SiteAuditSendState.NotSent) {
+                        val why = if (state.rulesUnavailable) stringResource(R.string.engine_failed) else state.message?.let { stringResource(R.string.site_audit_last_error, it) }
+                        if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.error"))
+                    }
+                    Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                }
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (saved) Button(onClick = send.open, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.open")) { Text(stringResource(R.string.site_audit_open)) }
+                if (state is SiteAuditSendState.NotSent) {
+                    Button(onClick = send.retry, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.retry")) { Text(stringResource(R.string.site_audit_retry_upload)) }
+                }
+                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.done")) { Text(stringResource(R.string.done)) }
+                if (!saved && !busy) TextButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.discard")) {
+                    Text(stringResource(R.string.site_audit_discard), color = PPInk.RedText)
+                }
+            }
+        }
+    }
+    if (asking) SiteAuditDeleteQuestion(submitted = true, onCancel = { asking = false }) {
+        asking = false
+        send.discard()
+    }
+}
+
+/** "Delete this draft?", or for a [submitted] audit that was not saved "Discard this audit?". */
+@Composable
+internal fun SiteAuditDeleteQuestion(submitted: Boolean, onCancel: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(if (submitted) R.string.site_audit_discard_question else R.string.site_audit_delete_draft_question)) },
+        text = { Text(stringResource(if (submitted) R.string.site_audit_discard_body else R.string.site_audit_delete_draft_body)) },
+        confirmButton = {
+            TextButton(onClick = onDelete, modifier = Modifier.testTag("siteAudit.delete.confirm")) {
+                Text(stringResource(if (submitted) R.string.site_audit_discard else R.string.site_audit_delete_draft), color = PPInk.RedText)
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("siteAudit.delete.cancel")) { Text(stringResource(R.string.cancel)) } },
+    )
+}

@@ -7,9 +7,6 @@
     <string name="person_leave_not_on_team">This person isn\'t on your annual leave team, so their leave isn\'t shown.</string>
     <string name="person_leave_calendar_title">Calendar</string>
     <!-- iOS `pendingLeaveCard`; the list under the calendar is iOS's "Upcoming booked annual leave" (known issue #483). -->
-    <string name="person_leave_pending_title">Pending requests</string>
-    <string name="person_leave_pending_empty">No pending requests.</string>
-    <string name="person_leave_upcoming_empty">No upcoming leave for this person.</string>
     <!-- Android only: every record, whatever its status (known issue #483). -->
     <string name="person_leave_records_title">All annual leave</string>
     <string name="person_leave_records_empty">No annual leave booked or requested.</string>

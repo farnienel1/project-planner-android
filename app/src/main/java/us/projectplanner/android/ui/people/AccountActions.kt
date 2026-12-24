@@ -1,0 +1,281 @@
+package us.projectplanner.android.ui.people
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.R
+import us.projectplanner.android.data.AppAccessGiving
+import us.projectplanner.android.data.AppAccessResult
+import us.projectplanner.android.data.AuthResult
+import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnsentInvite
+import us.projectplanner.android.rulebook.GhostUpgradeWords
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canUpgradeGhost
+import us.projectplanner.android.rulebook.ghostUpgradeWords
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.PPInk
+
+/** The "Give app access" box: the email as typed and why it was refused. */
+data class AppAccessForm(val email: String, val error: String? = null)
+
+/** Edit user's account actions that change nothing on the page itself (iOS `actionsChromeSection`). */
+data class AccountActionsUi(
+    /** "Send password reset": somebody with a login who has set a password, to whoever may edit them. */
+    val passwordReset: Boolean = false,
+    /** "Give app access" (`canUpgradeGhost`) with its words; null: not offered. */
+    val appAccess: GhostUpgradeWords? = null,
+    /** "Annual leave report": an admin, about a manager or an operative. */
+    val leaveReport: Boolean = false,
+    val online: Boolean = true,
+    val busy: Boolean = false,
+    /** What the last action came to. */
+    val note: String? = null,
+    val form: AppAccessForm? = null,
+    /** The set-up email that did not go: "Send the email again". */
+    val unsent: UnsentInvite? = null,
+) {
+    val any: Boolean get() = passwordReset || appAccess != null || leaveReport || note != null
+}
+
+interface AccountActions {
+    fun sendPasswordReset() = Unit
+    fun openAppAccess() = Unit
+    fun typeAppAccessEmail(email: String) = Unit
+    fun closeAppAccess() = Unit
+    fun giveAppAccess() = Unit
+    fun sendSetupEmailAgain() = Unit
+}
+
+object NoAccountActions : AccountActions
+
+/** Words of the account actions, as the iPhone's. */
+interface AccountActionWords {
+    fun resetSent(email: String): String
+    fun resetNotSent(why: String): String
+    fun invited(email: String): String
+    fun emailNotSent(why: String): String
+    val rules: String
+}
+
+internal class ResourceAccountActionWords(private val resources: android.content.res.Resources) : AccountActionWords {
+    override fun resetSent(email: String) = resources.getString(R.string.account_actions_reset_sent, email)
+    override fun resetNotSent(why: String) = resources.getString(R.string.account_actions_reset_not_sent, why)
+    override fun invited(email: String) = resources.getString(R.string.account_actions_invited, email)
+    override fun emailNotSent(why: String) = resources.getString(R.string.account_actions_email_not_sent, why)
+    override val rules get() = resources.getString(R.string.engine_failed)
+}
+
+/**
+ * Send password reset, Give app access and the way to the Annual leave report on Edit user (iOS `EditUserView`
+ * `actionsChromeSection`). Who sees each comes from the page's own rulebook answers: `editUserAccess(...).canEdit`,
+ * `parseUserDocument`'s `ghost` and `passwordSet`, `permissionLevelOf`, and `canUpgradeGhost`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AccountActionsController(
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val engine: RulebookEngine,
+    states: Flow<EditUserState>,
+    private val giving: AppAccessGiving,
+    /** Firebase's own reset email, as Sign in's "Forgot password?" and web's fallback (known issue #685). */
+    private val reset: suspend (String) -> AuthResult,
+    online: Flow<Boolean>,
+    private val words: AccountActionWords,
+) : AccountActions {
+    private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean)
+    private data class Chrome(val busy: Boolean = false, val note: String? = null, val form: AppAccessForm? = null, val unsent: UnsentInvite? = null)
+
+    private val chrome = MutableStateFlow(Chrome())
+    private val loaded = MutableStateFlow<EditUserState.Ready?>(null)
+
+    private val shown: Flow<Shown> = states.mapLatest { state ->
+        val ready = state as? EditUserState.Ready
+        loaded.value = ready
+        if (ready == null) Shown(false, null, false) else {
+            val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+            Shown(
+                passwordReset = ready.canEdit && !ready.ghost && ready.person.isTrue("passwordSet") && !ready.person.text("email").isNullOrBlank(),
+                appAccess = if (ready.ghost && engine.canUpgradeGhost(viewer, ready.stored) == true) engine.ghostUpgradeWords() else null,
+                leaveReport = ready.viewerIsAdmin && !ready.superAdmin && ready.level != ADMIN_LEVEL,
+            )
+        }
+    }.distinctUntilChanged()
+
+    val ui: StateFlow<AccountActionsUi> = combine(shown, chrome, online) { s, c, connected ->
+        AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent)
+    }.stateIn(scope, SharingStarted.Eagerly, AccountActionsUi())
+
+    private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
+
+    override fun sendPasswordReset() {
+        val email = loaded.value?.person?.text("email")?.trim()?.ifEmpty { null } ?: return
+        if (!ui.value.passwordReset) return
+        once {
+            val said = when (val result = reset(email)) {
+                AuthResult.Done -> words.resetSent(email)
+                AuthResult.Offline -> offlineWords
+                is AuthResult.Failed -> words.resetNotSent(result.message)
+            }
+            it.copy(note = said, unsent = null)
+        }
+    }
+
+    override fun openAppAccess() {
+        if (ui.value.appAccess == null) return
+        // iOS pre-fills the address kept from when the person was turned into a ghost.
+        chrome.update { it.copy(form = AppAccessForm(loaded.value?.stored?.text("inviteEmailHint").orEmpty()), note = null) }
+    }
+
+    override fun typeAppAccessEmail(email: String) = chrome.update { it.copy(form = it.form?.copy(email = email)) }
+
+    override fun closeAppAccess() = chrome.update { if (it.busy) it else it.copy(form = null) }
+
+    override fun giveAppAccess() {
+        val ghost = loaded.value?.stored ?: return
+        val form = chrome.value.form ?: return
+        once {
+            when (val result = giving.giveAppAccess(session, ghost, form.email.trim())) {
+                // The invitation exists even when its email did not go: the box closes and the note says to send it again.
+                is AppAccessResult.Given -> it.copy(
+                    form = null, unsent = result.invite.takeIf { result.emailProblem != null },
+                    note = result.emailProblem?.let(words::emailNotSent) ?: words.invited(result.email),
+                )
+                is AppAccessResult.Refused -> it.copy(form = form.copy(error = result.message))
+                AppAccessResult.Offline -> it.copy(form = form.copy(error = offlineWords))
+                AppAccessResult.RulesUnavailable -> it.copy(form = form.copy(error = words.rules))
+            }
+        }
+    }
+
+    override fun sendSetupEmailAgain() {
+        val unsent = chrome.value.unsent ?: return
+        once {
+            val problem = giving.resendSetupEmail(unsent)
+            it.copy(note = problem?.let(words::emailNotSent) ?: words.invited(unsent.email), unsent = unsent.takeIf { problem != null })
+        }
+    }
+
+    /** One action at a time: a second tap while one is being sent does nothing. */
+    private fun once(work: suspend (Chrome) -> Chrome) {
+        if (chrome.value.busy) return
+        chrome.update { it.copy(busy = true) }
+        scope.launch {
+            val before = chrome.value
+            val after = try { work(before) } catch (e: Throwable) { chrome.update { it.copy(busy = false) }; throw e }
+            chrome.value = after.copy(busy = false)
+        }
+    }
+
+    private fun JsonObject.isTrue(name: String) = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+
+    private companion object {
+        const val ADMIN_LEVEL = "admin"
+    }
+}
+
+/** The rows, in the iPhone's order: password reset, Annual leave report, Give app access (Change user type follows). */
+internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: AccountActions, tag: String, onLeaveReport: () -> Unit) {
+    val enabled = ui.online && !ui.busy
+    if (ui.passwordReset) item(key = "account.passwordReset") {
+        ActionButton(
+            Icons.Rounded.Key, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.account_actions_password_reset), stringResource(R.string.account_actions_password_reset_note),
+            enabled = enabled, chevron = true, tag = "$tag.passwordReset", onClick = actions::sendPasswordReset,
+        )
+    }
+    if (ui.leaveReport) item(key = "account.leaveReport") {
+        ActionButton(
+            Icons.AutoMirrored.Rounded.TrendingUp, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.account_actions_leave_report), null,
+            enabled = true, chevron = true, tag = "$tag.leaveReport", onClick = onLeaveReport,
+        )
+    }
+    ui.appAccess?.let { words ->
+        item(key = "account.appAccess") {
+            ActionButton(
+                Icons.Rounded.MarkEmailUnread, PPInk.Blue, PPInk.BlueTint, words.label, words.help,
+                enabled = enabled, chevron = true, tag = "$tag.giveAppAccess", onClick = actions::openAppAccess,
+            )
+        }
+    }
+    ui.note?.let { note ->
+        item(key = "account.note") {
+            Column(Modifier.padding(horizontal = 22.dp, vertical = 4.dp)) {
+                Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.accountNote"))
+                if (ui.unsent != null) TextButton(onClick = actions::sendSetupEmailAgain, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag.sendEmailAgain")) {
+                    Text(stringResource(R.string.add_user_success_send_again))
+                }
+            }
+        }
+    }
+}
+
+/** iOS `giveAppAccessSheet`: the email the invitation goes to. */
+@Composable
+internal fun AppAccessDialog(ui: AccountActionsUi, actions: AccountActions, tag: String) {
+    val form = ui.form ?: return
+    val words = ui.appAccess ?: return
+    AlertDialog(
+        onDismissRequest = actions::closeAppAccess,
+        modifier = Modifier.testTag("$tag.giveAppAccess.sheet"),
+        title = { Text(words.label) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = form.email, onValueChange = actions::typeAppAccessEmail, enabled = !ui.busy, singleLine = true,
+                    label = { Text(stringResource(R.string.account_actions_email)) }, placeholder = { Text(stringResource(R.string.account_actions_email_hint)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth().testTag("$tag.giveAppAccess.email"),
+                )
+                Text(words.help, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                form.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.giveAppAccess.error")) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = actions::giveAppAccess, enabled = ui.online && !ui.busy, modifier = Modifier.testTag("$tag.giveAppAccess.send")) {
+                Text(stringResource(if (ui.busy) R.string.add_user_success_sending else R.string.account_actions_send_invitation), fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = actions::closeAppAccess, enabled = !ui.busy, modifier = Modifier.testTag("$tag.giveAppAccess.cancel")) { Text(stringResource(R.string.account_actions_cancel)) }
+        },
+    )
+}

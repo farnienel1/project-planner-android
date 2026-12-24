@@ -284,29 +284,69 @@ class SiteDataTest {
             doc("a-new", "projectId" to "p-now", "projectJobNumber" to "P1", "projectName" to "High Street", "type" to "Snags", "customTitle" to "Handover",
                 "authorName" to "Bo Boss", "date" to at("2026-12-07T09:00:00Z"), "createdAt" to at("2026-12-07T09:00:00Z"),
                 "items" to listOf(
-                    mapOf("id" to "i1", "title" to "Crack", "location" to "Hall", "comments" to "Fill it", "imageURL" to "https://files.test/crack.jpg"),
+                    mapOf("id" to "i1", "title" to "Crack", "location" to "Hall", "comments" to "Fill it", "imageURL" to "https://files.test/crack.jpg", "imageCapturedAt" to at("2026-12-06T09:00:00Z")),
                     mapOf("id" to "i2", "title" to "Paint", "imageURL" to "http://elsewhere.test/x.jpg"),
                 )),
-            doc("a-elsewhere", "projectId" to "p-off", "type" to "General", "createdAt" to at("2026-12-08T09:00:00Z")),
+            doc("a-hidden", "projectId" to "p-now", "type" to "Snags", "visibleToOperatives" to false, "createdByUserId" to "admin-uid", "createdAt" to at("2026-10-01T09:00:00Z")),
+            doc("a-own", "projectId" to "p-now", "type" to "Old type", "visibleToOperatives" to false, "createdByUserId" to "op-uid", "createdAt" to at("2026-09-01T09:00:00Z")),
+            doc("a-elsewhere", "projectId" to "p-off", "type" to "General", "createdByUserId" to "op-uid", "createdAt" to at("2026-12-08T09:00:00Z")),
         ),
     )
 
     @Test fun aJobsAuditsNewestFirstWithSafePhotoLinks() = runTest(timeout = 120.seconds) {
         val w = world(audits)
         val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
-        assertEquals(listOf("a-new", "a-old"), page.audits.map { it.id })
+        assertEquals(listOf("a-new", "a-old", "a-hidden", "a-own"), page.audits.map { it.id })
+        assertEquals(listOf("Pre-Start" to 0, "General" to 2, "Variations" to 0, "Snags" to 2), page.stats!!.chips)
+        assertEquals("a type that is not one of the four counts as General", "General", page.audits.last().chip)
         val audit = page.audits.first()
         assertEquals("Snags", audit.type)
         assertEquals("2026-12-07", audit.dayKey)
         assertEquals("7 Dec 2026", audit.dayText)
+        assertEquals("SA-P1-1796634000", audit.reference)
+        assertEquals(listOf("6 Dec 2026", ""), audit.items.map { it.takenText })
         assertEquals(listOf("https://files.test/crack.jpg", null), audit.items.map { it.photoUrl })
         assertEquals(listOf("https://files.test/crack.jpg", "http://elsewhere.test/x.jpg"), audit.items.map { it.photoRef })
     }
 
-    @Test fun operativesAuditsWaitForTheRulebook() = runTest(timeout = 120.seconds) {
+    /** An older iPhone build stored the job's id in capitals: `jobIdQueryValues` asks for both, so those audits are listed too. */
+    @Test fun anAuditStoredWithTheJobsIdInCapitalsIsListed() = runTest(timeout = 120.seconds) {
+        val old = doc("a-capitals", "projectId" to "P-NOW", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
+        val elsewhere = doc("a-off-capitals", "projectId" to "P-OFF", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
+        val w = world(mapOf("siteAudits" to listOf(old, elsewhere)), uid = "op-uid")
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-capitals"), page.audits.map { it.id })
+        assertEquals("P1", page.job.jobNumber)
+        // Opened by the capital form itself, the job is still the job.
+        assertEquals("P1", ready(SiteAuditData(engine, w.org, w.listener, w.session, "P-NOW", "projects", w.scope).page).job.jobNumber)
+        // The hub lists the job of an audit they wrote, whichever case it names it in.
+        assertTrue("p-off" in ready(SiteAuditJobsData(engine, w.org, w.listener, w.session, "projects", w.scope).browse).map { it.id })
+    }
+
+    /** `siteAuditsVisibleToViewer`: an operative sees what is marked visible to operatives (a missing mark is visible) and their own. */
+    @Test fun operativesSeeTheVisibleAuditsAndTheirOwn() = runTest(timeout = 120.seconds) {
         val w = world(audits, uid = "op-uid")
-        val state = SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading }
-        assertEquals(SiteState.RulesUnavailable, state)
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-new", "a-old", "a-own"), page.audits.map { it.id })
+        assertEquals(3, page.stats!!.auditCount)
+    }
+
+    /** The hub's jobs: an operative's own, with the jobs of the audits they wrote; new audits only for who may add them. */
+    @Test fun theHubsJobs() = runTest(timeout = 120.seconds) {
+        val boss = world(audits)
+        val theirs = SiteAuditJobsData(engine, boss.org, boss.listener, boss.session, "projects", boss.scope)
+        assertTrue("p-now" in ready(theirs.browse).map { it.id })
+        val choice = ready(theirs.create)
+        assertTrue(choice.allowed)
+        assertEquals(ready(theirs.browse), choice.jobs)
+        assertEquals(SiteAuditJob("p-now", "projects", "P1", "High Street", "1 High St, Leeds"), choice.jobs.first { it.id == "p-now" })
+        assertTrue("p-now" in choice.tabs.getValue("active"))
+
+        val w = world(audits, uid = "op-uid")
+        val jobs = SiteAuditJobsData(engine, w.org, w.listener, w.session, "projects", w.scope)
+        assertTrue("the job of an audit they wrote", "p-off" in ready(jobs.browse).map { it.id })
+        assertTrue("p-now" in ready(jobs.browse).map { it.id })
+        assertEquals("no Site audit toggle", SiteAuditJobChoice(), ready(jobs.create))
     }
 
     @Test fun personalAuditsAreTheOwnersOnly() = runTest(timeout = 120.seconds) {

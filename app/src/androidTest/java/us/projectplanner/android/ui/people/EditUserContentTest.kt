@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.people
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,7 +31,9 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.EditUserSections
+import us.projectplanner.android.rulebook.GhostUpgradeWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -66,7 +69,7 @@ class EditUserContentTest {
             PermissionToggleRow("materials", "Materials", "Request materials for their jobs.", true, true, true, null),
             PermissionToggleRow("siteAudit", "Site audit", "Complete site audits.", true, true, false, null),
         ),
-        candidates = listOf(LineManagerCandidate("m1", "Mia Manager", "manager"), LineManagerCandidate("m2", "Max Manager", "manager")),
+        candidates = listOf(LineManagerCandidate("m1", "Mia Manager", "manager", "mia@x.test"), LineManagerCandidate("m2", "Max Manager", "manager")),
         selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
         lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "No line manager", noLineManagerHelp = "For directors."),
         outOfSyncMessage = null, repairLevel = null,
@@ -120,7 +123,7 @@ class EditUserContentTest {
 
     @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
         val actions = Recorder()
-        val notice = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
+        val notice = "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it."
         rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = notice)), actions, onCancel = {}) }) { _ ->
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
             rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)
@@ -218,6 +221,9 @@ class EditUserContentTest {
         rule.setContent {
             LineManagersSheet(loaded().candidates, listOf("m1"), none = false, options = loaded().lineManagerOptions, onDone = { ids, none -> picked += ids to none })
         }
+        // iOS: the email under the name, only where there is a name for it to stand under.
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m1.email", useUnmergedTree = true).assertTextEquals("mia@x.test")
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2.email", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
         rule.onNodeWithTag("lineManagersMultiSelect.clearAll").performClick()
         rule.onNodeWithText("Line manager required").assertUsable()
@@ -308,6 +314,79 @@ class EditUserContentTest {
         rule.onNodeWithTag("manageUsers.deleteNotice").assertUsable()
         rule.onNodeWithTag("manageUsers.deleteNoticeOk").assertUsable().performClick()
         assertEquals(1, shown)
+    }
+
+    private val appAccess = GhostUpgradeWords("Give app access", "Send this person an invitation. They stay bookable as they are until they accept.")
+
+    /** iOS `actionsChromeSection`: Send password reset and Annual leave report; `giveAppAccessSheet`. */
+    @Test fun theAccountActionsAreHandedOn() {
+        val calls = mutableListOf<String>()
+        val account = object : AccountActions {
+            override fun sendPasswordReset() { calls += "reset" }
+            override fun openAppAccess() { calls += "access" }
+            override fun sendSetupEmailAgain() { calls += "again" }
+        }
+        val shown = AccountActionsUi(
+            passwordReset = true, appAccess = appAccess, leaveReport = true, note = "App access was given, but the set-up email was not sent: 500.",
+            unsent = UnsentInvite("org1", "gus@x.test", "i1"),
+        )
+        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account, onLeaveReport = { calls += "report" }) }
+        listOf("passwordReset", "leaveReport", "giveAppAccess", "sendEmailAgain").forEach { row ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.$row"))
+            rule.onNodeWithTag("editUser.$row").assertUsable().performClick()
+        }
+        assertEquals(listOf("reset", "report", "access", "again"), calls)
+        rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
+    }
+
+    @Test fun theAccountActionsAreGreyedOutOfflineButTheReportOpens() {
+        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(passwordReset = true, leaveReport = true, online = false)) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.passwordReset"))
+        rule.onNodeWithTag("editUser.passwordReset").assertIsNotEnabled()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.leaveReport"))
+        rule.onNodeWithTag("editUser.leaveReport").assertUsable()
+        rule.onNodeWithTag("editUser.giveAppAccess").assertDoesNotExist()
+    }
+
+    @Test fun giveAppAccessAsksForTheEmail() {
+        val calls = mutableListOf<String>()
+        val account = object : AccountActions {
+            override fun typeAppAccessEmail(email: String) { calls += email }
+            override fun giveAppAccess() { calls += "send" }
+            override fun closeAppAccess() { calls += "close" }
+        }
+        val shown = AccountActionsUi(appAccess = appAccess, form = AppAccessForm("", "Enter an email address."))
+        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account) }
+        rule.onNodeWithTag("editUser.giveAppAccess.email").performTextInput("gus@x.test")
+        rule.onNodeWithTag("editUser.giveAppAccess.error").assertTextEquals("Enter an email address.")
+        rule.onNodeWithTag("editUser.giveAppAccess.send").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.giveAppAccess.cancel").assertUsable().performClick()
+        assertEquals(listOf("gus@x.test", "send", "close"), calls)
+    }
+
+    /** Launch checklist 6.7 for the account actions and the app access box. */
+    @Test fun theAccountActionsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val shown = AccountActionsUi(passwordReset = true, appAccess = appAccess, leaveReport = true, note = "Password reset email sent to o1@x.test.")
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown)
+        }) { condition ->
+            listOf("passwordReset", "leaveReport", "giveAppAccess").forEach { row ->
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.$row"))
+                rule.onNodeWithTag("editUser.$row").assertUsable()
+                if (condition.dark) rule.textOf("editUser.$row").assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.accountNote"))
+            rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
+        }
+    }
+
+    @Test fun theAppAccessBoxStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(appAccess = appAccess, form = AppAccessForm("gus@x.test")))
+        }) { _ ->
+            rule.onNodeWithTag("editUser.giveAppAccess.send").assertUsable()
+            rule.onNodeWithTag("editUser.giveAppAccess.cancel").assertUsable()
+        }
     }
 
     /** Launch checklist 6.7 for the delete row and alert. */

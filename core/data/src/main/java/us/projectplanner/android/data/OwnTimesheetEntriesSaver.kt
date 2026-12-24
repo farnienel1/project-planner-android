@@ -176,7 +176,10 @@ class OwnTimesheetEntriesSaver(
     /** Whether an entry may be saved now (`offlineAvailability("timesheets.save")`). */
     suspend fun gate(): ActionGate = gate.gate(ACTION, online.value)
 
-    /** The pick-time check of one evidence file. */
+    /** The pick-time check of one evidence file, before its photo is redrawn. */
+    suspend fun checkPick(source: UploadSource): UploadCheckResult = files.checkPick(source)
+
+    /** The check of one evidence file as it will be uploaded. */
     suspend fun checkEvidence(source: UploadSource): UploadCheckResult = files.check(source)
 
     suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =

@@ -13,8 +13,10 @@ import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentSteps
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
-import us.projectplanner.android.rulebook.LeavePersonRow
-import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.LeavePageList
+import us.projectplanner.android.rulebook.LeavePageRow
+import us.projectplanner.android.rulebook.LeavePersonPageLists
+import us.projectplanner.android.rulebook.LeaveTeamRow
 import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveDayColours
@@ -31,8 +33,8 @@ class PersonLeavePresentTest {
 
     private val record = obj("id" to "h-xmas", "startDayKey" to "2026-12-24", "endDayKey" to "2026-12-29", "timeSlot" to "FULL DAY", "status" to "approved")
 
-    private val xmas = LeavePersonRow("h-xmas", "Thu 24 Dec – Tue 29 Dec · 2 days", "Thu 24 Dec – Tue 29 Dec", 2.0, "Full day", "approved", "Approved", "green")
-    private val asked = LeavePersonRow("h-ask", "Thu 31 Dec", "Thu 31 Dec", 0.5, "PM", "pending", "Awaiting approval", "amber")
+    private val xmas = LeavePageRow("h-xmas", "Thu 24 Dec – Tue 29 Dec · 2 days", "Full day", "approved", "Approved", "green")
+    private val asked = LeavePageRow("h-ask", "Thu 31 Dec · PM", "PM", "pending", "Pending approval", "amber")
 
     private fun state(status: HolidayStatus, holidays: Map<String, String> = mapOf("2026-12-25" to "Christmas Day")) = PersonLeaveState.Ready(
         person = obj("id" to "ollie", "displayName" to "Ollie Op", "email" to "ollie@example.test"),
@@ -49,9 +51,13 @@ class PersonLeavePresentTest {
         dayColours = (1..31).associate { d ->
             "2026-12-%02d".format(d) to LeaveDayColours(when (d) { 24 -> "approvedFull"; 25 -> "bankHoliday"; else -> "none" }, "selected")
         },
-        // The rulebook's lists and words as given (`leaveRowsForPerson`, `leaveRowStatus`, `leaveDaysText`).
-        lists = LeavePersonRows(upcoming = listOf(xmas, asked), requests = listOf(asked), declined = emptyList(), months = emptyList()),
-        recordWords = mapOf("h-xmas" to LeaveRecordWords("Thu 24 Dec – Tue 29 Dec", "2 days", "Full day", LeaveRowStatusAnswer("approved", "Approved", "green"))),
+        // The rulebook's lists and words as given (`leavePersonPageLists`, `leaveRowStatus`, `leaveDaysText`).
+        lists = LeavePersonPageLists(
+            booked = LeavePageList("Booked annual leave", "No booked annual leave.", listOf(xmas)),
+            pending = LeavePageList("Pending requests", "No pending requests.", listOf(asked)),
+            upcomingBooked = LeavePageList("Upcoming booked annual leave", "No upcoming approved leave for this person.", listOf(xmas)),
+        ),
+        recordWords = mapOf("h-xmas" to LeaveRecordWords("Thu 24 Dec – Tue 29 Dec", "2 days", "Full day", LeaveRowStatusAnswer("approved", "Approved", "green"), 2.0)),
     )
 
     private fun shown(state: PersonLeaveState) = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
@@ -63,11 +69,20 @@ class PersonLeavePresentTest {
         assertEquals(false, page.holidaysMissing)
     }
 
-    /** Parity A63: "Pending requests" and "Upcoming leave" are the rulebook's lists, in its order and words. */
+    /** Parity A63: booked, pending and upcoming booked leave are the rulebook's lists, in its order and words. */
     @Test fun theListsAreTheRulebooks() {
         val page = shown(state(HolidayStatus.Loaded))
-        assertEquals(listOf(LeaveListRow("h-ask", "Thu 31 Dec", "PM", "pending", "Awaiting approval", "amber")), page.requests)
-        assertEquals(listOf("Thu 24 Dec – Tue 29 Dec · 2 days", "Thu 31 Dec"), page.upcoming.map { it.title })
+        assertEquals(LeaveListUi("Pending requests", "No pending requests.", listOf(LeaveListRow("h-ask", "Thu 31 Dec · PM", "PM", "pending", "Pending approval", "amber"))), page.pending)
+        assertEquals("Booked annual leave" to listOf("Thu 24 Dec – Tue 29 Dec · 2 days"), page.booked.title to page.booked.rows.map { it.title })
+        assertEquals("Upcoming booked annual leave" to listOf("h-xmas"), page.upcoming.title to page.upcoming.rows.map { it.id })
+    }
+
+    /** iOS `headerCard`: "Operative · email" and the trade, both the rulebook's; and only what may be removed says so. */
+    @Test fun theHeaderIsTheTeamRows() {
+        assertEquals("" to null, shown(state(HolidayStatus.Loaded)).let { it.trade to it.subtitle })
+        val page = shown(state(HolidayStatus.Loaded).copy(row = LeaveTeamRow("Ollie Op", "Operative · ollie@example.test", "Electrician", "Ollie", "Op")))
+        assertEquals("Electrician" to "Operative · ollie@example.test", page.trade to page.subtitle)
+        assertEquals(emptySet<String>(), page.removable)
     }
 
     /** The full list names the year (it goes back years); the slot, the days and the status word are the rulebook's. */

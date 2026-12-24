@@ -276,7 +276,7 @@ class ToolboxIssueRulesTest {
     /** What a repeated press came to (1.166.0): the sentences the page shows, as packed. */
     @Test fun whatAPressCameToIsWordedByTheRulebook() = runTest {
         val copy = engine.toolboxIssueOutcomeCopy()!!
-        val packed = (engine.constant("TOOLBOX_ISSUE_COPY") as RuleAnswer.Value).value as JsonObject
+        val packed = (engine.constant("TOOLBOX_ISSUE_COPY") as RuleAnswer.Value).json as JsonObject
         assertEquals(
             listOf("alreadySent", "alreadySentAdded", "alreadyScheduled", "alreadyScheduledAdded", "nobodyNew", "otherTalkSent", "notConfirmed").map { packed.text(it) },
             listOf(copy.alreadySent, copy.alreadySentAdded, copy.alreadyScheduled, copy.alreadyScheduledAdded, copy.nobodyNew, copy.otherTalkSent, copy.notConfirmed),
@@ -287,7 +287,7 @@ class ToolboxIssueRulesTest {
         for (sample in samples) {
             val args = sample["args"] as? JsonArray ?: JsonArray(listOf(sample.getValue("input")))
             val scheduled = (args.getOrNull(1) as? JsonObject)?.get("scheduled")?.jsonPrimitive?.boolean ?: false
-            assertEquals(sample.name(), sample.getValue("expected").jsonPrimitive.content, engine.toolboxTalkNotNotifiedText(args[0].jsonPrimitive.int, scheduled))
+            assertEquals(sample.name(), listOf(sample.getValue("expected").jsonPrimitive.content), engine.toolboxTalkNotNotifiedTexts(listOf(args[0].jsonPrimitive.int), scheduled))
         }
     }
 

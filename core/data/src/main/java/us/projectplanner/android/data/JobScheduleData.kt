@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.scheduleDayCell
 import us.projectplanner.android.rulebook.scheduleRowPerson
 import us.projectplanner.android.rulebook.subcontractorScheduleCell
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 
 /** One person-day tile of the job's week grid. */
 data class GridCell(
@@ -64,7 +65,7 @@ data class GridBooking(
 /** One row of the grid: a person (`scheduleRowPerson`'s key) or a subcontractor firm. */
 data class GridRow(
     val key: String,
-    /** The person's or firm's name; for a row nobody resolves, the rulebook's label ("Unknown person · 6A96…"). */
+    /** The person's or firm's name; for a row nobody resolves, the rulebook's label ("Unknown person · 6A96…", "Former: Jane Smith"). */
     val name: String,
     /** `scheduleRowPerson(...).unresolved`. */
     val unresolved: Boolean,
@@ -77,6 +78,8 @@ data class GridRow(
     val firm: JsonObject? = null,
     /** The collection and id of every booking on the row, one no tile can open included: the day list names them all. */
     val listed: Set<Pair<String, String>> = emptySet(),
+    /** An unresolved row's chip: `FORMER_PERSON_CHIP` for a deleted person, else `UNRESOLVED_BOOKING_PERSON_CHIP`. */
+    val chip: String? = null,
 )
 
 sealed interface JobScheduleState {
@@ -159,7 +162,7 @@ class JobScheduleData(
     fun week(jobId: String, dayKey: String): Flow<JobScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.bookings,
-            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer,
+            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer, org.formerPeople,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, dayKey, values) }
@@ -173,6 +176,8 @@ class JobScheduleData(
         // Who may edit a tile's booking (`canWriteBooking`): the grid still shows without it (no tile opens).
         val viewer = (values[12] as? ViewerState.Ready)?.viewer?.viewer
         val unavailable = JobScheduleState.RulesUnavailable
+        @Suppress("UNCHECKED_CAST")
+        val formerPeople = values[13] as List<JsonObject>? ?: return unavailable
         if (lists.any { it is Live.RulesUnavailable } || holidayYearsLoaded.rulesUnavailable) return unavailable
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return JobScheduleState.Loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]; val firms = rows[4]
@@ -205,7 +210,8 @@ class JobScheduleData(
         }
 
         // People rows: each booking's stored person id, resolved by `scheduleRowPerson`.
-        val people = sources.people(users.items, operatives.items, managers.items) ?: return unavailable
+        // A deleted person's id is named "Former: Jane Smith" (§11, `formerPeople`), as web's week grid.
+        val people = JsonObject((sources.people(users.items, operatives.items, managers.items) ?: return unavailable) + ("formerPeople" to JsonArray(formerPeople)))
         data class Entry(val booking: JsonObject, val personId: String, val collection: String)
         val entries = labourOnJob.map { Entry(it, it.text("operativeId").orEmpty(), BookingCollection.LABOUR) } +
             scheduleOnJob.map { Entry(it, it.text("userId").orEmpty(), BookingCollection.MANAGER_SCHEDULE) }
@@ -290,6 +296,11 @@ class JobScheduleData(
             GridRow(
                 key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells,
                 accountId = person.text("accountId"), operativeId = person.text("operativeId"), managerId = person.text("managerId"),
+                chip = when {
+                    !unresolved -> null
+                    person["former"] is JsonObject -> engine.textConstant("FORMER_PERSON_CHIP") ?: return unavailable
+                    else -> engine.textConstant("UNRESOLVED_BOOKING_PERSON_CHIP") ?: return unavailable
+                },
                 listed = rowEntries.mapNotNull { e -> e.booking.text("id")?.let { e.collection to it } }.toSet(),
             )
         }.sortedBy { it.name.lowercase() }

@@ -28,6 +28,7 @@ import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionKeyed
+import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
@@ -55,6 +56,7 @@ class SessionDataViewModel @Inject constructor(
     private val parityLog: DataParityLogStore,
     private val connectivity: Connectivity,
     private val replayContext: ReplaySessionContext,
+    private val siteAudits: SiteAuditSender,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
     val bankHolidays = BankHolidays(engine, nagerDate)
@@ -103,6 +105,8 @@ class SessionDataViewModel @Inject constructor(
         )
         replayContext.opened(reads)
         replayReads = reads
+        // A site audit submitted here before and not sent goes now (RULEBOOK §29).
+        siteAudits.sendWaiting(session)
         org
     }
 

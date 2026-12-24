@@ -34,10 +34,16 @@ fun interface WeeklyReportFileMaker {
  * made says so in the rulebook's words; the other is still offered. They hold pay: what is older than an hour goes before
  * new ones are made, and all of them when nobody is signed in ([clearWhenSignedOut]).
  */
-class CacheWeeklyReportFiles(private val nowMs: () -> Long = System::currentTimeMillis, private val folder: () -> File) : WeeklyReportFileMaker {
+class CacheWeeklyReportFiles(
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The company logo for the PDF ([WeeklyReportLogo]); null: the heading has the company name only. */
+    private val brand: suspend (WeeklyReport) -> WeeklyReportBrand? = { null },
+    private val folder: () -> File,
+) : WeeklyReportFileMaker {
     override suspend fun make(report: WeeklyReport): ReportFiles = withContext(Dispatchers.IO) {
         StoredFileFetcher.sweepStale(folder(), nowMs())
         val dir = File(folder(), "$PREFIX${UUID.randomUUID()}")
+        val logo = brand(report)
         fun written(name: String, mimeType: String, failed: WeeklyReportWords, write: (OutputStream) -> Unit): ReportFile {
             val file = File(dir, name)
             return try {
@@ -53,7 +59,7 @@ class CacheWeeklyReportFiles(private val nowMs: () -> Long = System::currentTime
         }
         ReportFiles(
             excel = written(report.excelName, XlsxParts.MIME_TYPE, WeeklyReportWords.ExcelFailed) { XlsxParts.writeZip(WeeklyReportWorkbook.entries(report.sheetRows), it) },
-            pdf = written(report.pdfName, PDF, WeeklyReportWords.PdfFailed) { it.write(WeeklyReportPdf.draw(report).bytes) },
+            pdf = written(report.pdfName, PDF, WeeklyReportWords.PdfFailed) { it.write(WeeklyReportPdf.draw(report, logo).bytes) },
         )
     }
 

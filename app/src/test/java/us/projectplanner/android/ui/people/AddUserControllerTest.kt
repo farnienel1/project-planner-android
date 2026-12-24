@@ -25,6 +25,7 @@ import us.projectplanner.android.data.LeaveDefaults
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.EngineState
@@ -77,6 +78,9 @@ class AddUserControllerTest {
             ghosts += ghost
             return result
         }
+        var emailProblem: String? = null
+        val resent = mutableListOf<UnsentInvite>()
+        override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; return emailProblem }
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -105,8 +109,16 @@ class AddUserControllerTest {
         startAsGhost: Boolean = false,
         session: Session = session(),
         invitesOn: Boolean = true,
+        extra: List<JsonObject> = emptyList(),
     ): Setup {
-        val engine = Canned(canned.map { it.jsonObject })
+        // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
+        val trade = listOf(
+            json("""{"function":"staffTradeLabel","args":["Electrician",null],"answer":"Electrician"}"""),
+            json("""{"function":"staffTradeLabel","args":[null,null],"answer":"—"}"""),
+            json("""{"function":"staffTradeLabel","args":["Other",null],"answer":"Other"}"""),
+            json("""{"function":"staffTradeLabel","args":["Other","Mason"],"answer":"Mason"}"""),
+        )
+        val engine = Canned(canned.map { it.jsonObject } + trade + extra)
         val adding = Adding()
         val controller = AddUserController(
             backgroundScope, session, engine, adding, MutableStateFlow(AddUserContextState.Ready(context)), operativeOnly, startAsGhost,
@@ -119,6 +131,16 @@ class AddUserControllerTest {
     private fun Setup.ui(): AddUserUi {
         val page = controller.ui.value
         return (page as? PageState.Ready)?.value ?: throw AssertionError("not ready: $page; missed ${engine.missed}")
+    }
+
+    /** iOS `endSelection`: picking the last month moves the first one, by the rulebook's `leaveYearEndMonth`. */
+    @Test
+    fun theLastMonthOfTheLeaveYearMovesTheFirst() = runTest {
+        val years = (1..12).map { json("""{"function":"leaveYearEndMonth","args":[$it],"answer":${if (it == 1) 12 else it - 1}}""") }
+        val s = setup(extra = years)
+        s.controller.setLeaveEnd(12)
+        runCurrent()
+        assertEquals(1 to 12, s.ui().form.leaveStart to s.ui().form.leaveEnd)
     }
 
     @Test
@@ -185,6 +207,7 @@ class AddUserControllerTest {
         s.controller.update { it.copy(tradeCustom = "Mason") }
         runCurrent()
         assertTrue(s.ui().canProceed)
+        assertEquals("Mason", s.ui().tradeReview)
         s.controller.update { it.copy(email = "not an email") }
         runCurrent()
         assertFalse(s.ui().canProceed)
@@ -232,7 +255,8 @@ class AddUserControllerTest {
         s.controller.create()
         runCurrent()
         assertEquals(listOf("Mia Manager · m1@x.test"), s.ui().sameNameLines)
-        s.adding.result = AddUserResult.Created("the email service answered 500")
+        val unsent = UnsentInvite("org1", "mia2@x.test", "inv1")
+        s.adding.result = AddUserResult.Created("the email service answered 500", unsent = unsent)
         s.controller.create(nameConfirmed = true)
         runCurrent()
         assertEquals(listOf(false, true), s.adding.invites.map { it.second })
@@ -241,7 +265,24 @@ class AddUserControllerTest {
         assertEquals(150.0, invite.dayRate!!, 0.0)
         assertEquals(listOf("m1"), invite.lineManagerIds)
         assertEquals(25.0, invite.leave.daysPerYear!!, 0.0)
-        assertEquals(AddUserResult.Created("the email service answered 500"), s.ui().form.created)
+        assertEquals(AddUserResult.Created("the email service answered 500", unsent = unsent), s.ui().form.created)
+
+        // Send the email again (known issue #151): the same invitation's email, nothing saved a second time.
+        s.adding.emailProblem = "no connection"
+        s.controller.sendEmailAgain()
+        s.controller.sendEmailAgain()
+        assertTrue(s.ui().form.resending || s.adding.resent.isEmpty())
+        runCurrent()
+        assertEquals("a second tap while sending does nothing", listOf(unsent), s.adding.resent)
+        assertEquals(AddUserResult.Created("no connection", unsent = unsent), s.ui().form.created)
+        s.adding.emailProblem = null
+        s.controller.sendEmailAgain()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        s.controller.sendEmailAgain()
+        runCurrent()
+        assertEquals("sent: not again", 2, s.adding.resent.size)
+        assertEquals(2, s.adding.invites.size)
     }
 
     @Test

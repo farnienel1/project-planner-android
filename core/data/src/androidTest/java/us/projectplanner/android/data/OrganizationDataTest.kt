@@ -119,7 +119,9 @@ class OrganizationDataTest {
         assertEquals(listOf("admin-uid", "op-uid", "visitor-uid"), roster.items.map { it.text("id") })
         val row = roster.items.last()
         assertEquals("Vi", row.text("firstName"))
-        assertEquals("operative", engine.taskViewerRole(row))
+        // An admin of their own company, an operative in this one.
+        val role = engine.taskViewerRole(row)!!
+        assertEquals(listOf(true, false, false), listOf("isOperativeMode", "isManager", "isAdmin").map { role[it].toString() == "true" })
     }
 
     /** RULEBOOK §11 "Names per organisation": the roster shows this company's own name, else the users document's. */

@@ -16,6 +16,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SiteAuditSubmit
 import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.HsUploadOutcome
@@ -79,6 +80,12 @@ object FeedbackOutcomes {
         is PersonalAuditOutcome.Saved -> saved
         // Saved on this phone, waiting for the server (known issue #128); the late answer plays its own.
         is PersonalAuditOutcome.WaitingForServer -> offline
+        else -> refused
+    }
+
+    /** A new site audit on a job is kept on the phone first (iOS `Feedback.saved(true, pendingSync: true)`), then sent. */
+    fun siteAudit(result: SiteAuditSubmit): SaveFeedback = when (result) {
+        SiteAuditSubmit.Kept -> offline
         else -> refused
     }
 
