@@ -93,12 +93,30 @@ sealed interface MyScheduleState {
         val jobs: List<JsonObject> = emptyList(),
         val policyState: JsonElement = JsonNull,
         /**
+         * Whether the booking downloads reach this week and the day before it ([bookingsCover]). False: they are still
+         * moving back to it, so [days] can miss bookings. Null: the rulebook had no answer. A calendar file is made only
+         * when true ([weekCalendar]).
+         */
+        val bookingsCovered: Boolean? = false,
+        /**
          * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
          * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
          * Q149, known issue #23).
          */
         val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
     ) : MyScheduleState
+}
+
+/** My Schedule's weeks as its page reads them: [MyScheduleData] in the app. */
+interface MyScheduleWeeks {
+    /** The week holding [dayKey], live. */
+    fun week(dayKey: String): Flow<MyScheduleState>
+
+    /** Edit booking's header name; null: no answer. */
+    suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>?
+
+    /** Asks the rulebook again where the booking download starts ([OrganizationData.retryDownloadStart]). */
+    fun retryDownload()
 }
 
 /**
@@ -129,7 +147,7 @@ class MyScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
     bankHolidays: BankHolidays,
-) {
+) : MyScheduleWeeks {
     private val org = sources.org
     private val session = sources.session
     private val zone get() = sources.zone
@@ -149,15 +167,17 @@ class MyScheduleData(
     ).stateIn(sources.scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
-    fun week(dayKey: String): Flow<MyScheduleState> {
+    override fun week(dayKey: String): Flow<MyScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
-            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays,
+            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays, org.downloadStartUnanswered,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
             .distinctUntilChanged()
     }
+
+    override fun retryDownload() = org.retryDownloadStart()
 
     private suspend fun build(dayKey: String, values: List<Any?>): MyScheduleState {
         val viewer = values[0] as ViewerState
@@ -270,6 +290,7 @@ class MyScheduleData(
             leave = leave.items,
             jobs = jobs.items,
             policyState = settings.getValue(weekStart).policyState(),
+            bookingsCovered = bookingsCover(engine, listOf(bookings.window, managerBookings.window), dayKeys, values[12] as Boolean, zone),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }
@@ -280,7 +301,7 @@ class MyScheduleData(
      * booking's account (`userId`, else the signed-in person when it is theirs), its name, else its email. Null when none
      * is found (the screen then says "Booking"); ids compared with `normalizeDocumentId`. Display only.
      */
-    suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>? {
+    override suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>? {
         fun nameOf(row: JsonObject?, key: String): String? = row?.text(key)?.trim()?.ifEmpty { null }
         if (labour) {
             val id = booking.text("operativeId")

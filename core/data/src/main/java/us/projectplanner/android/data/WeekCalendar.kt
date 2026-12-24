@@ -44,7 +44,8 @@ private val BOOKING_FIELDS = arrayOf("id", "dayKey", "timeSlot", "workStartTime"
  * My Schedule's week as a calendar file (rulebook 1.153.0, P430; the owner chose sharing an `.ics`, P431): the events,
  * their words, the file's text and name are the rulebook's (`scheduleCalendarEvents`, `scheduleCalendarName`,
  * `scheduleCalendarIcs`, `scheduleCalendarFileName`, `SCHEDULE_CALENDAR_COPY`). [timeZone] is the organisation's; [nowMs]
- * is the moment the file is made (its `DTSTAMP`). Null: no answer, so nothing is shared. iOS:
+ * is the moment the file is made (its `DTSTAMP`). Null: no answer, or the bookings do not reach the week yet
+ * ([MyScheduleState.Ready.bookingsCovered]; the page waits for them first), so nothing is shared. iOS:
  * `MyScheduleView.weekExportEvents` with `ScheduleCalendarExport` (Swift).
  */
 suspend fun weekCalendar(
@@ -54,6 +55,8 @@ suspend fun weekCalendar(
     timeZone: String,
     nowMs: Long,
 ): WeekCalendar? {
+    // Never a file, nor "No bookings", from a week whose bookings are still on their way.
+    if (week.bookingsCovered != true) return null
     val answer = engine.scheduleCalendarEvents(weekCalendarInput(week, timeZone)) ?: return null
     val name = engine.scheduleCalendarName(week.organization?.text("name") ?: organizationName) ?: return null
     // Empty when there is nothing to export: then no file is made.

@@ -1,0 +1,245 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * My Schedule while the booking download is still moving back to the week shown (review of #398): the download starts at
+ * today, so on a Thursday the week holds Thursday to Sunday only until the new download answers. No calendar file, and
+ * no "No bookings this week to add.", is made from it.
+ *
+ * Plumbing only: [Listener] gives the bookings from the date asked for, as Firestore does, and the rulebook's answers are
+ * stand-ins in the shapes the packed rulebook gives. The canned zone is UTC. The real rulebook runs the same case on the
+ * emulator (`ScheduleDataTest`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MyScheduleBookingsCoverTest {
+    /** Thursday. */
+    private val now = Instant.parse("2026-12-24T09:00:00Z").toEpochMilli()
+    private val session = Session("u1", "ann@example.test", "org-1", "TEST", "UTC", "operative", obj("id" to "u1"), obj("role" to "operative"))
+
+    private val monday = StoredDocument("mon", obj("operativeId" to "u1", "date" to "2026-12-21", "projectId" to "job-1"))
+    private val friday = StoredDocument("fri", obj("operativeId" to "u1", "date" to "2026-12-25", "projectId" to "job-1"))
+
+    private class Engine : RulebookEngine {
+        val missing = mutableSetOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
+            if (c.function in missing) RuleAnswer.NoAnswer("turned off: ${c.function}")
+            else answer(c.function, c.args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}").also { println(it) }
+        }
+
+        private fun day(e: JsonElement) = LocalDate.parse((e as JsonPrimitive).content)
+
+        private fun answer(function: String, a: JsonArray): JsonElement? = when (function) {
+            // Days, in UTC.
+            "dayKeyInOrganizationZone" -> JsonPrimitive((a[0] as JsonPrimitive).content.take(10))
+            "addCalendarDayKeys" -> JsonPrimitive(day(a[0]).plusDays((a[1] as JsonPrimitive).content.toLong()).toString())
+            "organizationDayStartMs" -> JsonPrimitive(startMs(day(a[0]).toString()))
+            "organizationWeekDayKeys" -> {
+                val first = day(a[0]).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val keys = (0L..6L).map { first.plusDays(it).toString() }
+                obj("startDayKey" to keys.first(), "endDayKey" to keys.last(), "dayKeys" to keys)
+            }
+            // The packed rule's shape: restart earlier when a needed day is before what is loaded.
+            "bookingLoadStart" -> {
+                val ask = a[0].jsonObject
+                val loaded = ask.text("loadedFromDayKey")
+                val earliest = ask.getValue("neededDayKeys").jsonArray.minOf { (it as JsonPrimitive).content }
+                val reload = loaded != null && earliest < loaded
+                obj("startDayKey" to if (loaded == null || reload) earliest else loaded, "reload" to reload)
+            }
+            // The person and what they may read.
+            "parseUserDocument", "parseOperativeDocument", "parseManagerDocument" -> JsonObject(a[1].jsonObject + ("id" to a[0]))
+            "taskViewerRole" -> obj("isOperativeMode" to true)
+            "effectivePermissions" -> obj("projects" to true, "smallWorks" to true)
+            "personIdSet", "bookingIdsForAccount" -> json(listOf("u1"))
+            "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
+            "bookingQueryPlan" -> obj("queries" to listOf(obj("collection" to "bookings", "kind" to "all"), obj("collection" to "managerSiteBookings", "kind" to "all")))
+            "jobQueryPlan" -> obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))
+            "leaveQueryPlan" -> obj("queries" to listOf(obj("collection" to "holidayBookings", "kind" to "all")))
+            "parseBookingDocument" -> {
+                val data = a[1].jsonObject
+                obj("ok" to true, "booking" to obj(
+                    "id" to a[0], "operativeId" to data["operativeId"], "projectId" to data["projectId"], "dateMs" to startMs(data.text("date")!!),
+                    "timeSlot" to "FULL DAY", "status" to "Confirmed",
+                ))
+            }
+            "parseHolidayDocuments", "leaveRecordsForAccount" -> json(emptyList<Any>())
+            "warningResolutionRecords", "resolvedWarningKeys", "approvedWarningKeys" -> json(emptyList<Any>())
+            // The week's rows.
+            "dailyOverviewSettings" -> obj("payrollPolicy" to obj("standardDayStart" to "07:30"), "payrollPolicyState" to obj("current" to obj("standardDayStart" to "07:30")))
+            "bookingOccupiesDay" -> JsonPrimitive(true)
+            "normalizeDocumentId" -> a[0]
+            "bookingJobId", "payrollMultipliedHours", "slotInterval" -> JsonNull
+            "payrollHoursResult" -> obj("totalPaidHours" to 8)
+            "bookingHoursLabel" -> obj("label" to "8h")
+            "leaveDayKind" -> obj("kind" to "none", "recordId" to null)
+            "parseCompanyDetails" -> obj("bankHolidayRegionId" to "GB")
+            "bankHolidayNagerCountry" -> JsonPrimitive("GB")
+            "bankHolidaysForRegion" -> json(emptyList<Any>())
+            // Clash markers (two bookings): none here.
+            "rosterPeople" -> obj("people" to emptyList<Any>(), "userIdAliases" to obj())
+            "warningScopeFor" -> obj("kind" to "all")
+            "canViewStaffWarnings" -> JsonPrimitive(false)
+            "parseWarningDetection", "parseInvoicing" -> obj()
+            "clashScanDays" -> obj("dayKeys" to emptyList<Any>())
+            "clashManagerIds", "myScheduleClashMarkers" -> json(emptyList<Any>())
+            // The calendar: stand-ins that say which bookings they were given.
+            "scheduleCalendarEvents" -> obj("events" to a[0].jsonObject.getValue("labour").jsonArray.map { obj("id" to it.jsonObject["id"]) }, "leftOutMessage" to "")
+            "scheduleCalendarName" -> JsonPrimitive("My Schedule")
+            "scheduleCalendarIcs" -> JsonPrimitive(a[0].jsonObject.getValue("events").jsonArray.joinToString(",") { it.jsonObject.text("id")!! })
+            "scheduleCalendarFileName" -> JsonPrimitive("week.ics")
+            "SCHEDULE_CALENDAR_COPY" -> obj("button" to "Add this week to Calendar", "noBookings" to "No bookings this week to add.")
+            else -> null
+        }
+    }
+
+    /**
+     * The bookings from the date asked for, as Firestore gives them. A download from another date answers only once it is
+     * in [answered]: the server is still sending it.
+     */
+    private inner class Listener : PlannedListener {
+        val answered = MutableStateFlow(setOf(startMs("2026-12-24")))
+        val fromCache = MutableStateFlow(false)
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            if (queries.none { it.collection == "bookings" }) return flowOf(PlannedRows(emptyList(), false, 0))
+            val rows = listOf(monday, friday).filter { dateFromMs == null || startMs(it.data.text("date")!!) >= dateFromMs }
+            return answered.map { done -> PlannedRows(rows, fromCache.value, 0).takeIf { dateFromMs in done } }.filterNotNull()
+        }
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("u1", obj("role" to "operative"))), false, 0))
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("org-1", obj("name" to "TEST"))), false, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> = flowOf(PlannedRows(emptyList(), false, 0))
+    }
+
+    private inner class Rig(private val test: TestScope) {
+        val engine = Engine()
+        val listener = Listener()
+        val needed = MutableStateFlow<List<String>>(emptyList())
+        private val org = OrganizationData(engine, listener, session, flowOf(null), needed, test.backgroundScope, nowMs = { now })
+        val schedule = MyScheduleData(engine, ScheduleSources(engine, org, listener, session, test.backgroundScope) { now }, BankHolidays(engine, NoHolidays))
+        var shown: MyScheduleState = MyScheduleState.Loading
+
+        fun show(dayKey: String) {
+            test.backgroundScope.launch { schedule.week(dayKey).collect { shown = it } }
+            test.runCurrent()
+        }
+
+        val ready get() = shown as MyScheduleState.Ready
+        val bookings get() = ready.days.flatMap { it.onSite }.map { it.booking.text("id") }
+        suspend fun file() = weekCalendar(engine, ready, "TEST", "UTC", now)
+    }
+
+    private object NoHolidays : NagerDateSource {
+        override suspend fun publicHolidays(year: Int, country: String): JsonArray? = JsonArray(emptyList())
+    }
+
+    @Test fun aDownloadThatStartsMidweekMakesNoFileUntilTheWholeWeekHasArrived() = runTest {
+        val rig = Rig(this)
+        rig.show("2026-12-24")
+        // The page is up with what the download from Thursday holds: Monday's booking is missing.
+        assertEquals(listOf("fri"), rig.bookings)
+        assertEquals(false, rig.ready.bookingsCovered)
+        assertNull("no file without Monday", rig.file())
+
+        // My Schedule asks for its week and the day before it; the server has not answered yet.
+        rig.needed.value = listOf("2026-12-20", "2026-12-21")
+        runCurrent()
+        assertEquals(false, rig.ready.bookingsCovered)
+        assertNull(rig.file())
+
+        rig.listener.answered.value += startMs("2026-12-20")
+        runCurrent()
+        assertEquals(listOf("mon", "fri"), rig.bookings)
+        assertEquals(true, rig.ready.bookingsCovered)
+        assertEquals("mon,fri", (rig.file() as WeekCalendar.File).text)
+    }
+
+    @Test fun anEarlierWeekIsNotCalledEmptyBeforeItsBookingsHaveArrived() = runTest {
+        val rig = Rig(this)
+        rig.show("2026-12-16")
+        assertEquals(emptyList<String>(), rig.bookings)
+        assertNull("not \"No bookings this week to add.\" yet", rig.file())
+
+        rig.needed.value = listOf("2026-12-13")
+        rig.listener.answered.value += startMs("2026-12-13")
+        runCurrent()
+        assertEquals(WeekCalendar.Empty("No bookings this week to add."), rig.file())
+    }
+
+    /** No answer for moving the download back: nothing is made, and asking again works. */
+    @Test fun noAnswerForTheEarlierDownloadIsNoFileUntilAskedAgain() = runTest {
+        val rig = Rig(this)
+        rig.show("2026-12-24")
+        rig.listener.answered.value += startMs("2026-12-20")
+        rig.engine.missing += "bookingLoadStart"
+        rig.needed.value = listOf("2026-12-20")
+        runCurrent()
+        assertNull(rig.ready.bookingsCovered)
+        assertNull(rig.file())
+
+        rig.engine.missing.clear()
+        rig.schedule.retryDownload()
+        runCurrent()
+        assertEquals(true, rig.ready.bookingsCovered)
+        assertEquals("mon,fri", (rig.file() as WeekCalendar.File).text)
+    }
+
+    /** Offline Firestore answers from the phone with no failed read: the page says "Last updated" from this. */
+    @Test fun rowsFromThePhoneAloneAreMarked() = runTest {
+        val rig = Rig(this)
+        rig.listener.fromCache.value = true
+        rig.show("2026-12-24")
+        assertEquals(true, rig.ready.fromCache)
+        assertEquals(0, rig.ready.failedSources)
+    }
+
+    private companion object {
+        fun startMs(dayKey: String) = LocalDate.parse(dayKey).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        fun json(value: Any?): JsonElement = when (value) {
+            null -> JsonNull
+            is JsonElement -> value
+            is String -> JsonPrimitive(value)
+            is Number -> JsonPrimitive(value)
+            is Boolean -> JsonPrimitive(value)
+            is List<*> -> JsonArray(value.map(::json))
+            else -> error("unsupported $value")
+        }
+
+        fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
+    }
+}

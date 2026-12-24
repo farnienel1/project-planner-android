@@ -48,7 +48,7 @@ class WeekCalendarControllerTest {
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
     }
 
-    private val week = MyScheduleState.Ready("2026-12-24", "2026-12-21", "2026-12-27", emptyList(), emptyMap(), emptyMap(), fromCache = false, failedSources = 0)
+    private val week = MyScheduleState.Ready("2026-12-24", "2026-12-21", "2026-12-27", emptyList(), emptyMap(), emptyMap(), fromCache = false, failedSources = 0, bookingsCovered = true)
 
     private fun TestScope.press(engine: RulebookEngine = Canned(), writer: WeekCalendarWriter = WeekCalendarWriter { name, _ -> File(name) }) =
         WeekCalendarController(engine, this, writer).also {
@@ -62,6 +62,8 @@ class WeekCalendarControllerTest {
         assertEquals(listOf("my-schedule-2026-12-21.ics" to ics), written)
         assertEquals(WeekCalendarUi(share = File("my-schedule-2026-12-21.ics")), c.ui.value)
         c.shared()
+        assertEquals(WeekCalendarUi(sheetOpen = true), c.ui.value)
+        c.pageBack()
         assertEquals(WeekCalendarUi(), c.ui.value)
     }
 
@@ -99,6 +101,28 @@ class WeekCalendarControllerTest {
         advanceUntilIdle()
         assertEquals(1, writes)
         assertEquals(File("my-schedule-2026-12-21.ics"), c.ui.value.share)
+    }
+
+    /** The file is ready before the share sheet has covered the page: a quick second press must not open a second one. */
+    @Test fun aSecondPressBeforeThePageIsBackSharesNothing() = runTest {
+        var writes = 0
+        val c = press(writer = { name, _ -> writes++; File(name) })
+        fun pressAgain() { c.export(week, "Acmé", "Europe/London"); advanceUntilIdle() }
+        pressAgain()
+        c.shared()
+        pressAgain()
+        assertEquals(1, writes)
+        assertNull(c.ui.value.share)
+        c.pageBack()
+        pressAgain()
+        assertEquals("back on the page it works again", 2, writes)
+    }
+
+    @Test fun aWeekWhoseBookingsAreStillLoadingSharesAndSaysNothing() = runTest {
+        val c = WeekCalendarController(Canned(), this, { _, _ -> error("no file yet") })
+        c.export(week.copy(bookingsCovered = false), "Acmé", "Europe/London")
+        advanceUntilIdle()
+        assertEquals(WeekCalendarUi(), c.ui.value)
     }
 
     @Test fun aNewVisitSharesNothingOfTheLastOne() = runTest {

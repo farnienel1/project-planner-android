@@ -47,6 +47,7 @@ class WeekCalendarTest {
             organization = JsonObject(mapOf("name" to JsonPrimitive(organizationName))),
             jobs = input.getValue("places").jsonArray.map { JsonObject(it.jsonObject + ("description" to JsonPrimitive(PRIVATE))) },
             policyState = input.getValue("policyState"),
+            bookingsCovered = true,
         )
     }
 
@@ -124,6 +125,17 @@ class WeekCalendarTest {
         val answers = answers(case)
         val file = weekCalendar(CannedEngine(answers), week(case).copy(organization = null), organizationName, "Europe/London", nowMs)
         assertEquals(case.getValue("ics").jsonPrimitive.content, (file as WeekCalendar.File).text)
+    }
+
+    /** Not even asked: with bookings still on their way there is nothing to say yet, and no rulebook answer to trust. */
+    @Test fun aWeekWhoseBookingsHaveNotArrivedIsNeverAsked() = runTest {
+        for (covered in listOf(false, null)) {
+            for (name in listOf("week", "empty")) {
+                val engine = CannedEngine(answers(case(name)))
+                assertNull(weekCalendar(engine, week(case(name)).copy(bookingsCovered = covered), organizationName, "Europe/London", nowMs))
+                assertEquals(emptyList<String>(), engine.calls)
+            }
+        }
     }
 
     private companion object {

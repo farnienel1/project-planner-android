@@ -3,7 +3,11 @@ package us.projectplanner.android.ui.schedule
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -43,7 +47,7 @@ class WeekCalendarContentTest {
     private var done = 0
 
     private fun show(ui: MyScheduleUi, notice: WeekCalendarNotice? = null) = rule.setContent {
-        MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { pressed++ }, calendarNotice = notice, onCalendarNoticeDone = { done++ })
+        MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { assertEquals(week.first(), it); pressed++ }, calendarNotice = notice, onCalendarNoticeDone = { done++ })
     }
 
     /** iOS `MyScheduleView.swift:1961`, :2205: the last thing on the manager view. */
@@ -70,9 +74,41 @@ class WeekCalendarContentTest {
     }
 
     @Test fun thereIsNoButtonWhileThePageLoadsOrIsLocked() {
-        show(MyScheduleUi.Locked)
-        rule.onNodeWithTag("schedule.addToCalendar").assertDoesNotExist()
-        rule.onNodeWithTag("schedule.addToCalendar.unavailable").assertDoesNotExist()
+        var ui by mutableStateOf<MyScheduleUi>(ready(operative = true))
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
+        rule.onNodeWithTag("schedule.addToCalendar").assertIsDisplayed()
+        for (without in listOf(MyScheduleUi.Loading, MyScheduleUi.Locked, MyScheduleUi.RulesUnavailable)) {
+            ui = without
+            rule.waitForIdle()
+            rule.onNodeWithTag("schedule.addToCalendar").assertDoesNotExist()
+            rule.onNodeWithTag("schedule.addToCalendar.unavailable").assertDoesNotExist()
+        }
+    }
+
+    /** While the week's bookings are still being downloaded: greyed, in the words Schedule booking uses, on both views. */
+    @Test fun whileTheBookingsLoadTheButtonWaitsAndSaysSo() {
+        var ui by mutableStateOf<MyScheduleUi>(ready(operative = true).copy(bookingsLoading = true))
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { pressed++ }) }
+        for (operative in listOf(true, false)) {
+            ui = ready(operative).copy(bookingsLoading = true)
+            rule.waitForIdle()
+            if (!operative) rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.addToCalendar"))
+            rule.onNodeWithTag("schedule.addToCalendar").assertIsDisplayed().assertTextEquals("Loading bookings…").assertIsNotEnabled().performClick()
+        }
+        assertEquals(0, pressed)
+        ui = ready(operative = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.addToCalendar"))
+        rule.onNodeWithTag("schedule.addToCalendar").assertTextEquals(label).performClick()
+        assertEquals(1, pressed)
+    }
+
+    @Test fun theWaitingButtonReadsWellInEveryPhoneCondition() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ready(operative = true).copy(bookingsLoading = true), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) {
+            rule.onNodeWithTag("schedule.addToCalendar").assertIsDisplayed().assertTextNotCut()
+        }
     }
 
     /** iOS's alert: "Calendar", the words, OK. */
@@ -112,7 +148,7 @@ class WeekCalendarContentTest {
 
     @Test fun theOperativesButtonWorksInEveryPhoneCondition() {
         rule.showUnderEachCondition(content = {
-            MyScheduleContent(ready(operative = true), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { pressed++ })
+            MyScheduleContent(ready(operative = true), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { assertEquals(week.first(), it); pressed++ })
         }) {
             rule.onNodeWithTag("schedule.addToCalendar").assertUsable().assertTextNotCut().performClick()
             // The days above it can still be scrolled to.
@@ -123,7 +159,7 @@ class WeekCalendarContentTest {
 
     @Test fun theManagersButtonWorksInEveryPhoneCondition() {
         rule.showUnderEachCondition(content = {
-            MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { pressed++ })
+            MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddToCalendar = { assertEquals(week.first(), it); pressed++ })
         }) {
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.addToCalendar"))
             rule.onNodeWithTag("schedule.addToCalendar").assertUsable().assertTextNotCut().performClick()

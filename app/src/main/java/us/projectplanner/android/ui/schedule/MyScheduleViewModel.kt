@@ -2,11 +2,9 @@ package us.projectplanner.android.ui.schedule
 
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -30,11 +28,11 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.MyScheduleData
 import us.projectplanner.android.data.MyScheduleState
+import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PricedBooking
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
-import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.rulebook.BookingCollection
@@ -62,7 +60,6 @@ import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import java.io.File
 import javax.inject.Inject
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
@@ -138,6 +135,8 @@ sealed interface MyScheduleUi {
         val multiDays: List<String>? = null,
         /** "Add this week to Calendar" (`SCHEDULE_CALENDAR_COPY.button`). Null: no answer, and the page says so in its place. */
         val calendarButton: String? = null,
+        /** The week's bookings are still being downloaded (`bookingsCovered` false): the button waits and says so. */
+        val bookingsLoading: Boolean = false,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -157,7 +156,7 @@ class MyScheduleViewModel @Inject constructor(
     private val bookingEditor: BookingEditor,
     private val signedTimesheets: SignedTimesheetSheets,
     outbox: OutboxStore,
-    @param:ApplicationContext private val context: Context,
+    calendarFiles: WeekCalendarWriter,
 ) : ViewModel() {
     /**
      * The queue's bookings, for the rows' "Pending sync" (iOS `PendingSyncIndicator(entityId:)` on My Schedule reads the
@@ -168,7 +167,7 @@ class MyScheduleViewModel @Inject constructor(
     private enum class Mode { Asking, Unanswered, Operative, Manager, Locked }
 
     private val mode = MutableStateFlow(Mode.Asking)
-    private val data = MutableStateFlow<MyScheduleData?>(null)
+    private val data = MutableStateFlow<MyScheduleWeeks?>(null)
     private val selected = MutableStateFlow<String?>(null)
     private var session: Session? = null
     private var need: ((List<String>) -> Unit)? = null
@@ -209,7 +208,13 @@ class MyScheduleViewModel @Inject constructor(
      * notification's day, read by the rulebook's [pageDayKey]) or, with none or one that is not a day, on today. Web opens
      * `/dashboard/my-schedule?date=` the same way; iOS opens My Schedule on today (known issue #52).
      */
-    fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) {
+    fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) =
+        open(session, visit, dayKey, need = { days -> shared.need("mySchedule", days) }) { scope ->
+            MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope), shared.bankHolidays)
+        }
+
+    /** [open] with where the weeks come from and who downloads the days (tests answer for themselves). */
+    internal fun open(session: Session, visit: String, dayKey: String?, need: (List<String>) -> Unit, weeks: (CoroutineScope) -> MyScheduleWeeks) {
         val started = visits.start(visit) {
             mode.value = Mode.Asking
             data.value = null
@@ -239,9 +244,8 @@ class MyScheduleViewModel @Inject constructor(
                 if (may) Mode.Manager else Mode.Locked
             }
             if (next != Mode.Locked) {
-                val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
-                data.value = MyScheduleData(engine, sources, shared.bankHolidays)
-                need = { days -> shared.need("mySchedule", days) }
+                data.value = weeks(scope)
+                this@MyScheduleViewModel.need = need
                 // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
                 // downloaded is the one shown.
                 askUntilAnswered({ mode.value = Mode.Unanswered }) {
@@ -310,11 +314,10 @@ class MyScheduleViewModel @Inject constructor(
         visits.scope.launch { engine.addCalendarDayKeys(current, days)?.let(::select) }
     }
 
-    private suspend fun present(data: MyScheduleData, state: MyScheduleState, selectedKey: String, operative: Boolean, queued: BookingPendingSync): MyScheduleUi = when (state) {
+    private suspend fun present(data: MyScheduleWeeks, state: MyScheduleState, selectedKey: String, operative: Boolean, queued: BookingPendingSync): MyScheduleUi = when (state) {
         MyScheduleState.Loading -> MyScheduleUi.Loading
         MyScheduleState.RulesUnavailable -> MyScheduleUi.RulesUnavailable
         is MyScheduleState.Ready -> {
-            week = state
             // Operative-mode rows stay read only (iOS shows no actions there).
             val allowed: Map<Pair<Boolean, String>, Allowed> = if (operative) emptyMap() else {
                 shown = Shown(data, state)
@@ -339,11 +342,13 @@ class MyScheduleViewModel @Inject constructor(
                 weekStartKey = state.weekStartKey,
                 weekEndKey = state.weekEndKey,
                 days = days,
-                offline = state.failedSources > 0,
+                // As Daily Overview: "Last updated" while a read fails, and while the rows are only the phone's saved ones.
+                offline = state.failedSources > 0 || state.fromCache,
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 calendarButton = engine.scheduleCalendarCopy()?.button,
-            )
+                bookingsLoading = state.bookingsCovered == false,
+            ).also { week = state }
         }
     }
 
@@ -366,26 +371,34 @@ class MyScheduleViewModel @Inject constructor(
 
     // MARK: - Add this week to Calendar (iOS MyScheduleView `addToCalendarButton`, both views)
 
-    /** The week as last built, for either view. */
+    /** The week last given to the page, for either view. */
     @Volatile private var week: MyScheduleState.Ready? = null
 
-    private val calendar = WeekCalendarController(engine, viewModelScope, WeekCalendarFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
+    private val calendar = WeekCalendarController(engine, viewModelScope, calendarFiles)
     val calendarExport: StateFlow<WeekCalendarUi> = calendar.ui
 
-    /** Shares the week shown as an `.ics` file. */
-    fun addWeekToCalendar() {
+    /**
+     * Shares the week that starts on [weekStartKey], the one on the screen, as an `.ics` file. A press as the page moves
+     * to another week does nothing: never the next week's file from this week's page.
+     */
+    fun addWeekToCalendar(weekStartKey: String) {
         val session = session ?: return
-        calendar.export(week ?: return, session.organizationName, session.timeZone)
+        val week = week?.takeIf { it.weekStartKey == weekStartKey } ?: return
+        // No answer for moving the download to this week: ask again too, so "try again" can work.
+        if (week.bookingsCovered == null) data.value?.retryDownload()
+        calendar.export(week, session.organizationName, session.timeZone)
     }
 
     fun calendarShared() = calendar.shared()
+
+    fun calendarPageBack() = calendar.pageBack()
 
     fun calendarNoticeShown() = calendar.noticeShown()
 
     // MARK: - Edit and delete (wave 3 slice 3 part C3; iOS MyScheduleView manager view)
 
     /** The week as last built for the manager view, for Edit booking (iOS reads its stores). */
-    private data class Shown(val data: MyScheduleData, val state: MyScheduleState.Ready)
+    private data class Shown(val data: MyScheduleWeeks, val state: MyScheduleState.Ready)
 
     @Volatile private var shown: Shown? = null
 

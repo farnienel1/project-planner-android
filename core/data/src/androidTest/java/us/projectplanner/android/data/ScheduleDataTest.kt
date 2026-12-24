@@ -89,6 +89,8 @@ class ScheduleDataTest {
         docs: Map<String, List<StoredDocument>> = stored,
         failing: Set<String> = emptySet(),
         nowIso: String = "2026-12-08T10:00:00Z",
+        /** The days the screens ask the booking download for; null: the test's weeks. */
+        needed: Flow<List<String>>? = null,
     ): ScheduleSources {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
@@ -99,7 +101,7 @@ class ScheduleDataTest {
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse(nowIso).toEpochMilli() }
         val days = listOf("2026-12-06") + week + (14..31).map { "2026-12-%02d".format(it) }
-        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(days), scope, nowMs = now)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), needed ?: flowOf(days), scope, nowMs = now)
         return ScheduleSources(engine, org, listener, session, scope, now)
     }
 
@@ -144,8 +146,13 @@ class ScheduleDataTest {
     /** "Add this week to Calendar" (parity A27, P430): the week shown, through the real rulebook, to the file's text. */
     @Test fun aWeekGoesIntoACalendarFile() = runTest(timeout = 120.seconds) {
         val nowMs = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli()
+        // The organisation's own hours, not the rulebook's usual ones: the file must use them.
+        val docs = stored + mapOf("organization" to listOf(
+            doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "payrollTimePolicy" to mapOf("standardDayStart" to "06:00", "standardDayEnd" to "14:30")),
+        ))
         suspend fun file(uid: String): WeekCalendar.File {
-            val state = MyScheduleData(engine, sources(uid), BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading }
+            val state = MyScheduleData(engine, sources(uid, docs), BankHolidays(engine, FakeNagerDate())).week("2026-12-08")
+                .first { it !is MyScheduleState.Loading && (it as? MyScheduleState.Ready)?.bookingsCovered != false }
             return weekCalendar(engine, state as MyScheduleState.Ready, "Acme Build", zone, nowMs) as WeekCalendar.File
         }
         val ollie = file("ollie")
@@ -153,9 +160,25 @@ class ScheduleDataTest {
         assertEquals("", ollie.leftOutMessage)
         // Tuesday's two jobs; Thursday's booking is cancelled.
         assertEquals(setOf("SUMMARY:C1 One – FULL DAY", "SUMMARY:C2 Two – FULL DAY"), ollie.text.lines().filter { it.startsWith("SUMMARY:") }.toSet())
-        assertTrue(ollie.text, "DTSTART:20261208T073000Z" in ollie.text && "X-WR-CALNAME:Acme Build – My Schedule" in ollie.text)
+        assertTrue(ollie.text, "DTSTART:20261208T060000Z" in ollie.text && "DTEND:20261208T143000Z" in ollie.text && "X-WR-CALNAME:Acme Build – My Schedule" in ollie.text)
         // Mia's office day is a manager schedule booking.
         assertEquals(listOf("SUMMARY:Office – FULL DAY"), file("mia").text.lines().filter { it.startsWith("SUMMARY:") })
+    }
+
+    /** On a Thursday the download starts at Thursday: no file, and no "No bookings", until it reaches the whole week. */
+    @Test fun noCalendarFileUntilTheDownloadReachesTheWeek() = runTest(timeout = 120.seconds) {
+        val nowIso = "2026-12-10T10:00:00Z"
+        val nowMs = Instant.parse(nowIso).toEpochMilli()
+        val needed = MutableStateFlow(listOf("2026-12-10"))
+        val shown = MyScheduleData(engine, sources("ollie", nowIso = nowIso, needed = needed), BankHolidays(engine, FakeNagerDate())).week("2026-12-10")
+
+        val early = shown.first { it !is MyScheduleState.Loading } as MyScheduleState.Ready
+        assertEquals(false, early.bookingsCovered)
+        assertEquals(null, weekCalendar(engine, early, "Acme Build", zone, nowMs))
+
+        needed.value = listOf("2026-12-06") + week
+        val whole = shown.first { (it as? MyScheduleState.Ready)?.bookingsCovered == true } as MyScheduleState.Ready
+        assertTrue(weekCalendar(engine, whole, "Acme Build", zone, nowMs) is WeekCalendar.File)
     }
 
     @Test fun theJobGridHasOneRowPerPerson() = runTest(timeout = 120.seconds) {
