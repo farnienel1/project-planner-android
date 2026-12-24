@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -82,6 +83,13 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadline.critical").assertTextEquals("CRITICAL PATH")
         card = firstFix.copy(critical = false)
         rule.onNodeWithTag("deadline.critical").assertDoesNotExist()
+    }
+
+    /** iOS `DLDetailHero`: the job's name, and the countdown ring, read out as the due line. */
+    @Test fun theDetailNamesTheJobAndShowsTheCountdown() {
+        rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.job").assertTextEquals("High Street · P-104")
+        rule.onNodeWithTag("deadline.ring").assertIsDisplayed().assertContentDescriptionEquals("Due in 2 days")
     }
 
     @Test fun emptyTabsSayWhy() {
@@ -207,6 +215,8 @@ class DeadlinesContentTest {
             rule.onNodeWithTag("deadline.back").assertUsable()
             rule.onNodeWithTag("deadline.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("deadline.moved").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadline.job").assertTextNotCut()
+            rule.onNodeWithTag("deadline.ring").assertIsDisplayed()
             rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
             rule.onNodeWithTag("deadline.progress").assertUsable()
             rule.assertTextsNotCut("deadline.progress")
