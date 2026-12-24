@@ -402,7 +402,7 @@ private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, ena
             checked = on,
             onCheckedChange = null,
             enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = PPColor.Brand, checkedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(checkedTrackColor = PPColor.Brand, checkedThumbColor = Color.White, disabledCheckedThumbColor = Color.White),
         )
     }
 }

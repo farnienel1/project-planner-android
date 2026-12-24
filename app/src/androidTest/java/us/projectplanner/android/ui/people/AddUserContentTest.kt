@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -329,6 +331,15 @@ class AddUserContentTest {
                 rule.textOf("addUser.stepTitle").assertStandsOutInDark()
             }
         }
+    }
+
+    /** iOS `wizardHeader`: a `Spacer` always parts the title from "Step 1 of 4". */
+    @Test fun theTitleKeepsClearOfTheStepUnderEachCondition() = rule.showUnderEachCondition(content = {
+        AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), NoAddUserActions, onClose = {})
+    }) {
+        val title = rule.onNodeWithTag("addUser.title", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val step = rule.onNodeWithTag("addUser.stepOf", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("$title touches $step", step.left - title.right >= 8.dp)
     }
 
     @Test fun theTypeStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =

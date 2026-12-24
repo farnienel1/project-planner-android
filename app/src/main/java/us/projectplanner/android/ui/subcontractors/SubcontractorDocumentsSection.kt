@@ -26,7 +26,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +54,7 @@ import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.theme.PPColor
@@ -247,7 +247,7 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = day != null, enabled = enabled, onCheckedChange = null)
+        PPSwitch(checked = day != null, enabled = enabled, onCheckedChange = null)
     }
     if (unavailable) Text(stringResource(R.string.engine_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall)
     if (day != null) {
