@@ -19,9 +19,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## Timesheets and pay
 - The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - Telling the person's other line managers that a timesheet was signed off: the iPhone and web app do this (152).
-- Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
 - The "Line manager adjustments" list on your own timesheet: each changed line shows its old and new amount instead (401).
-- Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
