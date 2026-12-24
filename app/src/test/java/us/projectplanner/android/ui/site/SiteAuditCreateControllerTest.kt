@@ -103,7 +103,7 @@ class SiteAuditCreateControllerTest {
         var now = 1_000L
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test, stripLocation = { _, _ -> strip },
-            locationRefused = "location not removed", unreadable = "could not be read", nowMs = { now }, newId = { "id${++made}" },
+            locationRefused = "location not removed", unreadable = "could not be read", photoNotKept = "photo not kept", nowMs = { now }, newId = { "id${++made}" },
         )
         val ui get() = form.ui.value
         suspend fun kept() = store.drafts(owner).first()
@@ -292,6 +292,47 @@ class SiteAuditCreateControllerTest {
         assertNull(r.ui.addError)
         advanceUntilIdle()
         assertNull(r.ui.addError)
+    }
+
+    /** No room for one photo of a Multi-add: the next one kept does not hide it. */
+    @Test fun aPhotoThePhoneCouldNotKeepIsSaidAfterTheNextOneIs() = runTest {
+        val r = opened()
+        r.form.next()
+        val place = r.store.photo(owner, r.ui.draft!!.id, "x").parentFile!!
+        r.form.multiAdd(listOf({ place.parentFile!!.mkdirs(); place.writeText("in the way"); picked("lost.jpg") }, { place.delete(); picked("good.jpg") }))
+        advanceUntilIdle()
+        assertEquals(listOf("good.jpg"), r.kept().single().items.map { it.fileName })
+        assertEquals("photo not kept", r.ui.addError)
+        assertNull(r.ui.notice)
+    }
+
+    /** The draft is deleted on the hub while the page it was left from still adds photos to it. */
+    @Test fun multiAddNeverBringsADeletedDraftBack() = runTest {
+        val r = opened()
+        r.form.next()
+        val slow = CompletableDeferred<Unit>()
+        r.form.multiAdd(listOf({ picked("one.jpg") }, { slow.await(); picked("two.jpg") }))
+        advanceUntilIdle()
+        r.store.remove(owner, r.kept().single().id)
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(r.kept().isEmpty())
+        assertTrue(folder.walk().none { it.name.endsWith(".photo") })
+    }
+
+    /** The job list answers late that the job is not theirs: a submitted audit is not opened again for it. */
+    @Test fun aJobGoneAfterSubmitChangesNothing() = runTest {
+        val r = withItem()
+        r.form.next()
+        r.form.submit()
+        r.form.jobGone()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, r.ui.step)
+        assertEquals(job, r.sending.submitted.single().job)
+        r.form.jobGone()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, r.ui.step)
+        assertEquals(job, r.ui.draft!!.job)
     }
 
     /** The editor's own message goes when another photo is picked for it. */

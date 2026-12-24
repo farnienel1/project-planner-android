@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -65,6 +66,37 @@ class SiteAuditDraftStoreTest {
         store.remove(pat, "A1")
         assertNull(store.update(pat, "A1") { it.copy(customTitle = "late") })
         assertEquals(emptyList<SiteAuditDraft>(), store.drafts(pat).first())
+    }
+
+    /** A save or a Multi-add photo still on its way when the draft is deleted, or its person signs out. */
+    @Test fun aRemovedDraftIsNeverBroughtBack() = runTest {
+        val store = store()
+        fun picked() = File.createTempFile("pick", ".jpg").apply { deleteOnExit() }
+        val removals = listOf<suspend (String) -> Unit>({ store.remove(pat, it) }, { store.removeAll("u1") })
+        for ((n, removal) in removals.withIndex()) {
+            val id = "A$n"
+            store.save(pat, draft(id))
+            val multiAdd = Job()
+            store.adding(id, multiAdd)
+            removal(id)
+            assertTrue("Multi-add stops", multiAdd.isCancelled)
+            assertFalse(store.save(pat, draft(id)))
+            assertNull(store.addPhoto(pat, id, "I1", picked()))
+            assertEquals(emptyList<SiteAuditDraft>(), store.drafts(pat).first())
+            assertTrue("no folder left behind", folder.walk().none { it.name == "d-$id" })
+        }
+        assertTrue("another draft is kept as before", store.save(pat, draft("B1")))
+    }
+
+    /** The last good copy is never deleted to make room for the new one (here an empty folder stands in for it: a rename onto it fails). */
+    @Test fun aSaveThatCannotFinishLeavesTheLastCopy() = runTest {
+        val store = store()
+        store.save(pat, draft("A1"))
+        val last = folder.walk().first { it.name == "draft.json" }
+        last.delete()
+        last.mkdir()
+        assertFalse(store.save(pat, draft("A1")))
+        assertTrue(last.exists())
     }
 
     @Test fun aDamagedDraftNeverHidesTheOthers() = runTest {

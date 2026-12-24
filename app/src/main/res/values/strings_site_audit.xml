@@ -105,6 +105,7 @@
     <string name="site_audit_submit">Submit</string>
     <string name="site_audit_working">Working…</string>
     <string name="site_audit_not_kept">Could not keep this audit on the phone. Nothing was sent; your work is still here.</string>
+    <string name="site_audit_photo_not_kept">This photo could not be kept on the phone, so it was not added. Try again.</string>
     <string name="site_audit_submitted">Audit submitted</string>
     <string name="site_audit_saved">Saved</string>
     <string name="site_audit_uploading">Uploading photo %1$d of %2$d…</string>

@@ -112,6 +112,8 @@ internal class SiteAuditCreateController(
     /** Android's words for a photo whose location could not be removed (P126), and for one that could not be read. */
     private val locationRefused: String,
     private val unreadable: String,
+    /** Android's words for a photo the phone could not keep. */
+    private val photoNotKept: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = SiteAuditSender::newId,
 ) : SiteAuditCreateActions {
@@ -212,8 +214,9 @@ internal class SiteAuditCreateController(
         persist()
     }
 
-    /** The draft's job is not one of theirs any more: they pick another first. */
+    /** The draft's job is not one of theirs any more: they pick another first. Too late once it is submitted. */
     fun jobGone() {
+        if (_ui.value.submitting || submitted) return
         _ui.update { it.copy(step = SiteAuditStep.Details, item = null) }
         edit { it.copy(job = null) }
     }
@@ -365,7 +368,8 @@ internal class SiteAuditCreateController(
         val name = store.addPhoto(owner, id, newId(), source.file)
         if (name == null) {
             source.file.delete()
-            _ui.update { it.copy(notice = SiteAuditNotice.NotKept) }
+            // With the photo's own message: the next save that works clears [SiteAuditNotice.NotKept].
+            refused(photoNotKept)
             return null
         }
         return name to taken
