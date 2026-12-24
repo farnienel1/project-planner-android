@@ -104,7 +104,7 @@ object Routes {
     const val MY_TIMESHEETS = "myTimesheets"
     /** One timesheet, read only: args `doc` (a rulebook id), `person`, `start`, `end`. */
     const val TIMESHEET = "timesheet"
-    /** User / Operative Timesheets. */
+    /** User / Operative Timesheets. From a notice: args `list` (a `UserTimesheetsTab` name), and `person` with `week` (ms) or `dayKey`, whose sheet opens on top. */
     const val USER_TIMESHEETS = "userTimesheets"
     /** The Overtime, Expenses & Price Work hub. */
     const val OVERTIME = "overtime"
@@ -120,6 +120,8 @@ object Routes {
     const val PAYE_CUSTOM_RANGE = "payeCustomRange"
     /** Overtime lines of a range: args `person`, `start`, `end`. */
     const val OVERTIME_LINES = "overtimeLines"
+    /** Finds the payrun an overtime notice names, then opens its lines: args `person`, `request`, `dayKey`. */
+    const val NOTICE_OVERTIME = "noticeOvertime"
     /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */
     const val PAYE_CLAIMS = "payeClaims"
     /** A client's details: arg `id` (clients document id). */

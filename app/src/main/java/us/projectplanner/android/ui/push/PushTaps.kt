@@ -117,14 +117,14 @@ class PushTapViewModel @Inject constructor(
         // switch that lands elsewhere never loops.
         inbox.takeAfterSwitch(session.uid)?.let { raw ->
             val outcome = resolver.resolve(raw, session)
-            (outcome as? PushTapResolver.Outcome.Route)?.let { emit(PushRoute(pushTarget(it.destination))) }
+            (outcome as? PushTapResolver.Outcome.Route)?.let { emit(PushRoute(pushTarget(it.destination, it.weekStartMs))) }
         }
         emitAll(inbox.taps.filterNotNull().mapNotNull { raw ->
             val outcome = resolver.resolve(raw, session)
             // Taken only once resolved: a screen change mid-way leaves the tap for the next collector.
             inbox.taken(raw)
             when (outcome) {
-                is PushTapResolver.Outcome.Route -> PushRoute(pushTarget(outcome.destination))
+                is PushTapResolver.Outcome.Route -> PushRoute(pushTarget(outcome.destination, outcome.weekStartMs))
                 is PushTapResolver.Outcome.OtherCompany -> {
                     // Kept before the switch starts (it ends this session); dropped again if the switch is refused.
                     inbox.routeAfterSwitch(session.uid, raw)
@@ -147,11 +147,11 @@ class PushTapViewModel @Inject constructor(
  * The page for a push's `notificationDestination`: the inbox's table, plus the inbox itself ("notifications"), which
  * iOS opens for a push it has no other page for (a tap from inside the inbox needs no such page).
  */
-internal fun pushTarget(destination: kotlinx.serialization.json.JsonObject?): InboxTarget? =
+internal fun pushTarget(destination: kotlinx.serialization.json.JsonObject?, weekStartMs: Long? = null): InboxTarget? =
     if (destination?.get("kind")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } == "notifications") {
         InboxTarget.Open(Routes.NOTIFICATIONS)
     } else {
-        inboxTarget(destination)
+        inboxTarget(destination, weekStartMs)
     }
 
 /** iOS `ContentView.routeNotificationTap`: Home first, then the page the notice points to. */

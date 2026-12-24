@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,14 +151,19 @@ class QualificationLibraryViewModel @Inject constructor(
         this.session = session
         data.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
         viewModelScope.launch {
-            val allowed = shared.engine.canManageOrganisationQualifications(session.userDocument) == true
-            if (!allowed) return@launch
+            val allowed = shared.engine.canManageOrganisationQualifications(session.userDocument)
+            keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
+            if (allowed != true) return@launch
             editor.online.collect {
                 val gate = editor.gate(QUALIFICATIONS_LIBRARY_ACTION)
                 delete.update { now -> now.copy(allowed = gate != ActionGate.RulesUnavailable, enabled = gate == ActionGate.Enabled, message = (gate as? ActionGate.Disabled)?.message) }
             }
         }
     }
+
+    /** Whether this person keeps the library (`canManageOrganisationQualifications`): the page's tabs, or only their own. */
+    private val keeper = MutableStateFlow<PageState<Boolean>>(PageState.Loading)
+    val hub: StateFlow<PageState<Boolean>> = keeper.asStateFlow()
 
     private var session: Session? = null
     private val delete = MutableStateFlow(LibraryDeleteUi())
@@ -195,13 +199,13 @@ class QualificationLibraryViewModel @Inject constructor(
     }
 }
 
+/** The organisation's list on the Qualifications page ([QualificationsHubScreen], which opens [viewModel]). */
 @Composable
-fun QualificationLibraryScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationLibraryViewModel, onBack: () -> Unit) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
+internal fun QualificationLibraryScreen(viewModel: QualificationLibraryViewModel, onBack: () -> Unit, switcher: @Composable () -> Unit) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val delete by viewModel.deleting.collectAsStateWithLifecycle()
-    QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose, delete, viewModel::askDelete, viewModel::confirmDelete)
+    QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose, delete, viewModel::askDelete, viewModel::confirmDelete, switcher)
 }
 
 /**
@@ -219,6 +223,7 @@ internal fun QualificationLibraryContent(
     delete: LibraryDeleteUi = LibraryDeleteUi(),
     onAskDelete: (LibraryRowUi?) -> Unit = {},
     onDelete: () -> Unit = {},
+    switcher: @Composable () -> Unit = {},
 ) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -238,6 +243,7 @@ internal fun QualificationLibraryContent(
                     )
                 }
             }
+            switcher()
         },
     ) {
         stateItems(ui, "qualifications") { lib ->

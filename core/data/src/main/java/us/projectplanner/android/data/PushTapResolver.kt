@@ -18,9 +18,10 @@ class PushTapResolver(private val engine: RulebookEngine, private val membership
     sealed interface Outcome {
         /**
          * Open Home, then [destination] (`notificationDestination`; null: Home only, as iOS when no route is found, and
-         * for another company while the person's company list is incomplete).
+         * for another company while the person's company list is incomplete). [weekStartMs]: the week a timesheet notice
+         * is about (the payload's `deepLinkWeekStartMs`).
          */
-        data class Route(val destination: JsonObject?) : Outcome
+        data class Route(val destination: JsonObject?, val weekStartMs: Long? = null) : Outcome
 
         /**
          * The notice is from [organizationId], another company the person belongs to (`notificationOrganizationSwitch`
@@ -59,6 +60,6 @@ class PushTapResolver(private val engine: RulebookEngine, private val membership
         // A push's `userId` is its recipient, never the person the notice is about: iOS `route` asks with
         // `deepLinkUserId` only for a push, so the recipient is left out here.
         val row = JsonObject((fields - "userId").mapValues { JsonPrimitive(it.value) })
-        return Outcome.Route(engine.notificationDestination(row, session.permissionLevel))
+        return Outcome.Route(engine.notificationDestination(row, session.permissionLevel), fields["deepLinkWeekStartMs"]?.toLongOrNull())
     }
 }

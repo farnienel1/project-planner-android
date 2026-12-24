@@ -66,6 +66,8 @@ class OrgSettingsEditControllerTest {
         override suspend fun defaultRegion(countryCode: String) = if (countryCode == "IE") "IE" else ""
         var postcodeAnswer: String? = "SW1X 9HR"
         override suspend fun postcodeInput(text: String) = postcodeAnswer
+        var abbreviationAnswer: String? = "RAC"
+        override suspend fun abbreviationInput(text: String) = abbreviationAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
         var hoursAnswer = true
         override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String) =
@@ -318,6 +320,15 @@ class OrgSettingsEditControllerTest {
         val (c, _) = controller()
         c.companyPostcode("sw1x 9hr")
         assertEquals("SW1X 9HR", c.state.value.company!!.postcode)
+    }
+
+    @Test fun theAbbreviationIsShownAsTheRulebookStoresIt() = scope {
+        val (c, saves) = controller()
+        c.companyAbbreviation("rac x")
+        assertEquals("RAC", c.state.value.company!!.abbreviation)
+        saves.abbreviationAnswer = null
+        c.companyAbbreviation("rac x")
+        assertEquals("with no answer it stays as typed", "rac x", c.state.value.company!!.abbreviation)
     }
 
     @Test fun withoutAPostcodeAnswerTheFieldKeepsWhatWasTyped() = scope {

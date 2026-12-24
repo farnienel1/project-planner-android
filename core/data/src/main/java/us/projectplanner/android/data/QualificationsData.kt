@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.operativeRowsForPerson
+import us.projectplanner.android.rulebook.parseQualificationDocuments
 import us.projectplanner.android.rulebook.personQualifications
 import us.projectplanner.android.rulebook.preferredOperativeRow
 import us.projectplanner.android.rulebook.qualificationFilterAll
@@ -47,8 +48,8 @@ data class QualificationLibrary(
 )
 
 /**
- * The organisation's `qualifications` library. Each document goes straight to the rulebook's
- * `qualificationSearchRecordFromItem`, the record its search, chips and rows use; nothing is read in Kotlin.
+ * The organisation's `qualifications` library. Each document is read by the rulebook's `parseQualificationDocument` and
+ * turned into its `qualificationSearchRecordFromItem`, the record its search, chips and rows use; nothing is read in Kotlin.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class QualificationLibraryData(
@@ -62,9 +63,10 @@ class QualificationLibraryData(
     private val loaded: Flow<ReadState<Loaded>> = listener.listen(session.organizationId, listOf(PlannedQuery.All("qualifications")))
         .distinctUntilChanged()
         .mapLatest { live ->
-            val docs = live.documents
-            val records = engine.qualificationSearchRecords(docs.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) })
-                ?: return@mapLatest ReadState.RulesUnavailable
+            // `parseQualificationDocument`: an entry with no name is not one (iOS `qualifications(fromDocuments:)`).
+            val read = engine.parseQualificationDocuments(live.documents) ?: return@mapLatest ReadState.RulesUnavailable
+            val docs = live.documents.filterIndexed { i, _ -> read[i] != null }
+            val records = engine.qualificationSearchRecords(read.filterNotNull()) ?: return@mapLatest ReadState.RulesUnavailable
             // Each record keeps its document's id. As iOS lists the library: by name (display order; the search's own
             // order is the rulebook's).
             val rows = docs.zip(records) { doc, record -> QualificationRecord(doc.id, record, doc.data) }.sortedBy { it.record.text("name").orEmpty() }

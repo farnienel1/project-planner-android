@@ -245,6 +245,26 @@ suspend fun RulebookEngine.overtimeLinesTotal(lines: List<JsonObject>): Double? 
 suspend fun RulebookEngine.parseOvertimeRequests(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseOvertimeRequestDocument", documents)
 
+/**
+ * `overtimeNotificationRange({ organization, todayKey, rangeStart, rangeEnd, dayKey })`: the payrun an overtime notice
+ * opens, `{ range, start, end }`, or `Answered(null)` when it names no usable day. iOS:
+ * `CanonicalBusinessEngine.overtimeNotificationRange` (`OvertimeDeepLinkView`).
+ */
+suspend fun RulebookEngine.overtimeNotificationRange(
+    organization: JsonObject, todayKey: String, rangeStart: String?, rangeEnd: String?, dayKey: String?,
+): Answered<JsonObject>? =
+    when (val v = call("overtimeNotificationRange", args(options(
+        "organization" to organization,
+        "todayKey" to JsonPrimitive(todayKey),
+        "rangeStart" to str(rangeStart),
+        "rangeEnd" to str(rangeEnd),
+        "dayKey" to str(dayKey),
+    ))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (v as? JsonObject)?.let { Answered(it) }
+    }
+
 /** `parseOvertimeReviewDocument(id, data)` for every document. */
 suspend fun RulebookEngine.parseOvertimeReviews(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseOvertimeReviewDocument", documents)

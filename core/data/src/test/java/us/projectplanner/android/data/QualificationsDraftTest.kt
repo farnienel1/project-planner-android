@@ -1,11 +1,14 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
 import java.io.File
 
 /** The qualifications form's unsaved presses ([QualificationsDraft], parity A59): what shows, and what a save sends. */
@@ -25,6 +28,23 @@ class QualificationsDraftTest {
         assertEquals(listOf("2027-01-01", null), rows.map { it.expiryDayKey })
         assertEquals(listOf("https://files.test/c.pdf", null), rows.map { it.certificateUrl })
         assertFalse(QualificationsDraft().hasChanges)
+    }
+
+    /** "Filter list": the rulebook says which names match; the list keeps its own order, and no answer is no list. */
+    @Test fun theListIsFilteredByTheRulebooksSearch() = runBlocking {
+        val rows = QualificationsDraft().toggle(firstAid).rows(stored)
+        var asked: JsonArray? = null
+        val engine = CannedEngine(mapOf(
+            "QUALIFICATION_FILTER_ALL" to { _ -> JsonPrimitive("All") },
+            // Canned best first: IPAF (2) before CSCS (0).
+            "rankQualificationRecords" to { a -> asked = a; JsonArray(listOf(2, 0).map { JsonObject(mapOf("index" to JsonPrimitive(it), "score" to JsonPrimitive(1))) }) },
+        ))
+        assertEquals(listOf("CSCS", "IPAF"), engine.qualificationsFiltered(rows, "s")?.map { it.name })
+        assertEquals(JsonPrimitive("s"), asked?.get(0))
+        assertEquals(JsonArray(listOf("CSCS", "First aid", "IPAF").map { obj("name" to it) }), asked?.get(1))
+        val silent = CannedEngine(emptyMap())
+        assertEquals(rows, silent.qualificationsFiltered(rows, " "))
+        assertEquals(null, silent.qualificationsFiltered(rows, "s"))
     }
 
     @Test fun onePickedShowsAtOnceAndPickedAgainIsForgotten() {

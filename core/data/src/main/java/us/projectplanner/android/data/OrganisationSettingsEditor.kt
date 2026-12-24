@@ -87,6 +87,7 @@ import us.projectplanner.android.rulebook.payrollTimePolicyScheduleDateError
 import us.projectplanner.android.rulebook.payrollTimePolicyScheduleWriteFields
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
+import us.projectplanner.android.rulebook.normalizeDocumentAbbreviation
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
 import us.projectplanner.android.rulebook.validatePayrollTimePolicy
@@ -520,6 +521,9 @@ interface OrgSettingsSaves {
     /** The office postcode field while typing (`postcodeInputValue`, iOS `UKPostcodeText.inputValue`); null without an answer. */
     suspend fun postcodeInput(text: String): String?
 
+    /** The company abbreviation while typing (`normalizeDocumentAbbreviation`); null without an answer. */
+    suspend fun abbreviationInput(text: String): String?
+
     suspend fun currencyChoices(): List<CurrencyChoice>?
 
     suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String): HoursPreview?
@@ -681,6 +685,8 @@ class OrganisationSettingsEditor(
         engine.defaultBankHolidayRegionForCountry(countryCode)?.let { it.value.orEmpty() }
 
     override suspend fun postcodeInput(text: String): String? = engine.postcodeInputValue(text)
+
+    override suspend fun abbreviationInput(text: String): String? = engine.normalizeDocumentAbbreviation(text)
 
     override suspend fun currencyChoices(): List<CurrencyChoice>? = engine.currencyOptions()?.map { o ->
         val code = o.text("code") ?: return null

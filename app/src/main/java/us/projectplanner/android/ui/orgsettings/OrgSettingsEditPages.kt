@@ -108,6 +108,7 @@ data class OrgEditActions(
     val company: (us.projectplanner.android.data.CompanyDraft) -> Unit = {},
     val companyCountry: (String) -> Unit = {},
     val companyPostcode: (String) -> Unit = {},
+    val companyAbbreviation: (String) -> Unit = {},
     /** iOS "Upload logo (JPEG)": the photo picker. */
     val pickLogoPhoto: () -> Unit = {},
     /** iOS "Upload PDF": the file picker for a PDF. */
@@ -313,16 +314,21 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
     val choices = edit.companyChoices
+    item { GroupTitle(stringResource(R.string.company_details_name_title)) }
     item {
-        SettingsCard {
-            EditField(stringResource(R.string.org_company_name), d.name, "$tag.name", enabled) { actions.company(d.copy(name = it)) }
-            CardDivider()
-            EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.company(d.copy(abbreviation = it)) }
-        }
+        SettingsCard { EditField(stringResource(R.string.org_company_name), d.name, "$tag.name", enabled) { actions.company(d.copy(name = it)) } }
     }
-    item { SettingsFooter(stringResource(R.string.org_edit_abbreviation_hint)) }
+    item { GroupTitle(stringResource(R.string.company_details_abbreviation_title)) }
+    item {
+        // iOS `handleAbbreviationTyping`: the rulebook's `normalizeDocumentAbbreviation` while typing.
+        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.companyAbbreviation(it) } }
+    }
+    item { SettingsFooter(stringResource(R.string.company_details_abbreviation_footer)) }
+    item { GroupTitle(stringResource(R.string.company_details_office_title)) }
     item {
         SettingsCard {
+            SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
+            CardDivider()
             ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, onPick = actions.companyCountry)
             CardDivider()
             val regions = choices?.regions
@@ -331,12 +337,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             } else {
                 ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled) { actions.company(d.copy(regionId = it)) }
             }
-        }
-    }
-    choices?.regionPrompt?.let { prompt -> item { SettingsFooter(prompt, "$tag.regionPrompt") } }
-    item {
-        SettingsCard {
-            SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
+            choices?.regionPrompt?.let { SettingsFooter(it, "$tag.regionPrompt") }
             if (d.hasOfficeAddress) {
                 CardDivider()
                 EditField(stringResource(R.string.org_edit_line1), d.line1, "$tag.line1", enabled) { actions.company(d.copy(line1 = it)) }
@@ -348,6 +349,8 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             }
         }
     }
+    // iOS adds where the map centres with no office address: Android does not set the map centre yet (P111 (e)).
+    item { SettingsFooter(stringResource(R.string.company_details_office_footer)) }
     companyLogoSection(edit, actions, tag, logoUrl, enabled)
 }
 

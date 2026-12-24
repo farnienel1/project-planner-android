@@ -88,4 +88,14 @@ class HealthSafetyUploadRulesTest {
         val hers = listOf(objOf("""{"issueId":"I0","userId":"Uma","status":"pending"}"""), objOf("""{"issueId":"I1","userId":"Uma","status":"signed"}"""))
         assertEquals(listOf("complete"), engine.healthSafetyIssueStatuses(listOf(alone), hers))
     }
+
+    @Test fun anOldNoticesTalkNamesTheJobThatHoldsIt() = runTest {
+        val candidates = listOf(
+            HealthSafetyJobDocuments("P1", "projects", listOf(null, objOf("""{"issues":[{"id":"I1"}]}"""))),
+            HealthSafetyJobDocuments("S1", "smallWorks", listOf(objOf("""{"issues":[{"id":"I2"}]}"""), objOf("{}"))),
+        )
+        assertEquals("S1", engine.healthSafetyIssueJob("i2", candidates)!!.value!!.jobId)
+        assertEquals("projects", engine.healthSafetyIssueJob("I1", candidates)!!.value!!.collection)
+        assertNull(engine.healthSafetyIssueJob("I9", candidates)!!.value)
+    }
 }

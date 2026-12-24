@@ -177,7 +177,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         }
         Routes.USER_TIMESHEETS -> {
             val state by vm.state("users") { it.userTimesheets }.collectAsStateWithLifecycle()
-            var tab by rememberSaveable { mutableStateOf(UserTimesheetsTab.Awaiting) }
+            var tab by rememberSaveable { mutableStateOf(noticeTab(page)) }
+            OpenNoticeSheet(page, state, vm.noticePages::sheet)
             val export = rememberTimesheetExport(session, shared) { tab = UserTimesheetsTab.Exported }
             UserTimesheetsContent(state, tab, session.timeZone, onTab = { tab = it }, onBack = nav::back, onOpen = { row ->
                 nav.open(Routes.TIMESHEET, "doc" to row.documentId, "person" to row.personId, "start" to row.startDayKey, "end" to row.endDayKey)
@@ -280,6 +281,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val end = page.arg("end").orEmpty()
             OvertimeLinesPage(session, shared, person, start, end, onBack = nav::back)
         }
+        Routes.NOTICE_OVERTIME -> NoticeOvertimePage(page, person, vm.noticePages::overtime)
         Routes.PAYE_CLAIMS -> PayeClaimsRoute(vm, page, person, onBack = nav::back)
     }
 }
