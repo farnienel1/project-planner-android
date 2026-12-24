@@ -6,11 +6,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.flag
@@ -54,8 +56,8 @@ data class JobVisibilityPage(
  * hide list hides the job from any id they go by (`personIdSet`, then `jobHiddenFromPerson`, 1.132.0 P31, as iOS
  * `ProjectDetailView.isHidden` and web `ProjectVisibilityPage`).
  *
- * A tick is saved by [JobEditor.setOperativeSees]. Left out: the search field (iOS filters names in Swift).
- * `listedRosterUsers` gets no claimed emails (Android doesn't read `userEmails` yet; known issue #31).
+ * A tick is saved by [JobEditor.setOperativeSees]. With the organisation's claimed emails ([claimedEmailsOf], iOS
+ * `userStore.organizationUserEmailClaims`) the rulebook leaves out what is left of an invite that was taken back.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobVisibilityData(
@@ -64,6 +66,7 @@ class JobVisibilityData(
     private val jobId: String,
     private val kind: String,
     scope: CoroutineScope,
+    claimedEmails: Flow<List<String>?> = flowOf(null),
 ) {
     /** Just this job out of the organisation's jobs, so another job's change doesn't rerun the page. */
     private val thisJob: Flow<JobSlice> = org.jobs.map { jobs ->
@@ -87,12 +90,14 @@ class JobVisibilityData(
         data class Rows(val job: JsonObject?, val siteJob: SiteJob, val failedSources: Int) : JobSlice
     }
 
-    val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, thisJob, org.users) { viewer, job, users -> Triple(viewer, job, users) }
-        .mapLatest { (viewer, job, users) -> build(viewer, job, users) }
+    val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, thisJob, org.users, claimedEmails.distinctUntilChanged(), ::Inputs)
+        .mapLatest { build(it.viewer, it.job, it.users, it.claimedEmails) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(viewer: ViewerState, slice: JobSlice, users: Live?): SiteState<JobVisibilityPage> {
+    private data class Inputs(val viewer: ViewerState, val job: JobSlice, val users: Live?, val claimedEmails: List<String>?)
+
+    private suspend fun build(viewer: ViewerState, slice: JobSlice, users: Live?, claimedEmails: List<String>?): SiteState<JobVisibilityPage> {
         val no = SiteState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || slice is JobSlice.RulesUnavailable || users is Live.RulesUnavailable) return no
         if (viewer !is ViewerState.Ready || slice !is JobSlice.Rows || users !is Live.Rows) return SiteState.Loading
@@ -102,7 +107,7 @@ class JobVisibilityData(
         val offline = slice.failedSources > 0 || users.failedSources > 0
         if (!allowed || job == null) return SiteState.Ready(JobVisibilityPage(siteJob, found = job != null, allowed, emptyList()), offline)
         val operatives = users.items.filter { (it["permissions"] as? JsonObject)?.flag("operativeMode") == true }
-        val listed = engine.listedRosterUsers(operatives, claimedEmails = null) ?: return no
+        val listed = engine.listedRosterUsers(operatives, claimedEmails) ?: return no
         val segments = engine.userRosterSegments(listed) ?: return no
         val ids = listed.map { it.text("id").orEmpty() }
         // iOS `personIds(user)`: the id, then the same-email and former ids; here the rulebook's `personIdSet` over the whole roster.
@@ -123,3 +128,11 @@ class JobVisibilityData(
         return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people, row = job), offline)
     }
 }
+
+/**
+ * The organisation's claimed emails (`organizations/{org}/userEmails` document ids), as iOS
+ * `UserStore.organizationUserEmailClaims`. Null when the read failed: `listedRosterUsers` then keeps an emailed invite.
+ */
+fun claimedEmailsOf(listener: PlannedListener, organizationId: String): Flow<List<String>?> =
+    listener.listen(organizationId, listOf(PlannedQuery.All("userEmails")))
+        .map { rows -> if (rows.failedSources > 0) null else rows.documents.map { it.id }.sorted() }
