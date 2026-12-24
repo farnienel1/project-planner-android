@@ -232,6 +232,9 @@ class MyScheduleCalendarWiringTest {
         assertTrue(rig.page.offline)
         rig.weeks.of("2026-12-21").value = week("2026-12-21", failed = 1)
         assertTrue(rig.page.offline)
+        // No answer in time, although the rows still on screen had one: sharing would warn, so the page says so too.
+        rig.weeks.of("2026-12-21").value = week("2026-12-21", bookings = WeekBookings.MayBeMissing)
+        assertTrue(rig.page.offline)
     }
 
     private companion object {

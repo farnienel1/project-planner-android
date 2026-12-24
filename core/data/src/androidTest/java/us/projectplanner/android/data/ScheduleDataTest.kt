@@ -151,9 +151,14 @@ class ScheduleDataTest {
             doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "payrollTimePolicy" to mapOf("standardDayStart" to "06:00", "standardDayEnd" to "14:30")),
         ))
         suspend fun file(uid: String): WeekCalendar.File {
-            val state = MyScheduleData(engine, sources(uid, docs), BankHolidays(engine, FakeNagerDate())).week("2026-12-08", flowOf(true))
-                .first { it !is MyScheduleState.Loading && (it as? MyScheduleState.Ready)?.bookings != WeekBookings.Loading }
-            return weekCalendar(engine, state as MyScheduleState.Ready, "Acme Build", zone, nowMs) as WeekCalendar.File
+            val shown = MyScheduleData(engine, sources(uid, docs), BankHolidays(engine, FakeNagerDate())).week("2026-12-08", flowOf(true))
+            // On the real clock: the week waits up to ten seconds for the server, which `runTest`'s clock skips.
+            val state = withContext(Dispatchers.Default) {
+                shown.first { it !is MyScheduleState.Loading && (it as? MyScheduleState.Ready)?.bookings != WeekBookings.Loading }
+            }
+            val file = weekCalendar(engine, state as MyScheduleState.Ready, "Acme Build", zone, nowMs) as WeekCalendar.File
+            assertEquals("every booking had arrived", false, file.mayBeMissing)
+            return file
         }
         val ollie = file("ollie")
         assertEquals("my-schedule-2026-12-07.ics", ollie.name)
@@ -172,12 +177,15 @@ class ScheduleDataTest {
         val needed = MutableStateFlow(listOf("2026-12-10"))
         val shown = MyScheduleData(engine, sources("ollie", nowIso = nowIso, needed = needed), BankHolidays(engine, FakeNagerDate())).week("2026-12-10", flowOf(true))
 
-        val early = shown.first { it !is MyScheduleState.Loading } as MyScheduleState.Ready
+        // On the real clock: the week waits up to ten seconds for the server, which `runTest`'s clock skips.
+        val early = withContext(Dispatchers.Default) { shown.first { it !is MyScheduleState.Loading } } as MyScheduleState.Ready
         assertEquals(WeekBookings.Loading, early.bookings)
         assertEquals(null, weekCalendar(engine, early, "Acme Build", zone, nowMs))
 
         needed.value = listOf("2026-12-06") + week
-        val whole = shown.first { (it as? MyScheduleState.Ready)?.bookings == WeekBookings.Arrived } as MyScheduleState.Ready
+        val whole = withContext(Dispatchers.Default) {
+            shown.first { (it as? MyScheduleState.Ready)?.bookings == WeekBookings.Arrived }
+        } as MyScheduleState.Ready
         assertTrue(weekCalendar(engine, whole, "Acme Build", zone, nowMs) is WeekCalendar.File)
     }
 

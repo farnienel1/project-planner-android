@@ -76,6 +76,8 @@ sealed interface Live {
         /**
          * [PlannedRows.serverAnswered]: every source has had a server answer since it attached, or failed. False: these
          * are only the rows this phone has saved. Unlike [fromCache], this phone's own unsent change does not turn it off.
+         * Carried by the lists made by `read` (the booking lists among them); a list built by hand (`users`, `jobs`)
+         * only has the default, which that unsent change does turn off.
          */
         val serverAnswered: Boolean = !fromCache,
     ) : Live

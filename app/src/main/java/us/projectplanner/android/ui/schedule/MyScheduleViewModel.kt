@@ -346,7 +346,8 @@ class MyScheduleViewModel @Inject constructor(
                 weekEndKey = state.weekEndKey,
                 days = days,
                 // As Daily Overview: "Last updated" while a read fails, and while the rows are only the phone's saved ones.
-                offline = state.failedSources > 0 || state.fromCache,
+                // Also whenever sharing the week would warn that bookings may be missing, so the page says the same.
+                offline = state.failedSources > 0 || state.fromCache || state.bookings == WeekBookings.MayBeMissing,
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 calendarButton = engine.scheduleCalendarCopy()?.button,
