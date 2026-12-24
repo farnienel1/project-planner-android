@@ -1,0 +1,305 @@
+package us.projectplanner.android.ui.site
+
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteAuditDraft
+import us.projectplanner.android.data.SiteAuditDraftJob
+import us.projectplanner.android.data.SiteAuditDraftOwner
+import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditSendState
+import us.projectplanner.android.data.SiteAuditSending
+import us.projectplanner.android.data.SiteAuditSubmit
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+
+/**
+ * A new site audit's form (parity A53) against hand-canned rulebook answers and the real store on a temporary folder: the
+ * steps, the item editor, Multi-add, what is kept on the phone and when, and Submit. The real answers:
+ * `SiteAuditRulesTest` (emulator); the send: `SiteAuditSenderTest`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SiteAuditCreateControllerTest {
+    private class Engine(var silent: Boolean = false) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (silent) return RuleAnswer.NoAnswer("silent")
+            fun text(at: Int) = args[at].jsonPrimitive.content
+            val answer: JsonElement = when (function) {
+                "SITE_AUDIT_TYPES" -> JsonArray(listOf("Pre-Start", "General", "Variations", "Snags").map(::JsonPrimitive))
+                "siteAuditTypeChip" -> JsonPrimitive(text(0).ifEmpty { "General" })
+                "SITE_AUDIT_FIELD_LABELS" -> JsonObject(mapOf("customTitle" to JsonPrimitive("Title (optional)"), "title" to JsonPrimitive("Title")))
+                "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
+                "personSignatureName" -> JsonPrimitive("Pat Paye")
+                "taskDateText" -> JsonPrimitive("text ${text(0)}")
+                "siteAuditFieldCounter" -> text(1).length.let { n -> JsonObject(mapOf("label" to JsonPrimitive("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10))) }
+                else -> return RuleAnswer.NoAnswer("not canned: $function")
+            }
+            return RuleAnswer.Value(answer)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    private class Sending : SiteAuditSending {
+        override val states: StateFlow<Map<String, SiteAuditSendState>> = MutableStateFlow(emptyMap())
+        override val online: StateFlow<Boolean> = MutableStateFlow(true)
+        val submitted = mutableListOf<SiteAuditDraft>()
+        var answer: SiteAuditSubmit = SiteAuditSubmit.Kept
+        var photo: UploadCheckResult = UploadCheckResult.Allowed("image/jpeg")
+        override fun drafts(session: Session): Flow<List<SiteAuditDraft>> = MutableStateFlow(emptyList())
+        /** As the rulebook: every photo needs a title. */
+        override suspend fun problem(draft: SiteAuditDraft): Answered<String>? =
+            Answered("Each photo needs a title before the audit can be saved.".takeIf { draft.items.any { it.title.isBlank() } })
+        override suspend fun checkPhoto(source: UploadSource): UploadCheckResult = photo
+        override suspend fun checkPhotoBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? = null
+        override suspend fun submit(session: Session, draft: SiteAuditDraft): SiteAuditSubmit = answer.also { submitted += draft }
+        override fun retry(session: Session, id: String) = Unit
+        override suspend fun discard(session: Session, id: String) = Unit
+    }
+
+    private val folder = Files.createTempDirectory("site-audit-form").toFile()
+
+    @After fun clear() { folder.deleteRecursively() }
+
+    private val session = Session("u1", null, "org1", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+    private val owner = SiteAuditDraftOwner(session)
+    private val job = SiteAuditDraftJob("p1", "projects", "J-1", "High Street")
+
+    private inner class Rig(test: TestScope, strip: LocationStrip = LocationStrip.Clean) {
+        val engine = Engine()
+        val sending = Sending()
+        val store = SiteAuditDraftStore({ folder }, StandardTestDispatcher(test.testScheduler))
+        private var ids = 0
+        var now = 1_000L
+        val form = SiteAuditCreateController(
+            engine, sending, store, session, scope = test, persistIn = test, stripLocation = { _, _ -> strip },
+            locationRefused = "location not removed", unreadable = "could not be read", nowMs = { now }, newId = { "id${++ids}" },
+        )
+        val ui get() = form.ui.value
+        suspend fun kept() = store.drafts(owner).first()
+    }
+
+    private fun picked(name: String = "camera.jpg"): UploadSource =
+        UploadSource(File.createTempFile("pick", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40)) }, name, null, photo = true)
+
+    private fun TestScope.opened(strip: LocationStrip = LocationStrip.Clean, on: SiteAuditDraftJob? = job): Rig {
+        val r = Rig(this, strip)
+        r.form.open(on)
+        advanceUntilIdle()
+        return r
+    }
+
+    private fun TestScope.withItem(title: String = "Door"): Rig {
+        val r = opened()
+        r.form.next()
+        r.form.newItem()
+        r.form.itemPhoto(picked())
+        advanceUntilIdle()
+        r.form.editItem { it.copy(title = title) }
+        advanceUntilIdle()
+        r.form.saveItem()
+        advanceUntilIdle()
+        return r
+    }
+
+    @Test fun aNewAuditStartsOnTheOrganisationsTodayWithTheirName() = runTest {
+        val r = opened()
+        val draft = r.ui.draft!!
+        assertEquals(listOf("General", "2026-12-24", "Pat Paye"), listOf(draft.type, draft.date, draft.authorName))
+        assertEquals("text 2026-12-24", r.ui.dateText)
+        assertEquals(4, r.ui.types.size)
+        assertTrue(r.ui.jobLocked)
+        assertEquals("0 / 10", r.ui.counters["customTitle"]!!.label)
+        // Nothing is kept before the first item (iOS `draftSnapshot`).
+        r.form.edit { it.copy(customTitle = "Plant room") }
+        advanceUntilIdle()
+        assertTrue(r.kept().isEmpty())
+    }
+
+    @Test fun nextNeedsAJobAndPreviewAnItem() = runTest {
+        val r = opened(on = null)
+        assertFalse(r.ui.jobLocked)
+        r.form.next()
+        assertEquals(SiteAuditStep.Details, r.ui.step)
+        r.form.edit { it.copy(job = job) }
+        r.form.next()
+        assertEquals(SiteAuditStep.Items, r.ui.step)
+        r.form.next()
+        assertEquals(SiteAuditStep.Items, r.ui.step)
+        assertTrue(r.form.back())
+        assertEquals(SiteAuditStep.Details, r.ui.step)
+        assertFalse(r.form.back())
+    }
+
+    @Test fun anItemNeedsAPhotoAndATitleAndIsThenKeptOnThePhone() = runTest {
+        val r = opened()
+        r.form.next()
+        r.now = 7_000L
+        r.form.newItem()
+        advanceUntilIdle()
+        assertEquals("Pat Paye", r.ui.item!!.assignee)
+        r.form.editItem { it.copy(title = "Door") }
+        advanceUntilIdle()
+        assertFalse("no photo yet", r.ui.canSaveItem)
+        r.form.itemPhoto(picked())
+        advanceUntilIdle()
+        assertTrue(r.ui.canSaveItem)
+        assertEquals("text 2026-12-24", r.ui.taken[r.ui.item!!.id])
+        r.form.saveItem()
+        advanceUntilIdle()
+        assertNull(r.ui.item)
+        val kept = r.kept().single()
+        assertEquals("Door", kept.items.single().title)
+        assertEquals(7_000L, kept.items.single().takenAtMs)
+        assertTrue(r.form.photo(kept.items.single())!!.exists())
+        assertTrue(r.ui.canSubmit)
+    }
+
+    @Test fun cancelDropsTheItemAndItsPhoto() = runTest {
+        val r = opened()
+        r.form.newItem()
+        r.form.itemPhoto(picked())
+        advanceUntilIdle()
+        val photo = r.form.photo(r.ui.item!!)!!
+        assertTrue(photo.exists())
+        assertTrue("Back closes the editor first", r.form.back())
+        advanceUntilIdle()
+        assertNull(r.ui.item)
+        assertFalse(photo.exists())
+        assertTrue(r.kept().isEmpty())
+    }
+
+    @Test fun aRetakenPhotoReplacesTheOldOneOnlyOnSave() = runTest {
+        val r = withItem()
+        val before = r.ui.draft!!.items.single()
+        r.form.openItem(before.id)
+        r.form.itemPhoto(picked())
+        advanceUntilIdle()
+        assertTrue(r.form.photo(before)!!.exists())
+        r.form.saveItem()
+        advanceUntilIdle()
+        val after = r.ui.draft!!.items.single()
+        assertFalse(after.photo == before.photo)
+        assertEquals("its place in the audit stays", before.place, after.place)
+        assertFalse(r.form.photo(before)!!.exists())
+        assertTrue(r.form.photo(after)!!.exists())
+    }
+
+    @Test fun multiAddKeepsTheOrderAndSaysWhatStopsSubmit() = runTest {
+        val r = opened()
+        r.form.next()
+        r.form.multiAdd(listOf({ picked("one.jpg") }, { null }, { picked("two.jpg") }))
+        assertEquals(3, r.ui.adding)
+        assertFalse(r.ui.canPreview)
+        advanceUntilIdle()
+        assertEquals(0, r.ui.adding)
+        assertEquals(listOf("one.jpg", "two.jpg"), r.ui.draft!!.items.map { it.fileName })
+        assertEquals(listOf(0, 1), r.ui.draft!!.items.map { it.place })
+        assertEquals("Each photo needs a title before the audit can be saved.", r.ui.problem)
+        assertFalse(r.ui.canSubmit)
+        assertEquals(2, r.kept().single().items.size)
+        // A removed item's place is never given to another photo.
+        r.form.removeItem(r.ui.draft!!.items.last().id)
+        r.form.multiAdd(listOf({ picked("three.jpg") }))
+        advanceUntilIdle()
+        assertEquals(listOf(0, 2), r.ui.draft!!.items.map { it.place })
+    }
+
+    @Test fun aRefusedPhotoIsDeletedAndSaysWhy() = runTest {
+        val r = opened(strip = LocationStrip.Failed)
+        r.form.newItem()
+        val pick = picked()
+        r.form.itemPhoto(pick)
+        advanceUntilIdle()
+        assertEquals("location not removed", r.ui.photoError)
+        assertFalse(pick.file.exists())
+        r.sending.photo = UploadCheckResult.Refused("This file is too large.")
+        r.form.itemPhoto(picked())
+        advanceUntilIdle()
+        assertEquals("This file is too large.", r.ui.photoError)
+        assertTrue(r.ui.item!!.photo.isEmpty())
+    }
+
+    @Test fun submitHandsTheDraftOverAndShowsWhereItIs() = runTest {
+        val r = withItem()
+        r.form.next()
+        assertEquals(SiteAuditStep.Preview, r.ui.step)
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, r.ui.step)
+        assertEquals(listOf("Door"), r.sending.submitted.single().items.map { it.title })
+        assertFalse("Back closes the page", r.form.back())
+    }
+
+    @Test fun aRefusedSubmitStaysOnThePreview() = runTest {
+        val r = withItem()
+        r.form.next()
+        r.sending.answer = SiteAuditSubmit.NotKept
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Preview, r.ui.step)
+        assertEquals(SiteAuditNotice.NotKept, r.ui.notice)
+        r.sending.answer = SiteAuditSubmit.Refused("Enter a valid audit date.")
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(SiteAuditNotice.Text("Enter a valid audit date."), r.ui.notice)
+        assertFalse(r.ui.submitting)
+    }
+
+    @Test fun aKeptDraftOpensWhereItWasAndMayChangeItsJob() = runTest {
+        val id = withItem().ui.draft!!.id
+        val again = Rig(this)
+        again.form.open(draftId = id)
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Items, again.ui.step)
+        assertFalse(again.ui.jobLocked)
+        assertEquals("Door", again.ui.draft!!.items.single().title)
+        // Its job is not one of theirs any more.
+        again.form.jobGone()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Details, again.ui.step)
+        assertFalse(again.ui.canGoToItems)
+        assertNull(again.kept().single().job)
+    }
+
+    @Test fun withoutTheRulebookNothingIsGuessed() = runTest {
+        val r = Rig(this)
+        r.engine.silent = true
+        r.form.open(job)
+        advanceUntilIdle()
+        assertNull(r.ui.draft)
+        assertNotNull(r.ui.retry)
+        r.engine.silent = false
+        r.ui.retry!!()
+        advanceUntilIdle()
+        assertEquals("p1", r.ui.draft!!.job!!.id)
+    }
+}
