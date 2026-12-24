@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -204,20 +206,28 @@ class AccountActionsController(
     }
 
     override fun openAppAccess() {
-        if (ui.value.appAccess == null) return
+        // One being sent may still be on its way behind a closed box: a second one waits for its answer.
+        if (ui.value.appAccess == null || chrome.value.busy) return
         // iOS pre-fills the address kept from when the person was turned into a ghost.
         chrome.update { it.copy(form = AppAccessForm(loaded.value?.stored?.text("inviteEmailHint").orEmpty()), note = null) }
     }
 
     override fun typeAppAccessEmail(email: String) = chrome.update { it.copy(form = it.form?.copy(email = email)) }
 
-    override fun closeAppAccess() = chrome.update { if (it.busy) it else it.copy(form = null) }
+    /**
+     * Cancel and back: closes the box, also while the invitation is on its way, which carries on (iOS's Cancel is never
+     * greyed out). What came of it is then the note on the page.
+     */
+    override fun closeAppAccess() = chrome.update { it.copy(form = null) }
 
     override fun giveAppAccess() {
         val ghost = loaded.value?.stored ?: return
         val form = chrome.value.form ?: return
         once {
-            val result = giving.giveAppAccess(session, ghost, form.email.trim())
+            // Once started it finishes, its set-up email too, even if the box and the page close (Cancel, then Back) meanwhile.
+            val result = withContext(NonCancellable) { giving.giveAppAccess(session, ghost, form.email.trim()) }
+            val boxOpen = chrome.value.form != null
+            fun refused(why: String) = if (boxOpen) it.copy(form = form.copy(error = why)) else it.copy(form = null, note = why, unsent = null)
             // iOS `Feedback.saved(refusal:)`: an email that did not go is not a success, though the invitation exists.
             Feedback.saved(result is AppAccessResult.Given && result.emailProblem == null)
             when (result) {
@@ -226,9 +236,9 @@ class AccountActionsController(
                     form = null, unsent = result.invite.takeIf { result.emailProblem != null },
                     note = result.emailProblem?.let(words::emailNotSent) ?: words.invited(result.email),
                 )
-                is AppAccessResult.Refused -> it.copy(form = form.copy(error = result.message))
-                AppAccessResult.Offline -> it.copy(form = form.copy(error = offlineWords))
-                AppAccessResult.RulesUnavailable -> it.copy(form = form.copy(error = words.rules))
+                is AppAccessResult.Refused -> refused(result.message)
+                AppAccessResult.Offline -> refused(offlineWords)
+                AppAccessResult.RulesUnavailable -> refused(words.rules)
             }
         }
     }
@@ -361,7 +371,7 @@ internal fun AppAccessDialog(ui: AccountActionsUi, actions: AccountActions, tag:
             }
         },
         dismissButton = {
-            TextButton(onClick = actions::closeAppAccess, enabled = !ui.busy, modifier = Modifier.testTag("$tag.giveAppAccess.cancel")) { Text(stringResource(R.string.account_actions_cancel)) }
+            TextButton(onClick = actions::closeAppAccess, modifier = Modifier.testTag("$tag.giveAppAccess.cancel")) { Text(stringResource(R.string.account_actions_cancel)) }
         },
     )
 }
