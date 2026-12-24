@@ -74,6 +74,12 @@ class BookingSaverTest {
             }
         }
         SAVER_CONSTANTS.forEach { (name, value) -> answers[name] = { _ -> Json.parseToJsonElement(value) } }
+        // `bookingSaveOutcome` passes a refusal's own words on: the pack's answer for the "changed" words, with the
+        // "already gone" words in their place.
+        val (_, changedAsked, changedAnswer) = SAVER_RULE_CALLS.first { it.first == "bookingSaveOutcome" && constant("BOOKING_REPLACE_CHANGED_MESSAGE") in it.second }
+        fun gone(text: String) = Json.parseToJsonElement(text.replace(constant("BOOKING_REPLACE_CHANGED_MESSAGE"), constant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE")))
+        val packOutcome = answers.getValue("bookingSaveOutcome")
+        answers["bookingSaveOutcome"] = { args -> if (canonical(args) == canonical(gone(changedAsked))) gone(changedAnswer) else packOutcome(args) }
         // The simplified fingerprint of BookingFakes.kt: a stored booking's `fp` field.
         answers["bookingDeleteFingerprint"] = { a -> a[0].jsonObject["fp"] ?: JsonNull }
         overrides.forEach { (k, v) -> answers[k] = v }
@@ -251,31 +257,96 @@ class BookingSaverTest {
         assertNull(report.notices)
     }
 
-    @Test fun aReplacedBookingAlreadyRemovedIsLeftOutAndTheRestIsApplied() = runTest {
-        // `offlineReplaceReplayDecision` (RULEBOOK §2), as a queued Replace replays: B-8 is gone (tombstoned), so the
-        // answer is `apply` with only B-9's delete, and the new booking is created.
+    /**
+     * Web `commitBookingReplace` and iOS `runReplaceTransaction`: online, a booking to replace that is gone (its document
+     * missing, or its tombstone there) stops the whole Replace with `BOOKING_REPLACE_ALREADY_GONE_MESSAGE`.
+     */
+    @Test fun aReplacedBookingAlreadyRemovedSavesNothingAndSaysSo() = runTest {
+        for (tombstonedOnly in listOf(false, true)) {
+            sink.docs.clear()
+            sink.committed.clear()
+            if (tombstonedOnly) {
+                stored("B-9")
+                sink.docs["organizations/o1/deletedBookings/B-9"] = JsonObject(emptyMap())
+            }
+            val (saver, store) = saver(engine())
+            val report = saver.save(session, input("CLASH_REPLACE"))
+            assertOutcome(NOT_SAVED, report.outcome, constant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE"))
+            assertTrue(sink.committed.flatten().isEmpty())
+            assertTrue("never queued", store.entries.value.isEmpty())
+            assertNull("nobody is told", report.notices)
+            testScheduler.runCurrent()
+            assertTrue(followedUp.isEmpty())
+        }
+    }
+
+    @Test fun oneOfTwoReplacedBookingsAlreadyRemovedSavesNothingAndKeepsTheOther() = runTest {
         stored("B-9")
         stored("B-8")
         sink.docs["organizations/o1/deletedBookings/B-8"] = JsonObject(emptyMap())
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("CLASH_TWO"))
-        assertOutcome(CONFIRMED, report.outcome)
-        assertEquals(
-            listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/B-9", "organizations/o1/deletedBookings/B-9"),
-            sink.committed.single().map { it.first },
-        )
+        assertOutcome(NOT_SAVED, report.outcome, constant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE"))
+        assertTrue(sink.committed.flatten().isEmpty())
+        assertTrue("B-9 stays", "organizations/o1/bookings/B-9" in sink.docs)
         testScheduler.runCurrent()
-        assertEquals(listOf(listOf("B-9")), followedUp)
+        assertTrue(followedUp.isEmpty())
     }
 
-    @Test fun everyReplacedBookingAlreadyRemovedCreatesTheNewBookingAlone() = runTest {
-        // `offlineReplaceReplayDecision` answers `createOnly` when nothing it replaces is left (B-9 missing on the server).
+    @Test fun withOneChangedAndOneRemovedTheFirstInOrderGivesTheWords() = runTest {
+        // The Replace removes B-9, then B-8 (web and iOS stop at the first one they cannot delete).
+        stored("B-9", fp = "fp-changed")
+        val (changedFirst, _) = saver(engine())
+        assertOutcome(NOT_SAVED, changedFirst.save(session, input("CLASH_TWO")).outcome, constant("BOOKING_REPLACE_CHANGED_MESSAGE"))
+        sink.docs.clear()
+        stored("B-8", fp = "fp-changed")
+        val (goneFirst, _) = saver(engine())
+        assertOutcome(NOT_SAVED, goneFirst.save(session, input("CLASH_TWO")).outcome, constant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE"))
+        assertTrue(sink.committed.flatten().isEmpty())
+    }
+
+    @Test fun aReplaceRunAgainAfterItsReplyWasLostIsSavedOnceNotAlreadyGone() = runTest {
+        stored("B-9")
+        // The server kept the save and its reply was lost: Firestore runs the transaction again and finds B-9 gone.
+        sink.lostReplies.add(null)
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("CLASH_REPLACE"))
         assertOutcome(CONFIRMED, report.outcome)
-        assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.committed.single().map { it.first })
+        assertEquals(2, sink.transactionRuns)
+        assertEquals(
+            listOf(listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/B-9", "organizations/o1/deletedBookings/B-9"), emptyList()),
+            sink.committed.map { run -> run.map { it.first } },
+        )
+        // What follows a Replace still happens, once, with the copy the run that wrote had read.
         testScheduler.runCurrent()
-        assertTrue(followedUp.isEmpty())
+        assertEquals(listOf(listOf("B-9")), followedUp)
+        assertEquals("fp-B-9", followedUpCopies.single()!!.text("fp"))
+        report.notices!!.join()
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"))), told.single().people)
+    }
+
+    @Test fun aReplaceWhoseNewBookingWasRemovedBeforeTheSecondRunIsStillOurs() = runTest {
+        stored("B-9")
+        sink.lostReplies.add(null)
+        sink.beforeTransaction = { run ->
+            if (run == 2) {
+                sink.docs.remove("organizations/o1/bookings/ID-2")
+                sink.docs["organizations/o1/deletedBookings/ID-2"] = JsonObject(emptyMap())
+            }
+        }
+        val (saver, _) = saver(engine())
+        assertOutcome(CONFIRMED, saver.save(session, input("CLASH_REPLACE")).outcome)
+        assertTrue("never made again", "organizations/o1/bookings/ID-2" !in sink.docs)
+    }
+
+    @Test fun aReplacedBookingRemovedWhileTheReplaceIsSentIsAlreadyGone() = runTest {
+        stored("B-9")
+        // Another phone deletes B-9 between the read and the commit: refused, then read again and gone.
+        sink.transactionErrors.add(Refusal("permission-denied"))
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs.remove("organizations/o1/bookings/B-9") }
+        val (saver, _) = saver(engine())
+        assertOutcome(NOT_SAVED, saver.save(session, input("CLASH_REPLACE")).outcome, constant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE"))
+        assertTrue(sink.committed.flatten().isEmpty())
     }
 
     @Test fun anOnlineReplaceTheServerRefusesIsNotSavedAndNeverQueued() = runTest {
