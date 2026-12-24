@@ -148,7 +148,8 @@ internal fun TaskFormContent(
         item { SectionTitle(ui.word("locationLabel")) }
         item { Column {
             PPCard(radius = 16.dp, tag = "taskForm.location") {
-                Text(ui.jobLine, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp))
+                // A job that is not there reads as on the task's card, never as its id.
+                Text(ui.jobLine ?: stringResource(R.string.tasks_unknown_job), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp))
             }
             ErrorText(ui.errors["location"], "taskForm.error.location")
         } }

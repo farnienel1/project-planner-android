@@ -224,6 +224,15 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskComplete.saveProgress").assertIsEnabled()
     }
 
+    @Test fun aFormWhoseJobIsGoneSaysUnknownJob() {
+        val shown = mutableStateOf(form(editing = true))
+        rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.location"))
+        rule.onNodeWithText("P-104 · High Street").assertExists()
+        shown.value = form(editing = true).copy(jobLine = null)
+        rule.onNodeWithText("Unknown job").assertExists()
+    }
+
     /** iOS `checklistBlockContent`: a line's note under it; TalkBack says which lines are ticked. */
     @Test fun aChecklistLineShowsItsNoteAndWhetherItIsTicked() {
         val ui = complete(1)

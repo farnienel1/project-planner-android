@@ -511,6 +511,17 @@ class TaskEditControllerTest {
         assertNull(c.form.value)
     }
 
+    /** A task whose job was deleted: the form has no job line (the page says "Unknown job"), never the job's id. */
+    @Test fun editOfATaskWhoseJobIsGoneHasNoJobLine() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
+        c.openEdit(board().copy(jobs = emptyMap(), everyJob = emptyList()), task)
+        advanceUntilIdle()
+        val ui = c.form.value!!
+        assertEquals("T1", ui.editingId)
+        assertNull(ui.jobLine)
+        assertEquals("the task stays on its job", "J1", ui.draft.locationId)
+    }
+
     @Test fun editOpensFilledWithTheStatusOptions() = runTest {
         val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
         c.openEdit(board(), task)
