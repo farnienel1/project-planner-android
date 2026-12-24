@@ -33,6 +33,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
@@ -101,6 +102,7 @@ class OperativeSheetReadsTest {
             val queries = if (!staff && ids.jsonArray.isEmpty()) "" else listOf("projects", "smallWorks").joinToString(",") { if (staff) """{"kind":"all","collection":"$it"}""" else """{"kind":"documents","collection":"$it","ids":$ids}""" }
             json("""{"queries":[$queries]}""")
         },
+        cannedWorkDocuments,
         "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
         "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
@@ -157,6 +159,8 @@ class OperativeSheetReadsTest {
         "timesheetSignaturesFrozen" to { JsonPrimitive(false) },
         "personSignatureName" to { a -> JsonPrimitive(a[0].id()) },
         "timesheetBookingDocuments" to { a -> JsonArray(a[0].jsonArray + a[1].jsonArray) },
+        "timesheetSignedLiveLines" to { a -> a[0] },
+        "signedTimesheetBookingRecord" to { _ -> JsonArray(emptyList()) },
         "timesheetReviewerChangesForPerson" to { json("""{"heading":"","summary":"","rows":[],"collapsedCount":0,"showAllLabel":null}""") },
         // Price work and expenses on the person's own page.
         "timesheetEntryListTitles" to { json("""{"priceWork":"Price work","expenses":"Expenses"}""") },

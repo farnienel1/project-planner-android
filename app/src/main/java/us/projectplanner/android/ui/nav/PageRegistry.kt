@@ -277,7 +277,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val id = page.arg("id")
             val day = page.arg("day")
             if (id == null || day == null) PageNotOpened(page)
-            else MaterialSendListScreen(session, shared, hiltViewModel(key = page.encode()), id, day, onBack = nav::back)
+            else MaterialSendListScreen(session, shared, hiltViewModel(key = page.encode()), id, day, onBack = nav::back, kind = page.arg("kind"))
         }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(

@@ -327,8 +327,8 @@ class BookLabourData(
             "bookingCollection" to JsonPrimitive(if (selfBooking) BookingCollection.MANAGER_SCHEDULE else BookingCollection.LABOUR),
         ))
         val viewer = read.viewer
-        val projects = engine.bookableJobs(engine.worksListMembership(day.jobs, PROJECTS) ?: return unavailable, viewer, context) ?: return unavailable
-        val smallWorks = engine.bookableJobs(engine.worksListMembership(day.jobs, SMALL_WORKS) ?: return unavailable, viewer, context) ?: return unavailable
+        val projects = engine.bookableJobs(engine.worksListMembership(day.everyJob, PROJECTS) ?: return unavailable, viewer, context) ?: return unavailable
+        val smallWorks = engine.bookableJobs(engine.worksListMembership(day.everyJob, SMALL_WORKS) ?: return unavailable, viewer, context) ?: return unavailable
         val managedJobIds = if (!selfBooking) emptySet() else {
             // `isJobManager` reads `managers` rows as `{ id, email }` (as the variation tracker passes them).
             val catalogue = day.managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }

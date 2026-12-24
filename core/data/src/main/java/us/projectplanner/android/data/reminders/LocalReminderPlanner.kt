@@ -150,7 +150,8 @@ class LocalReminderPlanner(
 
     private suspend fun myJobs(viewer: ViewerState, jobs: Live?, named: PlannedRows): List<MyJob>? {
         val ids = ((viewer as? ViewerState.Ready)?.viewer?.viewer?.get("ids") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return null
-        val rows = jobs?.known() ?: return null
+        // Every job document (iOS `projects + smallWorks`): a job in both collections has deadlines stored under each.
+        val rows = jobs?.knownRows()?.everyJob ?: return null
         if (!named.known) return null
         val mine = engine.deadlineAssignedProjectIds(named.documents.firstOrNull()?.data, ids, rows.mapNotNull { it.text("id") })?.toSet() ?: return null
         return rows.filter { it.text("id") in mine }.map { job ->
@@ -195,7 +196,9 @@ class LocalReminderPlanner(
     private fun settingsPath(id: String) = "organizations/${session.organizationId}/settings/$id"
 
     /** The rows once the server has answered; null while they load, offline, or without a rulebook answer. */
-    private fun Live.known(): List<JsonObject>? = (this as? Live.Rows)?.takeIf { it.serverAnswered && it.failedSources == 0 }?.items
+    private fun Live.knownRows(): Live.Rows? = (this as? Live.Rows)?.takeIf { it.serverAnswered && it.failedSources == 0 }
+
+    private fun Live.known(): List<JsonObject>? = knownRows()?.items
 
     private val PlannedRows.known: Boolean get() = serverAnswered && failedSources == 0
 

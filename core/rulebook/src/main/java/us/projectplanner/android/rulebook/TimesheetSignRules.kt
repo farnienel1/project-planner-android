@@ -144,6 +144,17 @@ suspend fun RulebookEngine.timesheetBookingDocuments(bookings: JsonArray, manage
     call("timesheetBookingDocuments", args(bookings, managerSiteBookings, JsonPrimitive(timeZone))).valueOrNull() as? JsonArray
 
 /**
+ * `signedTimesheetBookingRecord(liveLines, liveBookings)`: the bookings a signature stands for, with their pay. Taken when
+ * the sheet is opened to be signed, it is `timesheetSavePlan`'s `bookingsShown` (1.167.0). [liveLines] is
+ * [timesheetSignedLiveLines], [liveBookings] [timesheetBookingDocuments]. iOS: `SignedTimesheetChanges.stampSignedBookings`.
+ */
+suspend fun RulebookEngine.signedTimesheetBookingRecord(liveLines: JsonArray, liveBookings: JsonArray): JsonArray? =
+    call("signedTimesheetBookingRecord", args(liveLines, liveBookings)).valueOrNull() as? JsonArray
+
+/** `timesheetSavePlan`'s refusal of a signature under figures the person was not shown (1.167.0, P601). */
+const val TIMESHEET_SIGN_CHANGED = "TIMESHEET_SIGN_CHANGED_MESSAGE"
+
+/**
  * `timesheetOwnerSignNext(input)` (P490): the sheet the person's signature saves, for [timesheetSavePlan]'s `next` — their
  * name, picture and signing time, the bookings they signed, and a self-signed person's old line manager signature off.
  * iOS: `CanonicalBusinessEngine.timesheetSignOffWriteFields`, `SignedTimesheetChanges.stampSignedBookings` and

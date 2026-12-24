@@ -157,6 +157,23 @@ class OrganizationDataTest {
         assertEquals(listOf(PlannedQuery.All("holidayBookings")), listener.askedFor("holidayBookings").single().first)
     }
 
+    /**
+     * Older builds stored a small works job in `projects` too, under the same id: the project stands for the job (iOS
+     * `ProjectWorksMerge.uniqueWorks`), and Small works still has its document (`smallWorksList`).
+     */
+    @Test fun aJobStoredInBothCollectionsIsTheProjectAndStaysOnSmallWorks() = runTest(timeout = 120.seconds) {
+        val both = stored + ("smallWorks" to listOf(doc("job-1", "jobNumber" to "S1", "siteName" to "One, small"), doc("initial-placeholder"), doc("small-2", "jobNumber" to "S2", "siteName" to "Two, small")))
+        val jobs = data(sessionFor("admin-uid", raw("admin-uid")), FakeListener(both)).jobs.filterNotNull().first() as Live.Rows
+        fun told(rows: List<JsonObject>) = rows.map { listOf(it.text("id"), it.text("collection"), it.text("siteName")) }
+        val project = listOf("job-1", "projects", "One")
+        val twin = listOf("job-1", "smallWorks", "One, small")
+        assertEquals(listOf(project, listOf("job-2", "projects", "Two"), listOf("small-2", "smallWorks", "Two, small")), told(jobs.items))
+        assertEquals(listOf(twin), told(jobs.twinSmallWorks))
+        assertEquals(listOf(project, listOf("job-2", "projects", "Two")), told(jobs.jobsOfKind("projects")))
+        assertEquals(setOf(twin, listOf("small-2", "smallWorks", "Two, small")), told(jobs.jobsOfKind("smallWorks")).toSet())
+        assertEquals("the job types still named on either copy", 5, jobs.stored.size)
+    }
+
     @Test fun anOperativeReadsOnlyTheirOwnBookingsAndThoseJobs() = runTest(timeout = 120.seconds) {
         val listener = FakeListener(stored)
         val org = data(sessionFor("op-uid", raw("op-uid")), listener)

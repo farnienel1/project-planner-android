@@ -73,6 +73,8 @@ class MaterialSendListData(
     private val dayKey: String,
     scope: CoroutineScope,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The page's job's collection, `projects` or `smallWorks` (a job stored in both under one id); null when not known. */
+    private val kind: String? = null,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -99,7 +101,7 @@ class MaterialSendListData(
         delivery = {
             deliveryAt ?: engine.defaultMaterialDeliveryRequiredAt(DailyOverviewInput.iso(nowMs()), session.timeZone)?.also { deliveryAt = it }
         },
-    ) { sources, delivery -> assemble(engine, sources, jobId, dayKey, delivery) }
+    ) { sources, delivery -> assemble(engine, sources, jobId, dayKey, delivery, kind) }
 
     /** "Try again" after "Couldn't load the rules — try again". */
     fun retry() {
@@ -128,7 +130,7 @@ class MaterialSendListData(
          * or the company parser had no answer or the organisation document is gone. Lines and wholesalers keep the
          * readers' order (iOS passes them unsorted); nothing is decided here.
          */
-        internal suspend fun assemble(engine: RulebookEngine, s: Sources, jobId: String, dayKey: String, deliveryAt: String): ReadState<MaterialSendList> {
+        internal suspend fun assemble(engine: RulebookEngine, s: Sources, jobId: String, dayKey: String, deliveryAt: String, kind: String? = null): ReadState<MaterialSendList> {
             val unavailable = ReadState.RulesUnavailable
             val jobs = s.jobs
             if (jobs is Live.RulesUnavailable || s.lines is Live.RulesUnavailable || s.wholesalers is Live.RulesUnavailable ||
@@ -141,7 +143,7 @@ class MaterialSendListData(
             val organization = orgDoc.items.firstOrNull()
                 ?: return if (orgDoc.failedSources > 0 || !orgDoc.fromCache) unavailable else ReadState.Loading
             val details = engine.parseCompanyDetails(organization) ?: return unavailable
-            val job = jobs.items.firstOrNull { it.text("id") == jobId }
+            val job = jobs.jobsKindFirst(kind).firstOrNull { it.text("id") == jobId }
             val day = lines.items.filter { it.text("dayKey") == dayKey }
             val cutOff = engine.resolveMaterialCutOffClock(organization["settings"] as? JsonObject)?.let { engine.formatMaterialCutOffClock(it) }
             return ReadState.Ready(

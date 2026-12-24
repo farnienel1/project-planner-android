@@ -250,8 +250,8 @@ object FeedbackOutcomes {
     fun timesheetSign(result: SignOutcome): FeedbackEvent? = when (result) {
         SignOutcome.Signed -> FeedbackEvent.TIMESHEET_SIGNED
         SignOutcome.AlreadySigning -> null
-        is SignOutcome.Offline, SignOutcome.RulesUnavailable, is SignOutcome.NotLoaded, is SignOutcome.Refused, SignOutcome.NotNow,
-        is SignOutcome.Failed, SignOutcome.Unconfirmed -> FeedbackEvent.ACTION_REFUSED
+        is SignOutcome.Offline, SignOutcome.RulesUnavailable, is SignOutcome.NotLoaded, is SignOutcome.Refused, is SignOutcome.Changed,
+        SignOutcome.NotNow, is SignOutcome.Failed, SignOutcome.Unconfirmed -> FeedbackEvent.ACTION_REFUSED
     }
 
     /**

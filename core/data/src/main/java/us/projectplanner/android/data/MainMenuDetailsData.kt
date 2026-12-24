@@ -73,7 +73,7 @@ class MainMenuDetailsBuilder(
         val qualifications = qualificationRows(operatives.items) ?: return MenuDetails.RulesUnavailable
         val answer = engine.mainMenuRowDetails(MainMenuDetailsInput(
             clients = clients.items,
-            jobs = jobs.items,
+            jobs = jobs.everyJob,
             operatives = operatives.items,
             managers = managers.items,
             qualifications = qualifications,

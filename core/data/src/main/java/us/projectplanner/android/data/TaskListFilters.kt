@@ -73,7 +73,7 @@ class TaskListFilters(private val engine: RulebookEngine, private val timeZone: 
             val inTab = filtered.filter { board.tabKeys[it.text("id")].orEmpty().contains(tab) }
             tab to (engine.sortTasks(inTab, parsedSort, tab, board.nowMs, timeZone) ?: return null)
         }
-        val options = engine.taskFilterOptions(tasks, locations(board.jobs.values), board.personKeys, board.roster) ?: return null
+        val options = engine.taskFilterOptions(tasks, locations(board.everyJob), board.personKeys, board.roster) ?: return null
         val assignees = assignees(board, tasks, context) ?: return null
         val panel = TaskFilterPanel(
             filters = filters,
@@ -91,7 +91,7 @@ class TaskListFilters(private val engine: RulebookEngine, private val timeZone: 
     }
 
     private fun context(board: TaskBoardState.Ready): JsonObject = JsonObject(mapOf(
-        "locations" to JsonArray(locations(board.jobs.values)),
+        "locations" to JsonArray(locations(board.everyJob)),
         "personKeys" to JsonObject(board.personKeys.mapValues { JsonPrimitive(it.value) }),
         "nowMs" to JsonPrimitive(board.nowMs.toDouble()),
         "timeZone" to JsonPrimitive(timeZone),

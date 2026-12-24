@@ -35,8 +35,11 @@ The app lets you carry on here and doesn't warn you.
 - Approving, declining or signing off somebody's timesheet without a signal: wait for one; the iPhone keeps it and sends it later (152).
 - The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - A new amount typed as "£12" or "1,250" is refused: type 12 or 1250 (408).
-- The "Line manager adjustments" list on your own timesheet: each changed line shows its old and new amount instead (401).
+- The "Line manager adjustments" list on your own timesheet: once your line manager has signed, each changed
+  line shows its old and new amount instead (401).
 - The dates of every payment run, on Weekly report and in "At a glance": see them on Payment runs & timesheets (506, 794).
+- An amount your line manager changed on your timesheet shows as you entered it until they sign the sheet off; "Changed by your line manager"
+  names the change (777). The iPhone does the same.
 
 ## Schedule and bookings
 - A booking changed without a signal stays where it was, with the change written under it; a new one is only under "Waiting to sync". The
@@ -118,8 +121,9 @@ The app lets you carry on here and doesn't warn you.
   them to the login they use, and check the timesheet for missing days (729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before: have them sign before you
   change their level (733).
-- Somebody whose sign-in was replaced (a new invite): with private pay on, they can't open a timesheet kept under the old one (760). A
-  timesheet like that can also be missing from their line manager's lists and export: have an admin check (697).
+- An operative whose sign-in was replaced (a new invite) doesn't see a timesheet kept under the old one in My Timesheets (575), and with
+  private pay on they can't open it either (760). It can also be missing from their line manager's lists and export: have an admin check
+  before anybody signs that pay run again (697).
 - Somebody with an old login who works in a second company will see no bookings or leave there once the website's new security switches
   are on (730).
 - A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633).

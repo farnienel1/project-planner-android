@@ -134,7 +134,7 @@ class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine,
     fun open(page: Page, session: Session, shared: SessionDataViewModel) {
         if (asking != null) return
         val org = shared.organization(session)
-        val finder = NoticeJobFinder(engine, reader) { (org.jobs.filterNotNull().first() as? Live.Rows)?.items }
+        val finder = NoticeJobFinder(engine, reader) { (org.jobs.filterNotNull().first() as? Live.Rows)?.everyJob }
         val talk = page.arg("section") == JobTile.HealthSafety.name
         asking = viewModelScope.launch { result.value = finder.find(session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind"), talk) }
     }

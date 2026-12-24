@@ -123,7 +123,7 @@ class JobDetailData(
         val managerBookings = rows[5]
         val subcontractorBookings = rows[6]
         val no = JobDetailState.RulesUnavailable
-        val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == collection } ?: return JobDetailState.NotFound
+        val job = jobs.jobsOfKind(collection).firstOrNull { it.text("id") == jobId } ?: return JobDetailState.NotFound
         val who = viewer.viewer.viewer
         val role = who["role"] as? JsonObject ?: return no
         val operative = operativeMode(who)
