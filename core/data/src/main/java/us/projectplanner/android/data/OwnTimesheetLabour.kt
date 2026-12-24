@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.liveDayRateOvertimeTexts
 import us.projectplanner.android.rulebook.multipliedHoursText
 import us.projectplanner.android.rulebook.overlappingBookingNote
+import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseMultipliedHoursTexts
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.payrollLineReviews
@@ -262,7 +263,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         }
 
         // Totals: `timesheetTotals` as iOS `TimesheetTotalsSource.totals` (owner totals and the as-entered figures).
-        val days = engine.timesheetDaysForPerson(timesheetPerson(inputs.person), start, end, timeZone) ?: return null
+        val days = days(inputs, start, end) ?: return null
         val entries: List<JsonElement> = (sheet["priceWorkEntries"] as? JsonArray ?: JsonArray(emptyList())) + (sheet["expenseEntries"] as? JsonArray ?: JsonArray(emptyList()))
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
         // RULEBOOK §8 "Timesheet totals": `decided` once the line manager signed (or while the viewer reviews), else `raw`;
@@ -327,6 +328,18 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             mustSignAgain = mustSignAgain,
             reopened = reopened,
         )
+    }
+
+    /**
+     * The days of the period that count on the person's timesheet (`timesheetDaysForPerson`): labour, price work and expenses
+     * dated on another one, a PAYE day, are left out of its totals and its PDF. Pay type is private pay, so the pay profile is
+     * laid over their users row first (`overlayPayProfile`), as `timesheetPayrollLines` does itself with the same two inputs;
+     * with `privatePay` off, or no profile, there is none to lay (web `userWithPayProfile`).
+     */
+    internal suspend fun days(inputs: OwnLabourInputs, start: String, end: String): List<String>? {
+        val row = timesheetPerson(inputs.person)
+        val person = if (inputs.payProfile == null) row else engine.overlayPayProfile(row, inputs.payProfile) ?: return null
+        return engine.timesheetDaysForPerson(person, start, end, timeZone)
     }
 
     private suspend fun totals(sheet: JsonObject, lines: List<JsonObject>, decided: Boolean, days: List<String>, fingerprints: JsonObject): JsonObject? =

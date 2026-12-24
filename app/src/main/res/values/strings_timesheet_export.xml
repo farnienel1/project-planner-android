@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- User Timesheets: Email and export, and Download PDF (parity A66). iPhone wording (InvoicingView
+     `OperativeTimesheetsView`, `TimesheetExportHelper`, `AppEmailClient`). Every other sentence is the rulebook's. -->
+<resources>
+    <plurals name="timesheet_export_button">
+        <item quantity="one">Email and export %1$d timesheet</item>
+        <item quantity="other">Email and export %1$d timesheets</item>
+    </plurals>
+    <string name="timesheet_export_sending">Sending timesheets…</string>
+    <string name="timesheet_export_pdf">PDF</string>
+    <string name="timesheet_export_pdf_label">Download PDF of %1$s, %2$s</string>
+    <string name="timesheet_export_pdf_label_revision">Download PDF of %1$s, %2$s, %3$s</string>
+    <string name="timesheet_export_rebuild_title">Rebuild this PDF?</string>
+    <string name="timesheet_export_rebuild">Rebuild PDF</string>
+    <string name="timesheet_export_cancel">Cancel</string>
+
+    <!-- What the export says when the rulebook has no words for it. -->
+    <string name="timesheet_export_read_failed">Couldn\'t check older timesheets — try again.</string>
+    <string name="timesheet_export_not_signed_off">Not exported — no longer signed off.</string>
+    <!-- iPhone: "pay details could not be loaded, so not exported. Try again." The rulebook's words name a Retry button only web has (P654). -->
+    <string name="timesheet_export_pay_unknown">Not exported — their pay details couldn\'t be loaded. Try again.</string>
+    <string name="timesheet_export_pay_unread">Couldn\'t load %1$s\'s pay details, so their PDF can\'t be built yet. Try again.</string>
+    <string name="timesheet_export_stamp_failed">Couldn\'t export %1$s\'s timesheet: %2$s</string>
+    <string name="timesheet_export_unconfirmed">May have been exported — the server didn\'t confirm it. Look in Exported: if it is there, download its PDF; if not, export it again.</string>
+    <!-- Web's words for an export the page was closed in (`exportDeliveryNotice`); here it is the app. -->
+    <string name="timesheet_export_interrupted">Your last export (%1$s) was interrupted before sending finished, so some PDFs or the email may not have been sent. Open Exported to download any timesheet again (PDF).</string>
+    <string name="timesheet_export_dismiss">Dismiss</string>
+    <string name="timesheet_export_other_running">An export from another account or organisation on this phone is still finishing. Try again in a moment.</string>
+    <string name="timesheet_export_exported_already">Already exported, left as it was.</string>
+    <string name="timesheet_export_pdf_failed">the PDF could not be drawn</string>
+    <string name="timesheet_export_download_failed">Couldn\'t build the PDF for %1$s.</string>
+    <string name="timesheet_export_email_unconfirmed">the email service did not confirm the send — check your inbox before sending again</string>
+    <string name="timesheet_export_email_still_sending">this email is already being sent</string>
+    <string name="timesheet_export_email_no_connection">no connection</string>
+    <string name="timesheet_export_email_not_signed_in">sign in again and retry</string>
+    <string name="timesheet_export_email_not_configured">the email service is not configured</string>
+    <string name="timesheet_export_person_gone">This sheet was exported before signed copies were kept and its person is no longer in the organisation, so its PDF can\'t be rebuilt.</string>
+    <plurals name="timesheet_export_no_summary">
+        <item quantity="one">%1$d timesheet was exported, but the app couldn\'t say whether its email went. Check your inbox. Open Exported to download it again.</item>
+        <item quantity="other">%1$d timesheets were exported, but the app couldn\'t say whether their emails went. Check your inbox. Open Exported to download any of them again.</item>
+    </plurals>
+</resources>

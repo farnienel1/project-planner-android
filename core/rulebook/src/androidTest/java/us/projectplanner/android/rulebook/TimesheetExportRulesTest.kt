@@ -85,4 +85,64 @@ class TimesheetExportRulesTest {
             engine.timesheetExportPayRefusal("loading", "Ada").valueOrNull()?.text(),
         )
     }
+
+    @Test fun theStampsFieldsReadAsTheContract() = runTest {
+        every("timesheetExportWriteFields", 1) { a -> engine.timesheetExportWriteFields(a[0].jsonPrimitive.content.toLong()) }
+    }
+
+    /** What tells this export's own stamp from another's. */
+    @Test fun aStoredTimeKeepsItsMilliseconds() = runTest {
+        val stored = JsonObject(mapOf("seconds" to JsonPrimitive(1796061600), "nanoseconds" to JsonPrimitive(123_000_000)))
+        assertEquals(Answered(1796061600123L), engine.documentInstantMs(stored))
+        assertEquals(Answered<Long>(null), engine.documentInstantMs(JsonNull))
+    }
+
+    /** The contract has no sample of these: the answers are read from the rule (`exportIncludesSensitiveFields`, RULEBOOK §8). */
+    @Test fun taxIdsNeedBothTheAskAndTheAccess() = runTest {
+        assertEquals(true, engine.exportIncludesSensitiveFields(requested = true, canView = true))
+        assertEquals(false, engine.exportIncludesSensitiveFields(requested = true, canView = false))
+        assertEquals(false, engine.exportIncludesSensitiveFields(requested = false, canView = true))
+        assertEquals("Include UTR and VAT number", engine.textConstant("SENSITIVE_EXPORT_OPTION_LABEL"))
+    }
+
+    @Test fun theOwnSheetNoteShowsOnlyForASignedSheetNotExportedYet() = runTest {
+        assertEquals(
+            "Your own timesheet is not in this export — nobody exports their own sheet. Your line manager or another admin exports it.",
+            engine.timesheetExportOwnSheetNotice(ownSheetSigned = true, ownSheetExported = false).valueOrNull()?.text(),
+        )
+        assertEquals(JsonNull, engine.timesheetExportOwnSheetNotice(ownSheetSigned = true, ownSheetExported = true).valueOrNull())
+        assertEquals(JsonNull, engine.timesheetExportOwnSheetNotice(ownSheetSigned = false, ownSheetExported = false).valueOrNull())
+    }
+
+    @Test fun aRunsVersionsAreFoundByTheirIds() = runTest {
+        val base = "timesheet_luke_1794787200"
+        assertEquals(base, engine.timesheetRevisionDocId(base, 0))
+        assertEquals("${base}_rev1", engine.timesheetRevisionDocId(base, 1))
+        assertEquals("", engine.timesheetRevisionDocId(base, 100))
+        // A revision has no revisions of its own.
+        assertEquals("", engine.timesheetRevisionDocId("${base}_rev1", 2))
+        val none = JsonObject(emptyMap())
+        val chains = engine.timesheetVersionsForPeriod(listOf("${base}_rev1" to none, base to none, "timesheet_ann_1794787200" to none))!!
+        assertEquals(
+            listOf(listOf(base, "${base}_rev1"), listOf("timesheet_ann_1794787200")),
+            chains.map { chain -> chain.map { it.jsonObject.getValue("documentId").text() } },
+        )
+        assertEquals(emptyList<JsonArray>(), engine.timesheetVersionsForPeriod(emptyList()))
+    }
+
+    /** The words the app shows or prints as they are. */
+    @Test fun everyConstantTheExportShowsIsThere() = runTest {
+        for (name in listOf(
+            "TIMESHEET_EXPORT_REBUILT_CONFIRM", "TIMESHEET_EXPORT_PAY_UNKNOWN_MESSAGE", "TIMESHEET_EXPORT_TOO_LARGE_REASON", "TIMESHEET_LINES_FAILED_MESSAGE",
+            "TIMESHEET_DOCUMENT_PAYMENT_RUN_LABEL",
+        )) assertTrue(name, engine.textConstant(name)?.isNotBlank() == true)
+    }
+
+    /** The rebuilt note's date is read from the page's own "Generated" cell (TimesheetExportPages): the first of the second row. */
+    @Test fun thePagesSecondRowStartsWithWhenItWasMade() = runTest {
+        for (e in entries("timesheetDocument")) {
+            val cell = engine.timesheetDocument(e.args()[0].jsonObject)!!.getValue("metaRows").jsonArray[1].jsonArray[0].jsonObject
+            assertEquals("Generated", cell.getValue("label").text())
+        }
+    }
 }

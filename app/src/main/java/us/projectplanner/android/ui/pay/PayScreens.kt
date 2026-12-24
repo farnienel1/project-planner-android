@@ -160,9 +160,10 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.USER_TIMESHEETS -> {
             val state by vm.state("users") { it.userTimesheets }.collectAsStateWithLifecycle()
             var tab by rememberSaveable { mutableStateOf(UserTimesheetsTab.Awaiting) }
+            val export = rememberTimesheetExport(session, shared) { tab = UserTimesheetsTab.Exported }
             UserTimesheetsContent(state, tab, session.timeZone, onTab = { tab = it }, onBack = nav::back, onOpen = { row ->
                 nav.open(Routes.TIMESHEET, "doc" to row.documentId, "person" to row.personId, "start" to row.startDayKey, "end" to row.endDayKey)
-            })
+            }, export = export)
         }
         Routes.TIMESHEET -> {
             val doc = page.arg("doc").orEmpty()
@@ -447,7 +448,7 @@ internal fun TimesheetsLandingContent(
                             "pay.landing.users",
                             onUsers,
                             // iOS says "Review, sign off and export …" (InvoicingView.swift:500–501). Android says only what it
-                            // does today (review, ✓ / ✕, a new amount): sign-off and export are not built (known issue #410).
+                            // does today: the line manager's counter-signature is not built yet (known issue #410).
                             subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
                             // iOS draws the count as a white caption on a brand capsule (InvoicingView.swift:546–553).
                             badge = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
@@ -561,8 +562,11 @@ internal fun UserTimesheetsContent(
     onTab: (UserTimesheetsTab) -> Unit,
     onBack: () -> Unit,
     onOpen: (SheetRow) -> Unit,
+    /** Email and export, and Download PDF (`TimesheetExportParts.kt`). */
+    export: TimesheetExportActions? = null,
 ) {
     val ready = (state as? PageState.Ready)?.value
+    TimesheetRebuildQuestion(export)
     PPPage(
         title = stringResource(if (ready?.seesEvery == false) R.string.pay_operative_timesheets else R.string.pay_user_timesheets),
         tag = "pay.users",
@@ -582,6 +586,7 @@ internal fun UserTimesheetsContent(
                 UserTimesheetsTab.Signed -> users.signed to R.string.pay_help_signed
                 UserTimesheetsTab.Exported -> users.exported to R.string.pay_help_exported
             }
+            timesheetExportMessage(export)
             item {
                 SectionTitle(
                     stringResource(when (tab) {
@@ -605,9 +610,11 @@ internal fun UserTimesheetsContent(
                     rows.forEachIndexed { i, row ->
                         if (i > 0) RowDivider(66.dp)
                         UserSheetRow(row, timeZone, users.todayKey, onOpen)
+                        if (tab == UserTimesheetsTab.Exported && export != null) ExportedPdfButton(row, export)
                     }
                 }
             }
+            if (tab == UserTimesheetsTab.Signed) timesheetExportSection(rows, export)
         }
     }
 }
