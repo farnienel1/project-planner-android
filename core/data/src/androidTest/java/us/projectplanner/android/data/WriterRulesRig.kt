@@ -119,10 +119,10 @@ internal class WriterRulesRig(private val tag: String) {
 
     /**
      * The organisation's security switches on, as `platformConfig/app` names them. The document is replaced whole: only
-     * [org] has them, so a class that does not ask is unchanged.
+     * [org] has them, so a class that does not ask is unchanged. [also]: other switches named the same way (`ghostAccounts`).
      */
-    fun securitySwitchesOn() = seed("platformConfig", "app", JsonObject(
-        listOf("enforcedReads", "privatePay", "operativeOwnLeave").associate { "${it}OrganizationIds" to rigJson(listOf(org)) },
+    fun securitySwitchesOn(vararg also: String) = seed("platformConfig", "app", JsonObject(
+        (listOf("enforcedReads", "privatePay", "operativeOwnLeave") + also).associate { "${it}OrganizationIds" to rigJson(listOf(org)) },
     ))
 
     /**
