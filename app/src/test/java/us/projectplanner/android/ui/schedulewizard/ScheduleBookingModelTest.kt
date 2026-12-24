@@ -519,6 +519,29 @@ open class ScheduleBookingModelTest {
         assertTrue(h.model.picker.value!!.rows.isEmpty())
     }
 
+    /** iOS's Trade picker: the rulebook's trades, and the people whose trade holds the one picked. */
+    @Test
+    fun selectPeopleByTrade() = runTest(UnconfinedTestDispatcher()) {
+        val trades = """[{"value":"Electrician","label":"Electrician"},{"value":"Joiner","label":"Joiner"}]"""
+        val h = backgroundScope.harness(Source(), noClash(), engine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + ("#STAFF_TRADE_TYPES []" to trades)))
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertEquals(listOf("Electrician", "Joiner"), h.model.picker.value!!.trades.map { it.label })
+        assertEquals(2, h.model.picker.value!!.rows.size)
+        h.model.trade("Joiner")
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay"), h.model.picker.value!!.rows.map { it.person.name })
+        h.model.trade("Electrician")
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.rows.isEmpty())
+        h.model.trade("")
+        advanceUntilIdle()
+        assertEquals(2, h.model.picker.value!!.rows.size)
+    }
+
     // MARK: - The plan's input and Confirm's gate
 
     @Test

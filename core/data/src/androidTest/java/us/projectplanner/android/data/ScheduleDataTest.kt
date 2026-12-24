@@ -199,6 +199,7 @@ class ScheduleDataTest {
         assertEquals(week, ready.dayKeys)
         val row = ready.people.single()
         assertEquals("Ollie Op", row.name)
+        assertEquals("operatives", row.listKind)
         val tuesday = row.cells.first { it.dayKey == "2026-12-08" }
         assertNotNull(tuesday.cell)
         // The tile keeps its booking and the stored document Edit booking opens (slice 3C2).

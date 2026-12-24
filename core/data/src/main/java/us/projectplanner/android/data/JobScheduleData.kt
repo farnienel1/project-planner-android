@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import us.projectplanner.android.rulebook.rosterListKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +78,8 @@ data class GridRow(
     val firm: JsonObject? = null,
     /** The collection and id of every booking on the row, one no tile can open included: the day list names them all. */
     val listed: Set<Pair<String, String>> = emptySet(),
+    /** `rosterListKind` of the row's account; `operatives` for a row with no account, as iOS; null for a firm or an unresolved row. */
+    val listKind: String? = null,
 )
 
 sealed interface JobScheduleState {
@@ -287,10 +290,13 @@ class JobScheduleData(
                 GridCell(day, cell, mark, onTile.sortedBy { if (it.booking.collection == BookingCollection.LABOUR) 0 else 1 })
             }
             val unresolved = (person["unresolved"] as? JsonPrimitive)?.content == "true"
+            val account = person.text("accountId")?.let { id -> users.items.firstOrNull { it.text("id") == id } }
+            val listKind = if (unresolved) null else if (account == null) "operatives" else engine.rosterListKind(account) ?: return unavailable
             GridRow(
                 key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells,
                 accountId = person.text("accountId"), operativeId = person.text("operativeId"), managerId = person.text("managerId"),
                 listed = rowEntries.mapNotNull { e -> e.booking.text("id")?.let { e.collection to it } }.toSet(),
+                listKind = listKind,
             )
         }.sortedBy { it.name.lowercase() }
 

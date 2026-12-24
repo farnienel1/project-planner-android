@@ -347,7 +347,9 @@ class ScheduleSubcontractorModel(
                 return@launch
             }
             val slot = defaultSlot(dayKey) ?: return@launch post(SubAlert.NotSaved(null))
-            draft.update { it.copy(days = it.days + (dayKey to slot), quick = null) }
+            // The calendar stays on the month shown when a faded day of the next month is picked, as iOS's `currentMonth`.
+            val month = d.month ?: (_ui.value as? ScheduleSubcontractorUi.Ready)?.month?.firstKey
+            draft.update { it.copy(days = it.days + (dayKey to slot), month = month, quick = null) }
         }
     }
 

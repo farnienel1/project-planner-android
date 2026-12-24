@@ -72,6 +72,11 @@ class OrganizationCalendar(
         val previous = engine.addCalendarDayKeys(first, -1) ?: return null
         val next = engine.addCalendarDayKeys(last, 1) ?: return null
         val names = inMonth.zip(spoken).toMap()
+        // The neighbouring months' days in the first and last rows, for the calendars that show them faded; with no
+        // words for them the cells stay blank.
+        val outside = keys.filterNot { it in names }
+        val outsideNames = if (outside.isEmpty()) emptyMap() else engine.englishDayKeyTexts(outside, "weekdayDayMonthYear")
+            ?.takeIf { texts -> texts.none { it.isEmpty() } }?.let { outside.zip(it).toMap() }.orEmpty()
         return PickerMonth(
             year = year,
             firstKey = first,
@@ -83,6 +88,9 @@ class OrganizationCalendar(
             },
             previousMonthKey = previous,
             nextMonthKey = next,
+            allDays = keys.chunked(WEEK).map { row ->
+                row.map { key -> (names[key] ?: outsideNames[key])?.let { PickerDay(key = key, number = dayNumberOf(key), spoken = it) } }
+            },
         )
     }
 
@@ -134,7 +142,11 @@ data class PickerMonth(
     /** The last day of the month before and the first day of the month after (`addCalendarDayKeys(first, -1)`, `(last, 1)`). */
     val previousMonthKey: String,
     val nextMonthKey: String,
-)
+    /** [weeks] with the days of the months before and after filled in, which the booking calendars show faded, as iOS. */
+    val allDays: List<List<PickerDay?>> = weeks,
+) {
+    fun holds(day: PickerDay): Boolean = day.key in firstKey..lastKey
+}
 
 /** A weekday column: "MON" on screen (as iOS's picker writes it), "Monday" for TalkBack. */
 data class PickerWeekday(val short: String, val name: String)

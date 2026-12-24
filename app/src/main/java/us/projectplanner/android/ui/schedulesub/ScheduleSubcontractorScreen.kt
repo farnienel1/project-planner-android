@@ -399,7 +399,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
             }
         }
         Column(Modifier.padding(8.dp)) {
-            for (week in month.weeks) {
+            for (week in month.allDays) {
                 Row(Modifier.fillMaxWidth()) {
                     for (day in week) {
                         Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp), contentAlignment = Alignment.Center) {
@@ -422,7 +422,8 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                                         day.number,
                                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 1.2.em),
                                         fontWeight = if (selected) FontWeight.Bold else if (today) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) Color.White else if (today) PPInk.Blue else PPInk.Ink,
+                                        // The months before and after are faded, and can be picked, as iOS.
+                                        color = if (selected) Color.White else if (today) PPInk.Blue else if (month.holds(day)) PPInk.Ink else PPInk.Ink2,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         autoSize = IosLineLimitShrink(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f),

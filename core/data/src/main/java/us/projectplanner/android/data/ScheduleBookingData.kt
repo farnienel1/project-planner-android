@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
+import us.projectplanner.android.rulebook.isWeekendDayKeys
+import us.projectplanner.android.rulebook.payrollBreakOnDay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,6 +170,10 @@ data class ScheduleBookingSelection(
 /**
  * One day's figures for the chosen slot (`ScheduleSources.price`): paid hours, the label, the times, and the unpaid
  * break line (`bookingBreakDeductionText`; null when none applies).
+ *
+ * @property segments `payrollHoursResult`'s segments, for the drawing of the day.
+ * @property dayBreak `payrollBreakOnDay` of the first day when a break is taken off it, for the same drawing.
+ * @property overtimeText `payrollMultipliedHours`' words ("2h × 1.5 = 3h"); null with no hours at a multiplier.
  */
 data class ScheduleDayHours(
     val dayKey: String,
@@ -175,6 +182,9 @@ data class ScheduleDayHours(
     val start: String?,
     val end: String?,
     val breakText: String? = null,
+    val segments: List<JsonObject> = emptyList(),
+    val dayBreak: JsonObject? = null,
+    val overtimeText: String? = null,
 )
 
 /** What the Schedule booking wizard reads (a fake in its tests). [ScheduleBookingData] is the app's. */
@@ -183,6 +193,12 @@ interface ScheduleBookingSource {
 
     /** [choice] priced on each day. Null: no answer. */
     suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours>?
+
+    /**
+     * "How the hours add up" for the days (`bookingHoursBreakdownDays` groups) when one of them is a weekend day
+     * (`isWeekendDayKeys`), as iOS shows it in place of the green line; empty on weekdays. Null: no answer.
+     */
+    suspend fun weekendBreakdown(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<JsonObject>? = emptyList()
 
     /**
      * The organisation's working hours for each of [dayKeys] (`dailyOverviewSettings`): `payrollPolicy` (the
@@ -319,13 +335,29 @@ class ScheduleBookingData(
         if (dayKeys.isEmpty()) return emptyList()
         val settings = settings(snapshot, dayKeys) ?: return null
         val booking = choice.json()
-        return dayKeys.map { day ->
+        return dayKeys.mapIndexed { i, day ->
             val policy = settings.getValue(day)["payrollPolicy"] ?: JsonNull
             val priced = sources.price(booking, day, policy) ?: return null
             val paid = (priced.result["totalPaidHours"] as? JsonPrimitive)?.doubleOrNull ?: return null
             val breakText = (engine.bookingBreakDeductionText(policy, day, booking, zone) ?: return null).value
-            ScheduleDayHours(day, paid, priced.hoursLabel, priced.start, priced.end, breakText?.ifBlank { null })
+            // Only the first day is drawn (iOS `PPDayTimelineBar`).
+            val taken = i == 0 && !breakText.isNullOrBlank() && policy is JsonObject
+            val dayBreak = if (taken) (engine.payrollBreakOnDay(policy as JsonObject, day, zone) ?: return null).value else null
+            ScheduleDayHours(
+                day, paid, priced.hoursLabel, priced.start, priced.end, breakText?.ifBlank { null },
+                segments = (priced.result["segments"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject },
+                dayBreak = dayBreak,
+                overtimeText = priced.overtime?.text("text")?.ifBlank { null },
+            )
         }
+    }
+
+    override suspend fun weekendBreakdown(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<JsonObject>? {
+        if ((engine.isWeekendDayKeys(dayKeys, zone) ?: return null).isEmpty()) return emptyList()
+        val settings = settings(snapshot, dayKeys) ?: return null
+        val state = settings.getValue(dayKeys.min()).let { it["payrollPolicyState"].takeIf { s -> s is JsonObject } ?: it["payrollPolicy"] } ?: JsonNull
+        val answer = engine.bookingHoursBreakdownDays(state, dayKeys, choice.json(), zone) ?: return null
+        return (answer.value?.get("groups") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
     }
 
     /** `weekendBookingNotes(policyState, dayKeys, zone)` under the first day's working-hours state. */

@@ -10,16 +10,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
 
 ## Schedule and bookings
-- Changing a whole group booking in one go: change it on the iPhone, or change each booking on Android (92, 139).
-- Choosing people by trade when you book: search for the trade instead, or use the iPhone (139).
-- The figures for the week at the top of My Schedule (bookings, hours, days booked): see them on the iPhone (330).
+- The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each booking for its overtime (678).
 - A booking changed without a signal shows "Pending sync" and its old details until it is sent; the iPhone shows the change at once (53).
 
 ## Warnings
-- Deleting a clashing booking straight from the warning: delete it from the schedule (67).
-- The shortcut buttons on the cards ("Book labour for this day", "Book the PM", "Annual leave", "Open operative"): open the page
-  from the menu (571).
-- The drawing of the day on a double-booking card: see it on the iPhone (395).
 - Changing the warnings settings of a company whose settings are saved in the old place: use the iPhone or web app (20, 210).
 
 ## Annual leave
@@ -63,7 +57,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Jobs and tasks
 - "Create client", "Manage job types" and "Create manager" inside the job form: use the iPhone or web app first (149).
-- Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding files or proof photos to a task: use the iPhone or web app; Android shows them (154).
 - Adding or changing a task without a signal: wait for a signal (154).

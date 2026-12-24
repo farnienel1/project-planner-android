@@ -30,7 +30,7 @@ class JobDayListContentTest {
     private val firm = JobDayRowUi("subcontractorBookings/s1", "sub:f1", "Steele Roofing", BookingCollection.SUBCONTRACTOR, "07:30–16:00", null, overtime = false, pending = false, opens = false)
 
     private fun ui(pendingLabel: String? = "Pending sync") = JobSchedulingUi.Ready(
-        jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
+        jobNumber = "C1", siteName = "One", todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
         people = emptyList(), subcontractors = emptyList(),
         legend = listOf("Standard"),
         offline = false,
