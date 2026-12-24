@@ -102,6 +102,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -381,11 +382,13 @@ private fun ClientCard(client: ClientUi, tag: String, onClick: () -> Unit) {
             IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 38.dp)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(client.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                    client.phone?.let { IconText(Icons.Rounded.Phone, it, Color(0xFF15803D), Color(0xFF15803D)) }
+                val name = @Composable { Text(client.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink) }
+                // At large text the number takes more lines before a word of the name is broken, as on the iPhone.
+                if (client.phone == null) name() else TwoSides(Modifier.fillMaxWidth(), Alignment.CenterVertically, gap = 4.dp, title = name) {
+                    IconText(Icons.Rounded.Phone, client.phone, Color(0xFF15803D), Color(0xFF15803D), maxLines = Int.MAX_VALUE)
                 }
-                client.email?.let { IconText(Icons.Rounded.Email, it, Color(0xFF1D4ED8), PPInk.Ink2) }
+                // iOS has no line limit on the email.
+                client.email?.let { IconText(Icons.Rounded.Email, it, Color(0xFF1D4ED8), PPInk.Ink2, maxLines = Int.MAX_VALUE) }
                 client.address?.let { IconText(Icons.Rounded.LocationOn, it, Color(0xFFC2410C), PPInk.Ink2, maxLines = 2) }
             }
         }
