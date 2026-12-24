@@ -3,7 +3,9 @@ package us.projectplanner.android.ui.notifications
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertNoUnnamedToggles
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -102,6 +104,7 @@ class NotificationsInboxContentTest {
     @Test fun anEmptyInboxSaysSo() {
         rule.setContent { NotificationsInboxContent(AccountLoad.Ready(emptyList()), "Europe/London", onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("notifications.empty").assertIsDisplayed()
+        rule.assertLiftedTile("notifications.empty", PPFamily.System)
     }
 
     /** A notice's job is being found, then either no rulebook answer, on a phone at each condition. */

@@ -829,9 +829,7 @@ private fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.shadow(7.dp, RoundedCornerShape(58.dp * 0.29f), ambientColor = family.bottom, spotColor = family.bottom)) {
-            IconTile(icon, family, size = 58.dp)
-        }
+        IconTile(icon, family, size = 58.dp, lifted = true)
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,

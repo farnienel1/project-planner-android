@@ -29,12 +29,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
@@ -74,6 +77,8 @@ class TasksContentTest {
         }
         rule.onNodeWithText("Nothing assigned to you").assertIsDisplayed()
         rule.onNodeWithTag("tasks.scope.everyone").assertDoesNotExist()
+        // iOS `emptyStateCard`: the big lifted tile over the words (TasksDetailView.swift:397).
+        rule.assertLiftedTile("tasks.empty", PPFamily.Plan, on = PPInk.Card)
     }
 
     @Test fun aJobsTasksPills() {
