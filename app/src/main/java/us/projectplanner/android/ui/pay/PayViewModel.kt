@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
 import java.util.Locale
@@ -308,6 +309,7 @@ class PayViewModel @Inject constructor(
                 unconfirmed = if (signing) R.string.pay_manager_sign_unconfirmed else R.string.pay_manager_save_unconfirmed,
             )
             reviewState.value = SheetReviewUi(documentId = request.documentId, message = message, entryKey = key)
+            Feedback.saved(FeedbackOutcomes.timesheetReview(action, outcome))
             if (outcome == ManagerSaveOutcome.Saved) onSaved()
         }
     }
@@ -391,6 +393,7 @@ class PayViewModel @Inject constructor(
                 is SignOutcome.Failed -> outcome.message
                 SignOutcome.Unconfirmed -> context.getString(R.string.pay_sign_unconfirmed)
             }
+            Feedback.play(FeedbackOutcomes.timesheetSign(outcome))
             signState.value = SheetSignUi(documentId = sheetId, message = message, untilSigned = outcome == SignOutcome.Unconfirmed)
             if (outcome == SignOutcome.Signed) onSigned()
         }
