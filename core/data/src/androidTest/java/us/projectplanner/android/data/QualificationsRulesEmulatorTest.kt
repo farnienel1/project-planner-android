@@ -146,7 +146,7 @@ class QualificationsRulesEmulatorTest {
             val again = editor(admin).save(rig().session(admin), other.uid, QualificationChanges(removed = setOf("Q2")), newRowFor = rig().session(other).user)
             assertEquals(QualificationOutcome.Saved, again)
             assertEquals(emptyList<String?>(), read(other.uid).names())
-            assertTrue(first(manager, manager) is QualificationOutcome.Failed)
+            assertEquals(QualificationOutcome.Failed("You no longer have permission"), first(manager, manager))
             none(manager)
 
             rig().securitySwitchesOn()
