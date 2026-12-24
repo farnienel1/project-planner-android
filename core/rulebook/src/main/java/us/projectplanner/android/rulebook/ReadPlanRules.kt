@@ -317,10 +317,10 @@ data class StoredDocument(val id: String, val data: JsonObject)
  * rejects (returns null) is left out, as on iOS and web.
  *
  * A document the reader fails on ([RuleAnswer.NoAnswer.threw]: a stored date no calendar has, say) is no answer too, so
- * the page says the rules could not be loaded: a pay, booking, leave or people list one record short gives a wrong
- * figure or a wrong check that nobody sees. [leaveOutOdd] is only for a list that feeds neither (jobs, tasks, materials,
- * site audits…): there that document is left out and the rest stay (known issue #824), and it is still no answer when
- * nothing else was read ([restWasRead]).
+ * the page says the rules could not be loaded: a pay, booking, job, leave or people list one record short gives a wrong
+ * figure or a wrong check that nobody sees (known issue #827). [leaveOutOdd] is only for a list that feeds neither
+ * (tasks, materials, site audits…): there that document is left out and the rest stay (known issue #824), and it is
+ * still no answer when nothing else was read ([restWasRead]).
  */
 suspend fun RulebookEngine.readEach(
     reader: String,
@@ -375,13 +375,12 @@ suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocu
 suspend fun RulebookEngine.parseSubcontractors(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseSubcontractorDocument", documents)
 
-/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. An odd one is left out. */
+/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. */
 suspend fun RulebookEngine.parseJobs(documents: List<StoredDocument>, collection: String, timeZone: String): List<JsonObject>? =
     readEach(
         "parseJobDocument",
         documents,
         listOf(JsonObject(mapOf("kind" to JsonPrimitive(collection), "timeZone" to JsonPrimitive(timeZone)))),
-        leaveOutOdd = true,
     )
 
 /** `parseOperativeDocument(id, data, timeZone)`. */

@@ -47,7 +47,6 @@ class OddRecordsTest {
 
     /** The lists that feed no figure and no check, each through the wrapper its page calls. */
     private val tolerant: Map<String, suspend RulebookEngine.(List<StoredDocument>) -> List<JsonObject>?> = mapOf(
-        "jobs" to { parseJobs(it, "projects", ZONE) },
         "tasks" to { parseTasks(it, ZONE) },
         "material lines" to { parseMaterialLines(it, ZONE) },
         "material send records" to { parseMaterialSendRecords(it, ZONE) },
@@ -80,6 +79,7 @@ class OddRecordsTest {
         "managers" to { parseManagers(it) },
         "sub contractors" to { parseSubcontractors(it) },
         "former people" to { parseFormerPeople(it) },
+        "jobs" to { parseJobs(it, "projects", ZONE) },
         "variations" to { parseVariationDocuments(it) },
     )
 

@@ -55,7 +55,8 @@ data class DeadlineCopy(val item: JsonObject, val raw: JsonElement)
 /**
  * `parseDeadlineItem(raw, { projectId, timeZone })` for each row of a stored `items` list, in stored order (never
  * sorted), in trips, each beside the row it was read from. A row the rulebook reads as no deadline (no id) or fails on
- * ([RuleAnswer.NoAnswer.threw]) is left out; a save is planned on the stored list itself, so it keeps that row.
+ * ([RuleAnswer.NoAnswer.threw]) is left out. A save is planned on the stored list itself, so it keeps a row with no id;
+ * with one the reader fails on, [deadlineListSavePlan] reads that row too and has no answer, so nothing is saved (P786).
  * Null when any answer is missing, or it fails on some and reads none ([restWasRead]). iOS: `FirebaseBackend.deadlines(fromDocument:)`.
  */
 suspend fun RulebookEngine.parseDeadlineItems(raws: List<JsonElement>, projectId: String, timeZone: String): List<DeadlineCopy>? {

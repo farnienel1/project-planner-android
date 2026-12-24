@@ -23,6 +23,7 @@ A stored date whose number is out of range (a time in nanoseconds, say `17966016
 | `parsePriceWorkDocument`, `parseExpenseDocument`, `parsePayrunSnapshotSheet` | That one claim or sheet |
 | `parseHolidayDocuments`, `parsePayRateHistoryDocuments` | The whole list (the iPhone then reads it one record at a time) |
 | `parseDeadlineDocument`, `parseHealthSafetyDocument` | Every deadline, or all Health & Safety, of that job |
+| `deadlineListSavePlan` (reads every stored row with `parseDeadlineItem`; one with such a `start` or `due`) | Every add, edit and delete of a deadline on that job, on whichever deadline |
 
 A smaller number (microseconds) does not throw but gives a day key that is not `YYYY-MM-DD`: `"58902-01-15"`, `"12024-05-01"`.
 Day keys are compared as text, so `"12024-05-01"` sorts before 2026. `parseHolidayDocuments` and `parsePayrunSnapshotSheet`
@@ -62,4 +63,4 @@ whether the page may show figures without the dropped record, whether a sheet ma
 Perhaps the readers give back how many they dropped, and one function answers `{ blocked, message }` for every app.
 
 **Android then:** takes the new rulebook for sections 1 and 2 with no change of its own, and shows section 3's sentence. Until
-then a list that feeds a figure stays "not read" when one of its records can't be.
+then a list that feeds a figure or a check, jobs included, stays "not read" when one of its records can't be.
