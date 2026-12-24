@@ -237,8 +237,8 @@
     <string name="org_cut_off_toggle_subtitle">Email all managers</string>
     <string name="org_cut_off_section">Daily cut-off</string>
     <string name="org_cut_off_time">Cut-off time</string>
-    <string name="org_cut_off_footer_on">The iPhone app reminds managers daily at %1$s; Android does not yet. The time is changed on the iPhone or web app.</string>
-    <string name="org_cut_off_footer_off">Turn on the notification here, then set its time on the iPhone or web app.</string>
+    <string name="org_cut_off_footer_on">The iPhone app reminds managers daily at %1$s; Android does not yet.</string>
+    <string name="org_cut_off_footer_off">Turn on the notification to choose a time</string>
     <string name="org_cut_off_saturday">Include Saturday</string>
     <string name="org_cut_off_sunday">Include Sunday</string>
 

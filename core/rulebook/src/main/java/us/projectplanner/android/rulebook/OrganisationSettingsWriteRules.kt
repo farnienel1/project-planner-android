@@ -5,6 +5,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 // Organisation settings saves (wave 6 slice 1, parity A70–A76; RULEBOOK §4.1 company details, §4.2 currency, §4.3
@@ -188,6 +190,55 @@ suspend fun RulebookEngine.parseMaterialCutOff(raw: JsonObject?): JsonObject? =
 suspend fun RulebookEngine.materialCutOffToFirestore(prefs: JsonObject): JsonObject? =
     answer("materialCutOffToFirestore", prefs) as? JsonObject
 
+/** `materialCutOffClockMinutes(clock)`: the cut-off as minutes of the day. iOS: `CanonicalBusinessEngine.materialCutOffClockMinutes`. */
+suspend fun RulebookEngine.materialCutOffClockMinutes(clock: JsonObject): Int? =
+    (answer("materialCutOffClockMinutes", clock) as? JsonPrimitive)?.intOrNull
+
+/** `formatMaterialCutOffClock(clock)` for each of [clocks], in order: "14:30". iOS: `refreshOptionLabels`, one by one. */
+suspend fun RulebookEngine.formatMaterialCutOffClocks(clocks: List<JsonObject>): List<String>? {
+    if (clocks.isEmpty()) return emptyList()
+    return batchInTrips(clocks.map { RuleCall("formatMaterialCutOffClock", args(it)) }).map { it.valueOrNull().asText() ?: return null }
+}
+
+// MARK: - Annual leave defaults (iOS OrganisationAnnualLeaveDefaultsView, FirebaseBackend.updateOrganizationAnnualLeaveSettings)
+
+/** [annualLeaveDefaultsWriteFields]' answer: the fields to save, or the sentence that refuses them. */
+sealed interface LeaveDefaultsWrite {
+    data class Fields(val set: JsonObject) : LeaveDefaultsWrite
+    data class Refused(val message: String) : LeaveDefaultsWrite
+}
+
+/**
+ * `annualLeaveDefaultsWriteFields(defaults, bankHolidayRegionId)` (1.154.0, P111 (a)): `annualLeaveDefaults` whole, with the
+ * region under both its keys (a blank one leaves the stored region alone), or the reason it is refused
+ * (`validateAnnualLeaveDefaults`: a leave year is 12 months). iOS: `CanonicalBusinessEngine.annualLeaveDefaultsError`,
+ * then the fields in `updateOrganizationAnnualLeaveSettings`.
+ */
+suspend fun RulebookEngine.annualLeaveDefaultsWriteFields(defaults: JsonObject, bankHolidayRegionId: String): LeaveDefaultsWrite? {
+    val write = answer("annualLeaveDefaultsWriteFields", defaults, JsonPrimitive(bankHolidayRegionId)) as? JsonObject ?: return null
+    return when ((write["ok"] as? JsonPrimitive)?.booleanOrNull) {
+        true -> LeaveDefaultsWrite.Fields(write["set"] as? JsonObject ?: return null)
+        false -> LeaveDefaultsWrite.Refused(write["message"].asText() ?: return null)
+        null -> null
+    }
+}
+
+/** `leaveYearStartMonth(endMonth)`: the month a 12-month leave year ending in [endMonth] starts. iOS: `leaveYearStartMonth(endingIn:)`. */
+suspend fun RulebookEngine.leaveYearStartMonth(endMonth: Int): Int? =
+    (answer("leaveYearStartMonth", JsonPrimitive(endMonth)) as? JsonPrimitive)?.intOrNull
+
+/** `parseMaxCarryOverDays(value)`: the cap on days carried over (half days, 0 to 365), or null for no cap. iOS: same name. */
+suspend fun RulebookEngine.parseMaxCarryOverDays(value: String): Answered<Double>? =
+    when (val v = answer("parseMaxCarryOverDays", JsonPrimitive(value))) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (v as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { Answered(it) }
+    }
+
+/** `SUGGESTED_MAX_CARRY_OVER_DAYS`: shown, never saved. iOS: `suggestedMaxCarryOverDays`. */
+suspend fun RulebookEngine.suggestedMaxCarryOverDays(): Double? =
+    (constant("SUGGESTED_MAX_CARRY_OVER_DAYS").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
 // MARK: - Payment runs & timesheets (iOS OrganisationInvoicingSettingsView, FirebaseBackend.updateOrganizationInvoicingSettings)
 
 /** `validateInvoicingSettings(settings)`: the sentence that stops a save, or null. iOS: `CanonicalBusinessEngine.validateInvoicingSettings`. */
@@ -273,6 +324,25 @@ suspend fun RulebookEngine.timesheetSubmissionAfterPaymentDayChange(row: JsonObj
 /** `timesheetSubmissionAfterPaymentWeekdayChange(row, weekday)`. iOS: same name. */
 suspend fun RulebookEngine.timesheetSubmissionAfterPaymentWeekdayChange(row: JsonObject, paymentWeekday: String): JsonObject? =
     answer("timesheetSubmissionAfterPaymentWeekdayChange", row, JsonPrimitive(paymentWeekday)) as? JsonObject
+
+/**
+ * `parseTimesheetSubmissionList({ paymentRunMode, paymentDates, recurringPaymentDay, timesheetSubmission })`: the deadline
+ * and notice rows the draft has, one for a weekly run, one for each payment run otherwise. iOS: same name.
+ */
+suspend fun RulebookEngine.parseTimesheetSubmissionList(input: JsonObject): List<JsonObject>? =
+    (answer("parseTimesheetSubmissionList", input) as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/** `defaultTimesheetSubmissionFromPaymentDay(day)`: the row worked out from a payment date ("Reset"). iOS: same name. */
+suspend fun RulebookEngine.defaultTimesheetSubmissionFromPaymentDay(paymentDay: Int): JsonObject? =
+    answer("defaultTimesheetSubmissionFromPaymentDay", JsonPrimitive(paymentDay)) as? JsonObject
+
+/** `defaultTimesheetSubmissionFromPaymentWeekday(weekday)`. iOS: same name. */
+suspend fun RulebookEngine.defaultTimesheetSubmissionFromPaymentWeekday(paymentWeekday: String): JsonObject? =
+    answer("defaultTimesheetSubmissionFromPaymentWeekday", JsonPrimitive(paymentWeekday)) as? JsonObject
+
+/** `timesheetSubmissionNoticeCopy(input)`: what operatives will be sent, or "" while a day is missing. iOS: same name. */
+suspend fun RulebookEngine.timesheetSubmissionNoticeCopy(input: JsonObject): String? =
+    answer("timesheetSubmissionNoticeCopy", input).asText()
 
 // MARK: - Warnings (iOS OrganisationWarningsSettingsView, FirebaseBackend.updateOrganizationWarningDetectionSettings)
 

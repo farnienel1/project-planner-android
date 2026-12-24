@@ -18,7 +18,19 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.LeaveDefaultsWrite
+import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentDay
+import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentWeekday
+import us.projectplanner.android.rulebook.monthDayOrdinal
+import us.projectplanner.android.rulebook.parseTimesheetSubmissionList
+import us.projectplanner.android.rulebook.timesheetSubmissionNoticeCopy
+import us.projectplanner.android.rulebook.annualLeaveDefaultsWriteFields
 import us.projectplanner.android.rulebook.bankHolidayRegionsForCountry
+import us.projectplanner.android.rulebook.formatMaterialCutOffClocks
+import us.projectplanner.android.rulebook.leaveYearEndMonth
+import us.projectplanner.android.rulebook.leaveYearStartMonth
+import us.projectplanner.android.rulebook.parseMaterialCutOff
+import us.projectplanner.android.rulebook.parseMaxCarryOverDays
 import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.companyDetailsRegionPrompt
 import us.projectplanner.android.rulebook.currencyOptions
@@ -91,6 +103,7 @@ enum class OrgSettingsSave(val actionId: String) {
     CutOff("settings.material_order_cut_off"),
     PayRuns("settings.payment_runs"),
     Warnings("settings.warnings"),
+    Leave("settings.annual_leave"),
 }
 
 /**
@@ -126,6 +139,9 @@ const val LOGO_UPLOAD_FAILED_CODE = "logo-upload"
 
 /** What one Organisation settings save came to. The page words each one; none of them is a guess. */
 sealed interface SettingsSave {
+    /** Annual leave: days per year is not a number above zero (the rulebook leaves this check to the apps, §4.4). */
+    data object LeaveDaysNeeded : SettingsSave
+
     /** The server confirmed it. */
     data object Saved : SettingsSave
 
@@ -212,8 +228,33 @@ data class ScheduleOptionsDraft(
     }
 }
 
-/** The material cut-off switches (Q43: the time is kept as stored until P23 item 27). */
-data class CutOffDraft(val on: Boolean = true, val saturday: Boolean = false, val sunday: Boolean = false)
+/** The material cut-off as edited. [minutes]: the time, as minutes of the day; null keeps the stored one. */
+data class CutOffDraft(val on: Boolean = true, val saturday: Boolean = false, val sunday: Boolean = false, val minutes: Int? = null)
+
+/** The company's annual leave defaults as edited (iOS `OrganisationAnnualLeaveDefaultsView`). Numbers are kept as typed. */
+data class LeaveDefaultsDraft(
+    val days: String,
+    val startMonth: Int,
+    val endMonth: Int,
+    val carriesOver: Boolean,
+    /** The most days carried over, or blank for no limit. Kept while carrying over is off, never saved then. */
+    val maxCarry: String,
+    val regionId: String,
+)
+
+/** What the Annual leave page's editor starts from. */
+data class LeaveDefaultsBase(
+    val draft: LeaveDefaultsDraft,
+    /** `bankHolidayRegionsForCountry` of the company's country. */
+    val regions: List<OrgChoice>,
+    /** `bankHolidayRegionLabel` of the saved region (shown when it is not one of [regions]), or null for none. */
+    val savedRegionTitle: String?,
+    /** `SUGGESTED_MAX_CARRY_OVER_DAYS`, in figures: shown, never saved. */
+    val suggestedMaxCarry: String,
+)
+
+/** A whole number without its ".0", as the number is typed. */
+internal fun typedDays(days: Double): String = days.toBigDecimal().stripTrailingZeros().toPlainString()
 
 /**
  * Payment runs & timesheets as edited (iOS `OrganizationInvoicingSettings` on `OrganisationInvoicingSettingsView`). Days
@@ -239,6 +280,47 @@ data class PayRunsDraft(
     val payePayday: String = "",
     val timesheetSubmission: JsonArray = JsonArray(emptyList()),
 )
+
+/** One "Timesheet reminders" row as the page shows it (iOS `timesheetRowEditor`): the draft's own rulebook row, with its words. */
+data class SheetDeadlineRow(
+    /** The payment date as "20th", the payment weekday as "Friday", or null while no payment date is set (nothing can be chosen). */
+    val paidOn: String?,
+    /** 1–31, or 0; used by date runs. */
+    val deadlineDay: Int,
+    /** A weekday id (`monday` …), or ""; used by a weekly run. */
+    val deadlineWeekday: String,
+    val deadlineMinutes: Int,
+    val deadlineTime: String,
+    val notifyDay: Int,
+    val notifyWeekday: String,
+    val notifyMinutes: Int,
+    val notifyTime: String,
+    /** The admin chose their own: a new payment day no longer moves the row, and "Reset" is offered. */
+    val customised: Boolean,
+    /** `timesheetSubmissionNoticeCopy`, or "". */
+    val preview: String,
+)
+
+/** One choice on a [SheetDeadlineRow]; null leaves that part alone. Times are minutes of the day. */
+data class SheetDeadlineEdit(
+    val deadlineDay: Int? = null,
+    val deadlineWeekday: String? = null,
+    val deadlineMinutes: Int? = null,
+    val notifyDay: Int? = null,
+    val notifyWeekday: String? = null,
+    val notifyMinutes: Int? = null,
+) {
+    /** The row's own keys (`TimesheetSubmissionSettings`), marked as the admin's (iOS `customiseTimesheet`). */
+    internal fun fields(): Map<String, JsonElement> = buildMap {
+        deadlineDay?.let { put("timesheetDeadlineDay", JsonPrimitive(it)) }
+        deadlineWeekday?.let { put("timesheetDeadlineWeekday", JsonPrimitive(it)) }
+        deadlineMinutes?.let { put("timesheetDeadlineHour", JsonPrimitive(it / 60)); put("timesheetDeadlineMinute", JsonPrimitive(it % 60)) }
+        notifyDay?.let { put("notifyDay", JsonPrimitive(it)) }
+        notifyWeekday?.let { put("notifyWeekday", JsonPrimitive(it)) }
+        notifyMinutes?.let { put("notifyHour", JsonPrimitive(it / 60)); put("notifyMinute", JsonPrimitive(it % 60)) }
+        put("notifyCustomised", JsonPrimitive(true))
+    }
+}
 
 /** One weekend day's "Hours to cover" as edited (a day of `parseWeekendCoverage`). Times as typed (`HH:MM`). */
 data class CoverDraft(val enabled: Boolean, val start: String? = null, val end: String? = null) {
@@ -406,11 +488,31 @@ interface OrgSettingsSaves {
 
     suspend fun payRunChoices(): PayRunChoices?
 
+    /** The cut-off times offered (iOS and web: every half hour), id = minutes of the day, title = `formatMaterialCutOffClock`. */
+    suspend fun cutOffTimes(): List<OrgChoice>? = null
+
+    /** [draft] with the leave year starting in [month]: the end follows (`leaveYearEndMonth`). Null: no answer. */
+    suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int): LeaveDefaultsDraft? = null
+
+    /** [draft] with the leave year ending in [month]: the start follows (`leaveYearStartMonth`). Null: no answer. */
+    suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int): LeaveDefaultsDraft? = null
+
+    suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave = SettingsSave.RulesUnavailable
+
     /** `lineManagerReminderSummary(days)`. */
     suspend fun reminderSummary(days: Int): String?
 
     /** Payment date [index] typed as [text]: the draft with its timesheet row moved (`timesheetSubmissionAfterPaymentDayChange`). */
     suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft
+
+    /** The draft's "Timesheet reminders" rows (`parseTimesheetSubmissionList`, as web `syncedTimesheetSubmission`). Null: no answer. */
+    suspend fun deadlineRows(draft: PayRunsDraft): List<SheetDeadlineRow>? = null
+
+    /** [draft] with [edit] made to row [index], now the admin's own (iOS `customiseTimesheet`). Null: no answer. */
+    suspend fun withDeadline(draft: PayRunsDraft, index: Int, edit: SheetDeadlineEdit): PayRunsDraft? = null
+
+    /** [draft] with row [index] worked out from its payment day again (iOS `resetTimesheet`). Null: no answer. */
+    suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int): PayRunsDraft? = null
 
     /** The recurring payment weekday changed: the first timesheet row moved (`timesheetSubmissionAfterPaymentWeekdayChange`). */
     suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String): PayRunsDraft
@@ -493,8 +595,7 @@ interface OrgSettingsSaves {
  * as iOS awaits `updateData` / `runTransaction`, so a refusal is never shown as saved.
  *
  * `updateOrganizationWarningDetectionSettings` (:5455). The company logo (P111 (b)) is
- * [saveCompanyLogo]. Not here: annual leave defaults (P111 (a), P113), the map centre (P111 (e)) and the cut-off time
- * (P23 item 27). Known issue #73 lists every difference.
+ * [saveCompanyLogo], the annual leave defaults [saveLeaveDefaults]. Not here: the map centre (P111 (e)). Known issue #73 lists every difference.
  */
 class OrganisationSettingsEditor(
     private val engine: RulebookEngine,
@@ -572,6 +673,68 @@ class OrganisationSettingsEditor(
         val row = draft.timesheetSubmission.getOrNull(index) as? JsonObject ?: return moved
         val next = engine.timesheetSubmissionAfterPaymentDayChange(row, day) ?: return moved
         return moved.copy(timesheetSubmission = JsonArray(draft.timesheetSubmission.toMutableList().also { it[index] = next }))
+    }
+
+    /** The rows [draft] has now: one for a weekly run, else the two payment runs'. */
+    private suspend fun deadlines(draft: PayRunsDraft): List<JsonObject>? = engine.parseTimesheetSubmissionList(JsonObject(mapOf(
+        "paymentRunMode" to JsonPrimitive(draft.runMode),
+        "paymentDates" to JsonArray(draft.paymentDates.map { JsonPrimitive(it.trim()) }),
+        "recurringPaymentDay" to JsonPrimitive(draft.recurringPayDay),
+        "timesheetSubmission" to draft.timesheetSubmission,
+    )))
+
+    private fun PayRunsDraft.paymentDay(index: Int): Int = paymentDates.getOrNull(index)?.trim()?.toIntOrNull() ?: 0
+
+    override suspend fun deadlineRows(draft: PayRunsDraft): List<SheetDeadlineRow>? {
+        val weekly = draft.runMode == RECURRING_RUNS
+        val rows = (deadlines(draft) ?: return null).take(if (weekly) 1 else 2)
+        fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt()
+        fun JsonObject.minutes(at: String): Int? { return (int("${at}Hour") ?: return null) * 60 + (int("${at}Minute") ?: return null) }
+        val clocks = rows.flatMap { listOf(it.minutes(DEADLINE) ?: return null, it.minutes(NOTIFY) ?: return null) }
+        val times = engine.formatMaterialCutOffClocks(clocks.map { JsonObject(cutOffClock(it)) }) ?: return null
+        return rows.mapIndexed { i, row ->
+            val day = draft.paymentDay(i)
+            val paidOn = if (weekly) engine.capitalizeTimesheetWeekday(draft.recurringPayDay) ?: return null
+            else (engine.monthDayOrdinal(JsonPrimitive(day)) ?: return null).ifEmpty { null }
+            SheetDeadlineRow(
+                paidOn = paidOn,
+                deadlineDay = row.int("${DEADLINE}Day") ?: return null,
+                deadlineWeekday = row.text("${DEADLINE}Weekday").orEmpty(),
+                deadlineMinutes = clocks[2 * i],
+                deadlineTime = times[2 * i],
+                notifyDay = row.int("${NOTIFY}Day") ?: return null,
+                notifyWeekday = row.text("${NOTIFY}Weekday").orEmpty(),
+                notifyMinutes = clocks[2 * i + 1],
+                notifyTime = times[2 * i + 1],
+                customised = row.flag("notifyCustomised") == true,
+                preview = engine.timesheetSubmissionNoticeCopy(JsonObject(mapOf(
+                    "mode" to JsonPrimitive(draft.runMode),
+                    "deadlineDay" to (row["${DEADLINE}Day"] ?: JsonNull),
+                    "paymentDay" to JsonPrimitive(day),
+                    "deadlineWeekday" to (row["${DEADLINE}Weekday"] ?: JsonNull),
+                    "paymentWeekday" to JsonPrimitive(draft.recurringPayDay),
+                    "deadlineHour" to (row["${DEADLINE}Hour"] ?: JsonNull),
+                    "deadlineMinute" to (row["${DEADLINE}Minute"] ?: JsonNull),
+                ))) ?: return null,
+            )
+        }
+    }
+
+    override suspend fun withDeadline(draft: PayRunsDraft, index: Int, edit: SheetDeadlineEdit): PayRunsDraft? {
+        val rows = (deadlines(draft) ?: return null).toMutableList()
+        val row = rows.getOrNull(index) ?: return null
+        rows[index] = JsonObject(row + edit.fields())
+        return draft.copy(timesheetSubmission = JsonArray(rows))
+    }
+
+    override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int): PayRunsDraft? {
+        val rows = (deadlines(draft) ?: return null).toMutableList()
+        if (index !in rows.indices) return null
+        rows[index] = (
+            if (draft.runMode == RECURRING_RUNS) engine.defaultTimesheetSubmissionFromPaymentWeekday(draft.recurringPayDay)
+            else engine.defaultTimesheetSubmissionFromPaymentDay(draft.paymentDay(index))
+            ) ?: return null
+        return draft.copy(timesheetSubmission = JsonArray(rows))
     }
 
     override suspend fun withRunMode(draft: PayRunsDraft, mode: String): PayRunsDraft? {
@@ -893,8 +1056,9 @@ class OrganisationSettingsEditor(
     // MARK: Material cut-off
 
     /**
-     * Saves the cut-off switches at `settings.materialCutOff` (`materialCutOffToFirestore`). [stored] is
-     * `parseMaterialCutOff` of the stored map: its time goes back unchanged (Q43, until P23 item 27).
+     * Saves the cut-off at `settings.materialCutOff` (`materialCutOffToFirestore`), the whole map as iOS and web. [stored]
+     * is `resolveMaterialCutOffClock`'s: without a new time its own goes back unchanged. What is written is
+     * `parseMaterialCutOff`'s reading of the choice, so the rulebook has the last word on the time.
      */
     override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave {
         refusal(session, OrgSettingsSave.CutOff)?.let { return it }
@@ -902,9 +1066,55 @@ class OrganisationSettingsEditor(
             "materialOrderCutOff" to JsonPrimitive(draft.on),
             "materialCutOffOnSaturday" to JsonPrimitive(draft.saturday),
             "materialCutOffOnSunday" to JsonPrimitive(draft.sunday),
-        ))
-        val written = engine.materialCutOffToFirestore(prefs) ?: return SettingsSave.RulesUnavailable
+        ) + draft.minutes?.let(::cutOffClock).orEmpty())
+        val clock = engine.parseMaterialCutOff(prefs) ?: return SettingsSave.RulesUnavailable
+        val written = engine.materialCutOffToFirestore(clock) ?: return SettingsSave.RulesUnavailable
         return write(session, RulebookWrite(JsonObject(mapOf(MATERIAL_CUT_OFF to written))))
+    }
+
+    /** Minutes of the day as the stored hour and minute (iOS `minutes / 60`, `minutes % 60`). */
+    private fun cutOffClock(minutes: Int): Map<String, JsonElement> =
+        mapOf("materialCutOffHour" to JsonPrimitive(minutes / 60), "materialCutOffMinute" to JsonPrimitive(minutes % 60))
+
+    override suspend fun cutOffTimes(): List<OrgChoice>? {
+        val times = (0 until 24 * 60 step CUT_OFF_STEP_MINUTES).toList()
+        val titles = engine.formatMaterialCutOffClocks(times.map { JsonObject(cutOffClock(it)) }) ?: return null
+        return times.zip(titles) { minutes, title -> OrgChoice(minutes.toString(), title) }
+    }
+
+    // MARK: Annual leave defaults
+
+    override suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int): LeaveDefaultsDraft? =
+        engine.leaveYearEndMonth(month)?.let { draft.copy(startMonth = month, endMonth = it) }
+
+    override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int): LeaveDefaultsDraft? =
+        engine.leaveYearStartMonth(month)?.let { draft.copy(startMonth = it, endMonth = month) }
+
+    /** A typed number of days, with a comma read as the point (iOS); null when it is not a number. */
+    private fun days(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+
+    /**
+     * Saves the company's leave defaults and bank holiday region: exactly `annualLeaveDefaultsWriteFields`' fields, as web
+     * and iOS `updateOrganizationAnnualLeaveSettings`. The cap is `parseMaxCarryOverDays`' and only counts with carrying
+     * over on (off writes "no cap", as both apps).
+     */
+    override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave {
+        refusal(session, OrgSettingsSave.Leave)?.let { return it }
+        val days = days(draft.days)?.takeIf { it > 0 } ?: return SettingsSave.LeaveDaysNeeded
+        val cap = if (draft.carriesOver) engine.parseMaxCarryOverDays(draft.maxCarry.trim().replace(',', '.')) ?: return SettingsSave.RulesUnavailable else Answered(null)
+        val defaults = JsonObject(mapOf(
+            "daysPerYear" to JsonPrimitive(days),
+            "startMonth" to JsonPrimitive(draft.startMonth),
+            "endMonth" to JsonPrimitive(draft.endMonth),
+            "carriesOver" to JsonPrimitive(draft.carriesOver),
+            // Given every time: null is "no cap", so an old cap never stays behind.
+            "maxCarryOverDays" to (cap.value?.let(::JsonPrimitive) ?: JsonNull),
+        ))
+        return when (val fields = engine.annualLeaveDefaultsWriteFields(defaults, draft.regionId)) {
+            null -> SettingsSave.RulesUnavailable
+            is LeaveDefaultsWrite.Refused -> SettingsSave.Invalid(fields.message)
+            is LeaveDefaultsWrite.Fields -> write(session, RulebookWrite(fields.set))
+        }
     }
 
     // MARK: Payment runs & timesheets
@@ -1115,6 +1325,15 @@ class OrganisationSettingsEditor(
         const val SCHEDULE_OPTIONS = "settings.myScheduleOptions"
         const val MATERIAL_CUT_OFF = "settings.materialCutOff"
         const val NOT_FOUND = "not-found"
+
+        private const val RECURRING_RUNS = "recurring_timeframe"
+
+        /** The two halves of a timesheet reminder row's keys (`timesheetDeadlineDay`, `notifyDay` …). */
+        private const val DEADLINE = "timesheetDeadline"
+        private const val NOTIFY = "notify"
+
+        /** The steps of the cut-off picker, the same on iOS (`materialCutOffTimeOptions`) and web (`MATERIAL_CUTOFF_TIME_OPTIONS`). */
+        const val CUT_OFF_STEP_MINUTES = 30
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
 
         /** iOS's currency preview amount (`OrgMoney.format(1250, …)`). Display only. */
