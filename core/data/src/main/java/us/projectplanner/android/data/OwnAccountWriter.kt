@@ -109,8 +109,15 @@ class OwnAccountWriter(
      * @param queuedMobile the number this page queued offline and not yet in [storedUser], or null. When there is one,
      *   it is the builder's `before` and the new value is queued too (the queue merges it; the later value wins), so a
      *   number put back to the stored one is still written and the queued one is never replayed over it.
+     * @param onConfirmedLater the answer was [OwnSave.PendingSync] and the server has confirmed the number since.
      */
-    suspend fun saveMobileNumber(session: Session, storedUser: JsonObject, mobileNumber: String, queuedMobile: String? = null): OwnSave {
+    suspend fun saveMobileNumber(
+        session: Session,
+        storedUser: JsonObject,
+        mobileNumber: String,
+        queuedMobile: String? = null,
+        onConfirmedLater: () -> Unit = {},
+    ): OwnSave {
         // Text-field tidying only, as iOS and web trim the field before saving.
         val next = mobileNumber.trim()
         val before = queuedMobile?.trim()?.let { queued ->
@@ -125,7 +132,7 @@ class OwnAccountWriter(
         if (queuedMobile != null) {
             return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true))
         }
-        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true)
+        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, onConfirmedLater)
     }
 
     /**
@@ -274,7 +281,14 @@ class OwnAccountWriter(
         return refused.filter { r -> myListPayload(r.entry, session, path)?.set?.containsKey(kind) == true }
     }
 
-    private suspend fun partial(session: Session, actionId: String, path: String, write: RulebookWrite, withMetadata: Boolean): OwnSave {
+    private suspend fun partial(
+        session: Session,
+        actionId: String,
+        path: String,
+        write: RulebookWrite,
+        withMetadata: Boolean,
+        onConfirmedLater: () -> Unit = {},
+    ): OwnSave {
         if (!online.value) {
             return queue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata))
         }
@@ -285,6 +299,7 @@ class OwnAccountWriter(
                 uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = withMetadata,
+                onSettledAfterTimeout = { error -> if (error == null) onConfirmedLater() },
             ),
         )
     }
