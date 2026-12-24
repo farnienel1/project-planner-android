@@ -42,6 +42,8 @@ The app lets you carry on here and doesn't warn you.
 - Booking a sub contractor without a signal: wait for one (147).
 - The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each
   booking for its overtime (678).
+- "Add this week to Calendar" may not offer Google Calendar, or may add only some of the bookings: nobody has tried it on a real phone yet.
+  Check the week in your calendar after adding it (610).
 - A search box over the places in "Book yourself in": scroll the list (270).
 
 ## Annual leave

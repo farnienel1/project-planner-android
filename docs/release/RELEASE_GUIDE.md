@@ -81,7 +81,7 @@
    1. In Terminal, run `mkdir -p ~/Keys/project-planner`. This makes a folder outside every repo. You see nothing.
    2. In Terminal, run `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -genkeypair -v -keystore ~/Keys/project-planner/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`. This makes the key. It asks for a new password twice, then your name and company, then "Is … correct?": type `yes`. You should see "Storing" and the file's name.
 3. Save the password in your password manager as "Project Planner Android upload key". You should see it listed there.
-4. Copy `upload.jks` to your offline backup: an encrypted USB stick, or an attachment in the password manager. You should see the file there.
+4. Copy `upload.jks` to an encrypted USB stick. That is your offline copy. Don't put the file in the password manager: the key and its password stay apart. You should see the file on the stick.
 5. In Terminal, run `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -list -v -keystore ~/Keys/project-planner/upload.jks -alias upload`. This asks for the password and shows the key's fingerprints. You should see a line starting `SHA1:` and one starting `SHA256:`. Copy both into a note. They are not secret.
 6. In Terminal, run `mkdir -p ~/.gradle && touch ~/.gradle/gradle.properties`. This makes sure your own settings file exists. You see nothing.
 7. Tell the build where the key is:
