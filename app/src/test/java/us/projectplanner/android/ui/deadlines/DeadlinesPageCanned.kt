@@ -56,6 +56,7 @@ internal class DeadlinesPageCanned {
             ),
         ),
         reopenLabel = file.getValue("reopenLabel").jsonPrimitive.content,
+        canManage = true,
         fromCache = false,
         failedSources = 0,
     )

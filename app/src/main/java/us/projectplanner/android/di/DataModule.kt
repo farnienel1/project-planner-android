@@ -77,6 +77,8 @@ import us.projectplanner.android.data.OrganisationSettingsEditor
 import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.HealthSafetyUploads
 import us.projectplanner.android.data.HttpDownloader
+import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.FirestoreDocumentReader
@@ -594,16 +596,40 @@ object DataModule {
             AndroidReminderPoster(context, iconNumber),
         )
 
-    /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
+    /**
+     * What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. A sign-out also
+     * deletes that person's site audit drafts (RULEBOOK §29).
+     */
     @Provides @Singleton
     fun provideOfflineSyncControl(
         store: OutboxStore,
         replayer: OutboxReplayer,
         connectivity: Connectivity,
         results: OfflineSyncResultStore,
+        siteAudits: SiteAuditSender,
     ): OfflineSyncControl = OfflineSyncControl(
         store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
+        alsoClear = siteAudits::clearOnSignOut,
+    )
+
+    /** New site audits on jobs (parity A53): drafts under `files/site-audit-drafts`, sent on the app's scope. */
+    @Provides @Singleton
+    fun provideSiteAuditSender(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        auth: AuthRepository,
+    ): SiteAuditSender = SiteAuditSender(
+        engine, writer, reader, uploader, links, gate, connectivity.isOnline,
+        store = SiteAuditDraftStore({ File(context.filesDir, "site-audit-drafts") }),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedIn = { auth.currentUid },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */

@@ -246,7 +246,8 @@ class QualificationsContentTest {
                 mine = page == "myQualifications"
                 rule.waitForIdle()
                 for (tag in listOf("problem", "row.Q1.expires.yes", "row.Q1.expiry", "row.Q1.upload", "row.Q2.view", "row.Q2.removeCertificate", "add")) reach(page, tag).assertUsable()
-                for (tag in bar) rule.onNodeWithTag("$page.$tag").assertUsable()
+                // The bar scrolls with the page, as on every page: back up to it.
+                for (tag in bar) reach(page, tag).assertUsable()
             }
         }
     }

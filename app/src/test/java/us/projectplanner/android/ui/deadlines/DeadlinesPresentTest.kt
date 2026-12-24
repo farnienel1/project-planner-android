@@ -19,7 +19,7 @@ class DeadlinesPresentTest {
     private val state = page.state
 
     private suspend fun ready(name: String, chosen: DeadlineListChoices? = null, canManage: Boolean = true) =
-        DeadlinesViewModel.present(state, chosen, canManage) { _, _ -> page.list(name) } as DeadlinesUi.Ready
+        DeadlinesViewModel.present(state.copy(canManage = canManage), chosen) { _, _ -> page.list(name) } as DeadlinesUi.Ready
 
     /** The rulebook's moved note reaches the card and the detail as given (`deadlineMovedNote`, iOS `DLDeadline.movedNote`). */
     @Test fun eachCardCarriesItsOwnNote() = runTest {
@@ -75,12 +75,17 @@ class DeadlinesPresentTest {
         assertEquals("Deadlines assigned to you on this project will show here.", ready("noneForOperative", canManage = false).list.empty!!.message)
     }
 
+    /** Whether deadlines can be added and changed is the rulebook's answer the page was read with (`canManageDeadlines`). */
+    @Test fun whoMayChangeThemIsTheAnswer() = runTest {
+        assertEquals(listOf(true, false), listOf(true, false).map { ready("all", canManage = it).canManage })
+    }
+
     /** Until something is chosen the list is asked with `DEADLINE_NO_FILTERS`; then with exactly what was chosen. */
     @Test fun theListIsAskedWithWhatWasChosen() = runTest {
         val asked = mutableListOf<DeadlineListChoices>()
         val chosen = state.words.noFilters.copy(tab = "overdue", trade = "Joinery", criticalOnly = true, grouping = "location", sort = "trade")
         listOf(null, chosen).forEach { choices ->
-            DeadlinesViewModel.present(state, choices, true) { shown, given -> assertEquals(state, shown); asked += given; page.list("all") }
+            DeadlinesViewModel.present(state, choices) { shown, given -> assertEquals(state, shown); asked += given; page.list("all") }
         }
         assertEquals(listOf(state.words.noFilters, chosen), asked)
         val filters = ready("all", chosen).list.filters
@@ -90,13 +95,13 @@ class DeadlinesPresentTest {
     }
 
     @Test fun withoutAnAnswerThePageSaysSo() = runTest {
-        assertEquals(DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(state, null, true) { _, _ -> null })
+        assertEquals(DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(state, null) { _, _ -> null })
         // Half an answer is no answer: nothing is filled in.
         listOf("summary", "groups", "timeline", "tabs", "filtersActive", "responsibleValue").forEach { missing ->
-            assertEquals(missing, DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(state, null, true) { _, _ -> JsonObject(page.list("all") - missing) })
+            assertEquals(missing, DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(state, null) { _, _ -> JsonObject(page.list("all") - missing) })
         }
-        assertEquals(DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(DeadlinesState.RulesUnavailable, null, true) { _, _ -> page.list("all") })
-        assertEquals(DeadlinesUi.NotFound, DeadlinesViewModel.present(DeadlinesState.NotFound, null, true) { _, _ -> page.list("all") })
+        assertEquals(DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(DeadlinesState.RulesUnavailable, null) { _, _ -> page.list("all") })
+        assertEquals(DeadlinesUi.NotFound, DeadlinesViewModel.present(DeadlinesState.NotFound, null) { _, _ -> page.list("all") })
     }
 
     // MARK: - The detail's attachment

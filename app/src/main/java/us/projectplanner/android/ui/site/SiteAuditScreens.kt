@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,7 +32,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,13 +58,16 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -69,14 +78,20 @@ import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditData
+import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditItemView
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.SiteAuditJobsData
+import us.projectplanner.android.data.SiteAuditSendState
+import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.organizationLogoUrl
-import us.projectplanner.android.data.WorksListData
-import us.projectplanner.android.data.WorksListState
+import us.projectplanner.android.data.siteAuditJob
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
@@ -119,6 +134,13 @@ class JobSiteAuditsViewModel @Inject constructor(
     private val data = MutableStateFlow<SiteAuditData?>(null)
     private val _report = MutableStateFlow<SiteAuditReportController?>(null)
 
+    private val adding = MutableStateFlow<Flow<Boolean>?>(null)
+
+    /** This person may add an audit on this job: it is one of the jobs [SiteAuditJobsData.create] gives them. */
+    val canAdd: StateFlow<Boolean> = adding
+        .flatMapLatest { it ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** The report PDF's controller, once [open] has run. */
     val report: StateFlow<SiteAuditReportController?> = _report
 
@@ -134,6 +156,8 @@ class JobSiteAuditsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         data.value = SiteAuditData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        adding.value = SiteAuditJobsData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope).create
+            .mapLatest { choice -> choice is SiteState.Ready && shared.engine.siteAuditJob(choice.value, jobId) != null }
         _report.value = SiteAuditReportController(
             engine = shared.engine,
             scope = viewModelScope,
@@ -195,51 +219,94 @@ class PersonalSiteAuditsViewModel @Inject constructor(
     }
 }
 
-/** A job the Site audit hub's browser lists. */
-data class AuditJobRow(val id: String, val jobNumber: String, val siteName: String, val address: String?)
-
 /**
- * The Site audit hub's Projects / Small works browser: the jobs this person sees (`visibleJobs` through [WorksListData]).
- * Operative mode shows "Couldn't load the rules": who may browse audits there is Swift only (`canViewSiteAudit`).
+ * The Site audit hub's Projects / Small works browser ([SiteAuditJobsData.browse]): the jobs this person sees, and in
+ * operative mode also the jobs of audits they wrote (`siteAuditAuthoredJobIds`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
-    private val data = MutableStateFlow<WorksListData?>(null)
+    private val data = MutableStateFlow<SiteAuditJobsData?>(null)
 
-    val state: StateFlow<SiteState<List<AuditJobRow>>> = data
-        .flatMapLatest { it?.list ?: flowOf(WorksListState.Loading) }
-        .map { state ->
-            when (state) {
-                WorksListState.Loading -> SiteState.Loading
-                WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
-                is WorksListState.Ready -> if (state.operativeMode) SiteState.RulesUnavailable else SiteState.Ready(
-                    state.visible.map { job ->
-                        AuditJobRow(job.text("id").orEmpty(), job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty(), job.text("siteAddress")?.takeIf { it.isNotBlank() })
-                    },
-                    offline = state.failedSources > 0,
-                )
-            }
-        }
+    val state: StateFlow<SiteState<List<SiteAuditJob>>> = data
+        .flatMapLatest { it?.browse ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
-        data.value = WorksListData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope)
+        data.value = SiteAuditJobsData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope)
     }
 }
 
-// MARK: - Hub (iOS SiteAuditHubView, read only)
+// MARK: - Hub (iOS SiteAuditHubView)
 
-/**
- * The Site audit hub: browse by Projects or Small works, and the person's own audits. New audits and drafts come later.
- * [browse] is false in operative mode: which audits an operative may see has no rulebook function yet (known issue #25).
- */
+/** The hub's own part: whether this person may start an audit (`canOpenSiteAudit`), and the ones kept on this phone. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SiteAuditHubViewModel @Inject constructor(private val engine: RulebookEngine, private val sender: SiteAuditSender) : ViewModel() {
+    private val session = MutableStateFlow<Session?>(null)
+
+    /** False too while the rulebook has not answered: it is asked again when it is ready. */
+    val canCreate: StateFlow<Boolean> = combine(session, engine.state) { open, _ -> open }
+        .mapLatest { open -> open != null && engine.canOpenSiteAudit(open.userDocument) == true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val drafts: StateFlow<List<SiteAuditDraft>> = session
+        .flatMapLatest { open -> open?.let(sender::drafts) ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Each submitted audit's state ([SiteAuditSender.states]). */
+    val states: StateFlow<Map<String, SiteAuditSendState>> = sender.states
+
+    fun open(session: Session) {
+        this.session.value = session
+    }
+
+    fun delete(id: String) {
+        val open = session.value ?: return
+        viewModelScope.launch { sender.discard(open, id) }
+    }
+}
+
 @Composable
-fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit, browse: Boolean = true) {
+fun SiteAuditHubScreen(viewModel: SiteAuditHubViewModel, session: Session, onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit, onCreate: (draft: String?) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session) }
+    val canCreate by viewModel.canCreate.collectAsStateWithLifecycle()
+    val drafts by viewModel.drafts.collectAsStateWithLifecycle()
+    val states by viewModel.states.collectAsStateWithLifecycle()
+    SiteAuditHubContent(onBack, onBrowse, onPersonal, session.timeZone, drafts, states, onCreate = if (canCreate) ({ onCreate(null) }) else null, onDraft = onCreate, onDelete = viewModel::delete)
+}
+
+/** The Site audit hub: start an audit ([onCreate], null for somebody who may not), browse, one's own, and [drafts]. */
+@Composable
+internal fun SiteAuditHubContent(
+    onBack: () -> Unit,
+    onBrowse: (String) -> Unit,
+    onPersonal: () -> Unit,
+    timeZone: String,
+    drafts: List<SiteAuditDraft> = emptyList(),
+    states: Map<String, SiteAuditSendState> = emptyMap(),
+    onCreate: (() -> Unit)? = null,
+    onDraft: (String) -> Unit = {},
+    onDelete: (String) -> Unit = {},
+) {
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, roundedTitle = true, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
-        if (browse) item { GroupTitle(stringResource(R.string.site_audit_browse)) }
-        if (browse) item {
+        if (onCreate != null) {
+            item { GroupTitle(stringResource(R.string.site_audit_start)) }
+            item {
+                PPCard {
+                    MenuRow(stringResource(R.string.site_audit_new), Icons.Rounded.AddAPhoto, "siteAudit.new", onClick = onCreate, subtitle = stringResource(R.string.site_audit_new_subtitle), family = PPFamily.Sites, titleWeight = FontWeight.Normal)
+                }
+            }
+        }
+        if (drafts.isNotEmpty()) {
+            item { GroupTitle(stringResource(R.string.site_audit_drafts)) }
+            itemsIndexed(drafts, key = { _, draft -> "draft-${draft.id}" }) { _, draft -> DraftCard(draft, states[draft.id], timeZone, onOpen = { onDraft(draft.id) }, onDelete = { deleting = draft.id }) }
+            item { Text(stringResource(R.string.site_audit_drafts_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+        }
+        item { GroupTitle(stringResource(R.string.site_audit_browse)) }
+        item {
             PPCard {
                 MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), family = PPFamily.Sites, titleWeight = FontWeight.Normal)
                 RowDivider()
@@ -249,6 +316,34 @@ fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersona
         item {
             PPCard {
                 MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
+            }
+        }
+    }
+    drafts.firstOrNull { it.id == deleting }?.let { draft ->
+        SiteAuditDeleteQuestion(draft.submitted, onCancel = { deleting = null }) {
+            deleting = null
+            onDelete(draft.id)
+        }
+    }
+}
+
+/** iOS "Drafts on this phone": "Snags · Plant room · J-104 Acme House", "3 items · saved 11 Dec 2026, 14:05". */
+@Composable
+private fun DraftCard(draft: SiteAuditDraft, state: SiteAuditSendState?, timeZone: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val sending = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
+    PPCard(tag = "siteAudit.draft.${draft.id}", onClick = onOpen) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                val job = draft.job?.let { jobLine(it.jobNumber, it.siteName) } ?: stringResource(R.string.site_audit_no_job)
+                Text(listOf(draft.type, draft.customTitle.trim(), job).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(
+                    if (draft.submitted) siteAuditSendText(state)
+                    else stringResource(R.string.site_audit_draft_saved, pluralStringResource(R.plurals.site_audit_item_total, draft.items.size, draft.items.size), SiteText.moment(draft.updatedAtMs, timeZone)),
+                    style = MaterialTheme.typography.bodySmall, color = if (state is SiteAuditSendState.NotSent) PPInk.RedText else PPInk.Ink2,
+                )
+            }
+            if (!sending) IconButton(onClick = onDelete, modifier = Modifier.testTag("siteAudit.draft.${draft.id}.delete")) {
+                Icon(Icons.Rounded.Delete, contentDescription = stringResource(if (draft.submitted) R.string.site_audit_discard else R.string.site_audit_delete_draft), tint = PPInk.RedText)
             }
         }
     }
@@ -262,7 +357,7 @@ fun SiteAuditJobsScreen(viewModel: SiteAuditJobsViewModel, session: Session, sha
 }
 
 @Composable
-internal fun SiteAuditJobsContent(state: PageState<List<AuditJobRow>>, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+internal fun SiteAuditJobsContent(state: PageState<List<SiteAuditJob>>, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val title = stringResource(if (kind == "smallWorks") R.string.site_audit_small_works else R.string.site_audit_projects)
     PPPage(title = title, tag = "siteAuditJobs", onBack = onBack, subtitle = stringResource(R.string.site_audits_title)) {
         stateItems(state, "siteAuditJobs") { jobs ->
@@ -292,14 +387,17 @@ internal fun SiteAuditJobsContent(state: PageState<List<AuditJobRow>>, kind: Str
 // MARK: - A job's audits (iOS SiteAuditProjectListView)
 
 @Composable
-fun JobSiteAuditsScreen(viewModel: JobSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun JobSiteAuditsScreen(viewModel: JobSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit, onAdd: () -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    JobSiteAuditsContent(state.asPage(), onBack, onOpen)
+    val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
+    JobSiteAuditsContent(state.asPage(), onBack, onOpen, onAdd = onAdd.takeIf { canAdd })
 }
 
 @Composable
-internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit) {
+internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onAdd: (() -> Unit)? = null) {
+    // Null: All (iOS `selectedType`).
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val job = (state as? PageState.Ready)?.value?.job
     PPPage(
         title = stringResource(R.string.site_audits_title),
@@ -307,10 +405,21 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
         roundedTitle = true,
         onBack = onBack,
         subtitle = job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
+        actions = { if (onAdd != null) BarPill(stringResource(R.string.site_audit_add), "siteAudits.add", label = stringResource(R.string.site_audit_add_label), onClick = onAdd) },
     ) {
         stateItems(state, "siteAudits") { page ->
-            if (page.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audits_empty), "siteAudits.empty") }
-            else itemsIndexed(page.audits, key = { index, audit -> "$index-${audit.id}" }) { _, audit -> AuditCard(audit) { onOpen(audit.id) } }
+            val stats = page.stats
+            if (stats != null && page.audits.isNotEmpty()) item {
+                Chips {
+                    Chip(stringResource(R.string.site_audits_chip, stringResource(R.string.site_audits_all), stats.auditCount), chosen == null, "siteAudits.chip.all") { chosen = null }
+                    stats.chips.forEach { (type, count) -> Chip(stringResource(R.string.site_audits_chip, type, count), chosen == type, "siteAudits.chip.$type") { chosen = type } }
+                }
+            }
+            val shown = page.audits.filter { chosen == null || it.chip == chosen }
+            if (shown.isEmpty()) item {
+                val none = stringResource(R.string.site_audits_empty)
+                EmptyCard(if (onAdd != null && page.audits.isEmpty()) "$none. ${stringResource(R.string.site_audits_empty_note)}" else none, "siteAudits.empty")
+            } else itemsIndexed(shown, key = { index, audit -> "$index-${audit.id}" }) { _, audit -> AuditCard(audit) { onOpen(audit.id) } }
         }
     }
 }
@@ -325,11 +434,11 @@ internal fun auditTypeColour(type: String): Pair<Color, Color> = when (type.lowe
 
 @Composable
 private fun AuditCard(audit: SiteAuditView, onClick: () -> Unit) {
-    val (colour, tint) = auditTypeColour(audit.type)
+    val (colour, tint) = auditTypeColour(audit.chip)
     PPCard(tag = "siteAudits.row.${audit.id}", onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SitePill(audit.type, colour, tint)
+                SitePill(audit.chip, colour, tint)
                 Spacer(Modifier.weight(1f))
                 Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
@@ -390,7 +499,7 @@ internal fun SiteAuditDetailContent(
         roundedTitle = true,
         onBack = onBack,
         subtitle = audit?.jobName?.takeIf { it.isNotEmpty() },
-        header = { if (audit != null) Eyebrow(audit.type) },
+        header = { if (audit != null) Eyebrow(audit.chip) },
     ) {
         stateItems(state, "siteAuditDetail") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
@@ -410,6 +519,10 @@ internal fun SiteAuditDetailContent(
                     }
                     RowDivider(14.dp)
                     InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
+                    if (shown.reference.isNotEmpty()) {
+                        RowDivider(14.dp)
+                        InfoRow(stringResource(R.string.site_audit_reference), shown.reference, "siteAuditDetail.reference")
+                    }
                 }
             }
             item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
@@ -465,6 +578,8 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
                 }
             }
             if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+            if (item.annotations.isNotEmpty()) Text(item.annotations, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            if (item.takenText.isNotEmpty()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("siteAuditDetail.item.${item.id}.taken"))
             item.photoUrl?.let { url ->
                 // A text button that also takes a long press (Material's TextButton has none).
                 Box {

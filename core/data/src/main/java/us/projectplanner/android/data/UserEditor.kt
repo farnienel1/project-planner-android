@@ -95,12 +95,14 @@ data class UserEdit(
     val sensitive: Pair<String, String>? = null,
     /** The trade, when it was changed (only where `editUserAccess(...).sections.trade`, 1.146.0 P303). */
     val trade: TradePick? = null,
+    /** The person's own leave figures that changed (parity A64; only where `editUserAccess(...).sections.allowance`). */
+    val leave: LeaveEntitlementChange? = null,
     /** The last save left the person's own roster row behind ([UserEditSave.SavedRowNotUpdated]): copy it again. */
     val retryRow: Boolean = false,
 ) {
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
-            trade != null || retryRow || loaded.repairLevel != null
+            trade != null || leave != null || retryRow || loaded.repairLevel != null
 }
 
 /** Edit user's view of [UserEditor], so its controller is tested with a fake. */
@@ -121,7 +123,8 @@ interface UserEditing {
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
  *    `next` holds only the toggles that changed (`permissionsWriteMap` of the stored person against the draft; each as
  *    `{key}` and `permissions.{key}`, iOS `patchChangedUserPermissions`), `annualLeaveEnabled`, the
- *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`) and, in
+ *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`), the
+ *    person's own leave figures and start date ([leaveEntitlementFields], checked first; only what changed) and, in
  *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
@@ -180,6 +183,14 @@ class UserEditor(
             ) ?: return UserEditSave.RulesUnavailable
             error.value?.let { return UserEditSave.Refused(it) }
         }
+        val leaveFields = edit.leave?.let { change ->
+            val current = loaded.entitlement ?: return UserEditSave.RulesUnavailable
+            when (val fields = leaveEntitlementFields(engine, current, change)) {
+                null -> return UserEditSave.RulesUnavailable
+                is LeaveEntitlementFields.Refused -> return UserEditSave.Refused(fields.message)
+                is LeaveEntitlementFields.Fields -> fields.next
+            }
+        }.orEmpty()
         if (edit.active == false) {
             val block = engine.lineManagerChangeBlock(loaded.stored, loaded.storedRoster, personAccessChange(DEACTIVATE))
                 ?: return UserEditSave.RulesUnavailable
@@ -202,7 +213,7 @@ class UserEditor(
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit, lineManagerRecord) ?: return stopped(failedRules(partly))
+        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields) ?: return stopped(failedRules(partly))
         when (profile) {
             is ProfileOps.Refused -> return stopped(if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message))
             is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
@@ -359,7 +370,9 @@ class UserEditor(
     }
 
     /** The profile batch's writes (null: no rulebook answer). */
-    private suspend fun profileOps(session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?): ProfileOps? {
+    private suspend fun profileOps(
+        session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?, leave: Map<String, JsonElement>,
+    ): ProfileOps? {
         val id = loaded.stored.text("id").orEmpty()
         val next = LinkedHashMap<String, JsonElement>()
         val ops = mutableListOf<BatchWrite>()
@@ -376,6 +389,7 @@ class UserEditor(
         }
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
         edit.trade?.let { next.putAll(tradeFields(it)) }
+        next.putAll(leave)
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
             val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null

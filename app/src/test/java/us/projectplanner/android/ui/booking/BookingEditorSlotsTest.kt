@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -183,7 +184,7 @@ class BookingEditorSlotsTest {
     }
 
     @Test fun savedUntouchedNothingIsWritten() = runTest {
-        for (doc in listOf("custom", "am", "fullDay", "fullDayTimes", "evening", "overtime", "mgr")) {
+        for (doc in listOf("custom", "am", "fullDay", "fullDayTimes", "evening", "overtime", "mgr", "midnight")) {
             requests.clear()
             assertEquals(doc, fields(), saved(editor(doc)))
         }
@@ -340,6 +341,40 @@ class BookingEditorSlotsTest {
             assertEquals("FULL DAY", c.ui.value.selectedSlot)
             assertEquals("chips $chips", fields(), saved(c))
         }
+    }
+
+    // MARK: - Midnight as a finish (1.166.0, owner 24 Dec)
+
+    /** A stored finish of 24:00 opens the finish wheel on 24:00, not 23:45, and stays 24:00 when only the start moves. */
+    @Test fun aStoredMidnightFinishOpensOnMidnightAndStaysIt() = runTest {
+        val c = editor("midnight")
+        val ui = c.ui.value
+        assertEquals("16:00" to "24:00", ui.times)
+        assertEquals(24 * 60 to true, ui.endMinutes to ui.midnightFinish)
+        assertEquals("8h on site", ui.glance?.onSiteHours)
+        c.setStart(15 * 60)
+        assertEquals(fields("workStartTime" to "15:00"), saved(c))
+        assertEquals("24:00", (requests.single() as BookingEditRequest.Save).summary.endTime)
+    }
+
+    /** Another finish leaves 24:00 on the wheel, and picking it again is what was stored: nothing is written. */
+    @Test fun midnightCanBePickedAgain() = runTest {
+        val c = editor("midnight")
+        c.setEnd(22 * 60)
+        advanceUntilIdle()
+        assertEquals("22:00" to true, c.ui.value.endText to c.ui.value.midnightFinish)
+        assertEquals(fields("workEndTime" to "22:00"), saved(c))
+        requests.clear()
+        val again = editor("midnight")
+        again.setEnd(22 * 60)
+        again.setEnd(24 * 60)
+        advanceUntilIdle()
+        assertEquals("24:00", again.ui.value.endText)
+        assertEquals(fields(), saved(again))
+    }
+
+    @Test fun noOtherBookingIsOfferedMidnight() = runTest {
+        for (doc in listOf("custom", "am", "fullDay", "evening", "overnight")) assertFalse(doc, editor(doc).ui.value.midnightFinish)
     }
 
     // MARK: - Times typed, then a named slot again (RULEBOOK §4.3: they "still count after going back to a named slot")

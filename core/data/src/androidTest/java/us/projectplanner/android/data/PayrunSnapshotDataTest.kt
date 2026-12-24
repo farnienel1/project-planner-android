@@ -388,12 +388,17 @@ class PayrunSnapshotDataTest {
         assertEquals(listOf("reportOutOfDate", "Report generated: No (out of date)", "warn", "users:pip"), overtime(withBooking = true))
     }
 
-    /** Jobs or the people from the phone's cache show "Last updated", as the other pages; with its bookings the rows wait. */
-    @Test fun aCachedReadShowsLastUpdated() = runTest(timeout = 120.seconds) {
-        assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("projects")))).let { it.offline && it.snapshot.bookingsAnswered })
-        assertEquals(false, ready(snapshot("ada", Listener(stored, cached = setOf("bookings")))).snapshot.bookingsAnswered)
-        assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("bookings")))).offline)
-        assertEquals(true, ready(snapshot("ada", Listener(stored, fromCache = true))).offline)
+    /**
+     * Bookings or jobs that are only the phone's own copy (rulebook 1.166.0, `bookingsFailed`): the rows wait for the server,
+     * and when it does not answer the page stops in the rulebook's words, never a row worked out from them.
+     */
+    @Test fun bookingsOrJobsOnlyFromThePhonesCopyStopThePage() = runTest(timeout = 120.seconds) {
+        for (collections in listOf(setOf("projects"), setOf("bookings"))) {
+            val data = snapshot("ada", Listener(stored, cached = collections))
+            assertEquals("$collections", false, ready(data).snapshot.bookingsAnswered)
+            val stopped = data.load.first { it is PayrunSnapshotLoad.Stopped } as PayrunSnapshotLoad.Stopped
+            assertEquals("$collections", "Could not load bookings and jobs, so this report cannot be built yet. Try again.", stopped.message)
+        }
     }
 
     /**

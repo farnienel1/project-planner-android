@@ -94,7 +94,7 @@ abstract class PhoneZoneScreens(private val phoneZone: String) {
             createdAtMs = Instant.parse(iso).toEpochMilli(), isRead = false, destination = null,
         )
         val rows = listOf(row("late", "2026-12-11T23:30:00Z"), row("early", "2026-12-12T00:30:00Z"))
-        compose.setContent { NotificationsInboxContent(AccountLoad.Ready(rows), london, onBack = {}, onOpen = {}) }
+        compose.setContent { NotificationsInboxContent(AccountLoad.Ready(rows), london, onBack = {}, twentyFourHour = true, onOpen = {}) }
         // 23:30 London on the 11th is the 12th in Kiritimati; 00:30 London on the 12th is the 11th in Pago Pago.
         compose.onNodeWithText("11 Dec 2026 at 23:30", substring = true, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("12 Dec 2026 at 00:30", substring = true, useUnmergedTree = true).assertIsDisplayed()

@@ -21,6 +21,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SiteAuditSubmit
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.write.WriteResult
@@ -189,6 +190,8 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.document(DocumentOutcome.DocumentGone))
         assertEquals(savedHaptic, FeedbackOutcomes.personalAudit(PersonalAuditOutcome.Saved("a1")))
         assertEquals(refused, FeedbackOutcomes.personalAudit(PersonalAuditOutcome.NotSaveable))
+        assertEquals(offline, FeedbackOutcomes.siteAudit(SiteAuditSubmit.Kept))
+        assertEquals(refused, FeedbackOutcomes.siteAudit(SiteAuditSubmit.NotKept))
         assertEquals(savedHaptic, FeedbackOutcomes.fileReport(FileReportOutcome.Sent))
         assertEquals(offline, FeedbackOutcomes.fileReport(FileReportOutcome.PendingSync))
         assertEquals(refused, FeedbackOutcomes.fileReport(FileReportOutcome.NotSent(null)))
