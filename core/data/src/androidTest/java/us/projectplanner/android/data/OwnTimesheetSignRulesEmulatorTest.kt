@@ -247,22 +247,44 @@ class OwnTimesheetSignRulesEmulatorTest {
         }
     }
 
-    /** Known issue #575: a sheet kept under a login the person had before is theirs to sign, and stays that login's sheet. */
-    @Test fun aSheetUnderAnOlderLoginIsSignedToo() = runBlocking<Unit> {
-        rig()
-        val old = "old-${sam.uid}"
+    /** Sam's sheet for the pay run from [start] to [end], stored under [old], a login they had before, as the page would hand it over. */
+    private suspend fun olderSheet(old: String, start: String, end: String): OwnSignRequest {
         val person = user(sam, mapOf(
             "assignedManagerUserId" to JsonPrimitive(pat.uid), "assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive(pat.uid))),
             "formerUserIds" to JsonArray(listOf(JsonPrimitive(old))),
         ))
-        val id = engine.timesheetDocumentId(old, "2026-09-01", WriterRulesRig.ZONE)!!
-        rig().seed("organizations/${rig().org}/settings", id, rigObj("userId" to old, "weekStartKey" to "2026-09-01", "weekEndKey" to "2026-09-15"))
-        val own = request(sam, person, "2026-09-01", "2026-09-15", listOf(booking(person, "2026-09-02")))
-        assertEquals(SignOutcome.Signed, sign(sam, own.copy(documentId = id, ownerUserIds = listOf(sam.uid, old))))
+        val id = engine.timesheetDocumentId(old, start, WriterRulesRig.ZONE)!!
+        rig().seed("organizations/${rig().org}/settings", id, rigObj("userId" to old, "weekStartKey" to start, "weekEndKey" to end))
+        return request(sam, person, start, end, listOf(booking(person, start))).copy(documentId = id, ownerUserIds = listOf(sam.uid, old))
+    }
 
-        val saved = fields(sam, id)
+    /**
+     * Known issue #575: a sheet kept under a login the person had before is theirs to sign, and stays that login's sheet.
+     * With private pay on, the rules let them read it while that login still has its `users` document (same email).
+     */
+    @Test fun aSheetUnderAnOlderLoginIsSignedToo() = runBlocking<Unit> {
+        rig()
+        val old = "old-${sam.uid}"
+        rig().seed("users", old, sam.document)
+        val sheet = olderSheet(old, "2026-09-01", "2026-09-15")
+        assertEquals(SignOutcome.Signed, sign(sam, sheet))
+
+        val saved = fields(sam, sheet.documentId)
         assertEquals(listOf(old, "Sam Tester", "bmV3", sam.uid), listOf("userId", "operativeSignedByName", "operativeSignatureImageBase64", "updatedBy").map(saved::get))
-        assertNull(rig().stored(sam.db, path(own.documentId)))
+        assertNull(rig().stored(sam.db, path(engine.timesheetDocumentId(sam.uid, "2026-09-01", WriterRulesRig.ZONE)!!)))
+    }
+
+    /**
+     * Known issue #760 (P750): with private pay on, the rules let nobody but an admin read a sheet whose login no longer has
+     * a `users` document (nor an Operatives row with the person's email). Signing says it failed, never that it was signed. When web lets the person read it, this
+     * test fails: change it then to expect [SignOutcome.Signed].
+     */
+    @Test fun aSheetUnderALoginThatIsGoneIsNotSaidToBeSigned() = runBlocking<Unit> {
+        rig()
+        val sheet = olderSheet("gone-${sam.uid}", "2026-07-01", "2026-07-15")
+        val outcome = sign(sam, sheet, shown = page(ada, sheet))
+        assertTrue("$outcome", outcome is SignOutcome.Failed)
+        assertNull(rig().stored(ada.db, path(sheet.documentId))!!["operativeSignedAt"])
     }
 
     /** Saved, but the answer was lost and the transaction ran again: signed once, and the notice is one the rules accept. */
