@@ -21,7 +21,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import us.projectplanner.android.data.ActionGate
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.FileReportTarget
@@ -30,6 +29,7 @@ import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsOtherView
 import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.filereport.LocalFileReports
