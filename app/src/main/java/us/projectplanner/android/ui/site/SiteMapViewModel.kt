@@ -3,7 +3,9 @@ package us.projectplanner.android.ui.site
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.JobEditor
@@ -61,6 +64,49 @@ sealed interface SiteMapPinError {
 /** The pin being set by hand for a job the map could not place. */
 data class SiteMapPinDraft(val job: SiteMapUnplacedJob, val saving: Boolean = false, val error: SiteMapPinError? = null)
 
+/** The pin page while it is open, and why a pin whose page had closed was not saved. */
+data class SiteMapPinState(val draft: SiteMapPinDraft? = null, val notSaved: SiteMapPinError? = null)
+
+/**
+ * The pin set by hand (iOS `OrgSitesMapView` `pinPickerJob` and `savePin`). The iPhone's page closes as "Use this pin" is
+ * pressed; here it stays with the reason when the pin did not go through, and can be closed meanwhile: the save then
+ * carries on, and that it was not saved is still said ([SiteMapPinState.notSaved]).
+ */
+internal class SiteMapPins(private val scope: CoroutineScope, private val setPin: suspend (SiteMapUnplacedJob, MapPoint) -> JobSaveOutcome) {
+    private val _state = MutableStateFlow(SiteMapPinState())
+    val state: StateFlow<SiteMapPinState> = _state
+
+    fun ask(job: SiteMapUnplacedJob) = _state.update { it.copy(draft = SiteMapPinDraft(job)) }
+
+    fun close() = _state.update { it.copy(draft = null) }
+
+    fun dismissNotSaved() = _state.update { it.copy(notSaved = null) }
+
+    fun use(place: MapPoint) {
+        val draft = _state.value.draft?.takeIf { !it.saving } ?: return
+        val saving = draft.copy(saving = true, error = null)
+        _state.update { it.copy(draft = saving) }
+        scope.launch {
+            // Once started, the save finishes even if the site map closes meanwhile.
+            val outcome = withContext(NonCancellable) { setPin(draft.job, place) }
+            val error = when (outcome) {
+                JobSaveOutcome.Saved, is JobSaveOutcome.PendingSync -> null
+                JobSaveOutcome.NothingChanged, is JobSaveOutcome.Incomplete -> SiteMapPinError.NotUsable
+                is JobSaveOutcome.Offline -> SiteMapPinError.Message(outcome.message)
+                is JobSaveOutcome.Refused -> SiteMapPinError.Message(outcome.message)
+                JobSaveOutcome.RulesUnavailable -> SiteMapPinError.RulesUnavailable
+                is JobSaveOutcome.Failed -> SiteMapPinError.Failed
+            }
+            Feedback.saved(error == null)
+            _state.update { now ->
+                // Its own page, or it was closed meanwhile: one opened since is left alone.
+                if (now.draft === saving) now.copy(draft = if (error == null) null else draft.copy(error = error))
+                else if (error != null) now.copy(notSaved = error) else now
+            }
+        }
+    }
+}
+
 /** What the site map shows. */
 data class SiteMapUi(
     val page: PageState<SiteMapPage>,
@@ -71,6 +117,8 @@ data class SiteMapUi(
     /** Its figures for the day shown. */
     val jobDay: PageState<SiteMapJobDay> = PageState.Loading,
     val pin: SiteMapPinDraft? = null,
+    /** Why a pin whose page was closed while it was being saved did not go through. */
+    val pinNotSaved: SiteMapPinError? = null,
 )
 
 /**
@@ -95,7 +143,11 @@ class SiteMapViewModel @Inject constructor(
     private val noDay = MutableStateFlow(false)
     private val completed = MutableStateFlow(false)
     private val selected = MutableStateFlow<String?>(null)
-    private val pin = MutableStateFlow<SiteMapPinDraft?>(null)
+    private val pins = SiteMapPins(viewModelScope) { job, place ->
+        val s = source.value ?: return@SiteMapPins JobSaveOutcome.RulesUnavailable
+        // Null when the job was deleted while its pin was being set: the editor says so.
+        editor.setPin(s.session, s.map.job(job.id, job.kind), job.kind, place.latitude, place.longitude)
+    }
     private var shared: SessionDataViewModel? = null
     private val days = Mutex()
 
@@ -113,8 +165,8 @@ class SiteMapViewModel @Inject constructor(
                 .onStart { emit(PageState.Loading) }
         }
 
-    val ui: StateFlow<SiteMapUi> = combine(page, completed, selected, jobDay.onStart { emit(PageState.Loading) }, pin) { p, done, id, figures, draft ->
-        SiteMapUi(p.asPage(), done, id, figures, draft)
+    val ui: StateFlow<SiteMapUi> = combine(page, completed, selected, jobDay.onStart { emit(PageState.Loading) }, pins.state) { p, done, id, figures, pin ->
+        SiteMapUi(p.asPage(), done, id, figures, pin.draft, pin.notSaved)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteMapUi(PageState.Loading))
 
     private suspend fun figures(s: Source, id: String, state: DailyOverviewState, jobs: Live?, managers: Live?): PageState<SiteMapJobDay> {
@@ -174,7 +226,7 @@ class SiteMapViewModel @Inject constructor(
 
     /**
      * iOS `OrgSitesMapView`: the day, "Show completed jobs", the tapped job and the pin being set are the view's own, so each
-     * visit opens on today with none of them. A pin that is being saved keeps its page until its answer has come.
+     * visit opens on today with none of them. A pin that is being saved carries on.
      */
     override fun startAgain() {
         placed = false
@@ -197,29 +249,14 @@ class SiteMapViewModel @Inject constructor(
     fun showCompleted(on: Boolean) { completed.value = on }
     fun select(id: String?) { selected.value = id }
     fun retryLookups() = lookup.retryFailed()
-    fun askPin(job: SiteMapUnplacedJob) { pin.value = SiteMapPinDraft(job) }
-    fun closePin() { pin.update { if (it?.saving == true) it else null } }
+    fun askPin(job: SiteMapUnplacedJob) = pins.ask(job)
+    fun closePin() = pins.close()
+
+    fun dismissPinNotSaved() = pins.dismissNotSaved()
 
     /** "Use this pin": saved to the job (iOS `savePin`); the job then moves onto the map by itself. */
     fun usePin(place: MapPoint) {
-        val s = source.value ?: return
-        val draft = pin.value?.takeIf { !it.saving } ?: return
-        // Null when the job was deleted while its pin was being set: the editor says so.
-        val job = s.map.job(draft.job.id, draft.job.kind)
-        pin.value = draft.copy(saving = true, error = null)
-        viewModelScope.launch {
-            val outcome = editor.setPin(s.session, job, draft.job.kind, place.latitude, place.longitude)
-            val error = when (outcome) {
-                JobSaveOutcome.Saved, is JobSaveOutcome.PendingSync -> null
-                JobSaveOutcome.NothingChanged, is JobSaveOutcome.Incomplete -> SiteMapPinError.NotUsable
-                is JobSaveOutcome.Offline -> SiteMapPinError.Message(outcome.message)
-                is JobSaveOutcome.Refused -> SiteMapPinError.Message(outcome.message)
-                JobSaveOutcome.RulesUnavailable -> SiteMapPinError.RulesUnavailable
-                is JobSaveOutcome.Failed -> SiteMapPinError.Failed
-            }
-            Feedback.saved(error == null)
-            pin.value = if (error == null) null else draft.copy(error = error)
-        }
+        if (source.value != null) pins.use(place)
     }
 
     /** Shows [key], and asks for its bookings: the day before and after too, as Daily Overview, whose figures the card shows. */

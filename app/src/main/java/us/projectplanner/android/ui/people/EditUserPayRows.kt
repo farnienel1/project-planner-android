@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +71,19 @@ internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: St
         stringResource(R.string.edit_user_name_note, company), fontSize = 11.sp, color = PPInk.Ink2,
         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp).testTag("$tag.nameNote"),
     )
+}
+
+/** "Mobile number", typed (iOS `ManageUserDetailTextFieldRow`, placeholder "Optional"). */
+@Composable
+internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.detail.mobile"), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint)
+        Spacer(Modifier.width(12.dp))
+        TypedField(
+            stringResource(R.string.edit_user_mobile), mobile, draft.mobile != null, enabled, KeyboardOptions(keyboardType = KeyboardType.Phone), "$tag.mobile",
+            hint = stringResource(R.string.edit_user_optional), onType = actions::setMobile,
+        )
+    }
 }
 
 /** "Employment type" (a menu for whoever may change it) and "Employment date". */

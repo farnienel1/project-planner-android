@@ -113,6 +113,8 @@ data class UserEdit(
     val pay: EditPayChange? = null,
     /** This company's name for the person, where `canWriteMemberName` lets the viewer change it. */
     val name: NameEdit? = null,
+    /** The mobile number as typed, when it changed ("" takes it off); only where `editUserAccess(...).canEdit`. */
+    val mobile: String? = null,
     /**
      * The page's own Save, not Deactivate or Reactivate: a self-employed person with no rate is refused whatever else
      * changed (RULEBOOK §8 `payRateRequiredError`), where the viewer may set their pay.
@@ -121,14 +123,14 @@ data class UserEdit(
 ) {
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
-            trade != null || leave != null || retryRow || pay != null || name != null || loaded.repairLevel != null
+            trade != null || leave != null || retryRow || pay != null || name != null || mobile != null || loaded.repairLevel != null
 }
 
 /**
  * The company the account of [stored], a row of the company's roster, names. The signed-in person's row in a second
  * company is the session's copy (`organizationSessionUser`): its `organizationId` is the open company, and their own is
- * in `homeOrganizationId` (null: the account names none). Nobody else's row has that key. Web `prepareSaveUser` reads
- * the same field first.
+ * in `homeOrganizationId` (null: the account names none). Nobody else's row has that key. Web `prepareSaveUser` reads the
+ * stored account's `organizationId` first, and the copy's `homeOrganizationId` only when that gives nothing.
  */
 internal fun homeOrganizationOf(stored: JsonObject): JsonElement? = stored["homeOrganizationId"] ?: stored["organizationId"]
 
@@ -154,6 +156,7 @@ interface UserEditing {
  *    `next` holds only the toggles that changed (`permissionsWriteMap` of the stored person against the draft; each as
  *    `{key}` and `permissions.{key}`, iOS `patchChangedUserPermissions`), `annualLeaveEnabled`, the
  *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`), the
+ *    mobile number (`mobileNumber`, null when cleared; 4b copies it onto their roster row, RULEBOOK §11), the
  *    person's own leave figures and start date ([leaveEntitlementFields], checked first; only what changed) and, in
  *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
@@ -403,8 +406,8 @@ class UserEditor(
                 }
                 MEMBERSHIP -> {
                     if (w.path != "$USERS/$planId/$MEMBERSHIPS/$org") return UserEditSave.Failed(NOT_ALLOWED)
-                    // Admins may not read another person's membership: a merge-set of its role and nested permissions
-                    // (created when missing), as web and iOS write it. Both come from the plan; none is filled in here.
+                    // Not read first: a merge-set of its role and nested permissions (created when missing), as web and
+                    // iOS write it. Both come from the plan; none is filled in here.
                     val role = w.role ?: return UserEditSave.RulesUnavailable
                     val permissions = w.permissions ?: return UserEditSave.RulesUnavailable
                     val fields = JsonObject(mapOf(
@@ -462,6 +465,7 @@ class UserEditor(
         }
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
         edit.trade?.let { next.putAll(tradeFields(it)) }
+        edit.mobile?.let { next.putAll(mobileFields(it)) }
         next.putAll(leave)
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
@@ -644,6 +648,10 @@ class UserEditor(
             TRADE_CUSTOM to (trade.custom.trim().ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
         )
 
+        /** The mobile number as `userProfileWriteFields` takes it, as [tradeFields]: null when cleared. */
+        internal fun mobileFields(typed: String): Map<String, JsonElement> =
+            mapOf("mobileNumber" to (typed.trim().ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull))
+
         private const val TRADE_PRESET = "tradeTypePreset"
         private const val TRADE_CUSTOM = "tradeTypeCustom"
 
@@ -670,12 +678,13 @@ class UserEditor(
             return out
         }
 
-        /** [draft] ([draftPerson]) with this save's allowance, trade, name and pay: the record the roster row copy starts from (§11). */
+        /** [draft] ([draftPerson]) with this save's allowance, trade, name, mobile and pay: the record the roster row copy starts from (§11). */
         internal fun savedPerson(draft: JsonObject, edit: UserEdit, pay: PayFields.Fields? = null): JsonObject {
             var out = draft
             edit.annualLeaveEnabled?.let { out = JsonObject(out + ("annualLeaveEnabled" to JsonPrimitive(it))) }
             edit.trade?.let { out = JsonObject(out + tradeFields(it)) }
             edit.name?.let { out = JsonObject(out + nameFields(it)) }
+            edit.mobile?.let { out = JsonObject(out + mobileFields(it)) }
             pay?.let { out = JsonObject(out + savedPay(it)) }
             return out
         }

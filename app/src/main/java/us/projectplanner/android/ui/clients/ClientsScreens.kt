@@ -498,6 +498,7 @@ fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: Cl
         JobTypesContent(ui, onBack, editing, onAdd = c::openAdd, onRemove = c::remove, onRetry = c::retryBlocked)
     }
     editing.removeProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissRemoveProblem) }
+    editing.lateAddProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissLateAddProblem, title = R.string.job_types_not_added) }
 }
 
 /**
@@ -584,7 +585,7 @@ internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}
     val tag = "addJobType"
     PPPage(
         plainBar = true, title = stringResource(R.string.job_type_new_title), tag = tag, onBack = null, inlineTitle = true,
-        actions = { BarAction(stringResource(R.string.job_type_done), "$tag.done", !ui.busy, onDone) },
+        actions = { BarAction(stringResource(R.string.job_type_done), "$tag.done", true, onDone) },
     ) {
         item {
             Text(
@@ -621,10 +622,10 @@ private fun problemText(problem: JobTypeProblem): String = when (problem) {
 }
 
 @Composable
-internal fun JobTypeNotDeleted(problem: JobTypeProblem, onDismiss: () -> Unit) {
+internal fun JobTypeNotDeleted(problem: JobTypeProblem, onDismiss: () -> Unit, title: Int = R.string.job_types_not_deleted) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.job_types_not_deleted)) },
+        title = { Text(stringResource(title)) },
         text = { Text(problemText(problem), modifier = Modifier.testTag("jobTypes.alert.message")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("jobTypes.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )

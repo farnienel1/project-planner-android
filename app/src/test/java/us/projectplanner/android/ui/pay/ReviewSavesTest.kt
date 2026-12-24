@@ -16,6 +16,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.EntryReviewRequest
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetReview
 import us.projectplanner.android.data.SheetReviewer
@@ -46,6 +48,17 @@ class ReviewSavesTest {
         saves.save(sheet, key) { taken = true; answer }
         runCurrent()
         return taken
+    }
+
+    /** The reviewer pressed nothing: a signed copy built again whose answer was lost says nothing. Every other outcome, and every press, still does. */
+    @Test fun aSignedCopyBuiltAgainWithoutAnAnswerIsLeftUnsaid() {
+        assertTrue(isLeftUnsaid(ManagerAction.RebuildSignedCopy, ManagerSaveOutcome.Unconfirmed))
+        for (told in listOf(ManagerSaveOutcome.Saved, ManagerSaveOutcome.RulesUnavailable, ManagerSaveOutcome.Offline("offline"), ManagerSaveOutcome.Failed("no"))) {
+            assertFalse("$told", isLeftUnsaid(ManagerAction.RebuildSignedCopy, told))
+        }
+        for (pressed in listOf(ManagerAction.SignOff("png"), ManagerAction.ApproveLine("op-b1-normal"))) {
+            assertFalse("$pressed", isLeftUnsaid(pressed, ManagerSaveOutcome.Unconfirmed))
+        }
     }
 
     /** Failed before: the buttons came back at once, and a quick second press was compared with a page from before the first. */
@@ -118,6 +131,31 @@ class ReviewSavesTest {
         a.value = page("a", "with e1 approved")
         runCurrent()
         assertEquals(SheetReviewUi(), saves.state.value)
+    }
+
+    /** Another sheet's page or box opened while a save runs leaves it alone (`PayViewModel.reviewOpened`); another person never sees its answer. */
+    @Test fun anAnswerFindsItsSheetButNotAnotherPerson() = runTest {
+        val saves = saves()
+        val first = CompletableDeferred<ReviewAnswer>()
+        saves.save("a", "expense:e1") { first.await() }
+        runCurrent()
+        for (sheet in listOf("b", "a")) saves.state.value = saves.state.value.opened(sheet)
+        assertEquals("still saving", SheetReviewUi(documentId = "a", busy = "expense:e1"), saves.state.value)
+        first.complete(ReviewAnswer("Not saved."))
+        runCurrent()
+        assertEquals(SheetReviewUi(documentId = "a", message = "Not saved.", entryKey = "expense:e1"), saves.state.value)
+        assertEquals("the other sheet's page shows none of it", SheetReviewUi(), saves.state.value.forSheet("b"))
+
+        val second = CompletableDeferred<ReviewAnswer>()
+        saves.save("a", "expense:e2") { second.await() }
+        runCurrent()
+        saves.clear()
+        assertTrue("another person waits for nobody", press(saves, "a", key = "priceWork:p1", answer = ReviewAnswer("Connect to the internet to change this")))
+        val theirs = saves.state.value
+        assertEquals("priceWork:p1", theirs.entryKey)
+        second.complete(ReviewAnswer(null, wrote = true))
+        runCurrent()
+        assertEquals("their words stay", theirs, saves.state.value)
     }
 
     @Test fun openingABoxAnswersTheLastRefusalUnlessItAsksWhetherItWasSaved() {

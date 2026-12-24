@@ -541,8 +541,8 @@ internal object SignaturePng {
 
 /**
  * iOS `HSSignedTalkView`: the title, the date line, "Signed" (or `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL` while this phone
- * has not had it confirmed), the purpose, the signature image and "Signed by … at …" (the day only: the rulebook has no
- * date-and-time text yet, known issue #260).
+ * has not had it confirmed), the purpose, the signature image and "Signed by … at …" with the day and the time
+ * (`savedReportTimeText`, [HsSignatureView.signedText]).
  */
 @Composable
 internal fun SignedTalkDialog(issue: HsIssueView, signerName: String?, offlineLabel: String?, onClose: () -> Unit) {

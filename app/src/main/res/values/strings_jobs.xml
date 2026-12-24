@@ -114,6 +114,8 @@
     <string name="deadline_none">None</string>
     <string name="deadline_scope">Scope</string>
     <string name="deadline_knock_on">Knock-on effects</string>
+    <!-- iOS DLDependencyRow and web: %1$s is the rulebook's "Due in 3 days" -->
+    <string name="deadline_finish_first">Must finish first · %1$s</string>
     <string name="deadline_history">History</string>
     <string name="deadline_history_note">Every date change is recorded with who moved it and why. This is the record you will want if the programme is ever disputed.</string>
     <string name="deadline_not_found">This deadline is no longer available.</string>

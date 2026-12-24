@@ -222,6 +222,15 @@ class LinkedRosterRowRulesTest {
         assertEquals(JsonArray(emptyList()), none["remove"])
     }
 
+    // Edit user (staff, §11): the same phone rule, a changed mobile onto the row and a cleared one off it.
+    @Test fun aStaffSaveCopiesTheMobileToo() = runTest {
+        val changed = engine.linkedRosterRowProfileFields(data(person()), storedRow(), LinkedRowActor.STAFF, privatePay = true)!!
+        assertEquals(JsonPrimitive("07700 900222"), (changed["set"] as JsonObject)["phone"])
+        val cleared = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(), LinkedRowActor.STAFF, privatePay = true)!!
+        assertTrue(JsonPrimitive("phone") in (cleared["remove"] as JsonArray))
+        assertNull((cleared["set"] as JsonObject)["phone"])
+    }
+
     // Phone and names already match the row: nothing to write.
     @Test fun aProfileAlreadyMatchingItsRowWritesNothing() = runTest {
         val write = engine.linkedRosterRowProfileFields(data(person(mobile = "07700 900111")), storedRow(), LinkedRowActor.SELF, privatePay = false)!!

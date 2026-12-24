@@ -320,7 +320,7 @@ class OrganizationData(
     /**
      * [person] as this company has them. The signed-in person is as their session has them here (`organizationSessionUser`:
      * their membership's level and toggles, RULEBOOK §14); everybody else at the level the company's `members` gives
-     * ([personHere]), since only the person may read their membership. Null: no answer.
+     * ([personHere]), since only the person and this company's admins may read their membership. Null: no answer.
      */
     private suspend fun here(person: StoredDocument, unlisted: UnlistedPeople): PersonHere? =
         if (person.id == session.uid && session.otherCompany != null) {

@@ -458,7 +458,7 @@ internal fun ManageUsersContent(
     /** iOS `ManageUsersView` "Add" (`canManageUsers`: the admin view here); disabled offline. */
     onAdd: (() -> Unit)? = null,
     addEnabled: Boolean = true,
-    /** iOS `directEditUser`: a name on an admin notice opens Edit user for that person ([onPerson] for a visiting member). */
+    /** iOS `directEditUser`: a name on an admin notice opens Edit user for that person. */
     onEditPerson: (String) -> Unit = {},
     /** iOS row `.contextMenu` "Delete" (`userStore.canDeleteUser(user) && smartCache.isOnline`); null: no row Delete. */
     rowDelete: RowDeleteBinding? = null,
@@ -493,16 +493,14 @@ internal fun ManageUsersContent(
                 ManageUsersUi.AccessDenied -> item { AccessDenied(tag) }
                 ManageUsersUi.NoUsers -> item { RosterEmpty(stringResource(R.string.people_no_users_title), tag) }
                 is ManageUsersUi.Ready -> {
-                    // Edit user does not open for somebody at home in another company (known issue #734): their page does.
-                    val onNotice: (String) -> Unit = { id -> if (id in value.visitingIds) onPerson(id) else onEditPerson(id) }
                     if (value.missingLineManager.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", onOpen = onNotice)
+                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", onOpen = onEditPerson)
                     }
                     // iOS order: line manager, pay rate, partly saved user type, no user level.
-                    payRateItem(value.payRate, tag, onNotice)
-                    accountTypeSyncItem(value.accountTypeSync, tag, onNotice)
+                    payRateItem(value.payRate, tag, onEditPerson)
+                    accountTypeSyncItem(value.accountTypeSync, tag, onEditPerson)
                     if (value.missingLevel.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", onOpen = onNotice)
+                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", onOpen = onEditPerson)
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {

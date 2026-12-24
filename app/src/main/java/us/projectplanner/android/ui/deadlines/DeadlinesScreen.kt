@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TurnLeft
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewTimeline
 import androidx.compose.material3.Button
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineSave
+import us.projectplanner.android.data.DeadlineToFinishFirst
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.DeadlineDependants
@@ -386,9 +388,9 @@ internal fun DeadlineDetailContent(
                         item { GroupTitle(stringResource(R.string.deadline_attached_caps)) }
                         item { AttachedCard(card, onOpenFile, onReportFile, onOpenAudit) }
                     }
-                    if (card.dependants.rows.isNotEmpty()) {
+                    if (card.finishFirst.isNotEmpty() || card.dependants.rows.isNotEmpty()) {
                         item { GroupTitle(stringResource(R.string.deadline_knock_on)) }
-                        item { KnockOnCard(card.dependants) }
+                        item { KnockOnCard(card.finishFirst, card.dependants) }
                     }
                     card.scope?.let { scope ->
                         item { GroupTitle(stringResource(R.string.deadline_scope)) }
@@ -411,15 +413,28 @@ internal fun DeadlineDetailContent(
     }
 }
 
-/** iOS `dependenciesSection` (DLScreens.swift:612): the deadlines that wait on this one, in the rulebook's words. */
+/** iOS `dependenciesSection` (DLScreens.swift:612): what this deadline waits on, then the ones that wait on it, in the rulebook's words. */
 @Composable
-private fun KnockOnCard(waiting: DeadlineDependants) {
+private fun KnockOnCard(finishFirst: List<DeadlineToFinishFirst>, waiting: DeadlineDependants) {
     PPCard(tag = "deadline.knockOn") {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(waiting.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                waiting.rows.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+        finishFirst.forEachIndexed { index, first ->
+            if (index > 0) RowDivider(start = 45.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag("deadline.finishFirst.$index"), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                Icon(Icons.Rounded.TurnLeft, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(20.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(first.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(stringResource(R.string.deadline_finish_first, first.dueText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                }
+            }
+        }
+        if (waiting.rows.isNotEmpty()) {
+            if (finishFirst.isNotEmpty()) RowDivider(start = 45.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(20.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(waiting.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    waiting.rows.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+                }
             }
         }
     }

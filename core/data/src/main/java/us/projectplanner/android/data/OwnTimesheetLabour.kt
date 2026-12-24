@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.overlappingBookingNote
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseMultipliedHoursTexts
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
+import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.payrollLineReviews
 import us.projectplanner.android.rulebook.signedTimesheetActions
 import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
@@ -31,7 +32,9 @@ import us.projectplanner.android.rulebook.timesheetLineDisplayOrder
 import us.projectplanner.android.rulebook.timesheetLineDisplays
 import us.projectplanner.android.rulebook.timesheetLineIsEmptyStandardParts
 import us.projectplanner.android.rulebook.timesheetPayrollLines
+import us.projectplanner.android.rulebook.timesheetSignedLiveLines
 import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
+import us.projectplanner.android.rulebook.timesheetSnapshotNeedsRebuild
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotalsShown
 
@@ -125,27 +128,54 @@ sealed interface SheetLabour {
         val change: JsonObject? = null,
         /** `timesheetPayrollLines`' lines, as they came ([OwnSheetCards]). */
         val payrollLines: List<JsonObject> = emptyList(),
+        /** The signed copy was frozen with no labour lines ([signedCopyNeedsRebuild]): the totals are the live bookings'. */
+        val copyBeingRebuilt: Boolean = false,
     ) : SheetLabour
 }
 
 /** The money lists of a signed copy (`weeklyReportOverride`), beside its labour lines. */
 private val SIGNED_MONEY_LISTS = listOf("priceWork", "expenses")
 
+/** The sheet its figures are worked out from ([sheetForFigures]). */
+internal data class FiguresSheet(
+    val sheet: JsonObject,
+    /** Its signed copy was frozen with no labour lines ([signedCopyNeedsRebuild]), so the figures are the live bookings'. */
+    val beingRebuilt: Boolean = false,
+)
+
 /**
- * The [sheet] as its figures are worked out (web and iOS `draftForFigures`). With [bookingsReopened] (its bookings changed
- * since it was signed) it is priced from the live bookings, never the stale signed copy. Else the copy counts, with its
- * money rows as they stand now (`timesheetSnapshotMoneyRowsCurrent`): an approved late extra that was deleted or declined
- * since leaves the total at once, not at the line manager's next save. [stored] is the document as stored. Null without an answer.
+ * Whether the signed [copy] of a sheet was frozen with no labour lines and is to be built again (`timesheetSnapshotNeedsRebuild`,
+ * RULEBOOK §8 1.43.0). When it was exported and when the line manager signed are read from the [stored] sheet as everywhere
+ * (`parseTimesheetStatusFields`); [liveLines] are `timesheetPayrollLines`' lines, as `timesheetSignedLiveLines` reads them.
+ * Null: no rulebook answer.
+ */
+internal suspend fun RulebookEngine.signedCopyNeedsRebuild(stored: JsonObject, copy: JsonObject, liveLines: JsonArray): Boolean? {
+    val fields = parseTimesheetStatusFields(stored) ?: return null
+    val sheet = JsonObject(mapOf(
+        "weeklyReportOverride" to copy,
+        "exportedAt" to (fields["exportedAtMs"] ?: JsonNull),
+        "managerSignedAt" to (fields["managerSignedAtMs"] ?: JsonNull),
+    ))
+    return timesheetSnapshotNeedsRebuild(sheet, timesheetSignedLiveLines(liveLines) ?: return null)
+}
+
+/**
+ * The [sheet] as its figures are worked out (web `draftForFiguresWithRebuild`, `draftForFigures`). A signed copy frozen with no
+ * labour lines ([signedCopyNeedsRebuild]) is never shown: labour would read £0. With [bookingsReopened] (its bookings changed
+ * since it was signed) the copy is stale. Both are priced from the [liveLines]. Else the copy counts, with its money rows as
+ * they stand now (`timesheetSnapshotMoneyRowsCurrent`): an approved late extra that was deleted or declined since leaves the
+ * total at once, not at the line manager's next save. [stored] is the document as stored. Null without an answer.
  */
 internal suspend fun RulebookEngine.sheetForFigures(
-    stored: JsonObject, sheet: JsonObject, documentId: String, exportedAtStored: Boolean?, bookingsReopened: Boolean,
-): JsonObject? {
-    val copy = sheet["weeklyReportOverride"] as? JsonObject ?: return sheet
-    if (bookingsReopened) return JsonObject(sheet - "weeklyReportOverride")
+    stored: JsonObject, sheet: JsonObject, documentId: String, exportedAtStored: Boolean?, bookingsReopened: Boolean, liveLines: JsonArray,
+): FiguresSheet? {
+    val copy = sheet["weeklyReportOverride"] as? JsonObject ?: return FiguresSheet(sheet)
+    val beingRebuilt = signedCopyNeedsRebuild(stored, copy, liveLines) ?: return null
+    if (beingRebuilt || bookingsReopened) return FiguresSheet(JsonObject(sheet - "weeklyReportOverride"), beingRebuilt)
     val current = SIGNED_MONEY_LISTS.filter { copy[it] is JsonArray }.associateWith { name ->
         timesheetSnapshotMoneyRowsCurrent(stored, copy.getValue(name) as JsonArray, documentId, exportedAtStored) ?: return null
     }
-    return JsonObject(sheet + ("weeklyReportOverride" to JsonObject(copy + current)))
+    return FiguresSheet(JsonObject(sheet + ("weeklyReportOverride" to JsonObject(copy + current))))
 }
 
 /**
@@ -186,7 +216,8 @@ data class OwnLabourInputs(
  * - Reviews: while the line manager's decisions count (`timesheetDecisionsApply(...).onLines`), `payrollLineReview` and `timesheetEntryEffectiveAmount` per line, shown as
  *   `timesheetLineAmountShown` says (the new amount, the old one struck through).
  * - Totals: `timesheetTotalsShown` over `timesheetTotals` (`decided` while the decisions count in the totals, `.inTotals`, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
- *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing is priced live (iOS `draftForFigures`).
+ *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing, or whose signed copy was frozen with no
+ *   labour lines, is priced live ([sheetForFigures]).
  * - Changed since signed: `signedTimesheetChangeForPeriod`; overlaps: `overlappingBookingNote(false)`.
  */
 class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZone: String) {
@@ -241,7 +272,8 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         } else null
         val mustSignAgain = change != null && (engine.signedTimesheetActions(change) ?: return null).personMaySignAgain
         val reopened = change?.flag("reopened") == true && change.flag("bookingsChanged") != false
-        val figuresSheet = if (documentId == null) sheet else engine.sheetForFigures(sheet, sheet, documentId, exportedAtStored = null, bookingsReopened = reopened) ?: return null
+        val figures = if (documentId == null) FiguresSheet(sheet)
+        else engine.sheetForFigures(sheet, sheet, documentId, exportedAtStored = null, bookingsReopened = reopened, liveLines = JsonArray(lines)) ?: return null
 
         // The line manager's labour decisions, while they count here (iOS `TimesheetDraftAdjustments`).
         val storedReviews = sheet["payrollLineReviews"] as? JsonObject
@@ -321,7 +353,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         val entries: List<JsonElement> = (sheet["priceWorkEntries"] as? JsonArray ?: JsonArray(emptyList())) + (sheet["expenseEntries"] as? JsonArray ?: JsonArray(emptyList()))
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
         // RULEBOOK §8 "Timesheet totals": `decided` while the decisions count in them, else `raw`.
-        val totalsShown = totals(figuresSheet, lines, decisions.inTotals, managerSigned, days, fingerprints) ?: return null
+        val totalsShown = totals(figures.sheet, lines, decisions.inTotals, managerSigned, days, fingerprints) ?: return null
         val owner = totalsShown.totals
         val labour = owner.number("labour") ?: return null
         val priceWork = owner.number("priceWork") ?: return null
@@ -389,6 +421,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             reopened = reopened,
             change = change,
             payrollLines = lines,
+            copyBeingRebuilt = figures.beingRebuilt,
         )
     }
 

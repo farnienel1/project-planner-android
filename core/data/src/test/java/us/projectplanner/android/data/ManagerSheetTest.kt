@@ -97,6 +97,8 @@ class ManagerSheetTest {
             // Asked by the lines' own reader, whose figures this page does not show.
             "timesheetTotalsShown" to { _ -> json("""{"totals":{"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25},"extrasLabel":"Extras","extras":140,"extrasWas":null,"note":null}""") },
             "timesheetSnapshotMoneyRowsCurrent" to { _ -> JsonArray(emptyList()) },
+            "timesheetSignedLiveLines" to { a -> JsonArray((a[0] as JsonArray).map { JsonObject(mapOf("live" to it.jsonObject.getValue("id"))) }) },
+            "timesheetSnapshotNeedsRebuild" to { _ -> flag(false) },
             "formatMoney" to { a -> JsonPrimitive("£%.2f".format(java.util.Locale.UK, a[0].jsonPrimitive.doubleOrNull ?: 0.0)) },
             "formatTimesheetHours" to { _ -> JsonPrimitive("14") },
             "TIMESHEET_LINES_FAILED_MESSAGE" to { _ -> JsonPrimitive("The timesheet lines could not be worked out.") },
@@ -223,6 +225,27 @@ class ManagerSheetTest {
         assertTrue(sheet.canReview)
         assertEquals(ManagerSignOff.Open(again = true, enabled = true, decisionsPending = false), sheet.signOff)
         assertFalse("never the old signed copy", "weeklyReportOverride" in asked.getValue("timesheetTotals").last()[0].jsonObject["sheet"]!!.jsonObject)
+    }
+
+    /**
+     * Known issue #885 (RULEBOOK §8 1.43.0): signed off before the bookings loaded, so the signed copy has no labour lines. The
+     * Breakdown is priced from the live bookings and this visit saves the copy built again. Fails without the fix: the copy.
+     */
+    @Test fun aSignedCopyWithoutItsLabourIsPricedFromTheBookings() = runTest {
+        val copy = """{"lines":[],"priceWork":[],"expenses":[{"id":"e1"}]}"""
+        val stored = json("""{"person":true,"manager":true,"managerSignedAtMs":1796300000000,"exportedAt":"left","weeklyReportOverride":$copy}""")
+        val sheet = build(stored, answers("timesheetSnapshotNeedsRebuild" to flag(true)))!!
+        assertFalse("never the signed copy's £0", "weeklyReportOverride" in asked.getValue("timesheetTotals").last()[0].jsonObject["sheet"]!!.jsonObject)
+        assertTrue(sheet.rebuildsSignedCopy)
+        assertEquals("the signatures stand", ManagerSignOff.Done, sheet.signOff)
+        val (about, live) = asked.getValue("timesheetSnapshotNeedsRebuild").single()
+        assertEquals(json("""{"weeklyReportOverride":$copy,"exportedAt":null,"managerSignedAt":1796300000000}"""), about)
+        assertEquals(Json.parseToJsonElement("""[{"live":"op-b1-normal"},{"live":"op-b1-ot"}]"""), live)
+
+        assertFalse("not a reviewer's to save", build(stored, answers("timesheetSnapshotNeedsRebuild" to flag(true)), who = SheetReviewer(reviewer = false, subjectSelfSigned = false))!!.rebuildsSignedCopy)
+        assertFalse("the copy has its labour", build(stored)!!.rebuildsSignedCopy)
+        assertFalse("nothing is signed", build(signed, answers("timesheetSnapshotNeedsRebuild" to flag(true)))!!.rebuildsSignedCopy)
+        for (rule in listOf("timesheetSnapshotNeedsRebuild", "timesheetSignedLiveLines")) assertNull("no answer is no total: $rule", build(stored, answers() - rule))
     }
 
     /** RULEBOOK §8 1.54.0: only late extras wait, so each is decided by itself and there is no second signature. */

@@ -139,6 +139,8 @@
     <string name="job_types_more">More for %1$s</string>
     <string name="job_types_delete">Delete</string>
     <string name="job_types_not_deleted">Could not delete job type</string>
+    <!-- Android: the form was closed while its name was being added. -->
+    <string name="job_types_not_added">Could not add job type</string>
     <string name="job_type_new_title">Add New Job Type</string>
     <string name="job_type_new_body">Enter the name of the job type you want to add for your projects.</string>
     <string name="job_type_name">Job Type Name</string>

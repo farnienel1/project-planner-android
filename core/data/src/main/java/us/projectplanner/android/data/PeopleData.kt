@@ -106,8 +106,6 @@ sealed interface PeopleState {
         val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
         /** Self-employed people with no pay rate (`usersMissingPayRate`), once the pay they show is known. */
         val payRate: PayRateNotice = PayRateNotice.Loading,
-        /** Those at home in another company ([StoredRoster.visitingIds]): Edit user does not open for them (known issue #734). */
-        val visitingIds: Set<String> = emptySet(),
     ) : PeopleState
 }
 
@@ -376,7 +374,6 @@ class PeopleData(
             organizationHasNoUsers = users.items.isEmpty() && !users.fromCache,
             fromCache = users.fromCache || claims.fromCache,
             failedSources = users.failedSources,
-            visitingIds = roster.visitingIds,
         )
     }
 

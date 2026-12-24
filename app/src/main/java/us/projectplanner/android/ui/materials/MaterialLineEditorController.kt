@@ -2,10 +2,12 @@ package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -370,11 +372,11 @@ class MaterialLineEditorController(
     /** DATE NEEDED picked (an organisation day). */
     fun pickDay(dayKey: String) = _editor.update { it?.copy(form = it.form.copy(dayKey = dayKey)) }
 
-    /** Cancel: closes the sheet, nothing saved. */
-    fun cancel() {
-        if (_editor.value?.busy == true) return
-        close()
-    }
+    /**
+     * Cancel and back: closes the sheet, also while a save is on its way, which carries on (iOS's Cancel is never greyed
+     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so.
+     */
+    fun cancel() = close()
 
     private fun close() {
         sheet++
@@ -399,11 +401,15 @@ class MaterialLineEditorController(
         val mine = sheet
         scope.launch {
             val opened = ui.opened
-            val result = if (opened == null) editing.add(session, jobId, ui.form.input(DRAFT), catalogue.fromServer(), addAnyway, jobKind)
-            else editing.update(
-                session, jobId, opened.id, ui.form.input(opened.input.status), opened.input, opened.editedBy to opened.editedByUserId,
-                catalogue.fromServer(),
-            )
+            // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
+            val result = withContext(NonCancellable) {
+                if (opened == null) editing.add(session, jobId, ui.form.input(DRAFT), catalogue.fromServer(), addAnyway, jobKind)
+                else editing.update(
+                    session, jobId, opened.id, ui.form.input(opened.input.status), opened.input, opened.editedBy to opened.editedByUserId,
+                    catalogue.fromServer(),
+                )
+            }
+            if (sheet != mine) return@launch showClosedLate(result)
             _editor.update { it?.copy(busy = false) }
             showSave(result, mine)
         }
@@ -421,15 +427,7 @@ class MaterialLineEditorController(
                 if (stillOpen) {
                     _editor.update { it?.copy(serverWait = null) }
                     showSave(late, mine)
-                } else if (late !is MaterialLineSave.Saved && late !is MaterialLineSave.NothingToSave && late !is MaterialLineSave.PendingSync) {
-                    Feedback.saved(FeedbackOutcomes.materialLine(late))
-                    _alert.value = when (late) {
-                        is MaterialLineSave.Invalid -> MaterialLineAlert.SaveFailed(late.message)
-                        is MaterialLineSave.OnlineOnly -> MaterialLineAlert.SaveFailed(late.message)
-                        is MaterialLineSave.Failed -> MaterialLineAlert.SaveFailed(late.message)
-                        else -> MaterialLineAlert.RulesUnavailable(::dismissAlert)
-                    }
-                }
+                } else showClosedLate(late)
             }
             MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync -> if (sheet == mine) {
                 val day = _editor.value?.form?.dayKey
@@ -442,6 +440,24 @@ class MaterialLineEditorController(
             is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
             MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable(::save)
             MaterialLineSave.NotAllowed -> notAllowed(::save) { MaterialLineAlert.SaveFailed(it) }
+        }
+    }
+
+    /**
+     * An answer for a sheet closed meanwhile: anything that is not saved still says so, with nothing to repeat (a duplicate
+     * has no sheet to "Add anyway" from). A save needs nothing.
+     */
+    private suspend fun showClosedLate(answer: MaterialLineSave) {
+        val late = if (answer is MaterialLineSave.WaitingForServer) followServerAnswer(answer.confirmation) {} else answer
+        if (late is MaterialLineSave.Saved || late is MaterialLineSave.NothingToSave || late is MaterialLineSave.PendingSync) return
+        Feedback.saved(FeedbackOutcomes.materialLine(late))
+        when (late) {
+            is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
+            is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
+            is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
+            is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
+            MaterialLineSave.NotAllowed -> notAllowed(::dismissAlert) { MaterialLineAlert.SaveFailed(it) }
+            else -> _alert.value = MaterialLineAlert.RulesUnavailable(::dismissAlert)
         }
     }
 

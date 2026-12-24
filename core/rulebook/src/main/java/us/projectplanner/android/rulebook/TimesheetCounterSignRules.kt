@@ -127,6 +127,15 @@ suspend fun RulebookEngine.timesheetSnapshotMoneyRowsCurrent(sheet: JsonObject, 
         args(sheet, rows, options("exportedAtStored" to JsonPrimitive(exportedAtStored), "sheetDocId" to JsonPrimitive(documentId))),
     ).valueOrNull() as? JsonArray
 
+/**
+ * `timesheetSnapshotNeedsRebuild(sheet, liveLabourLines)` (1.43.0): the signed copy was frozen with no labour lines although
+ * bookings already counted when it was approved, and the sheet is not exported. [sheet] is its `weeklyReportOverride`, with
+ * `exportedAt` and `managerSignedAt` as the sheet's readers answer them; [liveLines] the live lines of
+ * `timesheetSignedLiveLines`. iOS: the same name (`Rulebook+TimesheetSnapshot.swift`).
+ */
+suspend fun RulebookEngine.timesheetSnapshotNeedsRebuild(sheet: JsonObject, liveLines: JsonArray): Boolean? =
+    call("timesheetSnapshotNeedsRebuild", args(sheet, liveLines)).valueOrNull().flagAnswer()
+
 // MARK: - The notice to the person
 
 /**

@@ -1,0 +1,101 @@
+package us.projectplanner.android.ui.leave
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.AnnualLeaveState
+import us.projectplanner.android.data.DeferredLeaveNotice
+import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.LeaveBalance
+import us.projectplanner.android.data.LeaveRecordRow
+import us.projectplanner.android.data.LeaveRequestBasis
+import us.projectplanner.android.data.LeaveRequestNotices
+import us.projectplanner.android.data.NoticeReport
+import us.projectplanner.android.data.OwnLeaveChanger
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.OwnLeaveRowAction
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TeamLeaveSoon
+
+/** The half day editor on My leave (parity A61) while its change is on its way. The changes themselves are `OwnLeaveChangerTest`'s. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OwnLeaveChangesTest {
+    private val record = JsonObject(mapOf("id" to "H1", "timeSlot" to "AM").mapValues { JsonPrimitive(it.value) })
+    private val basis = LeaveRequestBasis(
+        organizationId = "o1", uid = "u1", timeZone = "Europe/London", todayKey = "2026-12-24", person = JsonObject(emptyMap()), roster = emptyList(),
+        records = listOf(record), nonWorkingDayKeys = emptyList(), balance = null, selfBooks = false, submitLabel = "", noLineManagerNotice = false, requesterName = null,
+    )
+    private val ready = AnnualLeaveState.Ready(
+        todayKey = "2026-12-24", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = listOf(LeaveRecordRow(record, 0.5, null, false, OwnLeaveRowAction.NONE)),
+        monthKey = "2026-12", dayKinds = emptyMap(), teamVisible = false, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12",
+        teamDays = emptyMap(), teamDayColours = emptyMap(), teamDayTitles = emptyMap(), teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, ""), yearLabel = "",
+        waitingWords = emptyMap(), alsoOff = emptyMap(), users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded,
+        fromCache = false, failedSources = 0, lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()), dayColours = emptyMap(), request = basis,
+    )
+
+    /**
+     * iOS's Cancel is never greyed out: a slow change does not hold the person in the editor. It carries on, an editor opened
+     * since is left alone, and that it was not saved is still said (here: the rulebook gave no answer in the end).
+     */
+    @Test fun cancelDuringASaveClosesTheEditorAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val engine = Slow(slow)
+        val notices = object : LeaveRequestNotices {
+            override suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport = error("nothing is saved here")
+            override fun settled(entityId: String, organizationId: String, confirmed: Boolean) = error("nothing is saved here")
+        }
+        val changer = OwnLeaveChanger(engine, FirestoreWriter(engine, NoWrites, PendingWrites()), MutableStateFlow(true), notices, backgroundScope)
+        val c = OwnLeaveChanges(changer, backgroundScope) { ready }
+        c.openEditor("H1")
+        c.pickSlot("PM")
+        c.saveSlot()
+        assertTrue(c.ui.value.busy)
+        c.closeEditor()
+        assertNull(c.ui.value.editor)
+        assertNull(c.ui.value.message)
+        c.openEditor("H1")
+        slow.complete(Unit)
+        assertEquals(LeaveChangeMessage.Error(null), c.ui.value.message)
+        assertEquals("the editor opened since stays, on the stored slot", SlotEditorUi("H1", "AM") to false, c.ui.value.editor to c.ui.value.busy)
+    }
+
+    /** Answers nothing, and only once [slow] is completed. */
+    private class Slow(private val slow: CompletableDeferred<Unit>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            slow.await()
+            return RuleAnswer.NoAnswer("not canned: $function")
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+    }
+
+    private object NoWrites : WriteSink {
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun errorCode(error: Throwable): String? = null
+    }
+}

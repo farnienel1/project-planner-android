@@ -2,11 +2,13 @@ package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
@@ -108,9 +110,11 @@ class ClientEditorController(
 
     fun change(input: ClientInput) = _editor.update { it?.copy(input = input) }
 
-    fun cancel() {
-        if (_editor.value?.busy != true) close()
-    }
+    /**
+     * Cancel and back: closes the form, also while a save or delete is on its way, which carries on (iOS's Cancel is never
+     * greyed out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so.
+     */
+    fun cancel() = close()
 
     private fun close() {
         form++
@@ -148,7 +152,8 @@ class ClientEditorController(
         val mine = form
         _editor.update { it?.copy(busy = true) }
         scope.launch {
-            val first = user()?.let { write(it) } ?: ClientSave.RulesUnavailable
+            // Once started, the write finishes even if the form and its page close (Cancel, then Back) meanwhile.
+            val first = withContext(NonCancellable) { user()?.let { write(it) } ?: ClientSave.RulesUnavailable }
             Feedback.saved(FeedbackOutcomes.client(first))
             if (form == mine) _editor.update { it?.copy(busy = false) }
             var result = first

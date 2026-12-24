@@ -343,6 +343,22 @@ class SubcontractorDocumentsControllerTest {
         assertNull(r.controller.state.value.editing)
     }
 
+    /** iOS's Cancel is never greyed out: the save carries on, a sheet opened since stays, and a late refusal is said under the section. */
+    @Test
+    fun cancelDuringAnExpirySaveClosesTheSheetAndALateFailureStillSaysSo() = runTest {
+        val r = rig()
+        expiryOutcome = "missing"
+        r.controller.editExpiry("rams", document)
+        r.controller.saveExpiry(null)
+        assertEquals(true, r.controller.state.value.editing!!.saving)
+        r.controller.cancelEdit()
+        assertNull(r.controller.state.value.editing)
+        r.controller.editExpiry("rams", document)
+        advanceUntilIdle()
+        assertEquals("Old.pdf: This document was removed on another device.", r.controller.state.value.message)
+        assertEquals("the sheet opened since stays", null to false, r.controller.state.value.editing!!.let { it.error to it.saving })
+    }
+
     @Test
     fun removeSaysWhenTheFileIsKept() = runTest {
         deleteAllowed = false

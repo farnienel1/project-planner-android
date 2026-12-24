@@ -62,6 +62,15 @@ class OwnSheetSigningTest {
         assertEquals("b1", (recordAsked!![1] as JsonArray).single().jsonObject["id"]!!.let { (it as JsonPrimitive).content })
     }
 
+    /** A copy without its labour is built again by the visit of somebody who signs their own sheet; a line manager's is theirs to save. */
+    @Test fun aSignedCopyWithoutItsLabourIsTheSelfSignedPersonsToRebuild() = runTest {
+        val frozen = ready.copy(copyBeingRebuilt = true)
+        assertEquals(request, build(labour = frozen, signed = true, selfSigned = true)!!.rebuild)
+        assertEquals("also while it must be signed again", request, build(labour = frozen.copy(mustSignAgain = true), signed = true, selfSigned = true)!!.rebuild)
+        assertNull(build(labour = frozen, signed = true)!!.rebuild)
+        assertNull(build(signed = true, selfSigned = true)!!.rebuild)
+    }
+
     @Test fun aSignedSheetIsOfferedAgainOnlyWhenItMustBeSignedAgain() = runTest {
         assertEquals(SignOffer.Signed, build(signed = true)!!.offer)
         // Signed, and the bookings still loading: nothing says it must be signed again.

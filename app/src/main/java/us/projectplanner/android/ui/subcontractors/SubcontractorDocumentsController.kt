@@ -4,12 +4,14 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.Session
@@ -214,10 +216,11 @@ class SubcontractorDocumentsController(
     /** Edit expiry from a row's menu. */
     fun editExpiry(kind: String, document: SubcontractorDocument) = mutable.update { it.copy(editing = ExpiryEdit(kind, document)) }
 
-    fun cancelEdit() {
-        if (mutable.value.editing?.saving == true) return
-        mutable.update { it.copy(editing = null) }
-    }
+    /**
+     * Cancel and back on the Edit expiry sheet: also while it saves, which carries on (iOS's Cancel is never greyed out). A
+     * late refusal is said under the section.
+     */
+    fun cancelEdit() = mutable.update { it.copy(editing = null) }
 
     /** Save on the Edit expiry sheet ([expiresOn] null clears it). It closes once saved; a refusal stays on the sheet. */
     fun saveExpiry(expiresOn: String?) {
@@ -225,14 +228,21 @@ class SubcontractorDocumentsController(
         val session = session ?: return
         val firm = firmId ?: return
         if (edit.saving) return
-        mutable.update { it.copy(editing = edit.copy(saving = true, error = null)) }
+        val saving = edit.copy(saving = true, error = null)
+        mutable.update { it.copy(editing = saving) }
         scope.launch {
-            val outcome = editor.setExpiry(session, firm, edit.kind, edit.document.id, expiresOn)
+            // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
+            val outcome = withContext(NonCancellable) { editor.setExpiry(session, firm, edit.kind, edit.document.id, expiresOn) }
             Feedback.saved(FeedbackOutcomes.document(outcome))
             val error = wordsFor(outcome)
             mutable.update {
-                if (error == null) it.copy(editing = null, message = null)
-                else it.copy(editing = edit.copy(saving = false, error = error))
+                // Its own sheet, or it was cancelled meanwhile: one opened since is left alone.
+                val open = it.editing === saving
+                when {
+                    error == null -> it.copy(editing = if (open) null else it.editing, message = null)
+                    open -> it.copy(editing = edit.copy(saving = false, error = error))
+                    else -> it.copy(message = line(edit.document.name, error))
+                }
             }
         }
     }
