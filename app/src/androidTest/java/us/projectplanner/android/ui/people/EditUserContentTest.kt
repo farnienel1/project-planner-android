@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -245,6 +246,20 @@ class EditUserContentTest {
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
                 rule.textOf("editUser.detail.email").assertStandsOutInDark()
             }
+        }
+    }
+
+    /** Review of #718: the numbers could not be read, so the page says so in place of both fields. */
+    @Test fun billingDetailsThatCouldNotBeReadShowNoFields() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(loaded().copy(sensitive = SensitiveFields.NotLoaded))), NoEditUserActions, onCancel = {})
+        }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.taxIdsNotLoaded"))
+            rule.onNodeWithText("Billing details could not be loaded. Try again later.").assertIsDisplayed()
+            rule.onNodeWithTag("editUser.taxIdsNotLoaded").assertTextNotCut()
+            rule.onNodeWithTag("sensitiveField.editUser.vatNumber.input").assertDoesNotExist()
+            rule.onNodeWithTag("sensitiveField.editUser.utrNumber.input").assertDoesNotExist()
+            if (condition.dark) rule.textOf("editUser.taxIdsNotLoaded").assertStandsOutInDark()
         }
     }
 

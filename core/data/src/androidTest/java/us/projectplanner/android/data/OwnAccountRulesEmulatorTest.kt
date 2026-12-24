@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
 import us.projectplanner.android.rulebook.userNotificationPreferenceFieldPatch
 import us.projectplanner.android.rulebook.userProfileWriteFields
+import us.projectplanner.android.rulebook.text
 import kotlinx.coroutines.Dispatchers
 
 /**
@@ -89,6 +90,7 @@ class OwnAccountRulesEmulatorTest {
                 val otherOrg = "org-own-other-${r.run}"
                 r.organisation()
                 r.organisation(otherOrg, "Another company")
+                r.securitySwitchesOn()
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager")
                 me = r.person("ollie", "operative")
@@ -258,6 +260,21 @@ class OwnAccountRulesEmulatorTest {
         assertEquals("users/${me.uid}" to null, sink.next())
         assertEquals("GB888", me.db.document(engine.sensitiveProfileDocPath(me.uid)!!).get().await().getString("vatNumber"))
         assertFalse(me.db.document("users/${me.uid}").get().await().contains("vatNumber"))
+    }
+
+    /**
+     * What the pages' own read says (review of #718): nothing saved yet is the server's "none", my numbers once saved, and
+     * for somebody the rules refuse, not read (never "none": the page would offer blank fields to type over).
+     */
+    @Test fun aRefusedReadOfTheTaxIdsIsNotReadAsNoneSaved() = runBlocking<Unit> {
+        val r = rig()
+        suspend fun read(by: WriterRulesRig.Person, of: WriterRulesRig.Person) = withTimeout(30_000) {
+            taxIdsRead(engine, FirestorePlannedListener(by.db), of.uid).first { it != TaxIdsRead.NotRead(failed = false) }
+        }
+        assertEquals(TaxIdsRead.Read(null), read(colleague, colleague))
+        assertEquals(OwnSave.Saved, ownAccount(me).saveBillingDetails(r.session(me), "GB555", "555"))
+        for (who in listOf(me, admin)) assertEquals("GB555", (read(who, me) as TaxIdsRead.Read).document?.text("vatNumber"))
+        for (who in listOf(colleague, manager, outsider)) assertEquals(who.key, TaxIdsRead.NotRead(failed = true), read(who, me))
     }
 
     // MARK: - Inbox: the newest 150

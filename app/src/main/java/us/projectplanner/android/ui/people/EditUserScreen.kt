@@ -186,7 +186,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
         }
     }
     // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids.
-    if (!loaded.ghost && (loaded.canEdit || loaded.sensitive is SensitiveFields.Shown)) {
+    if (!loaded.ghost && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
         item { TaxIdsCard(ui, actions, tag) }
     }
@@ -402,6 +402,12 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 RowDivider(start = 60.dp)
                 HeldRow(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_utr), sensitive.copy, "$tag.utrNumber")
             }
+            // As My Profile (web's words there): the numbers could not be read, so there is nothing to type over.
+            SensitiveFields.NotLoaded -> Text(
+                stringResource(R.string.profile_billing_not_loaded),
+                fontSize = 13.sp, color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.taxIdsNotLoaded"),
+            )
             is SensitiveFields.Shown -> {
                 // `sections.sensitive`: admins edit VAT and UTR (P226).
                 val enabled = ui.loaded.sections.sensitive

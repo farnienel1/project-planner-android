@@ -4,9 +4,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -36,7 +33,6 @@ import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.rosterPeople
-import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveValueMax
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -53,6 +49,31 @@ sealed interface SensitiveFields {
      * field limit `SENSITIVE_VALUE_MAX`.
      */
     data class Shown(val vat: String, val utr: String, val vatMasked: String, val utrMasked: String, val maxLength: Int) : SensitiveFields
+
+    /**
+     * The viewer may see them and they could not be read ([TaxIdsRead.NotRead]): the page says so in place of the fields,
+     * so a save never sends a number it could not read as blank.
+     */
+    data object NotLoaded : SensitiveFields
+}
+
+/** The rows for a viewer `canViewSensitiveProfile` lets see them, from [read] and the [stored] users document. Null: no rulebook answer. */
+internal suspend fun shownSensitiveFields(engine: RulebookEngine, read: TaxIdsRead, stored: JsonObject): SensitiveFields? {
+    val document = when (read) {
+        TaxIdsRead.RulesUnavailable -> return null
+        is TaxIdsRead.NotRead -> return SensitiveFields.NotLoaded
+        is TaxIdsRead.Read -> read.document
+    }
+    val resolved = engine.resolveSensitiveProfile(document, stored) ?: return null
+    val vat = resolved.text("vatNumber").orEmpty()
+    val utr = resolved.text("utrNumber").orEmpty()
+    return SensitiveFields.Shown(
+        vat = vat,
+        utr = utr,
+        vatMasked = if (vat.isEmpty()) "" else engine.maskSensitiveValue(vat) ?: return null,
+        utrMasked = if (utr.isEmpty()) "" else engine.maskSensitiveValue(utr) ?: return null,
+        maxLength = engine.sensitiveValueMax() ?: return null,
+    )
 }
 
 /** `ANNUAL_LEAVE_ALLOWANCE_COPY`'s toggle words and the stored switch (`hasAnnualLeaveAllowance`). */
@@ -181,12 +202,8 @@ class EditUserData(
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
-        val sensitiveDoc: Flow<SensitiveRead> = flow { emit(engine.sensitiveProfileDocPath(id)) }
-            .flatMapLatest { path ->
-                if (path == null) flowOf(SensitiveRead.RulesUnavailable)
-                else listener.listenDocument(path).map<PlannedRows, SensitiveRead> { SensitiveRead.Read(it.documents.firstOrNull()?.data) }
-                    .onStart { emit(SensitiveRead.Unread) }
-            }
+        // Null: nothing has answered yet.
+        val sensitiveDoc: Flow<TaxIdsRead?> = taxIdsRead(engine, listener, id).onStart<TaxIdsRead?> { emit(null) }
         // The person's own roster row's inputs (1.146.0, P303): read alongside, never holding the page back.
         val rowInputs: Flow<RowInputs> = combine(org.operatives.onStart<Live?> { emit(null) }, org.privatePay) { rows, privatePay -> RowInputs(rows, privatePay) }
         val sensitiveAndRows = combine(sensitiveDoc, rowInputs) { sensitive, rows -> sensitive to rows }
@@ -197,12 +214,6 @@ class EditUserData(
             .distinctUntilChanged()
     }
 
-    private sealed interface SensitiveRead {
-        data object Unread : SensitiveRead
-        data object RulesUnavailable : SensitiveRead
-        data class Read(val data: JsonObject?) : SensitiveRead
-    }
-
     /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
     private data class RowInputs(val rows: Live?, val privatePay: Boolean?)
 
@@ -211,7 +222,7 @@ class EditUserData(
         val stored: List<JsonObject>?,
         val users: Live,
         val organization: Live,
-        val sensitive: SensitiveRead,
+        val sensitive: TaxIdsRead?,
         val rowInputs: RowInputs,
     )
 
@@ -280,21 +291,7 @@ class EditUserData(
 
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val sensitive = if (engine.canViewSensitiveProfile(session.uid, id, role) ?: return unavailable) {
-            val doc = when (val s = inputs.sensitive) {
-                SensitiveRead.Unread -> return EditUserState.Loading
-                SensitiveRead.RulesUnavailable -> return unavailable
-                is SensitiveRead.Read -> s.data
-            }
-            val resolved = engine.resolveSensitiveProfile(doc, stored) ?: return unavailable
-            val vat = resolved.text("vatNumber").orEmpty()
-            val utr = resolved.text("utrNumber").orEmpty()
-            SensitiveFields.Shown(
-                vat = vat,
-                utr = utr,
-                vatMasked = if (vat.isEmpty()) "" else engine.maskSensitiveValue(vat) ?: return unavailable,
-                utrMasked = if (utr.isEmpty()) "" else engine.maskSensitiveValue(utr) ?: return unavailable,
-                maxLength = engine.sensitiveValueMax() ?: return unavailable,
-            )
+            shownSensitiveFields(engine, inputs.sensitive ?: return EditUserState.Loading, stored) ?: return unavailable
         } else {
             SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
         }
