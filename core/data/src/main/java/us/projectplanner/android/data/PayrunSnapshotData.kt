@@ -3,17 +3,21 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.Answered
@@ -140,9 +144,7 @@ class PayrunSnapshotData(
         val subjects = engine.userTimesheetSubjects(JsonObject(mapOf("viewer" to b.timesheetViewer, "members" to JsonArray(b.members)))) ?: return unavailable
         val people = builder.people(b.users, null, orgId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization)) ?: return unavailable
         val owners = engine.payrunSnapshotPeople(people) ?: return unavailable
-        val lost = combine(online, org.bookings, org.managerBookings) { on, labour, site ->
-            !on || listOf(labour, site).any { it is Live.Rows && it.signalLost }
-        }.distinctUntilChanged()
+        val lost = payrunSignalLost(online, org.bookings, org.managerBookings, waitMs)
         val records = payrunRecordsWhileOpen(kept.value?.takeIf { it.people == owners }?.let { PayrunRecords.Read(it.records) }, lost) {
             kept.value = null
             readPayrunRecords(engine, reads, orgId, owners).also { if (it is PayrunRecords.Read) kept.value = Kept(owners, it.stored) }
@@ -232,21 +234,67 @@ internal sealed interface PayrunRecords {
     data object RulesUnavailable : PayrunRecords
 }
 
+private enum class BookingSignal { Answered, Unanswered, Gone }
+
+/**
+ * True while the server is out of reach: the phone's connection is gone ([online]), a booking list it had answered is the
+ * phone's copy again, or a list has waited [waitMs] for its first answer (Wi-Fi with no internet behind it, which neither
+ * of the others notices). A connection that goes after such a wait turns it false and true again: one more loss.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun payrunSignalLost(online: Flow<Boolean>, bookings: Flow<Live?>, managerBookings: Flow<Live?>, waitMs: Long): Flow<Boolean> = flow {
+    var waitedOut = false
+    emitAll(combine(online, bookings, managerBookings) { on, labour, site ->
+        val lists = listOf(labour, site).filterIsInstance<Live.Rows>()
+        when {
+            !on || lists.any { it.signalLost } -> BookingSignal.Gone
+            lists.any { !it.serverAnswered } -> BookingSignal.Unanswered
+            else -> BookingSignal.Answered
+        }
+    }.distinctUntilChanged().transformLatest { signal ->
+        val again = waitedOut
+        waitedOut = false
+        when (signal) {
+            BookingSignal.Answered -> emit(false)
+            BookingSignal.Unanswered -> {
+                emit(false)
+                delay(waitMs)
+                waitedOut = true
+                emit(true)
+            }
+            BookingSignal.Gone -> {
+                if (again) emit(false)
+                emit(true)
+            }
+        }
+    })
+}
+
+/** Each time this turns true, starting from [was] (null: not known, so a first true is no change). */
+private fun Flow<Boolean>.losses(was: Boolean?): Flow<Unit> = flow {
+    var before = was
+    collect { now ->
+        if (now && before == false) emit(Unit)
+        before = now
+    }
+}
+
 /**
  * The records while the page is open: [held] ones as they are, else [read] (null while it runs). When the signal goes
- * ([lost] turns true) what was read before is not shown again: the server is asked anew, and with no signal
- * `reportReadsCheck` stops the page, as when it is opened offline.
+ * ([lost] turns true), also during a read, what was read before is not shown again: the server is asked anew, and with
+ * no signal `reportReadsCheck` stops the page, as when it is opened offline. A page already stopped waits for Try again.
  */
 internal fun payrunRecordsWhileOpen(held: PayrunRecords.Read?, lost: Flow<Boolean>, read: suspend () -> PayrunRecords): Flow<PayrunRecords?> = flow {
-    if (held != null) emit(held) else {
-        emit(null)
-        emit(read())
-    }
-    // A signal already gone when the page opened is what the first read met.
-    lost.dropWhile { it }.collect { gone ->
-        if (gone) {
+    coroutineScope {
+        // Watched from before the first read. A signal already gone then is what that read meets; held records met none.
+        val losses = lost.losses(was = if (held != null) false else null).buffer(Channel.CONFLATED).produceIn(this)
+        var shown: PayrunRecords = held ?: run { emit(null); read() }
+        emit(shown)
+        for (loss in losses) {
+            if (shown !is PayrunRecords.Read) continue
             emit(null)
-            emit(read())
+            shown = read()
+            emit(shown)
         }
     }
 }
