@@ -123,9 +123,9 @@ class MaterialsSendEmailContentTest {
         rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Connect to the internet to change this")
     }
 
-    /** With a connection the offline words are known but not shown. */
+    /** With a connection and a recipient the reasons are known but not shown. */
     @Test fun nothingIsSaidWhileQuoteAndOrderCanBePressed() {
-        show(ready.copy(onlineOnly = "Connect to the internet to change this"))
+        show(ready.copy(onlineOnly = "Connect to the internet to change this", noRecipient = "Choose a wholesaler contact or add an email address."))
         rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsEnabled()
         rule.onNodeWithTag("materialsSendList.emailHeld").assertDoesNotExist()
     }
@@ -137,10 +137,12 @@ class MaterialsSendEmailContentTest {
         rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Only admins and managers can send quotes and orders.")
     }
 
-    @Test fun noRecipientMeansNoSend() {
-        show(selection = ticked.copy(contactIds = emptySet()))
+    /** Quote and Order wait for a recipient, and say so (the iPhone only greys them). */
+    @Test fun noRecipientMeansNoSendAndSaysWhy() {
+        show(ready.copy(noRecipient = "Choose a wholesaler contact or add an email address."), selection = ticked.copy(contactIds = emptySet()))
         rule.onNodeWithTag("materialsSendList.counts").assertTextEquals("2 items · 0 recipients")
         rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Choose a wholesaler contact or add an email address.")
     }
 
     @Test fun noRulesAnswerSaysSoAndTryAgainAsksAgain() {

@@ -89,4 +89,4 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 **Works, but somebody is not told, and the screen doesn't say so**
 1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
 2. An operative deleted: the company's other admins are not told (381). The question before deleting somebody does not say how many
-   bookings they have, or that a manager's bookings go to the super admin (384, 460).
+   bookings they have (384, 460): the ones from today on are deleted with them, the earlier ones stay.

@@ -80,6 +80,16 @@ class TimesheetAmountEditRulesTest {
         }
     }
 
+    /** Why Review Timesheet's ⚙ is on such a line too: the reader gives 0 for a price work or expense entry stored without an amount. */
+    @Test fun anEntryStoredWithoutAnAmountReadsAsNought() = runTest {
+        fun row(id: String) = JsonArray(listOf(JsonObject(mapOf("id" to JsonPrimitive(id), "title" to JsonPrimitive("No amount")))))
+        val sheet = JsonObject(mapOf("expenseEntries" to row("e1"), "priceWorkEntries" to row("p1")))
+        val parsed = engine.parseTimesheetEntries("timesheet_u1_1", sheet, "Europe/London", "org1")!!
+        for (list in listOf("expenseEntries", "priceWorkEntries")) {
+            assertEquals(list, 0.0, parsed.getValue(list).jsonArray.single().jsonObject.number("amount"), 0.0)
+        }
+    }
+
     @Test fun textThatIsNotANumberIsRefusedInTheRulesWords() = runTest {
         val sheet = contract("timesheetReviewAmountEdit").first().getValue("input").jsonObject.getValue("sheet").jsonObject
         val got = engine.timesheetReviewAmountEdit(sheet, TimesheetAmountEditLists.PRICE_WORK, "PW-1", JsonPrimitive("£1,250"), "UID-LM", true, 1796119200000)!!

@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -159,7 +162,10 @@ class ReviewAmountEditContentTest {
         assertEquals(0, rule.onAllNodesWithTag("pay.review.amountEdit.message").fetchSemanticsNodes().size)
     }
 
-    /** iOS `canEdit`: with no amount to change there is no ⚙ at all; while a save runs it waits, greyed. */
+    /**
+     * While the reviewer may not see this person's pay there is no ⚙ (its box would show the amount; iOS doesn't ask and
+     * always shows it, known issue #797); while a save runs it waits, greyed.
+     */
     @Test fun thereIsNoCogWhilePayIsHiddenAndItWaitsWhileASaveIsRunning() {
         rule.setContent {
             SheetContent(
@@ -172,6 +178,21 @@ class ReviewAmountEditContentTest {
         rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
         rule.onNodeWithTag("pay.review.priceWork.p1.edit").assertIsNotEnabled()
+    }
+
+    /** A line stored without an amount reads as 0 (`parseTimesheetEntries`): its ⚙ is there and the box opens at 0.00, as on the iPhone. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun aLineStoredWithoutAnAmountHasItsCogToo() {
+        val nought = parking.copy(amount = "£0.00", decidedAmount = "£0.00", editAmount = 0.0, editAmountText = "£0.00")
+        var box by mutableStateOf(false)
+        rule.setContent {
+            if (box) Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(nought, "£", onCancel = {}, onSave = {}) }
+            else SheetContent(PageState.Ready(sheet().copy(expenses = listOf(nought))), onBack = {}, review = SheetReviewActions(onEditing = { box = true }))
+        }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsEnabled().performClick()
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("0.00")
+        rule.onNodeWithText("Original: £0.00").assertIsDisplayed()
     }
 
     /** The largest text, dark mode and a small phone: every word whole, Cancel and Save pressable. */
