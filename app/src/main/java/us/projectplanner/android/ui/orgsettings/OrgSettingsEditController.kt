@@ -90,8 +90,6 @@ sealed interface OrgNote {
     data object Saved : OrgNote
     data object NotAllowed : OrgNote
     data object RulesUnavailable : OrgNote
-    /** Annual leave: days per year is not a number above zero (iOS's sentence). */
-    data object LeaveDaysNeeded : OrgNote
     /** The rulebook's sentence, the offline message, or the server's refusal. */
     data class Failed(val message: String) : OrgNote
     /** The logo's upload or link failed with Storage's [message] (blank: the page's own words for the logo). */
@@ -939,7 +937,6 @@ class OrgSettingsEditController(
         SettingsSave.Saved, SettingsSave.NothingToSave -> OrgNote.Saved
         SettingsSave.NotAllowed -> OrgNote.NotAllowed
         SettingsSave.RulesUnavailable -> OrgNote.RulesUnavailable
-        SettingsSave.LeaveDaysNeeded -> OrgNote.LeaveDaysNeeded
         is SettingsSave.Offline -> OrgNote.Failed(result.message)
         is SettingsSave.Invalid -> OrgNote.Failed(result.message)
         is SettingsSave.Failed -> if (result.code == LOGO_UPLOAD_FAILED_CODE) OrgNote.LogoFailed(result.message) else OrgNote.Failed(result.message)

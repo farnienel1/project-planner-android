@@ -169,6 +169,24 @@ class OrganisationSettingsWriteRulesTest {
         }
     }
 
+    /** Every contract sample of something typed (1.175.0, P678): the days, or the sentence that refuses them. */
+    @Test fun theDaysAYearAreTheContracts() = runTest {
+        val typed = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("annualLeaveDaysPerYearCheck") }
+            .filter { (it["input"] as? JsonPrimitive)?.isString == true } // a box always gives text: no number, true or null
+        assertTrue("samples: ${typed.size}", typed.size >= 18)
+        for (sample in typed) {
+            val expected = sample.getValue("expected").jsonObject
+            val message = expected.getValue("message") as JsonPrimitive
+            assertEquals(
+                sample["name"].toString(),
+                if (message.isString) LeaveDaysCheck.Refused(message.content) else LeaveDaysCheck.Days((expected.getValue("days") as JsonPrimitive).content.toDouble()),
+                engine.annualLeaveDaysPerYearCheck((sample.getValue("input") as JsonPrimitive).content),
+            )
+        }
+        assertEquals(LeaveDaysCheck.Refused(engine.textConstant("LEAVE_DAYS_PER_YEAR_MESSAGE")!!), engine.annualLeaveDaysPerYearCheck(""))
+    }
+
     @Test fun theLeaveYearIsTwelveMonthsWhicheverMonthIsChosen() = runTest {
         for (start in 1..12) assertEquals(start, engine.leaveYearStartMonth(engine.leaveYearEndMonth(start)!!))
         assertEquals(1, engine.leaveYearStartMonth(12))

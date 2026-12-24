@@ -68,6 +68,7 @@ import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.ui.assertIsNamedRadioButton
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -691,11 +692,18 @@ class OrgSettingsContentTest {
         assertEquals("GB-SCT", drafts.last().regionId)
     }
 
-    @Test fun leaveDaysThatAreNoNumberAreExplained() {
-        val edit = OrgEditState(mayEdit = true, notes = mapOf(OrgSettingsSave.Leave to OrgNote.LeaveDaysNeeded))
-        rule.setContent { OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {}) }
-        rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasText("Enter a valid annual leave allowance (a positive number of days)."))
-        rule.onNodeWithText("Enter a valid annual leave allowance (a positive number of days).").assertIsDisplayed()
+    /** The rulebook's sentence for days it refuses (P678), whole on every phone, with what was typed still in the box. */
+    @Test fun leaveDaysThatAreRefusedAreExplained() {
+        val refused = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+        val edit = OrgEditState(mayEdit = true, leave = leaveBase.leave!!.draft.copy(days = "400"), notes = mapOf(OrgSettingsSave.Leave to OrgNote.Failed(refused)))
+        rule.showUnderEachCondition(content = {
+            OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {})
+        }) {
+            rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasText(refused))
+            rule.onNodeWithText(refused).assertIsDisplayed().assertTextNotCut()
+            scrollLeave("orgSettings.leave.days")
+            rule.onNodeWithTag("orgSettings.leave.days").assertTextContains("400")
+        }
     }
 
     @Test fun theLeaveDefaultsFitEveryPhone() = rule.showUnderEachCondition(content = {
