@@ -293,6 +293,7 @@ class AnnualLeaveContentTest {
         rule.onNodeWithText("days left").assertIsDisplayed()
         rule.onNodeWithText("Jan 2026 – Dec 2026").assertIsDisplayed()
         rule.onNodeWithTag("leave.balance.allowance").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance.ring").assertIsDisplayed().assertContentDescriptionEquals("5 days taken")
     }
 
     @Test fun anAdjustedBalanceHasNoAllowanceTile() {
@@ -365,9 +366,11 @@ class AnnualLeaveContentTest {
      */
     @Test fun myLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            AnnualLeaveContent(ready(), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
+            AnnualLeaveContent(ready().copy(balance = BalanceUi.Shown(hero.copy(ring = 0.22f))), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
         }) { condition ->
             rule.onNodeWithTag("leave.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leave.balance.headline").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leave.balance.ring").assertIsDisplayed()
             rule.onNodeWithTag("leave.page.mine").assertUsable()
             rule.textOf("leave.page.mine").assertTextNotCut()
             rule.onNodeWithTag("leave.page.team").assertUsable().performClick()
@@ -398,6 +401,30 @@ class AnnualLeaveContentTest {
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { LeavePage.Team }, pages)
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), months)
+    }
+
+    /** iOS `HolidayView`'s card while the leave could not be read: over both pages, in place of "Last updated". */
+    @Test fun leaveThatCouldNotBeReadSaysSoAndOffersRetry() {
+        var retries = 0
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready().copy(offline = true, leaveFailed = true), onPage = { pages += it }, onMonth = { months += it }, onRetry = { retries++ })
+        }) { condition ->
+            for ((tag, words) in listOf("title" to "Some annual leave data could not be synced.", "note" to "What this phone already has may still be shown.")) {
+                rule.onNodeWithTag("leave.syncFailed.$tag").assertTextEquals(words).assertTextNotCut()
+                if (condition.dark) rule.textOf("leave.syncFailed.$tag").assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("leave.lastUpdated").assertDoesNotExist()
+            val before = retries
+            rule.onNodeWithTag("leave.retry2").assertUsable().performClick()
+            assertEquals(before + 1, retries)
+        }
+    }
+
+    /** Another list that could not be read keeps "Last updated"; the leave itself is there. */
+    @Test fun anotherListThatCouldNotBeReadKeepsLastUpdated() {
+        show(ready().copy(offline = true))
+        rule.onNodeWithTag("leave.lastUpdated").assertIsDisplayed()
+        rule.onNodeWithTag("leave.syncFailed").assertDoesNotExist()
     }
 
     /**

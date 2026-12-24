@@ -142,6 +142,8 @@ class PayrunSnapshotDataTest {
         needDays: (List<String>) -> Unit = {},
         online: Flow<Boolean> = flowOf(true),
         waitMs: Long = 200,
+        /** `platformConfig/app` as it is read, when [config] is not simply the server's. */
+        platform: Flow<PlatformConfigSnapshot> = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)),
     ): PayrunSnapshotData {
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -152,7 +154,7 @@ class PayrunSnapshotDataTest {
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), neededDays, scope, nowMs = now)
         val pay = PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
         // [config] null: no platform switch stored, so privatePay is off.
-        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, needDays, online, waitMs)
+        return PayrunSnapshotData(engine, pay, org, listener, session, platform, server, needDays, online, waitMs)
     }
 
     /** Long enough on GitHub's emulator for the page to show before a list the server has not answered stops it. */
@@ -343,7 +345,27 @@ class PayrunSnapshotDataTest {
     @Test fun payProfilesThatCannotBeReadBlockThePage() = runTest(timeout = 120.seconds) {
         val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
         val load = snapshot("ada", Listener(stored, cached = setOf("payProfiles")), privatePay).load.first { it !is PayrunSnapshotLoad.Loading }
-        assertEquals(PayrunSnapshotLoad.PayUnavailable(offline = true), load)
+        assertEquals(PayrunSnapshotLoad.Stopped("Could not load pay details, so this report cannot be built yet. Try again."), load)
+    }
+
+    /**
+     * A `privatePay` switch not read yet is never "off" (iOS `reportGate` `switchesKnown`): no rows from the pay on the
+     * users documents. It loads, then says pay could not be read, and builds once the switch is known.
+     */
+    @Test fun aPrivatePaySwitchNotReadIsNeverOff() = runTest(timeout = 120.seconds) {
+        for (failed in listOf(false, true)) {
+            val platform = MutableStateFlow(PlatformConfigSnapshot(null, fromCache = true, failed = failed))
+            val seen = mutableListOf<PayrunSnapshotLoad>()
+            snapshot("ada", platform = platform).load.first {
+                seen += it
+                // The server's answer: no switch stored, so it is off.
+                if (it is PayrunSnapshotLoad.Stopped) platform.value = PlatformConfigSnapshot(null, fromCache = false, failed = false)
+                it is PayrunSnapshotLoad.Ready
+            }
+            val beforeKnown = seen.takeWhile { it !is PayrunSnapshotLoad.Stopped }
+            assertTrue("$seen", beforeKnown.isNotEmpty() && beforeKnown.all { it is PayrunSnapshotLoad.Loading })
+            assertTrue("$seen", PayrunSnapshotLoad.Stopped("Could not load pay details, so this report cannot be built yet. Try again.") in seen)
+        }
     }
 
     /**

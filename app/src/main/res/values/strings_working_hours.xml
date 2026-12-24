@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Working hours & overtime (parity A72), words as iOS OrganisationWorkingHoursView. -->
+    <string name="hours_weekday_title">Monday – Friday · Standard day</string>
+    <string name="hours_paid_day">Paid hours for a full day</string>
+    <string name="hours_paid_day_invalid">Enter valid 24h times to see the paid day.</string>
+    <string name="hours_paid_day_note">Worked out from the start, finish and lunch break.</string>
+    <string name="hours_lunch">Lunch break</string>
+    <string name="hours_lunch_paid_note">Paid — counts toward hours worked</string>
+    <string name="hours_lunch_unpaid_note">Unpaid — deducted from paid hours</string>
+    <string name="hours_paid">Paid</string>
+    <string name="hours_unpaid">Unpaid</string>
+    <string name="hours_break_length">Break length</string>
+    <string name="hours_saturday_break_length">Saturday break length</string>
+    <string name="hours_sunday_break_length">Sunday break length</string>
+    <string name="hours_break_starts">Break starts</string>
+    <string name="hours_break_ends">Break ends</string>
+    <string name="hours_break_start">Break start</string>
+    <string name="hours_break_end">Break end</string>
+    <string name="hours_minutes">%1$s min</string>
+    <string name="hours_saved">%1$s (saved)</string>
+    <string name="hours_overtime">Overtime multiplier</string>
+    <string name="hours_overtime_note">Any Mon–Fri time worked before %1$s or after %2$s</string>
+    <string name="hours_saturday_intro">Choose how a Saturday shift is paid — a fixed-length day on a defined window, or every hour worked at the multiplier.</string>
+    <string name="hours_sunday_intro">Sunday is usually the simplest rule of the week — most firms either pay every hour at a flat multiplier, or pay a fixed day regardless of hours worked.</string>
+    <string name="hours_all_hours">All hours at one rate</string>
+    <string name="hours_window">Standard window + overtime</string>
+    <string name="hours_window_start">Window start</string>
+    <string name="hours_window_end">Window end</string>
+    <string name="hours_worded">%1$sh</string>
+    <string name="hours_less">Less</string>
+    <string name="hours_more">More</string>
+    <string name="hours_outside">Rate outside the window</string>
+    <string name="hours_outside_note">Hours inside the window count as standard hours.</string>
+    <string name="hours_every_hour_saturday">Multiplier on every hour</string>
+    <string name="hours_every_hour_sunday">Multiplier on every hour worked</string>
+    <string name="hours_every_hour_sunday_note">Every hour worked</string>
+    <string name="hours_every_hour_sunday_note_unpaid">Hours worked less the unpaid lunch break</string>
+    <string name="hours_saturday_all_note">No fixed window — whatever hours are booked on a Saturday are paid at %1$sx.</string>
+    <string name="hours_saturday_all_note_unpaid">No fixed window — the hours booked on a Saturday, less the unpaid lunch break, are paid at %1$sx.</string>
+    <string name="hours_same_as_saturday_note">Mirror Saturday\'s pay rules on Sunday</string>
+    <string name="hours_sunday_as_saturday">Sunday uses Saturday\'s rules for payroll and scheduling.</string>
+    <string name="hours_saturday_example">Saturday example · %1$s–%2$s</string>
+    <string name="hours_sunday_example">Sunday example · %1$s–%2$s</string>
+    <string name="hours_applies">Changes apply to new timesheet entries from today. Existing approved timesheets aren\'t recalculated.</string>
+    <string name="hours_clear">Clear</string>
+    <string name="hours_schedule_title">Schedule change</string>
+    <string name="hours_schedule_from">Effective from</string>
+    <string name="hours_schedule_note">Bookings before this date keep the current working hours. From this date onward, these draft settings apply.</string>
+</resources>

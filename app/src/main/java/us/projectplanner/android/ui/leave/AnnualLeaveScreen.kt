@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -196,7 +197,8 @@ fun AnnualLeaveScreen(
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
-        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askBankHolidaysAgain) },
+        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askAgain) },
+        onRetry = viewModel::askAgain,
         book = BookActions(
             onDay = viewModel::tapDay,
             onSlot = viewModel::pickSlot,
@@ -241,6 +243,7 @@ internal fun AnnualLeaveContent(
     onTeamMonth: (Int) -> Unit = {},
     onPerson: (String) -> Unit = {},
     refresh: PageRefresh? = null,
+    onRetry: () -> Unit = {},
     book: BookActions = BookActions(),
     tooltip: DayTooltip? = null,
     onTooltipClosed: () -> Unit = {},
@@ -269,7 +272,8 @@ internal fun AnnualLeaveContent(
                         Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
                     }
                     is LeaveUi.Ready -> {
-                        if (ui.offline) item {
+                        if (ui.leaveFailed) item { LeaveNotRead(onRetry) }
+                        else if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
                         if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions, teamList) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
@@ -292,6 +296,18 @@ internal fun AnnualLeaveContent(
             },
             modifier = Modifier.testTag("leave.book.error"),
         )
+    }
+}
+
+/** iOS `HolidayView`'s card over either page while the leave could not be read: what the phone holds stays below it. */
+@Composable
+private fun LeaveNotRead(onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("leave.syncFailed"),
+    ) {
+        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.syncFailed.title"))
+        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("leave.syncFailed.note"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("leave.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
     }
 }
 
@@ -511,12 +527,15 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
             hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
             modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("$tag.balance.year"),
         )
-        Column {
-            Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
-            Text(
-                stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
+                Text(
+                    stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+                )
+            }
+            BalanceRing(hero, "$tag.balance.ring")
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -527,6 +546,26 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
         hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White) }
         hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("$tag.balance.adjusted")) }
         hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White) }
+    }
+}
+
+/** iOS `AnnualLeaveBalanceHero`'s ring: 86 points, an 8-point track, the arc from the top, the days taken in the middle. */
+@Composable
+private fun BalanceRing(hero: BalanceHero, tag: String) {
+    val spoken = stringResource(R.string.leave_balance_ring, hero.taken)
+    Box(Modifier.size(86.dp).testTag(tag).clearAndSetSemantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 8.dp.toPx()
+            val topLeft = Offset(stroke / 2, stroke / 2)
+            val arc = Size(size.width - stroke, size.height - stroke)
+            drawArc(Color.White.copy(alpha = 0.28f), 0f, 360f, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke))
+            if (hero.ring > 0f) drawArc(Color.White, -90f, 360f * hero.ring, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        // iOS keeps the number inside the ring at large text (`dynamicTypeSize(… .accessibility1)`).
+        Text(
+            hero.taken, Modifier.padding(horizontal = 14.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium, autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f, lines = 1),
+        )
     }
 }
 
@@ -850,7 +889,8 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
     // its column is drawn smaller, never split. iOS's `muted` ink is under 4.5:1 at this size (known issue #23): Ink2.
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
-    Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
+    // iOS draws the month on a card; the days keep the width they had.
+    Column(Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(horizontal = 4.dp, vertical = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
             weekdays.forEach {
                 Text(

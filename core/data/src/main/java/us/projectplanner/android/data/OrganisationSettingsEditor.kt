@@ -17,6 +17,7 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.textConstant
@@ -470,6 +471,14 @@ data class HoursPreview(
     val dayRateNote: String? = null,
     /** `saturday` and `sunday`: the lunch break as the rule reads it, and the day's own note. */
     val weekend: Map<String, WeekendHours> = emptyMap(),
+    /** The times and lunch lengths the boxes list; null without an answer (the boxes then list only what is stored). */
+    val choices: HoursChoices? = null,
+    /** The boxes whose value is off its step ("07:45 (saved)"), by field ("standardDayStart", "saturday.breakMinutes"). */
+    val offStep: Set<String> = emptySet(),
+    /** `saturday` and `sunday`: "Same as Monday–Friday" and "Counts as". */
+    val countsAs: Map<String, WeekendCountsAs> = emptyMap(),
+    /** `saturday` and `sunday`: the worked example under the day. */
+    val examples: Map<String, WeekendExample> = emptyMap(),
 )
 
 /** A weekend day's lunch break (`weekendBreakFor`, worded by `weekendLunchBreakCopy`) and its `weekendDayRateNote`. */
@@ -514,6 +523,15 @@ interface OrgSettingsSaves {
     suspend fun currencyChoices(): List<CurrencyChoice>?
 
     suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String): HoursPreview?
+
+    /** A weekend day's "Same as Monday–Friday" turned [on] or off: the fields of that day to change. No answer by default (a test's fake). */
+    suspend fun weekendSameAsWeekday(policy: JsonObject, on: Boolean): Map<String, JsonElement>? = null
+
+    /** The first day a change may be scheduled from (iOS `firstSchedulableDay`), where the picker starts. No answer by default. */
+    suspend fun firstScheduleDay(session: Session): String? = null
+
+    /** One press of + ([up]) or − on [day]'s "Counts as": the fields of that day to change. No answer by default. */
+    suspend fun weekendCountsAsStepped(policy: JsonObject, day: String, up: Boolean): Map<String, JsonElement>? = null
 
     /** The draft as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated), for the list after Add. */
     suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft): ScheduleOptionsDraft?
@@ -672,21 +690,46 @@ class OrganisationSettingsEditor(
     override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String): HoursPreview? {
         val check = hoursError(policy, loaded) ?: return null
         val weekday = engine.weekdayPaidDayPreview(policy)
+        val saturday = engine.weekendDayPreview(policy, "saturday", timeZone)
+        val sunday = engine.weekendDayPreview(policy, "sunday", timeZone)
+        val lunches = listOf("saturday", "sunday").mapNotNull { day -> weekendHours(policy, day)?.let { day to it } }.toMap()
+        val choices = hoursChoices ?: WorkingHoursBoxes.choices(engine)?.also { hoursChoices = it }
         suspend fun countsAs(day: String) = (policy[day] as? JsonObject)?.let { engine.weekendCountsAsHours(it, policy) }?.let { engine.formatOverviewHours(it) }
         return HoursPreview(
             error = check.message,
             paidDayLine = weekday?.text("line"),
-            saturday = engine.weekendDayPreview(policy, "saturday", timeZone)?.text("summary"),
-            sunday = engine.weekendDayPreview(policy, "sunday", timeZone)?.text("summary"),
+            saturday = saturday?.text("summary"),
+            sunday = sunday?.text("summary"),
             glance = HoursGlance(
                 weekdayPaid = (weekday?.get("paidHours") as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { engine.formatOverviewHours(it) },
                 saturdayCountsAs = countsAs("saturday"),
                 sundayCountsAs = countsAs("sunday"),
             ),
             dayRateNote = engine.weekdayDayRateNote(policy),
-            weekend = listOf("saturday", "sunday").mapNotNull { day -> weekendHours(policy, day)?.let { day to it } }.toMap(),
+            weekend = lunches,
+            choices = choices,
+            offStep = choices?.let { WorkingHoursBoxes.offStep(engine, policy, lunches, it) }.orEmpty(),
+            countsAs = listOf("saturday", "sunday").mapNotNull { day -> WorkingHoursBoxes.countsAs(engine, policy, day)?.let { day to it } }.toMap(),
+            examples = listOf("saturday" to saturday, "sunday" to sunday).mapNotNull { (day, answer) -> WorkingHoursBoxes.example(answer)?.let { day to it } }.toMap(),
         )
     }
+
+    /** The rulebook's steps never change while the app runs: asked for once. */
+    @Volatile
+    private var hoursChoices: HoursChoices? = null
+
+    override suspend fun weekendSameAsWeekday(policy: JsonObject, on: Boolean): Map<String, JsonElement>? =
+        WorkingHoursBoxes.sameAsWeekday(engine, policy, on)
+
+    /** The day after the organisation's today (`addCalendarDayKeys`), once `payrollTimePolicyScheduleDateError` has nothing against it. */
+    override suspend fun firstScheduleDay(session: Session): String? {
+        val today = today(session) ?: return null
+        val next = engine.addCalendarDayKeys(today, 1) ?: return null
+        return next.takeIf { engine.payrollTimePolicyScheduleDateError(it, today)?.let { answer -> answer.value == null } == true }
+    }
+
+    override suspend fun weekendCountsAsStepped(policy: JsonObject, day: String, up: Boolean): Map<String, JsonElement>? =
+        WorkingHoursBoxes.stepped(engine, policy, day, up)
 
     /** Null without an answer: the page then offers no lunch fields for that day. */
     private suspend fun weekendHours(policy: JsonObject, day: String): WeekendHours? {
