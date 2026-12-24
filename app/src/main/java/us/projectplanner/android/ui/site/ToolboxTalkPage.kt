@@ -93,7 +93,7 @@ internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
             item {
                 PPCard(tag = "hsTalkPage.purpose") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Heading(R.string.hs_purpose)
+                        SmallHeading(stringResource(R.string.hs_purpose))
                         Text(issue.purpose, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
                     }
                 }
@@ -103,22 +103,11 @@ internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
             item {
                 PPCard(tag = "hsTalkPage.keyPoints") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Heading(R.string.hs_key_points)
-                        issue.keyPoints.forEachIndexed { index, point ->
-                            Row {
-                                Text("${index + 1}.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                                Spacer(Modifier.width(10.dp))
-                                Text(point, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                            }
-                        }
+                        SmallHeading(stringResource(R.string.hs_key_points))
+                        KeyPoints(issue.keyPoints)
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun Heading(text: Int) {
-    Text(stringResource(text).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
 }

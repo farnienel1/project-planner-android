@@ -113,6 +113,7 @@ class ToolboxSignRulesTest {
         val picked = engine.toolboxTalkPicker(none, none, "", null)!!.groups.first().talks.first()
         val (talk, gone) = engine.toolboxLibraryTalks(listOf(picked.id, "not-a-talk"))!!
         assertEquals(picked.title, talk.value?.text("title"))
+        assertEquals("the same small line as its row in the library", picked.detailText, engine.toolboxTalkDetailText(talk.value!!))
         assertEquals(null, gone.value)
     }
 

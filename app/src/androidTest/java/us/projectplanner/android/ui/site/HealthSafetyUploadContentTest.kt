@@ -31,6 +31,7 @@ import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -89,6 +90,16 @@ class HealthSafetyUploadContentTest {
             rule.onNodeWithTag("healthSafety.$name.empty.action", useUnmergedTree = true).assertTextEquals(words).performClick()
         }
         assertEquals(listOf(HsUploadKind.Rams, HsUploadKind.Rams, HsUploadKind.Other, HsUploadKind.Other), opened)
+    }
+
+    @Test fun theLibraryOffersUploadYourOwn() {
+        var opened = 0
+        val library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(ToolboxTalkPicker("0 talks", emptyList(), emptyList(), "Search talks", "No talks found"), incomplete = false)))
+        rule.setContent {
+            HealthSafetyContent(PageState.Ready(empty), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}, onUpload = { if (it == HsUploadKind.Talk) opened++ }, library = library)
+        }
+        rule.onNodeWithTag("healthSafety.library.upload").performClick()
+        assertEquals(1, opened)
     }
 
     @Test fun anOperativeUploadsNothing() {

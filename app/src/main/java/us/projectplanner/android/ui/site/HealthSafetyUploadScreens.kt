@@ -117,6 +117,21 @@ internal fun UploadButton(label: Int, tag: String, onClick: () -> Unit) {
     }
 }
 
+/** iOS `managerLibrary`'s violet "Upload your own", under the trade chips. */
+@Composable
+internal fun UploadYourOwn(onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.VioletBg)
+            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("healthSafety.library.upload"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = HS.Violet)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.hsu_upload_your_own), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Violet))
+    }
+}
+
 /** The open upload page, its file picker and the alert for a save that did not go through. [onPicked] hears the file. */
 @Composable
 internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, onPicked: (Uri) -> Unit) {

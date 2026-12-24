@@ -15,6 +15,8 @@
     <string name="hsu_add_trade_doc">Add trade / site doc</string>
     <string name="hsu_add_document">Add document</string>
 
+    <string name="hsu_upload_your_own">Upload your own</string>
+
     <string name="hsu_talk_title">Upload Toolbox Talk</string>
     <string name="hsu_talk_intro">The PDF you upload is the talk that gets issued, previewed, downloaded and signed against.</string>
     <string name="hsu_talk_pick">Upload talk (PDF)</string>

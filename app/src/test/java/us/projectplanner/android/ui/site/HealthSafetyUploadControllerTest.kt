@@ -47,7 +47,7 @@ class HealthSafetyUploadControllerTest {
             return RuleAnswer.Value(when (function) {
                 "uploadAllowedHint" -> JsonPrimitive("PDF or photo up to 10 MB")
                 "STAFF_TRADE_TYPES" -> json("""[{"value":"Electrician","label":"Electrician"},{"value":"Other","label":"Other"}]""")
-                "toolboxTalkPicker" -> json("""{"countText":"2 talks","trades":["All","General","Electrical","Roofing"],"groups":[]}""")
+                "toolboxTalkPicker" -> json("""{"countText":"2 talks","trades":["All","General","Electrical","Roofing"],"groups":[],"searchPlaceholder":"Search talks","emptyText":"No talks found"}""")
                 "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
                 "taskDateText" -> JsonPrimitive("day " + args[0].jsonPrimitive.content)
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
