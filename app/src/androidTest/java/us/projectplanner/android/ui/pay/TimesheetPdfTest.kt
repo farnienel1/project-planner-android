@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -89,6 +91,33 @@ class TimesheetPdfTest {
         assertTrue("the value wraps", drawn.texts.count { it.text.length > 3 && revision.contains(it.text) } >= 2)
         assertTrue("the note wraps", drawn.texts.count { it.text.length > 3 && "• $note".contains(it.text) } >= 2)
         assertTrue(drawn.texts.none { "…" in it.text })
+    }
+
+    private fun texts(page: TimesheetPdfPage) = TimesheetPdf.drawPages(page) { Canvas(Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888)) }
+
+    /** A long job number wraps under its date, whole, and the row grows so the next row starts below it. */
+    @Test fun aLongJobNumberIsWhole() {
+        val job = "RACCORD-2026-000123456789-PHASE-2-BLOCK-C-LEVEL-14"
+        val texts = texts(page(listOf(row.copy(jobNumber = job), row.copy(date = "Fri 18 Sept", jobNumber = "J-2"))))
+        assertTrue(texts.none { "…" in it.text })
+        val lines = texts.filter { it.size == 9.5f && it.x == 38f && it.text != "Date / Project" && it.text != "J-2" }
+        assertEquals(job, lines.joinToString("") { it.text })
+        assertTrue("the job number runs into the details", lines.all { it.x + it.width <= 28f + 84f })
+        val next = texts.single { it.text == "Fri 18 Sept" }
+        assertTrue("the next row starts on top of the job number", next.baseline - 18f >= lines.last().baseline)
+    }
+
+    /** The same on the page a tall row carries on to: whole, and "(cont.)" below it. */
+    @Test fun aLongJobNumberIsWholeOnTheNextPage() {
+        val job = "RACCORD-2026-000123456789-PHASE-2-BLOCK-C-LEVEL-14"
+        val texts = texts(page(listOf(longRow(200).copy(date = "Wednesday 30 September 2026", jobNumber = job))))
+        assertTrue(texts.none { "…" in it.text })
+        val cont = texts.first { it.text == "(cont.)" }
+        val lines = texts.filter { it.page == cont.page && it.size == 9.5f && it.x == 38f && it.text != "(cont.)" }
+        assertEquals(job, lines.joinToString("") { it.text })
+        assertTrue(cont.baseline > lines.last().baseline)
+        val date = texts.first { it.page == cont.page && it.text == "Wednesday 30 September 2026" }
+        assertTrue("the date runs into the details", date.x + date.width <= 28f + 84f)
     }
 
     private fun longRow(repeats: Int) = row.copy(details = List(repeats) { "0.29 days × £225.00/day = £66.18" }.joinToString(" "))
