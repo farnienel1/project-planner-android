@@ -157,6 +157,31 @@ class SuperAdminTransferTest {
         assertEquals(SuperAdminTransferResult.Changed, gaveUp.to("b1"))
     }
 
+    /** The answer was lost and the server cannot be asked either: it may have landed, so it is not said to have failed. */
+    @Test fun aLostAnswerThatCannotBeCheckedIsSaidToBeUnconfirmed() = runTest {
+        fun unreachable(change: FakeSink.() -> Unit) = Setup(reads = Reads(ServerRead.Failed("unavailable", "offline"), everyone)).apply {
+            sink.docs["organizations/org1"] = json("""{"creatorUserId":"a1"}""")
+            sink.change()
+        }
+        assertEquals(SuperAdminTransferResult.Unconfirmed, unreachable { lostReplies.addLast(Refusal("unavailable")) }.to("b1"))
+        val refused = unreachable { transactionErrors.addLast(Refusal("permission-denied")) }
+        assertTrue("a refusal is an answer", refused.to("b1") is SuperAdminTransferResult.Failed)
+        assertTrue(refused.nothingWritten)
+    }
+
+    /** The security rules refuse the read of a record that is gone. Somebody else's refused record is a real refusal. */
+    @Test fun aPersonDeletedMeanwhileIsNoLongerASuccessor() = runTest {
+        fun gone(path: String) = Setup().apply {
+            sink.refusesMissingRead = { it == path }
+            sink.beforeTransaction = { sink.docs.remove(path) }
+        }
+        val chosen = gone("users/b1")
+        assertEquals(SuperAdminTransferResult.NoLongerASuccessor, chosen.to("b1"))
+        val others = listOf(gone("organizations/org1"), gone("users/a1"))
+        others.forEach { assertTrue(it.to("b1") is SuperAdminTransferResult.Failed) }
+        assertTrue((others + chosen).all { it.nothingWritten })
+    }
+
     @Test fun nothingIsWrittenWhenItMayNotBePassedOn() = runTest {
         val somebodyElses = Setup(reads = Reads(ServerRead.Found(json("""{"creatorUserId":"b1"}""")), everyone))
         assertEquals(SuperAdminTransferResult.NoLongerSuperAdmin, somebodyElses.to("b1"))
