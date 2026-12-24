@@ -52,7 +52,6 @@ The app lets you carry on here and doesn't warn you.
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
 | Daily Overview, My Schedule | A booking made or changed without a signal doesn't change the day, the hours or the totals until it is sent; a changed one says under it what will change. Scheduling, Book labour, Schedule booking and "Book yourself in" do count it at once (53) | Wait until it is sent | Nobody: the rule. The iPhone still changes them at once |
-| Book labour | Replacing a booking that is itself still waiting to be sent can say only that it was not saved (53) | Wait until it has gone, then change it | Web, P60 |
 | Schedule booking (sub contractors) | Booking a sub contractor without a signal (147) | Wait for a signal | Web, P188 |
 | My Schedule | "Add this week to Calendar" may not offer Google Calendar, or may add only some of the bookings: nobody has tried it on a real phone (610) | Check the week in your calendar after adding it | You: try it |
 | Book yourself in | A search box over the places (270) | Scroll the list | Web, P774 |

@@ -188,6 +188,43 @@ class BookingOutboxStoreTest {
         val second = replaceEntry(newId = "new2", replaced = listOf(ReplacedBookingPayload("bookings", "new1", "fp")), id = "r2")
         assertEquals(BookingEnqueueResult.Conflict, store.enqueueBookingReplace(second))
         assertEquals(listOf("r1"), store.entries.value.map { it.id })
+        // Also while the first Replace is being sent: the iPhone asks this first.
+        store.claim("r1")
+        assertEquals(BookingEnqueueResult.Conflict, store.enqueueBookingReplace(second))
+        assertEquals(listOf("r1"), store.entries.value.map { it.id })
+    }
+
+    /** RULEBOOK §2, 1.175.0 (P60): a booking whose own save is on its way is not replaced; once it has gone it is. */
+    @Test fun replacingABookingBeingSentIsRefusedAndNothingIsTaken() = runTest {
+        for (created in listOf(false, true)) {
+            val store = OutboxStore(CannedEngine(cannedBookingRules), MemoryOutboxFile(), Dispatchers.Unconfined)
+            store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", isCreate = created), id = "e1"))
+            store.claim("e1")
+            val before = store.entries.value
+            assertEquals("created $created", BookingEnqueueResult.BeingSent, store.enqueueBookingReplace(replaceEntry(id = "r1")))
+            assertEquals("created $created", before, store.entries.value)
+            store.release("e1")
+            assertEquals("created $created", BookingEnqueueResult.Queued, store.enqueueBookingReplace(replaceEntry(id = "r1")))
+            assertEquals("created $created", listOf("r1"), store.entries.value.map { it.id })
+        }
+    }
+
+    /** Its delete on its way is refused too (iOS `isInFlight` goes by the booking, whatever is being sent). */
+    @Test fun replacingABookingWhoseDeleteIsBeingSentIsRefused() = runTest {
+        store.enqueueBookingDelete(deleteEntry(documentId = "OLD1", id = "d1"))
+        store.claim("d1")
+        assertEquals(BookingEnqueueResult.BeingSent, store.enqueueBookingReplace(replaceEntry(id = "r1")))
+        assertEquals(listOf("d1"), store.entries.value.map { it.id })
+    }
+
+    /** Another booking being sent, or the same id in the other collection, is no reason to refuse. */
+    @Test fun anotherBookingBeingSentDoesNotStopAReplace() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "x"), id = "e1"))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", collection = "managerSiteBookings"), id = "e2"))
+        store.claim("e1")
+        store.claim("e2")
+        assertEquals(BookingEnqueueResult.Queued, store.enqueueBookingReplace(replaceEntry(id = "r1")))
+        assertEquals(listOf("e1", "e2", "r1"), store.entries.value.map { it.id })
     }
 
     @Test fun undoDeleteRemovesItUnsent() = runTest {
