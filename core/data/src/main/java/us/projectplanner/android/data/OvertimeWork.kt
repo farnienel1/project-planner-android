@@ -117,6 +117,8 @@ data class OvertimePage(
     val person: JsonObject = JsonObject(emptyMap()),
     /** The roster (parsed users), for the notices. */
     val roster: List<JsonObject> = emptyList(),
+    /** The jobs of the lines the person may change at once ([OvertimeWork.DIRECT]), for "Hours changed". */
+    val jobs: List<JsonObject> = emptyList(),
     val timeZone: String = "",
 )
 
@@ -266,6 +268,7 @@ class OvertimeWork(
         return PayLoad.Ready(
             page.copy(
                 lines = items,
+                jobs = directJobs(items, jobs),
                 bookings = bookings,
                 personIds = ids,
                 organization = b.organization,
@@ -302,6 +305,11 @@ class OvertimeWork(
         val skip = items.filter { it.booking == null || !it.theirs }.map { it.bookingId }
         val title = pay.rangeTitle(request.text("rangeStart").orEmpty(), request.text("rangeEnd").orEmpty()) ?: return null
         return OvertimeRequestCard(request, title, items.filter { it.bookingId.lowercase() !in done }, skip)
+    }
+
+    private fun directJobs(items: List<OvertimeLineItem>, jobs: List<JsonObject>): List<JsonObject> {
+        val ids = items.filter { it.mode == DIRECT }.mapNotNull { it.line.text("jobId")?.lowercase() }.toSet()
+        return if (ids.isEmpty()) emptyList() else jobs.filter { it.text("id")?.lowercase() in ids }
     }
 
     private fun texts(value: JsonElement?): List<String> =

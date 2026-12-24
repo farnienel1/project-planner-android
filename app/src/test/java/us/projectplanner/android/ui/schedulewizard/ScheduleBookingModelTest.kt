@@ -117,6 +117,7 @@ open class ScheduleBookingModelTest {
         val coverageAsked = mutableListOf<List<String>>()
         /** The weekday prefill's start, scripted (07:30 unless a test gives one the wheels cannot hold). */
         var weekdayStart = "07:30"
+        var weekdayEnd = "16:00"
         override fun state(): Flow<ScheduleBookingState> = state
         val priced = mutableListOf<ScheduleHoursChoice>()
         override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours> {
@@ -140,7 +141,7 @@ open class ScheduleBookingModelTest {
             when {
                 dayKeys.isEmpty() -> null
                 dayKeys.all { it == SATURDAY } -> ScheduleHoursPrefill("weekend", "07:30", "13:00")
-                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", weekdayStart, "16:00")
+                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", weekdayStart, weekdayEnd)
                 else -> ScheduleHoursPrefill("none", "07:30", "16:00")
             },
         )
@@ -519,6 +520,29 @@ open class ScheduleBookingModelTest {
         assertTrue(h.model.picker.value!!.rows.isEmpty())
     }
 
+    /** iOS's Trade picker: the rulebook's trades, and the people whose trade holds the one picked. */
+    @Test
+    fun selectPeopleByTrade() = runTest(UnconfinedTestDispatcher()) {
+        val trades = """[{"value":"Electrician","label":"Electrician"},{"value":"Joiner","label":"Joiner"}]"""
+        val h = backgroundScope.harness(Source(), noClash(), engine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + ("#STAFF_TRADE_TYPES []" to trades)))
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertEquals(listOf("Electrician", "Joiner"), h.model.picker.value!!.trades.map { it.label })
+        assertEquals(2, h.model.picker.value!!.rows.size)
+        h.model.trade("Joiner")
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay"), h.model.picker.value!!.rows.map { it.person.name })
+        h.model.trade("Electrician")
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.rows.isEmpty())
+        h.model.trade("")
+        advanceUntilIdle()
+        assertEquals(2, h.model.picker.value!!.rows.size)
+    }
+
     // MARK: - The plan's input and Confirm's gate
 
     @Test
@@ -839,6 +863,18 @@ open class ScheduleBookingModelTest {
         // 07:15 are not canned here, so the sheet says it has no answer for them, but on the rulebook's wheels.
         assertEquals("07:15", ui.startText)
         assertEquals("16:00", ui.endText)
+    }
+
+    /** Hours that finish at 24:00 open the End wheel on it, not on 23:45 (`midnightFinish`, 1.166.0). */
+    @Test
+    fun aMidnightFinishOpensOnMidnight() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source().apply { weekdayEnd = "24:00" }, noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        // The figures for 07:30–24:00 are not canned here, as above.
+        val ui = h.model.sheet.value!!.ui.first { !it.loading }
+        assertEquals("24:00" to 24 * 60, ui.endText to ui.endMinutes)
     }
 
     @Test

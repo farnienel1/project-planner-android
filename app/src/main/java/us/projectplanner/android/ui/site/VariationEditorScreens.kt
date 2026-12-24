@@ -76,6 +76,7 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.theme.PPColor
@@ -119,6 +120,7 @@ interface VariationEditorActions {
     fun cancelSubcontractor()
     fun editSubcontractor(id: String)
     fun removeSubcontractor(id: String)
+    fun removeEvidence(id: String)
     fun undo()
 }
 
@@ -127,7 +129,7 @@ interface VariationEditorActions {
  * text they are the last thing in the form instead, so the fields always have room.
  */
 @Composable
-internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEditorActions) {
+internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEditorActions, picker: AttachmentPicker = AttachmentPicker({}, {}, {})) {
     var picking by rememberSaveable { mutableStateOf(false) }
     if (picking) {
         BackHandler { picking = false }
@@ -163,7 +165,8 @@ internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEdi
                     item { CustomCard(ui, actions) }
                     item { SubcontractorsCard(ui, actions) }
                 }
-                item { EvidenceCard(ui.evidence) }
+                item { EvidenceCard(ui, actions, picker) }
+                ui.evidenceNotice?.let { item { Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("variations.evidence.keptNotice")) } }
                 ui.error?.let { item { ErrorLine(it) } }
                 if (!pinned) {
                     ui.toast?.let { item { Toast(it, actions::undo) } }
@@ -669,16 +672,79 @@ private fun FirmPicker(firms: List<Pair<String, String>>, onPick: (Pair<String, 
 
 // MARK: - Evidence, the error line, the foot and the undo note
 
-/** The files already on the variation. Adding and removing them waits for the web (P132 (d), known issue #510). */
+/** iOS `evidenceCard`: the files on the variation and the ones waiting for Save, and the three ways to add one. */
 @Composable
-private fun EvidenceCard(files: List<String>) {
+private fun EvidenceCard(ui: VariationEditorUi, actions: VariationEditorActions, picker: AttachmentPicker) {
+    val files = ui.evidence
+    val limit = ui.evidenceLimit
+    val full = limit != null && files.size >= limit
+    var choosing by rememberSaveable { mutableStateOf(false) }
     FormCard("variationEditor.evidence") {
         CardHeader(stringResource(R.string.variation_evidence), pluralStringResource(R.plurals.variation_editor_files, files.size, files.size), files.isNotEmpty(), "variationEditor.evidence.total")
         CardBody {
-            files.filter { it.isNotBlank() }.forEach { Text(it, fontSize = 14.sp, color = PPInk.Ink, modifier = Modifier.padding(vertical = 4.dp)) }
-            Quiet(stringResource(R.string.variation_editor_evidence_elsewhere), "variationEditor.evidence.note")
+            files.forEachIndexed { index, file -> EvidenceRow(file, "variationEditor.evidence.$index", enabled = !ui.busy) { actions.removeEvidence(file.id) } }
+            if (files.isEmpty()) Text(stringResource(R.string.variation_evidence_none), fontSize = 13.5.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+            Row(Modifier.padding(top = 6.dp)) {
+                ComposerButton(
+                    stringResource(if (files.isEmpty()) R.string.variation_evidence_add_first else R.string.variation_evidence_add_more), false,
+                    if (files.isEmpty()) "variationEditor.takePhotosOrChooseFiles" else "variationEditor.addMoreEvidence",
+                    enabled = limit != null && !ui.busy && !full, onClick = { choosing = true },
+                )
+            }
+            if (limit != null) Text(
+                when {
+                    files.isEmpty() -> stringResource(R.string.variation_evidence_as_many, limit)
+                    full -> stringResource(R.string.variation_evidence_limit, files.size, limit)
+                    else -> stringResource(R.string.variation_evidence_added, files.size, limit)
+                },
+                fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 9.dp).testTag("variationEditor.evidence.note"),
+            )
         }
     }
+    if (choosing) EvidenceChoices(picker) { choosing = false }
+}
+
+/** One file: iOS's badge (its extension), its name, "— queued" while it waits for Save, and Remove. */
+@Composable
+private fun EvidenceRow(file: VariationEvidenceRow, tag: String, enabled: Boolean, onRemove: () -> Unit) {
+    val badge = file.name.substringAfterLast('.', "").take(4).uppercase()
+    Row(
+        Modifier.padding(top = 7.dp).fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(PPInk.SlateTint).padding(start = 11.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            badge.ifEmpty { stringResource(R.string.variation_evidence_file) }, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.Blue,
+            modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(PPInk.BlueTint).padding(horizontal = 6.dp, vertical = 8.dp),
+        )
+        Text(
+            if (file.queued) stringResource(R.string.variation_evidence_queued, file.name) else file.name,
+            fontSize = 13.5.sp, color = PPInk.Ink, modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("$tag.name"),
+        )
+        Box(Modifier.alpha(if (enabled) 1f else 0.4f)) {
+            LineButton(Icons.Rounded.Close, stringResource(R.string.variation_editor_remove_line, file.name), "$tag.remove", PPInk.Red, PPInk.RedTint) { if (enabled) onRemove() }
+        }
+    }
+}
+
+/** iOS `.confirmationDialog("Evidence")`: Take photo, Photo library, Choose files, Cancel. */
+@Composable
+private fun EvidenceChoices(picker: AttachmentPicker, onClose: () -> Unit) {
+    @Composable
+    fun choice(text: Int, tag: String, open: () -> Unit) = TextButton(
+        onClick = { onClose(); open() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+    ) { Text(stringResource(text)) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.variation_evidence)) },
+        text = {
+            Column {
+                choice(R.string.variation_evidence_take_photo, "variationEditor.takePhoto", picker.camera)
+                choice(R.string.variation_evidence_library, "variationEditor.photoLibrary", picker.library)
+                choice(R.string.variation_evidence_choose_files, "variationEditor.chooseFiles", picker.files)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("variationEditor.cancel2")) { Text(stringResource(R.string.variation_editor_cancel)) } },
+    )
 }
 
 @Composable
@@ -688,6 +754,13 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
     VariationEditorError.Rules -> stringResource(R.string.engine_failed)
     VariationEditorError.NoName -> stringResource(R.string.variation_editor_no_name)
     VariationEditorError.NotRead -> stringResource(R.string.variation_editor_not_read)
+    is VariationEditorError.SavedWithoutFiles -> when (val why = error.why) {
+        null -> pluralStringResource(R.plurals.variation_evidence_not_uploaded, error.count, error.count)
+        else -> stringResource(R.string.variation_evidence_saved_but, variationErrorText(why))
+    }
+    is VariationEditorError.EvidenceOverLimit ->
+        stringResource(R.string.variation_evidence_full, error.limit) + ". " + pluralStringResource(R.plurals.variation_evidence_not_added, error.count, error.count)
+    is VariationEditorError.FileNotRemoved -> stringResource(R.string.variation_evidence_not_removed, variationErrorText(error.why))
 }
 
 @Composable
@@ -729,6 +802,8 @@ private fun Toast(toast: VariationToast, onUndo: () -> Unit) {
     val text = when (toast) {
         is VariationToast.Removed -> stringResource(R.string.variation_editor_removed, toast.name)
         is VariationToast.Updated -> stringResource(R.string.variation_editor_updated, toast.name)
+        is VariationToast.EvidenceFull -> stringResource(R.string.variation_evidence_full, toast.limit)
+        is VariationToast.EvidenceRoom -> pluralStringResource(R.plurals.variation_evidence_room, toast.room, toast.room)
     }
     Row(
         Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ToastNavy).padding(horizontal = 16.dp, vertical = 4.dp)

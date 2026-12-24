@@ -199,6 +199,21 @@ class OvertimeLinesContentTest {
         assertEquals(listOf("tick:b1", "cross:b1", "cog:b1"), calls.calls)
     }
 
+    /** Somebody who may change their own booking at once (#72): the same ✓ ✕ ⚙, with nothing to send. */
+    @Test fun aLineChangedAtOnceHasItsMarksAndNoSend() {
+        val own = item.copy(mode = "direct")
+        val calls = show(mine(page = minePage(lines = listOf(own)), submit = null).copy(view = OvertimeView(listOf(lineView.copy(item = own)), null, OvertimeReadiness(true, null), emptyList())))
+        for (mark in listOf("tick", "cross", "cog")) rule.onNodeWithTag("overtime.line.b1.$mark").assertIsEnabled().performClick()
+        rule.onNodeWithTag("overtime.sendForApproval").assertDoesNotExist()
+        assertEquals(listOf("tick:b1", "cross:b1", "cog:b1"), calls.calls)
+    }
+
+    @Test fun aChangeThatIsNotAllowedSaysSo() {
+        show(mine(message = OvertimeMessage.Kind.NotAllowed))
+        scrollTo("overtime.message")
+        rule.onNodeWithTag("overtime.message").assertTextEquals("That change is not allowed on this booking.")
+    }
+
     @Test fun aLockedLinesMarksAreOff() {
         show(mine().copy(view = OvertimeView(listOf(lineView.copy(locked = true)), null, null, emptyList())))
         rule.onNodeWithTag("overtime.line.b1.tick").assertIsNotEnabled()
@@ -394,6 +409,24 @@ class OvertimeLinesContentTest {
         assertEquals(2.0, calls.previewRates.last())
         rule.onNodeWithTag("overtime.cog.save").assertIsEnabled().performClick()
         assertEquals("saveCog:17:00-19:00-2.0", calls.calls.last())
+    }
+
+    /** Finish ends with 24:00 only for a booking that finishes then (`midnightFinish`); Start never has it. */
+    @Test fun midnightIsTheLastFinishOnlyWhenTheBookingFinishesThen() {
+        val quarters = 96
+        assertEquals(quarters, clockChoices("19:00").size)
+        assertEquals("23:45", clockChoices("19:00").last())
+        val midnight = cogTarget.copy(start = OvertimeCogStart("17:00", "24:00", null, "Organisation rate", listOf(1.5, 2.0), midnightFinish = true))
+        val calls = show(mine().copy(cog = midnight), Recorder(json("beforeText" to "2h at ×1.5", "changed" to true)))
+        rule.onNodeWithTag("overtime.cog.finish").assertTextEquals("Finish", "24:00").performClick()
+        rule.onNodeWithTag("overtime.cog.finish.option.$quarters").performScrollTo().assertTextEquals("24:00").assertIsSelected()
+        rule.onNodeWithTag("overtime.cog.finish.option.${quarters - 1}").performScrollTo().assertTextEquals("23:45").performClick()
+        rule.onNodeWithTag("overtime.cog.finish").assertTextEquals("Finish", "23:45").performClick()
+        rule.onNodeWithTag("overtime.cog.finish.option.$quarters").performScrollTo().performClick()
+        rule.onNodeWithTag("overtime.cog.save").performClick()
+        assertEquals("saveCog:17:00-24:00-null", calls.calls.last())
+        rule.onNodeWithTag("overtime.cog.start").performClick()
+        rule.onNodeWithTag("overtime.cog.start.option.$quarters").assertDoesNotExist()
     }
 
     /** A stored rate that is not one of the steps is still offered, and shown as the current one (iOS `rateChoices`). */

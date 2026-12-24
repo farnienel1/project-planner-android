@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
@@ -87,13 +88,23 @@ data class HsIssueView(
     val recipientUserIds: List<String> = emptyList(),
     /** "Overdue" when `toolboxIssueIsOverdue`: its week is over and somebody has still to sign; null otherwise. */
     val overdueText: String? = null,
+    /** What the talk's PDF says beside the above; null for RAMS and for a talk that is no longer found. */
+    val talkFacts: HsTalkFacts? = null,
 )
+
+/** A talk's version ("1") and status as its reader gives them, for its PDF. */
+data class HsTalkFacts(val version: String, val status: String) {
+    companion object {
+        fun of(talk: JsonObject) = HsTalkFacts(sitePlainNumber(talk.siteNumber("version") ?: 1.0), talk.text("status").orEmpty())
+    }
+}
 
 /**
  * One signer on the sign-off tracking page (iOS `HSOperativeRow` in `HSTrackIssueView`). [name] is `rosterPersonName`
  * of the organisation's users document with that id, else its email, else the stored id (iOS `fullName`, `email`,
  * `signature.userId`). [trade] is `staffTradeLabel` of that document ("" when the person is not on the roster).
- * [signedText] is `variationDateText(signedAtMs)` in the organisation zone (the day only, known issue #260 (4)).
+ * [signedText] is `savedReportTimeText` of [signedAtMs]: "1 Dec 2026, 14:05" in the organisation zone. [imageBase64] is the
+ * stored signature (PNG), for the signed talk's PDF.
  */
 data class HsSignerView(
     val userId: String,
@@ -101,11 +112,13 @@ data class HsSignerView(
     val trade: String,
     val signed: Boolean,
     val signedText: String?,
+    val signedAtMs: Long? = null,
+    val imageBase64: String? = null,
 )
 
 /**
  * The signed-in person's signature row on an issue: the one `toolboxTalksToSign` names (iOS `myIdKeys`). [signed] is the reader's `signed`
- * status. [signedText] is `variationDateText(signedAtMs)` in the organisation zone. [pendingSync]: signed, and the
+ * status. [signedText] is `savedReportTimeText` of [signedAtMs] in the organisation zone. [pendingSync]: signed, and the
  * health & safety document still holds this phone's unconfirmed write; the page keeps it only for the signatures
  * `ToolboxSigner.unconfirmed` holds (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`).
  */
@@ -305,7 +318,7 @@ class HealthSafetyData(
             issues.mapIndexed { index, issue -> JsonObject(slim(issue, setOf("weekCommencingMs")) + ("status" to JsonPrimitive(statuses[index]))) }, at, session.timeZone,
         ) ?: return Built(SiteState.RulesUnavailable)
         val overdueLabel = engine.toolboxOverdueLabel() ?: return Built(SiteState.RulesUnavailable)
-        val signedTexts = engine.variationDateTextEach(mine.map { it?.siteNumber("signedAtMs") }, session.timeZone)
+        val signedTexts = engine.dayAndTimeTextEach(mine.map { it?.siteNumber("signedAtMs") }, session.timeZone)
             ?: return Built(SiteState.RulesUnavailable)
         val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return Built(SiteState.RulesUnavailable)
         val signerName = engine.rosterPersonName(session.user) ?: return Built(SiteState.RulesUnavailable)
@@ -355,6 +368,7 @@ class HealthSafetyData(
                 signers = signersByIssue[issue.text("id").orEmpty()].orEmpty(),
                 recipientUserIds = (issue["recipientUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
                 overdueText = overdueLabel.takeIf { overdue[index] },
+                talkFacts = talk?.takeIf { ramsId == null }?.let(HsTalkFacts::of),
             )
         }
         val issueViews = allIssues.filter { it.id !in waitingIds }
@@ -458,7 +472,7 @@ class HealthSafetyData(
         val tradeOf = known.indices.associate { known[it] to trades[it] }
         val names = HashMap<JsonObject, String>()
         for (person in known) names[person] = engine.rosterPersonName(person) ?: return null
-        val signedTexts = engine.variationDateTextEach(signatures.map { it.siteNumber("signedAtMs") }, session.timeZone) ?: return null
+        val signedTexts = engine.dayAndTimeTextEach(signatures.map { it.siteNumber("signedAtMs") }, session.timeZone) ?: return null
         return signatures.mapIndexed { index, row ->
             val person = people[index]
             val signed = row.text("status") == HsSignatureCounts.SIGNED
@@ -468,6 +482,8 @@ class HealthSafetyData(
                 trade = person?.let { tradeOf[it] }.orEmpty(),
                 signed = signed,
                 signedText = if (signed) signedTexts[index].ifEmpty { null } else null,
+                signedAtMs = if (signed) row.siteLong("signedAtMs") else null,
+                imageBase64 = if (signed) row.text("signatureImageBase64") else null,
             )
         }
     }

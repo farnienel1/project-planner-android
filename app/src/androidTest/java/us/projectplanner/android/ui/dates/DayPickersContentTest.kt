@@ -91,7 +91,7 @@ class DayPickersContentTest {
 
     private fun overview(isToday: Boolean = true, collections: Map<String, String> = mapOf("job-1" to "projects", "sw-2" to "smallWorks")) = OverviewView(
         dayKey = "2026-12-08", dayLabel = "Tuesday, 8 December 2026", isToday = isToday, labourHoursText = "0",
-        standardHoursText = "0", standardLabel = "Standard hrs", standardHint = null, overtimeText = null,
+        standardHoursText = "0", standardLabel = "Standard hrs", standardHint = null, overtimeText = null, overtimeHoursText = "0",
         peopleCount = 0, jobsCount = 3, bookedPeopleCount = 0, unbookedCount = 0, unbookedNames = emptyList(),
         officeCount = 0, wfhCount = 0, onSiteCount = 0, leaveCover = emptyList(), leave = emptyList(), otherGroups = emptyList(),
         siteSurvey = emptyList(),

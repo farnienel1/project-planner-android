@@ -17,6 +17,7 @@ import us.projectplanner.android.rulebook.uploadRefusalMessage
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.min
 
 /**
  * Where uploaded bytes go: Firebase Storage in the app ([FirebaseObjectStore]), a fake in tests. Both calls throw on
@@ -77,8 +78,8 @@ sealed interface UploadOutcome {
  * 5. the upload is cancelled with the calling coroutine.
  *
  * iOS: `StorageUploadPolicy.checkedUploadContentType` and `FirebaseBackend.uploadPayeClaimEvidence` /
- * `putPayeClaimData`. iOS redraws photos as JPEG first and names the object by the detected type; Android uploads the
- * picked bytes as they are (known issue #71).
+ * `putPayeClaimData`. Claim evidence photos are redrawn as JPEG before they come here, as on iOS ([checkPick]); any other
+ * upload's photos go as picked (known issue #76). iOS names the object by the detected type, Android by the file's name.
  */
 class StorageUploader(
     private val engine: RulebookEngine,
@@ -112,6 +113,40 @@ class StorageUploader(
         if (decision.allowed) return null
         return refusal(kind, decision)
     }
+
+    /**
+     * [check] of a pick whose photos are redrawn before they are uploaded (claim evidence, iOS `ClaimEvidenceEditor`): a
+     * photo is judged on its type, its first bytes and `photoPrepareRefusal`, not on the kind's cap, which [check] judges
+     * once it is redrawn. Any other file is [check]ed in full.
+     */
+    suspend fun checkPick(kind: String, source: UploadSource): UploadCheckResult = withContext(io) {
+        try {
+            if (!source.file.isFile) return@withContext unreadable(kind, source)
+            val size = source.file.length()
+            val typed = decided(kind, source, min(size, 1L))
+            when {
+                typed !is UploadCheckResult.Allowed -> typed
+                isPhoto(typed.contentType) -> photoRefusal(source.file, size) ?: typed
+                else -> checkReadable(kind, source)
+            }
+        } catch (e: IOException) {
+            unreadable(kind, source)
+        } catch (e: SecurityException) {
+            unreadable(kind, source)
+        }
+    }
+
+    /** [checkBeforeCopy] for the same picks: a photo's size is `photoPrepareRefusal`'s, any other file's the kind's cap. */
+    suspend fun checkPickBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? {
+        val typed = engine.uploadAllowed(kind, fileName, declaredType?.takeIf { it.isNotBlank() }, min(sizeBytes, 1L), null)
+            ?: return UploadCheckResult.RulesUnavailable
+        if (!typed.allowed) return refusal(kind, typed)
+        if (!isPhoto(typed.contentType.orEmpty())) return checkBeforeCopy(kind, fileName, declaredType, sizeBytes)
+        val refusal = engine.photoPrepareRefusal(sizeBytes, null, null) ?: return UploadCheckResult.RulesUnavailable
+        return refusal.value?.let { UploadCheckResult.Refused(it) }
+    }
+
+    private fun isPhoto(contentType: String) = contentType.startsWith("image/")
 
     /**
      * Only the photo half of [check]: `photoPrepareRefusal` on [file]'s size and the dimensions `imageDimensionsFromHeader`
@@ -157,6 +192,11 @@ class StorageUploader(
         if (!source.file.isFile) return unreadable(kind, source)
         val size = source.file.length()
         if (source.photo) photoRefusal(source.file, size)?.let { return it }
+        return decided(kind, source, size)
+    }
+
+    /** `uploadAllowed` on [source]'s first bytes, judged as [size] bytes. */
+    private suspend fun decided(kind: String, source: UploadSource, size: Long): UploadCheckResult {
         val headSize = engine.uploadHeadBytes() ?: return UploadCheckResult.RulesUnavailable
         val head = head(source.file, headSize)
         val declared = source.declaredType?.takeIf { it.isNotBlank() }

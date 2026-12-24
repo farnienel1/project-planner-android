@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.overtimeChoiceAfter
@@ -40,7 +41,7 @@ data class OvertimeChoiceLook(
 /** One of the person's lines as drawn (iOS `lineCard`). */
 data class OvertimeLineView(
     val item: OvertimeLineItem,
-    /** The person's ✓ ✕ ⚙ look; null when the line cannot be marked here (not `request`, or no booking). */
+    /** The person's ✓ ✕ ⚙ look; null when the line cannot be changed here (`none`, or no booking). */
     val look: OvertimeChoiceLook?,
     /** Waiting for the line manager: locked (withdraw to change it). */
     val locked: Boolean,
@@ -118,6 +119,8 @@ data class OvertimeCogStart(
     val multiplier: Double?,
     val organizationLabel: String,
     val steps: List<Double>,
+    /** The booking finishes at 24:00 (`bookingWheelTimes` `midnightFinish`), so the Finish list has 24:00 at its end. */
+    val midnightFinish: Boolean = false,
 )
 
 /**
@@ -138,6 +141,12 @@ class OvertimeChoices(private val engine: RulebookEngine) {
         }
         val looks = engine.overtimeChoiceViews(lookInputs.map { it.second })?.map(::look) ?: return null
         val lookByKey = lookInputs.mapIndexed { i, (key, _) -> key to looks[i] }.toMap()
+        // A line changed at once has no choice waiting: its ✓ ✕ ⚙ are drawn with none (iOS `overtimeChoiceView(nil, …)`).
+        val direct = page.lines.filter { it.mode == OvertimeWork.DIRECT && it.booking != null }
+        val directLooks = if (direct.isEmpty()) emptyMap() else {
+            val drawn = engine.overtimeChoiceViews(direct.map { lookInput(page, null, it.booking!!, PERSON) })?.map(::look) ?: return null
+            direct.mapIndexed { i, item -> item.key to drawn[i] }.toMap()
+        }
 
         var submit: OvertimeReadiness? = null
         var generate: OvertimeReadiness? = null
@@ -159,7 +168,7 @@ class OvertimeChoices(private val engine: RulebookEngine) {
             val figures = item.line["figures"] as? JsonObject
             OvertimeLineView(
                 item = item,
-                look = look,
+                look = look ?: directLooks[item.key],
                 locked = locked,
                 gone = gone,
                 struck = gone || state == "returnedDeclined" || look?.figureStruck == true || figures == null,
@@ -232,18 +241,31 @@ class OvertimeChoices(private val engine: RulebookEngine) {
         val booking = item.booking ?: return OvertimeChoiceStep.RulesUnavailable
         val current = engine.overtimeLineChoices(listOf(item.line), choices)?.firstOrNull() ?: return OvertimeChoiceStep.RulesUnavailable
         if ((current as? JsonObject)?.text("mark") == "cross") return step(item, choices, CROSS)
+        return when (val stop = strikeStop(page, booking)) {
+            null -> step(item, choices, CROSS)
+            is OvertimeChoiceStep.Confirm -> when (val next = step(item, choices, CROSS)) {
+                is OvertimeChoiceStep.Updated -> stop.copy(choices = next.choices)
+                else -> next
+            }
+            else -> stop
+        }
+    }
+
+    /**
+     * ✕ on a line changed at once (iOS `onCross` `.direct` → `strike`): null when it goes ahead (a trim); a
+     * [OvertimeChoiceStep.Confirm] when it removes the whole booking; else why it does not.
+     */
+    suspend fun directCross(page: OvertimePage, item: OvertimeLineItem): OvertimeChoiceStep? =
+        strikeStop(page, item.booking ?: return OvertimeChoiceStep.RulesUnavailable)
+
+    /** `overtimeStrikeOutcome`: what stands between a ✕ and doing it. Null: nothing (a trim). */
+    private suspend fun strikeStop(page: OvertimePage, booking: JsonObject): OvertimeChoiceStep? {
         val outcome = engine.overtimeStrikeOutcome(bookingInput(page, booking)) ?: return OvertimeChoiceStep.RulesUnavailable
         return when (outcome.text("kind")) {
             "notAllowed" -> OvertimeChoiceStep.Message(outcome.text("message") ?: return OvertimeChoiceStep.RulesUnavailable)
             "none" -> OvertimeChoiceStep.NothingOutside
-            "delete" -> {
-                val warning = outcome["warning"] as? JsonObject ?: return OvertimeChoiceStep.RulesUnavailable
-                when (val next = step(item, choices, CROSS)) {
-                    is OvertimeChoiceStep.Updated -> OvertimeChoiceStep.Confirm(warning, next.choices)
-                    else -> next
-                }
-            }
-            else -> step(item, choices, CROSS)
+            "delete" -> OvertimeChoiceStep.Confirm(outcome["warning"] as? JsonObject ?: return OvertimeChoiceStep.RulesUnavailable, JsonObject(emptyMap()))
+            else -> null
         }
     }
 
@@ -270,17 +292,22 @@ class OvertimeChoices(private val engine: RulebookEngine) {
 
     /**
      * The cog sheet's start (iOS `OvertimeCogSheet.init`): the booking's start and finish, else 07:30 and 16:00 as iOS;
-     * its rate; the rate rows from `overtimeRateControl`. Null without a rulebook answer.
+     * its rate; the rate rows from `overtimeRateControl`; and whether Finish offers 24:00 (`bookingWheelTimes`, 1.166.0).
+     * Null without a rulebook answer.
      */
     suspend fun cogStart(page: OvertimePage, booking: JsonObject): OvertimeCogStart? {
         val control = engine.overtimeRateControl(booking, page.organization, page.timeZone) ?: return null
         val steps = (control["steps"] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: return null } ?: return null
+        val start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START
+        val end = booking.text("workEndTime")?.takeIf(String::isNotBlank) ?: DEFAULT_END
+        val wheels = engine.bookingWheelTimes(start, end) ?: return null
         return OvertimeCogStart(
-            start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START,
-            end = booking.text("workEndTime")?.takeIf(String::isNotBlank) ?: DEFAULT_END,
+            start = start,
+            end = end,
             multiplier = (booking["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull,
             organizationLabel = control.text("organizationLabel") ?: return null,
             steps = steps,
+            midnightFinish = wheels.midnightFinish,
         )
     }
 

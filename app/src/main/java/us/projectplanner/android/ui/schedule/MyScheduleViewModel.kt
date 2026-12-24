@@ -106,8 +106,11 @@ data class ScheduleDayUi(
     val leavePending: Boolean,
     val attendance: List<ScheduleBookingUi>,
     val onSite: List<ScheduleBookingUi>,
+    /** The "Total hours" card; null when there is nothing to show it from (tests). */
+    val hours: ScheduleHoursUi? = null,
 ) {
     val hasBookings: Boolean get() = attendance.isNotEmpty() || onSite.isNotEmpty()
+    val bookingCount: Int get() = attendance.size + onSite.size
 }
 
 sealed interface MyScheduleUi {
@@ -145,6 +148,10 @@ sealed interface MyScheduleUi {
         val bookingsLoading: Boolean = false,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
+        /** The header's counts of the rows shown (iOS `managerNavyHeader`, `operativeNavyHeader`): days with a booking, bookings, days of approved leave. */
+        val daysBooked: Int get() = days.count { it.hasBookings }
+        val weekBookings: Int get() = days.sumOf { it.bookingCount }
+        val leaveDays: Int get() = days.count { it.leaveSlot != null && !it.leavePending }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
     }
 }
@@ -338,6 +345,7 @@ class MyScheduleViewModel @Inject constructor(
                     leavePending = day.leave?.pending == true,
                     attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)], queued) },
                     onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
+                    hours = day.hours?.let { ScheduleHoursUi.of(it, day.attendance + day.onSite, day.leave?.slot) },
                 )
             }
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.

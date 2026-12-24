@@ -84,7 +84,7 @@ class SubcontractorBookingSaverTest {
     ).jsonObject
 
     private val fullDay = SubcontractorBookingDay("2026-12-16", "FULL DAY")
-    private val custom = SubcontractorBookingDay("2026-12-17", "CUSTOM")
+    private val custom = SubcontractorBookingDay("2026-12-17", "CUSTOM", SubcontractorDayTimes("08:00", "14:00"))
 
     @Test fun twoDaysAreSavedAsTheBuilderBuildsThemWithTheBookersName() = runTest {
         // Given out of order: the saver writes them by day.
@@ -111,10 +111,18 @@ class SubcontractorBookingSaverTest {
         assertFalse("workStartTime" in first)
         val second = sink.sets[1].second
         assertEquals("CUSTOM_HOURS", second["timeSlot"])
-        // As iOS: a Custom day is stored without times (web P220).
-        assertFalse("workStartTime" in second)
-        assertFalse("workEndTime" in second)
+        // A Custom day is stored with its start and finish (`customHoursBookingFields`, P220).
+        assertEquals("08:00" to "14:00", second["workStartTime"] to second["workEndTime"])
+        assertEquals(false, second["isBreakRemoved"])
         assertEquals("TIMESTAMP(1797465600000)", second["date"])
+    }
+
+    /** A finish of 24:00 (offered only when it is already the finish) is stored as "24:00", on the booking's own day. */
+    @Test fun aFinishAtMidnightIsStoredAs2400() = runTest {
+        val report = saver(engine()).save(session, request(custom.copy(times = SubcontractorDayTimes("16:00", "24:00"))))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, report.outcome.kind)
+        val stored = sink.sets.single().second
+        assertEquals(listOf("CUSTOM_HOURS", "16:00", "24:00", "TIMESTAMP(1797465600000)"), listOf("timeSlot", "workStartTime", "workEndTime", "date").map { stored[it] })
     }
 
     /** The people ticked: their ids as ticked, and the names the rulebook gives, in the firm's order (P75, P218). */
@@ -135,6 +143,16 @@ class SubcontractorBookingSaverTest {
             ),
             written,
         )
+    }
+
+    /** Times the rulebook refuses are not saved, not even the other day, and its words are the reason (P220). */
+    @Test fun timesTheRulebookRefusesWriteNothingInItsWords() = runTest {
+        val report = saver(engine()).save(session, request(fullDay, custom.copy(times = SubcontractorDayTimes("14:00", "08:00"))))
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "Choose an end time after the start time.", report.outcome)
+        assertTrue(sink.written.isEmpty())
+        val none = saver(engine("customHoursBookingFields" to { _ -> JsonNull })).save(session, request(custom))
+        assertEquals(BookingSaveOutcome.RulesUnavailable, none.outcome)
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun noAnswerForThePeopleWritesNothing() = runTest {
@@ -245,6 +263,21 @@ private val SUB_FULL_DAY_DOCUMENT: JsonElement by lazy { Json.parseToJsonElement
 /** The 1.125.0 pack's answers (node, 16 Dec) for the calls the saver test makes: function, arguments, answer. */
 private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
     Triple(
+        "customHoursBookingFields",
+        """[{"startTime":"08:00","endTime":"14:00","isBreakRemoved":false,"chosenMultiplier":null,"organizationMultiplier":null}]""",
+        """{"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"08:00","workEndTime":"14:00","isBreakRemoved":false}}""",
+    ),
+    Triple(
+        "customHoursBookingFields",
+        """[{"startTime":"14:00","endTime":"08:00","isBreakRemoved":false,"chosenMultiplier":null,"organizationMultiplier":null}]""",
+        """{"ok":false,"message":"Choose an end time after the start time."}""",
+    ),
+    Triple(
+        "bookingSaveOutcome",
+        """[{"results":[{"status":"refused","message":"Choose an end time after the start time."}],"everyClashingDayDropped":false,"edit":false}]""",
+        """{"kind":"notSaved","title":"Booking not saved","message":"Choose an end time after the start time.","clearsSelection":false,"closesScreen":false}""",
+    ),
+    Triple(
         "canWriteBooking",
         """[{"role":{"isAdmin":true,"isSuperAdmin":false,"isManager":false,"isOperativeMode":false},"ids":["u1"],"uid":"u1","email":"sam@x.test"},{"collection":"subcontractorBookings","projectId":"J1"},{"id":"J1","projectNumber":"P-100","siteName":"High St"},[]]""",
         """true""",
@@ -264,8 +297,20 @@ private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
     ),
     Triple(
         "subcontractorBookingCreateDocument",
-        """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
-        """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
+        """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM_HOURS","workStartTime":"08:00","workEndTime":"14:00","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
+        """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"workStartTime":"08:00","workEndTime":"14:00","jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
+    ),
+    // A finish of 24:00 (1.166.0): `customHoursBookingFields` keeps it (`BookingWizardHoursRulesTest`), and the builder stores
+    // the times it is given; `SubcontractorBookingRulesEmulatorTest` saves the same day through the packed script.
+    Triple(
+        "customHoursBookingFields",
+        """[{"startTime":"16:00","endTime":"24:00","isBreakRemoved":false,"chosenMultiplier":null,"organizationMultiplier":null}]""",
+        """{"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"16:00","workEndTime":"24:00","isBreakRemoved":false}}""",
+    ),
+    Triple(
+        "subcontractorBookingCreateDocument",
+        """[{"id":"ID-1","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM_HOURS","workStartTime":"16:00","workEndTime":"24:00","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
+        """{"ok":true,"documentId":"ID-1","set":{"id":"ID-1","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"workStartTime":"16:00","workEndTime":"24:00","jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
     ),
     // Rulebook 1.161.0 (node, 24 Dec): the people named on the booking (1.144.0, P75 and P218).
     Triple(

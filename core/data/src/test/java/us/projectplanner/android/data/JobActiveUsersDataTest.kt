@@ -43,6 +43,7 @@ class JobActiveUsersDataTest {
     private val bookings = rows("""[{"id":"b1","operativeId":"op-al","projectId":"JOB-1"},{"id":"b2","operativeId":"op-al","projectId":"JOB-2"}]""")
     private val managerBookings = rows("""[{"id":"m1","userId":"u-jo","locationId":"JOB-1"}]""")
     private val firmBookings = rows("""[{"id":"s1","subcontractorId":"f-1","projectId":"JOB-1"}]""")
+    private val former = rows("""[{"id":"gone","displayName":"Jane Smith","userIds":["gone"]}]""")
     private val now = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli()
 
     /** One person with one day (`jobActiveUsers`' shape). */
@@ -83,7 +84,7 @@ class JobActiveUsersDataTest {
     private fun inputs() = JobActiveUsersInputs(
         jobs = live(jobs), managers = live(managers), users = live(users), operatives = live(operatives), subcontractors = live(firms),
         bookings = live(bookings, whole), managerBookings = live(managerBookings, whole), subcontractorBookings = live(firmBookings, whole),
-        organizationDocument = live(rows("""[{"name":"TEST"}]""")), now = now, downloadUnanswered = false,
+        organizationDocument = live(rows("""[{"name":"TEST"}]""")), now = now, downloadUnanswered = false, formerPeople = former,
     )
 
     private val state = obj("""{"current":{"standardDayStart":"07:30"},"history":[]}""")
@@ -120,6 +121,8 @@ class JobActiveUsersDataTest {
                 "roster" to JsonObject(mapOf(
                     "users" to JsonArray(rows("""[{"id":"u-jo","email":"jo@site.test","sameEmailUserIds":["u-jo2"],"formerUserIds":[]}]""")),
                     "operatives" to JsonArray(operatives), "managers" to JsonArray(managers), "subcontractors" to JsonArray(firms),
+                    // A deleted person's bookings keep their name (known issue #572).
+                    "formerPeople" to JsonArray(former),
                 )),
                 "policyState" to state,
                 "timeZone" to JsonPrimitive("Europe/London"),
@@ -194,6 +197,7 @@ class JobActiveUsersDataTest {
         assertEquals("a row without its hours", SiteState.RulesUnavailable, page(inputs(), Engine().apply {
             users = JsonObject(mapOf("people" to JsonArray(listOf(JsonObject(answer.getValue("people").jsonArray[0].jsonObject - "hoursText")))))
         }))
+        assertEquals("the names of deleted people could not be read", SiteState.RulesUnavailable, page(inputs().copy(formerPeople = null)))
         settings = null
         assertEquals("no working hours", SiteState.RulesUnavailable, page(inputs()))
     }

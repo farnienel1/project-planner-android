@@ -1,7 +1,9 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -78,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
+import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.schedulewizard.EqualOrStacked
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -350,10 +353,10 @@ private fun TheDayCard(ui: BookingEditorUi) {
 
 /** The 00–24 bar: the rulebook's segments, and the day's break as a stripe (positions only; display). */
 @Composable
-private fun TimelineBar(timeline: Timeline, onNavy: Boolean) {
+internal fun TimelineBar(timeline: Timeline, onNavy: Boolean, tag: String = "bookingEditor.timeline") {
     val track = if (onNavy) PPColor.OnNavyFill else MaterialTheme.colorScheme.surfaceVariant
     val axis = if (onNavy) PPColor.OnNavySecondary else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.testTag("bookingEditor.timeline")) {
+    Column(Modifier.testTag(tag)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp)).background(track)) {
             val width = maxWidth
             timeline.segments.forEach { s ->
@@ -535,11 +538,11 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
 @Composable
 private fun HoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
     EditorCard(Modifier.testTag("bookingEditor.hoursCard")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TimeTile(stringResource(R.string.booking_edit_start), ui.startText, ui.openField == TimeField.START, "bookingEditor.startTile", Modifier.weight(1f)) {
+        TilesOrStack(10.dp) {
+            TimeTile(stringResource(R.string.booking_edit_start), ui.startText, ui.openField == TimeField.START, "bookingEditor.startTile", Modifier, stringResource(R.string.booking_edit_start_hint)) {
                 actions.onToggleField(TimeField.START)
             }
-            TimeTile(stringResource(R.string.booking_edit_end), ui.endText, ui.openField == TimeField.END, "bookingEditor.endTile", Modifier.weight(1f)) {
+            TimeTile(stringResource(R.string.booking_edit_end), ui.endText, ui.openField == TimeField.END, "bookingEditor.endTile", Modifier, stringResource(R.string.booking_edit_end_hint)) {
                 actions.onToggleField(TimeField.END)
             }
         }
@@ -550,6 +553,7 @@ private fun HoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
                 title = stringResource(if (field == TimeField.START) R.string.booking_edit_start else R.string.booking_edit_end),
                 minutes = minutes,
                 onChange = set,
+                offersMidnight = field == TimeField.END && ui.midnightFinish,
             )
         }
     }
@@ -561,28 +565,28 @@ private fun InlineHoursCard(ui: BookingEditorUi, actions: BookingEditorActions) 
     EditorCard(Modifier.testTag("bookingEditor.inlineHours")) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             InlineWheel(stringResource(R.string.booking_edit_start), ui.startText, ui.startMinutes, actions.onStart, "start", Modifier.weight(1f))
-            InlineWheel(stringResource(R.string.booking_edit_finish), ui.endText, ui.endMinutes, actions.onEnd, "end", Modifier.weight(1f))
+            InlineWheel(stringResource(R.string.booking_edit_finish), ui.endText, ui.endMinutes, actions.onEnd, "end", Modifier.weight(1f), offersMidnight = ui.midnightFinish)
         }
     }
 }
 
 @Composable
-private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (Int) -> Unit, tag: String, modifier: Modifier) {
+private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (Int) -> Unit, tag: String, modifier: Modifier, offersMidnight: Boolean = false) {
     Column(modifier.testTag("bookingEditor.inline.$tag")) {
         Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("bookingEditor.inline.$tag.value"))
-        QuarterHourWheels(title = "", minutes = minutes, onChange = onChange, tagPrefix = tag)
+        QuarterHourWheels(title = "", minutes = minutes, onChange = onChange, tagPrefix = tag, offersMidnight = offersMidnight)
     }
 }
 
 @Composable
-internal fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, hint: String? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier
             .clip(shape)
             .background(if (active) PPColor.Brand.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(onClickLabel = hint, role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -590,15 +594,21 @@ internal fun TimeTile(title: String, value: String, active: Boolean, tag: String
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
+            val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
+            // The time is one word: tiles that cannot hold it side by side go one under the other ([TilesOrStack]), never "07:3" / "0".
+            val whole = with(LocalDensity.current) { widestWord(value, style).toDp() }
+            Text(value, Modifier.widthIn(min = whole), style = style)
         }
         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. */
+/**
+ * The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. [offersMidnight]: a
+ * finish the rulebook says is 24:00 (`midnightFinish`) has 24 as one more hour at the end, on the hour only.
+ */
 @Composable
-internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null) {
+internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null, offersMidnight: Boolean = false) {
     // Two wheels side by side (the inline hours) need their own tags; the tiles' single wheel keeps the plain ones.
     val tag = if (tagPrefix == null) "bookingEditor" else "bookingEditor.$tagPrefix"
     val hour = minutes / 60
@@ -614,9 +624,12 @@ internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> U
                 (0..23).forEach { h ->
                     WheelItem(h.toString().padStart(2, '0'), h == hour, "$tag.hour.$h") { onChange(h * 60 + minute) }
                 }
+                if (offersMidnight) WheelItem("24", minutes == BookingEditorController.MIDNIGHT, "$tag.hour.24") { onChange(BookingEditorController.MIDNIGHT) }
             }
             Column(Modifier.weight(1f)) {
-                BookingEditorController.QUARTERS.forEach { m ->
+                // Nothing comes after 24:00.
+                val quarters = if (minutes == BookingEditorController.MIDNIGHT) listOf(0) else BookingEditorController.QUARTERS
+                quarters.forEach { m ->
                     WheelItem(m.toString().padStart(2, '0'), m == minute, "$tag.minute.$m") { onChange(hour * 60 + m) }
                 }
             }
@@ -706,7 +719,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                 stringResource(R.string.booking_edit_more_rates),
                 color = PPColor.Brand,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
+                modifier = Modifier.minimumInteractiveComponentSize().clickable(onClickLabel = stringResource(R.string.booking_edit_more_rates_hint), role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -111,6 +112,7 @@ class UserEditorRulesEmulatorTest {
             lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "",
             onlineOnlyMessage = "", pendingSyncLabel = "", offline = false,
             linkedRow = LinkedRowInputs(person, roster, rows = emptyList(), privatePay = true),
+            entitlement = LeaveEntitlement.of(person),
         )
     }
 
@@ -165,6 +167,49 @@ class UserEditorRulesEmulatorTest {
         val out = editor(plain).save(r.session(plain), UserEdit(opened(older), toggles = mapOf("materials" to true, "siteAudit" to false)))
         assertTrue("$out", out is UserEditSave.Failed)
         assertNull(stored(older.text("id")!!)["materials"])
+    }
+
+    // MARK: - The leave entitlement (parity A64)
+
+    /** A manager with Operatives saves days, leave year and carry over; only what changed is stored. */
+    @Test fun aManagerWithOperativesSavesTheLeaveEntitlement() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("leave")
+        val id = older.text("id")!!
+        assertEquals(UserEditSave.Saved(), editor(manager).save(r.session(manager), UserEdit(opened(older), leave = LeaveEntitlementChange(daysText = "22,5"))))
+        val first = stored(id)
+        assertEquals("22.5", first["annualLeaveDaysPerYear"].toString())
+        for (key in listOf("annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver", "employmentStartDate")) assertNull(key, first[key])
+
+        val reopened = opened(JsonObject(first + ("id" to JsonPrimitive(id))))
+        assertEquals(UserEditSave.Saved(), editor(manager).save(r.session(manager), UserEdit(reopened, leave = LeaveEntitlementChange(startMonth = 4, endMonth = 3, carriesOver = true))))
+        val second = stored(id)
+        assertEquals("4", second["annualLeaveYearStartMonth"].toString())
+        assertEquals("3", second["annualLeaveYearEndMonth"].toString())
+        assertEquals(on, second["annualLeaveCarriesOver"])
+        assertEquals("22.5", second["annualLeaveDaysPerYear"].toString())
+        assertEquals(manager.uid, second.text("updatedBy"))
+    }
+
+    /** An admin sets the start date and clears it again. */
+    @Test fun anAdminSetsAndClearsTheStartDate() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("start")
+        val id = older.text("id")!!
+        assertEquals(UserEditSave.Saved(), editor(admin).save(r.session(admin), UserEdit(opened(older), leave = LeaveEntitlementChange(startDay = Answered("2026-05-11")))))
+        val first = stored(id)
+        assertEquals("2026-05-11", first.text("employmentStartDate"))
+        val reopened = opened(JsonObject(first + ("id" to JsonPrimitive(id))))
+        assertEquals("2026-05-11", reopened.entitlement!!.startDayKey)
+        assertEquals(UserEditSave.Saved(), editor(admin).save(r.session(admin), UserEdit(reopened, leave = LeaveEntitlementChange(startDay = Answered(null)))))
+        assertNull(stored(id)["employmentStartDate"])
+    }
+
+    @Test fun aManagerWithoutOperativesMayNotChangeTheLeaveEntitlement() = runBlocking<Unit> {
+        val older = olderOperative("leaveplain")
+        val out = editor(plain).save(rig().session(plain), UserEdit(opened(older), leave = LeaveEntitlementChange(daysText = "30")))
+        assertTrue("$out", out is UserEditSave.Failed)
+        assertNull(stored(older.text("id")!!)["annualLeaveDaysPerYear"])
     }
 
     // MARK: - Someone else's VAT and UTR (#718)

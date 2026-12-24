@@ -57,8 +57,8 @@ data class PayrunSnapshot(
     /** The rulebook gave no answer for moving the booking download ([OrganizationData.downloadStartUnanswered]). */
     val downloadUnanswered: Boolean = false,
     /**
-     * The server has answered for this download's bookings (or refused them). False while they are only the ones saved on
-     * this phone, which cannot say that a signed sheet changed.
+     * The server has answered for this download's bookings and for the jobs. False while they are only the ones saved on
+     * this phone, which cannot say that a signed sheet changed: the rows then wait, and the page stops when no answer comes.
      */
     val bookingsAnswered: Boolean = true,
 )
@@ -77,14 +77,10 @@ sealed interface PayrunSnapshotLoad {
     data object Locked : PayrunSnapshotLoad
 
     /**
-     * `privatePay` is on and the pay profiles could not be had from the server (offline, refused or failed): the rows
-     * would label people's employment from the wrong pay, so none is shown (known issue #70; iOS's words are P93).
-     */
-    data class PayUnavailable(val offline: Boolean) : PayrunSnapshotLoad
-
-    /**
      * Someone on the roster, someone's timesheets or the overtime, price work and expense records could not be read: no
-     * Snapshot, and why in the rulebook's words (RULEBOOK §7 "Built only from complete reads"; known issue #570).
+     * Snapshot, and why in the rulebook's words (RULEBOOK §7 "Built only from complete reads"; known issue #570). The
+     * same when `privatePay` is on and the pay profiles could not be had from the server: the rows would label people's
+     * employment from the wrong pay (`reportPayCheck`, P93).
      */
     data class Stopped(val message: String) : PayrunSnapshotLoad
 

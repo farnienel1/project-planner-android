@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,14 +43,14 @@ import us.projectplanner.android.ui.components.PPPage
  * Reading a library talk as a page before signing it (parity A54, known issue #260). iOS: `HSSignTalkView`'s "Preview /
  * download talk", which draws the talk as a PDF in Swift (`HSTalkPDFBuilder`): title, reference, trade, week, Purpose and
  * Key control points. Every word on the page is the rulebook's talk ([HsIssueView.purpose], [HsIssueView.keyPoints]).
- * The downloadable PDF needs a shared layout (P471), so the button says only "Preview talk".
+ * The page offers the PDF itself ([ToolboxTalkPdf]).
  */
 
 /** Whether [issue] has the talk's own text and no file: then the page is the way to read it. */
 internal fun hasTalkPage(issue: HsIssueView): Boolean =
     issue.fileUrl == null && !issue.rams && !issue.customTalk && (issue.purpose.isNotBlank() || issue.keyPoints.isNotEmpty())
 
-/** The sign page's "Preview talk" and the page it opens. Nothing for a talk without its text ([hasTalkPage]). */
+/** The sign page's "Preview / download talk" and the page it opens. Nothing for a talk without its text ([hasTalkPage]). */
 @Composable
 internal fun PreviewTalkButton(issue: HsIssueView) {
     var open by rememberSaveable(issue.id) { mutableStateOf(false) }
@@ -109,6 +110,12 @@ internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
                         KeyPoints(issue.keyPoints)
                     }
                 }
+            }
+        }
+        ToolboxTalkDocument.of(issue)?.let { talk ->
+            item {
+                val pdfs = LocalTalkPdfs.current
+                BlueGhostButton(stringResource(R.string.hsp_share_pdf), Icons.Rounded.IosShare, "hsTalkPage.share") { pdfs(talk, null) }
             }
         }
     }

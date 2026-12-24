@@ -20,6 +20,7 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.VariationFormInput
 import us.projectplanner.android.data.VariationJob
 import us.projectplanner.android.data.VariationOpened
@@ -34,8 +35,10 @@ import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationCostLineError
 import us.projectplanner.android.rulebook.variationCostLineFields
+import us.projectplanner.android.rulebook.variationEvidenceMaxFiles
 import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLineTotalEach
@@ -46,6 +49,7 @@ import us.projectplanner.android.rulebook.variationMaterialUnits
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.PickResult
 
 /** Beside the number (iOS `voNumberNote`): "next in tracker", "next number", "your number" or "fixed". */
 enum class VariationNumberNote { NEXT_IN_TRACKER, NEXT, OWN, FIXED }
@@ -101,11 +105,20 @@ sealed interface VariationEditorError {
     /** "Couldn't load the rules — try again". */
     data object Rules : VariationEditorError
 
-    /** The person has no name to store with it (P596, known issue #519). */
+    /** The person has no name and no email to store with it (P596, known issue #519). */
     data object NoName : VariationEditorError
 
     /** The variation could not be read to edit it, or is only in the older settings copies (known issue #511). */
     data object NotRead : VariationEditorError
+
+    /** The variation is saved but [count] of its new files are not on it, and [why] when there is an answer. */
+    data class SavedWithoutFiles(val count: Int, val why: VariationEditorError?) : VariationEditorError
+
+    /** Inside [SavedWithoutFiles]: [count] files were over the rulebook's [limit]. */
+    data class EvidenceOverLimit(val limit: Int, val count: Int) : VariationEditorError
+
+    /** iOS "Could not remove this file.", and why. */
+    data class FileNotRemoved(val why: VariationEditorError) : VariationEditorError
 }
 
 /** The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed. */
@@ -117,6 +130,12 @@ data class VariationAlert(val about: About, val error: VariationEditorError) {
 sealed interface VariationToast {
     data class Removed(val name: String) : VariationToast
     data class Updated(val name: String) : VariationToast
+
+    /** No room for another file. */
+    data class EvidenceFull(val limit: Int) : VariationToast
+
+    /** More files were picked than still fit. */
+    data class EvidenceRoom(val room: Int) : VariationToast
 }
 
 /** The form (iOS `VariationEditorSheet`): New variation, or Edit variation for [editingId]. */
@@ -134,8 +153,14 @@ data class VariationEditorUi(
     val materials: List<JsonObject> = emptyList(),
     val customLines: List<JsonObject> = emptyList(),
     val subcontractorLines: List<JsonObject> = emptyList(),
-    /** Names of the files already on it. Adding and removing files waits for the web (known issue #510). */
-    val evidence: List<String> = emptyList(),
+    /** The files on it, then the ones picked here. */
+    val evidence: List<VariationEvidenceRow> = emptyList(),
+    /** `VARIATION_EVIDENCE_MAX_FILES`. */
+    val evidenceLimit: Int? = null,
+    /** `FILE_KEPT_ON_REMOVE_COPY`, after a file was taken off but not deleted. */
+    val evidenceNotice: String? = null,
+    /** A picked file is being copied or checked: Save waits for it. */
+    val checkingFiles: Boolean = false,
     val labourComposer: LabourComposer = LabourComposer(),
     val materialComposer: MaterialComposer = MaterialComposer(),
     val customComposer: VariationCostInput = VariationCostInput(),
@@ -157,13 +182,13 @@ data class VariationEditorUi(
     val busy: Boolean = false,
     /** Offline: the rulebook's words, and Save is greyed out. */
     val blocked: String? = null,
-    /** A new variation stores who added it, and this person has no name ([variationActorName]): Save is off. */
+    /** A new variation stores who added it, and this person has no name and no email ([variationActorName]): Save is off. */
     val noName: Boolean = false,
     /** No rulebook answer for the form: "Couldn't load the rules — try again" with Try again. */
     val rulesUnavailable: Boolean = false,
 ) {
     /** iOS `canSave` (a heading, nothing on its way), online, with a number and the person's name to save. */
-    val canSave: Boolean get() = heading.isNotBlank() && !busy && blocked == null && !noName && !rulesUnavailable && number != null
+    val canSave: Boolean get() = heading.isNotBlank() && !busy && !checkingFiles && blocked == null && !noName && !rulesUnavailable && number != null
 
     /** iOS `tradeChips`: the first six. */
     val tradeChips: List<String> get() = trades.take(6)
@@ -198,6 +223,7 @@ class VariationEditorController(
     private val suggestions: MaterialSuggestions,
     private val scope: CoroutineScope,
     private val session: Session,
+    private val evidence: VariationEvidenceTools,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
 ) : VariationEditorActions {
     private val _editor = MutableStateFlow<VariationEditorUi?>(null)
@@ -230,6 +256,9 @@ class VariationEditorController(
     private var extraTrades: List<String> = emptyList()
     private var savedTrades: List<String> = emptyList()
     private var undo: (() -> Unit)? = null
+    private val sender = VariationEvidenceSender(evidence, session, { error(it) })
+    private var queued: List<QueuedEvidence> = emptyList()
+    private var checking = 0
 
     /** Counts forms opened and closed, so a late answer never reaches another form. */
     private var sheet = 0
@@ -259,11 +288,15 @@ class VariationEditorController(
                 jobName = jobName,
                 number = null,
                 numberNote = if (page.trackerEnabled) VariationNumberNote.NEXT_IN_TRACKER else VariationNumberNote.NEXT,
-                noName = variationActorName(session) == null,
             ),
             page,
             adding = saving.newId(),
         )
+        val mine = sheet
+        scope.launch {
+            // Without an answer the save itself says so.
+            if (variationActorName(engine, session) == "" && sheet == mine) _editor.update { it?.copy(noName = true) }
+        }
     }
 
     /** Detail › Edit: the form filled from the stored variation, read now. */
@@ -293,7 +326,9 @@ class VariationEditorController(
                     materials = row.rows("materials"),
                     customLines = row.rows("customLines"),
                     subcontractorLines = row.rows("subcontractorLines"),
-                    evidence = row.rows("evidence").map { it.text("fileName").orEmpty() },
+                    evidence = row.rows("evidence").map {
+                        VariationEvidenceRow(it.id, it.text("fileName").orEmpty(), storagePath = it.text("storagePath").orEmpty(), uploadedAtMs = it.number("uploadedAtMs")?.toLong())
+                    },
                 ),
                 page,
             )
@@ -311,6 +346,8 @@ class VariationEditorController(
         extraTrades = emptyList()
         savedTrades = emptyList()
         undo = null
+        queued = emptyList()
+        checking = 0
         _editor.value = ui.copy(canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours, labourComposer = freshLabour(page.fullDayHours, open = false))
         load()
         watching?.cancel()
@@ -324,11 +361,13 @@ class VariationEditorController(
         scope.launch {
             val units = engine.variationMaterialUnits()
             val symbol = engine.currencySymbol(currency)
+            val limit = engine.variationEvidenceMaxFiles()
             if (sheet != mine) return@launch
             _editor.update { ui ->
                 ui?.copy(
                     units = units.orEmpty(),
-                    rulesUnavailable = ui.rulesUnavailable || units == null,
+                    evidenceLimit = limit,
+                    rulesUnavailable = ui.rulesUnavailable || units == null || limit == null,
                     currencySymbol = symbol.orEmpty(),
                     materialComposer = if (ui.materialComposer.unit.isEmpty()) ui.materialComposer.copy(unit = units?.firstOrNull().orEmpty()) else ui.materialComposer,
                 )
@@ -350,7 +389,7 @@ class VariationEditorController(
             it?.copy(
                 blocked = (gate as? ActionGate.Disabled)?.message,
                 // An answer for the save alone does not bring back a number or the units.
-                rulesUnavailable = gate == ActionGate.RulesUnavailable || (it.rulesUnavailable && (it.number == null || it.units.isEmpty())),
+                rulesUnavailable = gate == ActionGate.RulesUnavailable || (it.rulesUnavailable && (it.number == null || it.units.isEmpty() || it.evidenceLimit == null)),
             )
         }
     }
@@ -647,6 +686,94 @@ class VariationEditorController(
         if (ui.subcontractorComposer.id == id) ui.copy(subcontractorComposer = VariationCostInput()) else ui
     }
 
+    // MARK: - Evidence (iOS `importPhotos`, `importFiles`, `uploadData`, `removeEvidence`)
+
+    /** Of [count] files just picked, how many still fit; the note at the foot says so when not all do. */
+    fun evidenceRoom(count: Int): Int {
+        val ui = _editor.value ?: return 0
+        val limit = ui.evidenceLimit ?: return 0
+        val room = (limit - ui.evidence.size).coerceAtLeast(0)
+        if (room == 0) toast(VariationToast.EvidenceFull(limit)) else if (count > room) toast(VariationToast.EvidenceRoom(room))
+        return minOf(count, room)
+    }
+
+    /** Files are being copied from the phone: Save waits. */
+    fun copyingEvidence(on: Boolean) {
+        checking = (checking + if (on) 1 else -1).coerceAtLeast(0)
+        _editor.update { it?.copy(checkingFiles = checking > 0) }
+    }
+
+    /** Whether a file with this name, type and size is worth copying; when not, the form says why. */
+    suspend fun mayPickEvidence(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = evidence.intake.before(name, type, sizeBytes)) {
+        null -> true
+        else -> false.also { say(refused) }
+    }
+
+    fun evidenceFailed(message: String) = fail(VariationEditorError.Words(message))
+
+    /** A picked file is checked by the rulebook (`uploadAllowed`) and waits for Save. */
+    fun pickEvidence(source: UploadSource) {
+        if (_editor.value == null) return
+        val mine = sheet
+        copyingEvidence(true)
+        scope.launch {
+            val result = evidence.intake.take(source)
+            val limit = _editor.value?.evidenceLimit
+            when {
+                // The form it was picked for is closed.
+                sheet != mine -> if (result !is PickResult.Refused) evidence.intake.drop(source)
+                result !is PickResult.Ready -> {
+                    say(result)
+                    if (result == PickResult.RulesUnavailable) evidence.intake.drop(source)
+                }
+                limit == null || evidenceRoom(1) == 0 -> evidence.intake.drop(source)
+                else -> {
+                    val file = QueuedEvidence(newId(), result.file)
+                    queued = queued + file
+                    _editor.update { it?.copy(error = null, evidence = it.evidence + VariationEvidenceRow(file.id, result.file.name, queued = true)) }
+                }
+            }
+            if (sheet == mine) copyingEvidence(false)
+        }
+    }
+
+    private fun say(result: PickResult) = when (result) {
+        is PickResult.Ready -> Unit
+        is PickResult.Refused -> fail(VariationEditorError.Words(result.message))
+        PickResult.RulesUnavailable -> fail(VariationEditorError.Rules)
+    }
+
+    /** A picked file goes at once; one on the variation comes off the stored variation at once, and is put back when that fails. */
+    override fun removeEvidence(id: String) {
+        val ui = _editor.value ?: return
+        val index = ui.evidence.indexOfFirst { it.id == id }
+        val row = ui.evidence.getOrNull(index) ?: return
+        if (ui.busy) return
+        _editor.update { it?.copy(evidence = it.evidence - row, evidenceNotice = null) }
+        val waiting = queued.filter { it.id == id }
+        queued = queued - waiting.toSet()
+        sender.forget(scope, waiting)
+        val variationId = ui.editingId
+        if (variationId == null || (row.queued && row.storagePath.isEmpty())) return
+        val mine = sheet
+        scope.launch {
+            val removed = withContext(NonCancellable) { sender.remove(variationId, row) }
+            Feedback.saved(FeedbackOutcomes.variation(removed.result))
+            when (removed) {
+                is EvidenceRemoved.Off -> if (removed.fileKept && sheet == mine) {
+                    val kept = engine.textConstant("FILE_KEPT_ON_REMOVE_COPY")
+                    if (sheet == mine) _editor.update { it?.copy(evidenceNotice = kept) }
+                }
+                is EvidenceRemoved.Not -> {
+                    val error = VariationEditorError.FileNotRemoved(removed.error)
+                    if (sheet != mine) return@launch show(VariationAlert.About.EDIT, error)
+                    // A stored file goes back where it was; the one time it is a picked one, this phone's copy is gone.
+                    _editor.update { it?.copy(error = error, evidence = it.evidence.toMutableList().apply { add(minOf(index, size), row.copy(queued = false)) }) }
+                }
+            }
+        }
+    }
+
     // MARK: - Remove, Undo and the notes at the foot
 
     private fun remove(
@@ -700,6 +827,9 @@ class VariationEditorController(
     override fun cancel() = close()
 
     private fun close() {
+        // A save on its way still needs them, and deletes them itself.
+        if (_editor.value?.busy != true) sender.forget(scope, queued)
+        queued = emptyList()
         sheet++
         listOf(watching, working, searching, toasting, lineWork).forEach { it?.cancel() }
         undo = null
@@ -717,19 +847,52 @@ class VariationEditorController(
         val mine = sheet
         val id = addingId
         val form = VariationFormInput(ui.number.orEmpty(), ui.heading, ui.description, ui.labour, ui.materials, ui.customLines, ui.subcontractorLines)
+        val files = queued
         scope.launch {
             // To its end even when the page is left (iOS).
             val result = withContext(NonCancellable) {
                 if (base != null) saving.edit(session, base, form)
                 else saving.add(session, id ?: saving.newId(), VariationJob(page.job.id, page.job.kind, ui.jobName), form, page.exportRows, page.numberPrefix, page.numberPadding)
             }
-            Feedback.saved(FeedbackOutcomes.variation(result))
-            val error = error(result)
+            val saved = (result as? VariationSave.Saved)?.variationId ?: ui.editingId ?: id
+            // The variation first, then its files (iOS `uploadQueuedEvidence`).
+            val sent = if (error(result) != null || files.isEmpty() || saved == null) null
+            else withContext(NonCancellable) { sender.send(saved, page.job.id, files, ui.evidenceLimit) }
+            val error = error(result) ?: sent?.error
+            // As iOS, a save whose files did not all arrive is not "saved".
+            Feedback.saved(FeedbackOutcomes.variation(if (sent?.error != null) VariationSave.Failed("") else result))
             when {
                 sheet != mine -> error?.let { show(VariationAlert.About.SAVE, it) }
                 error == null -> close()
-                else -> _editor.update { it?.copy(busy = false, error = error) }
+                sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
+                else -> savedWithoutFiles(saved, sent, error)
             }
+            if (sheet != mine) sender.forget(scope, files)
+        }
+    }
+
+    /** The form stays open on the variation it saved, with the files that are not on it still waiting (iOS `persistedVariation`). */
+    private suspend fun savedWithoutFiles(id: String, sent: EvidenceSent, error: VariationEditorError) {
+        val mine = sheet
+        val now = saving.open(session, id) as? VariationOpened.Ready
+        if (sheet != mine) return
+        val gone = queued.filter { it.id in sent.linked || it.id in sent.dropped }
+        queued = queued - gone.toSet()
+        sender.forget(scope, gone)
+        val waiting = queued.associateBy { it.id }
+        // Could not be read again: Add with the same id writes nothing twice, and an edit writes the same fields again.
+        now?.let { opened = it.row }
+        _editor.update { ui ->
+            ui?.copy(
+                busy = false,
+                error = error,
+                editingId = if (now != null) id else ui.editingId,
+                numberNote = if (now != null) VariationNumberNote.FIXED else ui.numberNote,
+                evidence = ui.evidence.filterNot { it.id in sent.dropped }.map { row ->
+                    val stored = waiting[row.id]?.stored ?: gone.firstOrNull { it.id == row.id }?.stored
+                    row.copy(queued = row.id in waiting, storagePath = stored?.storagePath ?: row.storagePath, uploadedAtMs = stored?.uploadedAtMs ?: row.uploadedAtMs)
+                },
+            )
         }
     }
 

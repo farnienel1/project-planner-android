@@ -7,19 +7,27 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SiteAuditListStats
+import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
+import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseSiteAudits
 import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
@@ -28,7 +36,14 @@ import us.projectplanner.android.rulebook.personalSiteAuditTitles
 import us.projectplanner.android.rulebook.personalSiteAuditsCollection
 import us.projectplanner.android.rulebook.personalSiteAuditsFor
 import us.projectplanner.android.rulebook.safeExternalUrls
+import us.projectplanner.android.rulebook.siteAuditAuthoredJobIds
+import us.projectplanner.android.rulebook.siteAuditItemTakenMsEach
+import us.projectplanner.android.rulebook.siteAuditListStats
+import us.projectplanner.android.rulebook.siteAuditReferenceCodes
+import us.projectplanner.android.rulebook.siteAuditTypeChips
+import us.projectplanner.android.rulebook.siteAuditsVisibleToViewer
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.worksListMembership
 
 /**
  * One item of a site audit. [photoUrl] is `safeExternalUrl` of the stored image link (null: none, or refused);
@@ -43,6 +58,9 @@ data class SiteAuditItemView(
     val comments: String,
     val photoUrl: String?,
     val photoRef: String = "",
+    val annotations: String = "",
+    /** The organisation's day the photo was taken (`siteAuditItemTakenMs`): "11 Dec 2026"; blank for none. */
+    val takenText: String = "",
 )
 
 /** A submitted site audit (`parseSiteAuditDocument`). */
@@ -62,6 +80,10 @@ data class SiteAuditView(
     val items: List<SiteAuditItemView>,
     /** The audit as `parseSiteAuditDocument` read it: the report PDF is made from it (`siteAuditReportInput`). */
     val audit: JsonObject = JsonObject(emptyMap()),
+    /** The type it is counted and shown under (`siteAuditTypeChip`): one of the four. */
+    val chip: String = type,
+    /** `siteAuditReferenceCode`: "SA-J1042-1796000000", as its report prints it. */
+    val reference: String = "",
 )
 
 /**
@@ -69,7 +91,13 @@ data class SiteAuditView(
  * `addressLine2`, `townCity`, `postcode`; iOS `SiteAuditPDFBuilder.job(for:)`), null when this person's lists do not hold
  * the job (iOS passes no job then either).
  */
-data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>, val reportJob: JsonObject? = null)
+data class SiteAuditsPage(
+    val job: SiteJob,
+    val audits: List<SiteAuditView>,
+    val reportJob: JsonObject? = null,
+    /** `siteAuditListStats` of [audits]: the figures and the type chips above the list. */
+    val stats: SiteAuditListStats? = null,
+)
 
 /**
  * An item of a personal site audit. [takenText] is the organisation's day of [takenAtMs] (`dayKeyInOrganizationZone`
@@ -117,11 +145,9 @@ data class PersonalAuditsPage(val label: String, val note: String, val audits: L
 
 /**
  * A job's submitted site audits, read as iOS `SiteAuditProjectHubView` reads them (`siteAudits` where `projectId` is the
- * job, `parseSiteAuditDocument`), newest first as `loadSiteAudits` sorts them. Read only.
- *
- * Which audits an operative sees (visible to operatives, or their own: iOS `siteAuditsForCurrentUser`) is Swift only, with
- * no rulebook function. Android does not guess it: in operative mode the page shows "Couldn't load the rules — try again"
- * until the rule is in the rulebook (web proposal). iOS also queries the job's legacy UUID spelling (`JobKeys.queryValues`).
+ * job, `parseSiteAuditDocument`), newest first as `loadSiteAudits` sorts them. Which of them this person sees is
+ * `siteAuditsVisibleToViewer` with every id they go by (iOS `siteAuditsForCurrentUser`): an operative the ones marked
+ * visible to operatives and their own. The job is asked for under every spelling of its id ([jobSiteAudits]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SiteAuditData(
@@ -133,36 +159,65 @@ class SiteAuditData(
     private val kind: String,
     scope: CoroutineScope,
 ) {
-    private val audits = listener.listen(session.organizationId, listOf(PlannedQuery.Where("siteAudits", "projectId", "==", listOf(jobId))))
-
-    val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, audits) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
+    val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, jobSiteAudits(engine, listener, session, jobId)) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
         .mapLatest { (viewer, jobs, rows) -> build(viewer, jobs, rows) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(viewer: ViewerState, jobs: Live?, rows: PlannedRows): SiteState<SiteAuditsPage> {
-        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable) return SiteState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
-        val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
-        if (role.flag("isOperativeMode") != false) return SiteState.RulesUnavailable
-        val parsed = engine.parseSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
-        val views = siteAuditViews(engine, parsed) ?: return SiteState.RulesUnavailable
+    private suspend fun build(viewer: ViewerState, jobs: Live?, rows: Live): SiteState<SiteAuditsPage> {
+        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || rows is Live.RulesUnavailable) return SiteState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows || rows !is Live.Rows) return SiteState.Loading
+        val operative = viewer.operativeMode() ?: return SiteState.RulesUnavailable
+        val visible = engine.siteAuditsVisibleToViewer(rows.items, operative, viewer.personIds()) ?: return SiteState.RulesUnavailable
+        val job = (engine.jobWithId(jobs.items, jobId) ?: return SiteState.RulesUnavailable).value
+        val views = siteAuditViews(engine, visible, session.timeZone) ?: return SiteState.RulesUnavailable
+        val stats = engine.siteAuditListStats(visible) ?: return SiteState.RulesUnavailable
         return SiteState.Ready(
             SiteAuditsPage(
-                SiteJob.find(jobs.items, jobId, kind),
+                SiteJob(jobId, kind, job?.text("jobNumber").orEmpty(), job?.text("siteName").orEmpty()),
                 views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE },
-                siteAuditReportJob(jobs.items.firstOrNull { it.text("id") == jobId }),
+                siteAuditReportJob(job),
+                stats,
             ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
         )
     }
 }
 
+/**
+ * A job's `siteAudits`, live, each through `parseSiteAuditDocument`: `projectId in jobIdQueryValues([jobId])`, because an
+ * older iPhone build stored the job's id in capitals (iOS `JobKeys.queryValues(for:)`; web compares without case). Asked
+ * with the id as stored alone, a job's older audits were missing.
+ */
+internal fun jobSiteAudits(engine: RulebookEngine, listener: PlannedListener, session: Session, jobId: String): Flow<Live> =
+    listener.readRows(session.organizationId, jobQueries(engine, "siteAudits", jobId)) { engine.parseSiteAudits(it, session.timeZone) }
+
+/**
+ * The job with [id] among [jobs], whichever case it is written in (`normalizeDocumentId`); [Answered.value] null when the
+ * list does not hold it. Null without an answer.
+ */
+internal suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
+    jobs.firstOrNull { it.text("id") == id }?.let { return Answered(it) }
+    val keys = normalizeDocumentIds(jobs.map { it.text("id").orEmpty() } + id) ?: return null
+    return Answered(jobs.getOrNull(keys.dropLast(1).indexOf(keys.last())))
+}
+
+/** Operative mode as the session's role has it (`taskViewerRole`); null when it does not say. */
+private fun ViewerState.Ready.operativeMode(): Boolean? = (viewer.viewer["role"] as? JsonObject)?.flag("isOperativeMode")
+
+/** Every id this person goes by (`personIdSet`). */
+private fun ViewerState.Ready.personIds(): List<String> =
+    (viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }.orEmpty()
+
 /** The audits with each item's photo link checked by `safeExternalUrl`. Null when the engine had no answer. */
-internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObject>): List<SiteAuditView>? {
+internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObject>, timeZone: String): List<SiteAuditView>? {
     val items = parsed.map { it.siteRows("items") }
     val urls = engine.safeExternalUrls(items.flatten().map { it.text("imageURL") }) ?: return null
     val days = engine.dayKeyTextEach(parsed.map { it.text("dayKey").orEmpty() }) ?: return null
+    val takenAt = engine.siteAuditItemTakenMsEach(items.flatten()) ?: return null
+    val taken = personalAuditTakenTexts(engine, takenAt, timeZone) ?: return null
+    val chips = engine.siteAuditTypeChips(parsed.map { it.text("type").orEmpty() }) ?: return null
+    val references = engine.siteAuditReferenceCodes(parsed) ?: return null
     var at = 0
     return parsed.mapIndexed { index, audit ->
         SiteAuditView(
@@ -182,14 +237,125 @@ internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObj
                     location = item.text("location").orEmpty(),
                     assignee = item.text("assignee").orEmpty(),
                     comments = item.text("comments").orEmpty(),
-                    photoUrl = urls[at++],
+                    photoUrl = urls[at],
                     photoRef = item.text("imageURL").orEmpty(),
-                )
+                    annotations = item.text("annotations").orEmpty(),
+                    takenText = taken[at],
+                ).also { at++ }
             },
             audit = audit,
+            chip = chips[index],
+            reference = references[index],
         )
     }
 }
+
+/**
+ * The jobs of one [kind] (`projects` / `smallWorks`) for the Site audit hub.
+ *
+ * - [create]: the jobs a new audit may be made on: the ones this person sees (`visibleJobs` through [WorksListData]), when
+ *   `canOpenSiteAudit` lets them add audits at all; else none (iOS `visibleProjectsForPicker`, web `siteAuditJobChoice`).
+ * - [browse]: the jobs whose audits they may look at. For an operative also the jobs of the audits they wrote
+ *   (`siteAuditAuthoredJobIds`; iOS `extraIdsForCurrentUser`), as far as the jobs' own list holds them.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SiteAuditJobsData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    private val listener: PlannedListener,
+    private val session: Session,
+    private val kind: String,
+    scope: CoroutineScope,
+    works: Flow<WorksListState> = WorksListData(engine, org, listener, session, kind, scope).list,
+) {
+    private val list = works.shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    private val seen: Flow<SiteState<List<JsonObject>>> = list.map { state ->
+        when (state) {
+            WorksListState.Loading -> SiteState.Loading
+            WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
+            is WorksListState.Ready -> SiteState.Ready(state.visible, offline = state.failedSources > 0)
+        }
+    }
+
+    val create: Flow<SiteState<SiteAuditJobChoice>> = list.mapLatest { state ->
+        when (state) {
+            WorksListState.Loading -> SiteState.Loading
+            WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
+            is WorksListState.Ready -> when (engine.canOpenSiteAudit(session.userDocument)) {
+                null -> SiteState.RulesUnavailable
+                false -> SiteState.Ready(SiteAuditJobChoice(), offline = false)
+                true -> SiteState.Ready(
+                    SiteAuditJobChoice(
+                        allowed = true,
+                        jobs = state.visible.map(::job),
+                        tabs = state.tabs.mapValues { (_, jobs) -> jobs.mapNotNull { it.text("id") }.toSet() },
+                    ),
+                    offline = state.failedSources > 0,
+                )
+            }
+        }
+    }.distinctUntilChanged()
+
+    val browse: Flow<SiteState<List<SiteAuditJob>>> = org.viewer.flatMapLatest { viewer ->
+        when (viewer) {
+            ViewerState.Loading -> flowOf(SiteState.Loading)
+            ViewerState.RulesUnavailable -> flowOf(SiteState.RulesUnavailable)
+            is ViewerState.Ready -> when (viewer.operativeMode()) {
+                null -> flowOf(SiteState.RulesUnavailable)
+                false -> seen.map { state ->
+                    when (state) {
+                        SiteState.Loading -> SiteState.Loading
+                        SiteState.RulesUnavailable -> SiteState.RulesUnavailable
+                        is SiteState.Ready -> SiteState.Ready(state.value.map(::job), state.offline)
+                    }
+                }
+                true -> withTheirOwn(viewer.personIds())
+            }
+        }
+    }.distinctUntilChanged()
+
+    private fun withTheirOwn(ids: List<String>): Flow<SiteState<List<SiteAuditJob>>> {
+        val written = listener.listen(session.organizationId, ids.chunked(IDS_IN_ONE_QUERY).map { PlannedQuery.Where("siteAudits", "createdByUserId", "in", it) })
+        return combine(seen, org.jobs, written) { seen, jobs, written -> Triple(seen, jobs, written) }.mapLatest { (seen, jobs, written) ->
+            if (seen is SiteState.RulesUnavailable || jobs is Live.RulesUnavailable) return@mapLatest SiteState.RulesUnavailable
+            if (seen !is SiteState.Ready || jobs !is Live.Rows) return@mapLatest SiteState.Loading
+            val members = engine.worksListMembership(jobs.items, kind) ?: return@mapLatest SiteState.RulesUnavailable
+            val audits = engine.parseSiteAudits(written.documents, session.timeZone) ?: return@mapLatest SiteState.RulesUnavailable
+            val authored = engine.siteAuditAuthoredJobIds(audits, ids) ?: return@mapLatest SiteState.RulesUnavailable
+            // An audit may name its job in the other case (see [jobSiteAudits]).
+            val keys = engine.normalizeDocumentIds(members.map { it.text("id").orEmpty() }) ?: return@mapLatest SiteState.RulesUnavailable
+            val shown = engine.normalizeDocumentIds(seen.value.mapNotNull { it.text("id") } + authored)?.toSet() ?: return@mapLatest SiteState.RulesUnavailable
+            SiteState.Ready(members.filterIndexed { index, _ -> keys[index] in shown }.map(::job), offline = seen.offline || written.failedSources > 0)
+        }
+    }
+
+    private fun job(row: JsonObject) = SiteAuditJob(
+        id = row.text("id").orEmpty(), kind = kind, jobNumber = row.text("jobNumber").orEmpty(), siteName = row.text("siteName").orEmpty(),
+        address = row.text("siteAddress")?.takeIf { it.isNotBlank() },
+    )
+
+    private companion object {
+        /** Firestore takes at least this many values in one `in`. */
+        const val IDS_IN_ONE_QUERY = 10
+    }
+}
+
+/**
+ * The jobs a new audit may be made on. Not [allowed]: this person may not add site audits. [tabs] is the job list's
+ * `worksInTab` for `active`, `upcoming` and `completed` (the picker's chips; All is [jobs]).
+ */
+data class SiteAuditJobChoice(val allowed: Boolean = false, val jobs: List<SiteAuditJob> = emptyList(), val tabs: Map<String, Set<String>> = emptyMap())
+
+/** The job with [id] among those an audit may be made on, whichever case the id is written in; null when it is not one of them. */
+suspend fun RulebookEngine.siteAuditJob(choice: SiteAuditJobChoice, id: String): SiteAuditJob? {
+    choice.jobs.firstOrNull { it.id == id }?.let { return it }
+    val keys = normalizeDocumentIds(choice.jobs.map { it.id } + id) ?: return null
+    return choice.jobs.getOrNull(keys.dropLast(1).indexOf(keys.last()))
+}
+
+/** A job the Site audit hub lists or a new audit is made on. */
+data class SiteAuditJob(val id: String, val kind: String, val jobNumber: String, val siteName: String, val address: String? = null)
 
 /**
  * The job as `siteAuditReportInput` reads it, from the job as `parseJobDocument` read it: its client's name and its

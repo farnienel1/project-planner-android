@@ -302,4 +302,9 @@ class WeeklyReportRulesTest {
         )
         assertEquals(emptyList<JsonObject>(), engine.weeklyReportFeedWeeks(emptyList(), users, "Europe/London"))
     }
+
+    /** `reportPayCheck` for a pay read that failed for everybody (P93; the Payrun Snapshot's pay gate). */
+    @Test fun payThatCouldNotBeReadSaysSoInTheRulebooksWords() = runTest {
+        assertEquals("Could not load pay details, so this report cannot be built yet. Try again.", engine.reportPayFailedMessage())
+    }
 }

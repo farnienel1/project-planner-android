@@ -36,7 +36,33 @@
     <string name="variation_no_materials">No materials</string>
     <string name="variation_costs">Costs · %1$s</string>
     <string name="variation_evidence">Evidence</string>
-    <string name="variation_no_evidence">No supporting evidence yet. Photos and files are added on the iPhone or web app.</string>
+    <!-- The evidence card (iOS `VariationEditorSheet.evidenceCard`). Its "photos, videos … 20 MB" is out of date: photos and PDFs (RULEBOOK §24). -->
+    <string name="variation_evidence_none">Please upload any supporting evidence here</string>
+    <string name="variation_evidence_add_first">Take photos or choose files</string>
+    <string name="variation_evidence_add_more">+ Add more evidence</string>
+    <string name="variation_evidence_as_many">Add as many as you need — up to %1$d photos or PDFs per variation.</string>
+    <string name="variation_evidence_added">%1$d of %2$d added. Photos and PDFs.</string>
+    <string name="variation_evidence_limit">%1$d of %2$d added — that is the limit</string>
+    <string name="variation_evidence_file">FILE</string>
+    <string name="variation_evidence_queued">%1$s — queued</string>
+    <string name="variation_evidence_take_photo">Take photo</string>
+    <string name="variation_evidence_library">Photo library</string>
+    <string name="variation_evidence_choose_files">Choose files</string>
+    <string name="variation_evidence_full">Up to %1$d files per variation</string>
+    <plurals name="variation_evidence_room">
+        <item quantity="one">Only %1$d more file fit on this variation</item>
+        <item quantity="other">Only %1$d more files fit on this variation</item>
+    </plurals>
+    <string name="variation_evidence_saved_but">The variation was saved. %1$s</string>
+    <plurals name="variation_evidence_not_uploaded">
+        <item quantity="one">The variation was saved. One file did not upload.</item>
+        <item quantity="other">The variation was saved. %1$d files did not upload.</item>
+    </plurals>
+    <plurals name="variation_evidence_not_added">
+        <item quantity="one">%1$d file was not added.</item>
+        <item quantity="other">%1$d files were not added.</item>
+    </plurals>
+    <string name="variation_evidence_not_removed">Could not remove this file. %1$s</string>
     <string name="variation_file_unavailable">This file can\'t be opened.</string>
     <string name="variation_history">History</string>
     <string name="variation_history_raised">Raised by %1$s on %2$s</string>
@@ -69,15 +95,6 @@
     <!-- Excel export (A52, iOS VariationsListView toolbar). -->
     <string name="variations_export">Export variations to Excel</string>
     <string name="variations_export_preparing">Preparing the Excel file…</string>
-    <!-- The workbook's header words: iPhone/web app code (VariationWorkbookBuilder.swift :102–108, :122, :158), copied until
-         web adds them to the rulebook (P140, owner answer Q93, known issue #79). Never translated apart from iOS. -->
-    <string name="variations_workbook_title" translatable="false">Variations</string>
-    <string name="variations_workbook_company" translatable="false">Company</string>
-    <string name="variations_workbook_job" translatable="false">Job</string>
-    <string name="variations_workbook_generated" translatable="false">Generated</string>
-    <string name="variations_workbook_generated_by" translatable="false">by %1$s</string>
-    <string name="variations_workbook_totals" translatable="false">Totals (%1$s)</string>
-    <string name="variations_workbook_line_items" translatable="false">Line items</string>
     <!-- Add, edit and status (A52, iOS VariationEditorSheet, VariationDetailView, VariationsListView). -->
     <string name="variations_add">Add variation</string>
     <string name="variations_add_no_name">A variation can\'t be added yet: this job\'s details have not loaded.</string>
@@ -161,7 +178,6 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
-    <string name="variation_editor_evidence_elsewhere">Photos and files can\'t be added on Android yet. Add them on the iPhone or web app.</string>
     <plurals name="variation_editor_materials">
         <item quantity="one">%1$d material</item>
         <item quantity="other">%1$d materials</item>

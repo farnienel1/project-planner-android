@@ -241,7 +241,7 @@ private fun UpNextRow(row: HomeUpNextRow, onClick: () -> Unit) {
 
 /** iOS `PPCalendarStub`: 46 wide, weekday upper-case on a red band, the day number below, on the well colour. */
 @Composable
-private fun CalendarStub(weekday: String, day: String) {
+internal fun CalendarStub(weekday: String, day: String) {
     Column(
         Modifier.width(46.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.SlateTint),
         horizontalAlignment = Alignment.CenterHorizontally,

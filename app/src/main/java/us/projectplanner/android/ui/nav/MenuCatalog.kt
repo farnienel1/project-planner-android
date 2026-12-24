@@ -72,7 +72,10 @@ object Routes {
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
-    /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
+    /**
+     * Book labour from Daily Overview or a warning (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`) and, from a
+     * warning, `focus` (the ids of the people it names, comma-separated: they are listed first).
+     */
     const val BOOK_LABOUR = "bookLabour"
     /**
      * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): arg `dayKey` (`YYYY-MM-DD`, the first
@@ -141,6 +144,8 @@ object Routes {
     const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
     /** Create Personal Site Audit (no args). */
     const val PERSONAL_SITE_AUDIT_CREATE = "personalSiteAuditCreate"
+    /** A site audit being made: arg `draft` for one kept on this phone, else `new` (`openNewSiteAudit`), with `job` and `kind` when made from a job. */
+    const val SITE_AUDIT_CREATE = "siteAuditCreate"
     /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
     const val JOB_HEALTH_SAFETY = "jobHealthSafety"
     /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */

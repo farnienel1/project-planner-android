@@ -61,6 +61,7 @@ import us.projectplanner.android.data.OvertimeCardView
 import us.projectplanner.android.data.OvertimeChoiceLook
 import us.projectplanner.android.data.OvertimeLineView
 import us.projectplanner.android.data.OvertimePage
+import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
@@ -78,8 +79,8 @@ import java.util.Locale
 /**
  * Overtime lines (wave 5 slice 3, parity A68): the twin of iOS `OvertimeLinesView` (`Views/Overtime/OvertimeViews.swift`).
  * The person marks ✓ ✕ ⚙ and sends for approval, withdraws, generates the report; a line manager or admin returns a
- * request. Every label, figure, state and button readiness is the rulebook's ([OvertimeController]). Not here: a PAYE
- * admin's or manager's own direct ✓ ✕ ⚙ (P87, owner Q38): a `direct` line is read only.
+ * request; somebody who may change their own booking at once does so with the same ✓ ✕ ⚙ (`canEditOwnBookingOvertime`
+ * `direct`). Every label, figure, state and button readiness is the rulebook's ([OvertimeController]).
  */
 @Composable
 fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: String, start: String, end: String, onBack: () -> Unit) {
@@ -217,6 +218,7 @@ private fun MessageText(message: OvertimeMessage, c: OvertimePageActions) {
         OvertimeMessage.Kind.ReportSaved -> Note(stringResource(R.string.ot_report_saved), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.PendingSync -> Note(stringResource(R.string.ot_pending_sync), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.NothingOutside -> Note(stringResource(R.string.ot_nothing_outside), "overtime.message", PPInk.Ink)
+        OvertimeMessage.Kind.NotAllowed -> Note(stringResource(R.string.ot_not_allowed), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.RulesUnavailable -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("overtime.message.rulesUnavailable")) {
             Text(stringResource(R.string.engine_failed), color = PPInk.RedText)
             TextButton(onClick = c::retry) { Text(stringResource(R.string.try_again)) }
@@ -259,7 +261,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActi
                 if (item.booking != null && look != null) {
                     DecisionButtons(
                         look = look,
-                        enabled = !line.locked && ui.enabled(OvertimeOfflineAction.SEND),
+                        enabled = if (item.mode == OvertimeWork.DIRECT) ui.enabled(OvertimeOfflineAction.DECIDE) else !line.locked && ui.enabled(OvertimeOfflineAction.SEND),
                         cross = stringResource(R.string.ot_cross_mine),
                         tick = stringResource(R.string.ot_tick_mine),
                         tag = "overtime.line.${item.bookingId}",
@@ -431,7 +433,7 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
             }
             Text(stringResource(R.string.ot_cog_hours_and_rate).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
             Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start") { start = it }
-            Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end), { it }, "overtime.cog.finish") { end = it }
+            Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end, target.start.midnightFinish), { it }, "overtime.cog.finish") { end = it }
             val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
             Picker(
                 stringResource(R.string.ot_cog_rate),
@@ -458,10 +460,18 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
     }
 }
 
-/** Quarter hours 00:00–23:45, with the booking's own time first when it is not one (iOS `clockChoices`). */
 private val QUARTER_HOURS: List<String> = (0 until 96).map { String.format(Locale.UK, "%02d:%02d", it / 4, (it % 4) * 15) }
 
-private fun clockChoices(including: String): List<String> = if (including in QUARTER_HOURS) QUARTER_HOURS else listOf(including) + QUARTER_HOURS
+private const val MIDNIGHT = "24:00"
+
+/**
+ * Quarter hours 00:00–23:45, with the booking's own time first when it is not one (iOS `clockChoices`). [offersMidnight]
+ * (the rulebook's `midnightFinish`): 24:00 is the last choice instead, also after another time is picked.
+ */
+internal fun clockChoices(including: String, offersMidnight: Boolean = false): List<String> {
+    val offered = if (offersMidnight) QUARTER_HOURS + MIDNIGHT else QUARTER_HOURS
+    return if (including in offered) offered else listOf(including) + offered
+}
 
 /** A rate step as iOS `ScheduleCoverageFormat.hours` writes it: up to two decimals, no trailing zeros. */
 private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", rate).trimEnd('0').trimEnd('.')

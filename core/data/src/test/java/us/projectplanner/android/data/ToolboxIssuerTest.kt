@@ -38,10 +38,22 @@ class ToolboxIssuerTest {
     private fun issue(name: String) = answer("toolboxTalkIssueWrite", name)
     private fun add(name: String) = answer("toolboxTalkAddRecipientsWrite", name)
 
+    /** The same press again: the same talk, nobody missing; the people of [first] are told, when given. */
+    private fun pressedAgain(first: JsonObject? = null, sameTalk: Boolean = true) = issue("a retry: already stored").let { again ->
+        JsonObject(again + mapOf("sameTalk" to JsonPrimitive(sameTalk), "notOnIssueUserIds" to JsonArray(emptyList()), "notices" to (first ?: again)["notices"]!!))
+    }
+
+    /** People found on the talk already whom an earlier try had added ([first]): `earlierTry`'s answer. */
+    private fun landed(first: JsonObject) = JsonObject(add("a try again after a lost answer") + ("notices" to first["notices"]!!))
+
+    /** What the rulebook was told of the tries before, on each call. */
+    private fun earlierTries() = addInputs.map { input -> (input["earlierTry"] as? JsonObject)?.let { it["addedUserIds"]!!.jsonArray.map { id -> id.jsonPrimitive.content } } }
+
     private val issueInputs = mutableListOf<JsonObject>()
     private val addInputs = mutableListOf<JsonObject>()
     private val sink = FakeSink()
     private val online = MutableStateFlow(true)
+    private var now = 1_798_104_600_000
     private val rowsWritten = mutableListOf<JsonObject>()
     private var noticeReport: (JsonObject) -> NoticeReport = { NoticeReport(written = 1) }
     private var scheduledIds = emptyList<String>()
@@ -88,7 +100,7 @@ class ToolboxIssuerTest {
                 rowsWritten += inputs
                 noticeReport(inputs.single())
             },
-            scope = backgroundScope, nowMs = { 1_798_104_600_000 },
+            scope = backgroundScope, nowMs = { now },
         )
     }
 
@@ -172,7 +184,7 @@ class ToolboxIssuerTest {
 
     @Test fun aRetryOfTheSamePressWritesNothingAndTellsTheStoredPeople() = runTest {
         sink.docs[path] = storedIssue()
-        val outcome = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        val outcome = issuer(rules(listOf(pressedAgain()))).issue(session, request(people = listOf("U-1")))
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false), outcome)
         assertTrue(sink.committedMerges.isEmpty() && sink.committedUpdates.isEmpty())
         assertEquals(listOf("U-1"), rowsWritten.map { it["userId"]!!.jsonPrimitive.content })
@@ -184,7 +196,9 @@ class ToolboxIssuerTest {
         val added = add("two more people")
         val outcome = issuer(rules(listOf(issue("a retry with other people")), listOf(added))).issue(session, request(people = listOf("U-1", "U-2"), includeIssuer = true))
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = true), outcome)
-        assertEquals(JsonArray(listOf("U-1", "U-2", "u1").map(::JsonPrimitive)), addInputs.single()["addedUserIds"])
+        // Who is missing from the stored talk is the rulebook's answer (`notOnIssueUserIds`), as it is.
+        assertEquals(JsonArray(listOf("U-1", "U-4", "U-3").map(::JsonPrimitive)), addInputs.single()["addedUserIds"])
+        assertEquals("no try went unanswered", JsonNull, addInputs.single()["earlierTry"])
         assertEquals(JsonPrimitive(issueId), addInputs.single()["issueId"])
         assertEquals(sender, addInputs.single()["sender"])
         assertEquals(storedIssue(), addInputs.single()["stored"])
@@ -196,16 +210,27 @@ class ToolboxIssuerTest {
     /** The first press had sent another talk: the people picked now are not sent that one under this one's name. */
     @Test fun aRetryWithAnotherTalkAddsNobody() = runTest {
         sink.docs[path] = storedIssue(talkId = "TBT-GEN-002")
-        val outcome = issuer(rules(listOf(issue("a retry with other people")), listOf(add("two more people")))).issue(session, request())
+        val another = JsonObject(issue("a retry with another talk") + ("notOnIssueUserIds" to JsonArray(listOf(JsonPrimitive("U-2")))))
+        val outcome = issuer(rules(listOf(another), listOf(add("two more people")))).issue(session, request())
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, sameTalk = false), outcome)
         assertTrue(addInputs.isEmpty() && sink.committedUpdates.isEmpty())
+    }
+
+    /** `sameTalk` or `notOnIssueUserIds` missing from a repeat is no answer: never compared in the app instead. */
+    @Test fun aRepeatWithoutWhatDiffersIsNoAnswer() = runTest {
+        sink.docs[path] = storedIssue()
+        for (field in listOf("sameTalk", "notOnIssueUserIds")) {
+            val outcome = issuer(rules(listOf(JsonObject(issue("a retry: already stored") - field)), listOf(add("two more people")))).issue(session, request())
+            assertEquals(field, ToolboxIssueOutcome.RulesUnavailable, outcome)
+        }
+        assertTrue(addInputs.isEmpty() && rowsWritten.isEmpty() && sink.committedUpdates.isEmpty())
     }
 
     /** The talk stored already may still wait for its time: the page does not say it was sent. */
     @Test fun aRetryOnAScheduledTalkSaysItIsScheduled() = runTest {
         sink.docs[path] = storedIssue()
         scheduledIds = listOf(issueId.lowercase())
-        val outcome = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        val outcome = issuer(rules(listOf(pressedAgain()))).issue(session, request(people = listOf("U-1")))
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, scheduled = true), outcome)
     }
 
@@ -226,10 +251,11 @@ class ToolboxIssuerTest {
         sink.lostReplies.addLast(null)
         storedBefore(2, stored("\"old-ann\",\"U-2\",\"U-4\""))
         val added = add("two more people")
-        val outcome = issuer(rules(added = listOf(added, add("only people who have it")))).addPeople(session, addRequest())
+        val outcome = issuer(rules(added = listOf(added, landed(added)))).addPeople(session, addRequest())
         assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1"), outcome)
         assertEquals(2, sink.transactionRuns)
         assertEquals(1, sink.committedUpdates.size)
+        assertEquals(listOf(null, listOf("U-2", "U-4")), earlierTries())
         assertEquals(ids(added), rowsWritten.map { it["id"] })
     }
 
@@ -237,18 +263,23 @@ class ToolboxIssuerTest {
     @Test fun theNextPressTellsThePeopleOfASaveThatCouldNotBeConfirmed() = runTest {
         for (code in listOf("unavailable", "deadline-exceeded", "aborted")) {
             rowsWritten.clear()
+            addInputs.clear()
+            now = 1_798_104_600_000
             sink.docs[path] = stored("\"old-ann\"")
             sink.lostReplies.addLast(Refusal(code))
             storedBefore(sink.transactionRuns + 2, stored("\"old-ann\",\"U-2\",\"U-4\""))
             val added = add("two more people")
-            val issuer = issuer(rules(added = listOf(added, add("only people who have it"))))
+            val issuer = issuer(rules(added = listOf(added, landed(added), add("only people who have it"))))
             assertEquals(code, ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest()))
             assertTrue(code, rowsWritten.isEmpty())
+            now += 60_000
             assertEquals(code, ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.addPeople(session, addRequest()))
+            assertEquals("the first try's time", JsonPrimitive(1_798_104_600_000), addInputs.last()["earlierTry"]!!.jsonObject["nowMs"])
             assertEquals(code, ids(added), rowsWritten.map { it["id"] })
             // Settled: a third press has nobody new and tells nobody.
             assertEquals(code, ToolboxIssueOutcome.NobodyNew, issuer.addPeople(session, addRequest()))
             assertEquals(code, ids(added).size, rowsWritten.size)
+            assertEquals(code, listOf(null, listOf("U-2", "U-4"), null), earlierTries())
         }
     }
 
@@ -258,12 +289,30 @@ class ToolboxIssuerTest {
         sink.lostReplies.addLast(Refusal("unavailable"))
         storedBefore(2, stored("\"old-ann\",\"U-2\",\"U-4\""))
         val first = add("two more people")
-        val second = JsonObject(first + ("notices" to JsonArray(listOf(JsonObject(first["notices"]!!.jsonArray.first().jsonObject + mapOf("id" to JsonPrimitive("N-5"), "userId" to JsonPrimitive("U-5")))))))
+        val forFive = JsonObject(first["notices"]!!.jsonArray.first().jsonObject + mapOf("id" to JsonPrimitive("N-5"), "userId" to JsonPrimitive("U-5")))
+        val second = JsonObject(first + mapOf("notices" to JsonArray(listOf(forFive) + first["notices"]!!.jsonArray), "addedUserIds" to JsonArray(listOf(JsonPrimitive("U-5")))))
         val issuer = issuer(rules(added = listOf(first, second)))
         assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest()))
         assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.addPeople(session, addRequest(people = listOf("U-5"))))
-        assertEquals((ids(second) + ids(first)).toSet(), rowsWritten.map { it["id"] }.toSet())
+        assertEquals(ids(second), rowsWritten.map { it["id"] })
         assertEquals(ids(first).size + 1, rowsWritten.size)
+        assertEquals(listOf(null, listOf("U-2", "U-4")), earlierTries())
+    }
+
+    /** Two tries that never came back: the third names everybody both put on the talk, and the time of the first. */
+    @Test fun everyTryThatWentUnansweredIsGivenBack() = runTest {
+        sink.docs[path] = stored("\"old-ann\"")
+        repeat(2) { sink.lostReplies.addLast(Refusal("unavailable")) }
+        val first = add("two more people")
+        val second = JsonObject(first + ("addedUserIds" to JsonArray(listOf(JsonPrimitive("U-5")))))
+        val issuer = issuer(rules(added = listOf(first, second, landed(first))))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest()))
+        now += 60_000
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.addPeople(session, addRequest(people = listOf("U-5"))))
+        now += 60_000
+        issuer.addPeople(session, addRequest(people = listOf("U-5")))
+        assertEquals(listOf(null, listOf("U-2", "U-4"), listOf("U-2", "U-4", "U-5")), earlierTries())
+        assertEquals(JsonPrimitive(1_798_104_600_000), addInputs.last()["earlierTry"]!!.jsonObject["nowMs"])
     }
 
     /** The save never arrived after all: nobody is told of it, and the next press saves it. */
@@ -283,7 +332,7 @@ class ToolboxIssuerTest {
     @Test fun onePressRunTwiceIsSavedNotAlreadySent() = runTest {
         sink.lostReplies.addLast(null)
         val first = issue("the job’s first talk")
-        val outcome = issuer(rules(listOf(first, JsonObject(issue("a retry: already stored") + ("notices" to first["notices"]!!))))).issue(session, request(includeIssuer = true))
+        val outcome = issuer(rules(listOf(first, pressedAgain(first)))).issue(session, request(includeIssuer = true))
         assertEquals(ToolboxIssueOutcome.Saved(issueId), outcome)
         assertEquals(1, sink.committedMerges.size)
         assertEquals(ids(first), rowsWritten.map { it["id"] })
@@ -292,7 +341,7 @@ class ToolboxIssuerTest {
     @Test fun theSamePressAgainAfterALostReplyIsSaved() = runTest {
         sink.lostReplies.addLast(Refusal("unavailable"))
         val first = issue("the job’s first talk")
-        val again = JsonObject(issue("a retry: already stored") + ("notices" to first["notices"]!!))
+        val again = pressedAgain(first)
         val issuer = issuer(rules(listOf(first, again)))
         assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
         assertEquals(ToolboxIssueOutcome.Saved(issueId), issuer.issue(session, request()))
@@ -304,7 +353,7 @@ class ToolboxIssuerTest {
     @Test fun anotherTalkPickedAfterALostReplyIsNotSaidToBeSent() = runTest {
         sink.lostReplies.addLast(Refusal("unavailable"))
         val first = issue("the job’s first talk")
-        val again = JsonObject(issue("a retry: already stored") + ("notices" to first["notices"]!!))
+        val again = pressedAgain(first, sameTalk = false)
         val issuer = issuer(rules(listOf(first, again), listOf(add("two more people"))))
         assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
         val outcome = issuer.issue(session, request(picked = obj("""{"id":"TBT-GEN-002","title":"Hot works"}""")))
@@ -319,18 +368,35 @@ class ToolboxIssuerTest {
         sink.docs[path] = storedIssue()
         sink.lostReplies.addLast(null)
         val added = add("two more people")
-        // The sample's own issue id, as this form's: the plan's row is found by it.
-        val plan = JsonObject(added + ("update" to JsonObject(added["update"]!!.jsonObject + ("issues" to JsonArray(listOf(
-            JsonObject(added["update"]!!.jsonObject["issues"]!!.jsonArray.first().jsonObject + ("id" to JsonPrimitive(issueId))),
-        ))))))
         storedBefore(2, storedIssue(people = "\"old-ann\",\"U-1\",\"U-2\",\"U-4\""))
-        // The second run names everybody on the stored talk, the person just added too, whose id there is another one.
+        // The second run names everybody on the stored talk, the person just added too, and nobody is missing any more.
         val first = issue("a retry with other people")
-        val second = JsonObject(first + ("notices" to JsonArray(first["notices"]!!.jsonArray + obj("""{"id":"OTHER-ID","userId":"U-4"}"""))))
-        val outcome = issuer(rules(listOf(first, second), listOf(plan, add("only people who have it")))).issue(session, request())
+        val named = JsonObject(first + ("notices" to JsonArray(first["notices"]!!.jsonArray + obj("""{"id":"ADDED-ID","userId":"U-4"}"""))))
+        val outcome = issuer(rules(listOf(first, pressedAgain(named)), listOf(added))).issue(session, request())
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = true), outcome)
         assertEquals(listOf("U-2", "U-4"), rowsWritten.map { it["userId"]!!.jsonPrimitive.content }.sorted())
-        assertEquals((ids(first) + ids(added)).toSet(), rowsWritten.map { it["id"] }.toSet())
+        assertEquals(ids(named), rowsWritten.map { it["id"] })
+        assertEquals("nobody is left to add", 1, addInputs.size)
+    }
+
+    /** Somebody more is picked after people were added by a save that never answered: one notice each, though named twice. */
+    @Test fun oneNoticeEachWhenBothAnswersNameThem() = runTest {
+        sink.docs[path] = storedIssue()
+        sink.lostReplies.addLast(Refusal("unavailable"))
+        val added = add("two more people")
+        storedBefore(2, storedIssue(people = "\"old-ann\",\"U-1\",\"U-2\",\"U-4\""))
+        val first = issue("a retry with other people")
+        val named = JsonObject(first + ("notices" to JsonArray(first["notices"]!!.jsonArray + obj("""{"id":"OTHER-ID","userId":"U-4"}"""))))
+        val more = JsonObject(added + mapOf(
+            "addedUserIds" to JsonArray(listOf(JsonPrimitive("U-5"))),
+            "notices" to JsonArray(listOf(obj("""{"id":"N-5","userId":"U-5"}""")) + added["notices"]!!.jsonArray),
+        ))
+        val issuer = issuer(rules(listOf(first, named), listOf(added, more)))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.issue(session, request()))
+        assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = true), issuer.issue(session, request(people = listOf("U-1", "U-2", "U-5"))))
+        assertEquals(listOf(null, listOf("U-2", "U-4")), earlierTries())
+        assertEquals((ids(first) + ids(more)).toSet(), rowsWritten.map { it["id"] }.toSet())
+        assertEquals(rowsWritten.size, rowsWritten.map { it["userId"] }.distinct().size)
     }
 
     /** "Not sent" is only said when nothing may be stored: a refusal that follows a lost reply does not settle it. */
@@ -355,7 +421,7 @@ class ToolboxIssuerTest {
     @Test fun aLateNoticeTheSenderMayNotReadIsNotCountedAsUntold() = runTest {
         sink.docs[path] = storedIssue()
         noticeReport = { NoticeReport(notWritten = 1, unreadable = 1) }
-        val again = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        val again = issuer(rules(listOf(pressedAgain()))).issue(session, request(people = listOf("U-1")))
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false), again)
         assertEquals(1, rowsWritten.size)
         // The first time, a refusal is a person who was not told.
@@ -364,7 +430,7 @@ class ToolboxIssuerTest {
         // A late one that simply failed is not told either.
         noticeReport = { NoticeReport(notWritten = 1) }
         sink.docs[path] = storedIssue()
-        val failed = issuer(rules(listOf(issue("a retry: already stored")), listOf(add("only people who have it")))).issue(session, request(people = listOf("U-1")))
+        val failed = issuer(rules(listOf(pressedAgain()))).issue(session, request(people = listOf("U-1")))
         assertEquals(ToolboxIssueOutcome.AlreadySent(issueId, addedNow = false, notTold = 1), failed)
     }
 

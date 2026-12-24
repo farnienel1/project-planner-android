@@ -188,4 +188,34 @@ class StorageUploaderTest {
         assertEquals(null, uploader.checkBeforeCopy("paye_claim_evidence", "small.pdf", "application/pdf", 5))
         assertTrue("detectUploadContentType" !in engine.calls)
     }
+
+    // MARK: - Photos that are redrawn before they are uploaded (claim evidence, #71)
+
+    /** A photo over the kind's cap may be picked: it is judged on `photoPrepareRefusal`, and on the cap once redrawn. */
+    @Test fun aPhotoToRedrawIsNotJudgedOnTheCap() = runTest {
+        val sizes = mutableListOf<Long>()
+        val engine = CannedEngine(answers(mapOf("photoPrepareRefusal" to { a ->
+            val size = a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long
+            sizes += size
+            if (size > 100) JsonObject(mapOf("reason" to JsonPrimitive("bytes"), "message" to JsonPrimitive("Over 40 MB."))) else JsonNull
+        })))
+        val uploader = StorageUploader(engine, FakeStore())
+        val big = file(*jpeg, *IntArray(20))
+        val photo = UploadSource(big, "site.jpg", null, photo = false)
+        assertEquals(UploadCheckResult.Refused(tooLarge), uploader.check("paye_claim_evidence", photo))
+        assertEquals(UploadCheckResult.Allowed("image/jpeg"), uploader.checkPick("paye_claim_evidence", photo))
+        assertEquals(UploadCheckResult.Refused("Over 40 MB."), uploader.checkPick("paye_claim_evidence", photo.copy(file = file(*jpeg, *IntArray(200)))))
+        // Before it is copied too.
+        assertEquals(null, uploader.checkPickBeforeCopy("paye_claim_evidence", "site.jpg", "image/jpeg", 26))
+        assertEquals(UploadCheckResult.Refused("Over 40 MB."), uploader.checkPickBeforeCopy("paye_claim_evidence", "site.jpg", "image/jpeg", 206))
+        assertEquals(listOf(26L, 206L, 26L, 206L), sizes)
+    }
+
+    @Test fun aPdfPickIsStillJudgedOnTheCap() = runTest {
+        val uploader = StorageUploader(CannedEngine(answers()), FakeStore())
+        val pdf = UploadSource(file(*IntArray(20)), "bill.pdf", "application/pdf", photo = false)
+        assertEquals(UploadCheckResult.Refused(tooLarge), uploader.checkPick("paye_claim_evidence", pdf))
+        assertEquals(UploadCheckResult.Refused(tooLarge), uploader.checkPickBeforeCopy("paye_claim_evidence", "bill.pdf", "application/pdf", 20))
+        assertEquals(null, uploader.checkPickBeforeCopy("paye_claim_evidence", "bill.pdf", "application/pdf", 9))
+    }
 }

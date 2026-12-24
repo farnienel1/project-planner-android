@@ -57,6 +57,40 @@ class VariationSaveRulesTest {
         mapOf("set" to set, "remove" to JsonArray(remove.map(::JsonPrimitive)), "timestampFields" to JsonArray(timestampFields.map(::JsonPrimitive))),
     )
 
+    // MARK: - Evidence (RULEBOOK §22 "Evidence", §24; no contract case: web's own `variations.test.ts` cases)
+
+    private fun file(id: String) = JsonObject(
+        mapOf(
+            "id" to JsonPrimitive(id), "fileName" to JsonPrimitive("$id.jpg"), "storagePath" to JsonPrimitive("p/$id"), "downloadURL" to JsonPrimitive("https://x.test/$id"),
+            "uploadedAt" to JsonObject(mapOf("seconds" to JsonPrimitive(1_797_000_000), "nanoseconds" to JsonPrimitive(5))),
+        ),
+    )
+
+    private fun withFiles(vararg ids: String) = JsonObject(mapOf("id" to JsonPrimitive("v1"), "evidence" to JsonArray(ids.map(::file))))
+
+    @Test fun evidenceIsAddedUpToTheLimitAndNeverTwice() = runTest {
+        assertEquals(10, engine.variationEvidenceMaxFiles())
+        val added = engine.variationEvidenceAddWriteFields(withFiles("a"), listOf(file("a"), file("b")))!!
+        assertEquals(VariationEvidenceAdd(added.set, listOf("p/b"), listOf("p/a"), emptyList()), added)
+        assertSame("the stored list as it is, then the new one", JsonObject(mapOf("evidence" to JsonArray(listOf(file("a"), file("b"))), "evidenceCount" to JsonPrimitive(2))), added.set)
+        val nine = Array(9) { "f$it" }
+        val full = engine.variationEvidenceAddWriteFields(withFiles(*nine), listOf(file("b"), file("c")))!!
+        assertEquals(listOf("p/b") to listOf("p/c"), full.added to full.refused)
+        val again = engine.variationEvidenceAddWriteFields(withFiles("a"), listOf(file("a")))!!
+        assertEquals(VariationEvidenceAdd(null, emptyList(), listOf("p/a"), emptyList()), again)
+        assertEquals(listOf("p/a", "p/b"), engine.variationEvidenceKeys(withFiles("a", "b")))
+    }
+
+    @Test fun removedEvidenceIsRecorded() = runTest {
+        val at = JsonObject(mapOf("seconds" to JsonPrimitive(1_797_000_100), "nanoseconds" to JsonPrimitive(0)))
+        val set = engine.variationEvidenceRemovalWriteFields(withFiles("a", "b"), "a", "u1", at, "v1")!!.set!!
+        assertSame("what is left, and what went", JsonObject(mapOf(
+            "evidence" to JsonArray(listOf(file("b"))), "evidenceCount" to JsonPrimitive(1),
+            "removedEvidence" to JsonArray(listOf(JsonObject(mapOf("path" to JsonPrimitive("p/a"), "name" to JsonPrimitive("a.jpg"), "removedBy" to JsonPrimitive("u1"), "removedAt" to at)))),
+        )), set)
+        assertEquals(VariationEvidenceRemovalFields(null), engine.variationEvidenceRemovalWriteFields(withFiles("a"), "gone", "u1", at, "v1"))
+    }
+
     // MARK: - Web's contract cases
 
     @Test fun aStoredVariationIsReadForASave() = runTest {

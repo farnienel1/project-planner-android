@@ -94,21 +94,40 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
-// the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, the trade
-// picker, the allowance figures, password and invitation emails, Change Super Admin, Give app access.
+// the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, resending an
+// invitation email, Change Super Admin.
 
 @Composable
-fun EditUserScreen(session: Session, shared: SessionDataViewModel, viewModel: EditUserViewModel, id: String, onBack: () -> Unit, onQualifications: () -> Unit) {
+fun EditUserScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: EditUserViewModel,
+    id: String,
+    onBack: () -> Unit,
+    onQualifications: () -> Unit,
+    onLeaveReport: () -> Unit,
+) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }
-    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications)
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    val remaining by viewModel.remaining.collectAsStateWithLifecycle()
+    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, remaining, account, viewModel.accountActions, onLeaveReport)
 }
 
 /** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
 @Composable
-internal fun EditUserContent(ui: PageState<EditUserUi>?, actions: EditUserActions, onCancel: () -> Unit, onQualifications: () -> Unit = {}) {
+internal fun EditUserContent(
+    ui: PageState<EditUserUi>?,
+    actions: EditUserActions,
+    onCancel: () -> Unit,
+    onQualifications: () -> Unit = {},
+    remaining: LeaveRemaining = LeaveRemaining.Counting,
+    account: AccountActionsUi = AccountActionsUi(),
+    accountActions: AccountActions = NoAccountActions,
+    onLeaveReport: () -> Unit = {},
+) {
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -134,12 +153,22 @@ internal fun EditUserContent(ui: PageState<EditUserUi>?, actions: EditUserAction
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
+    if (ready != null) AppAccessDialog(account, accountActions, tag)
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
+    ui: EditUserUi,
+    actions: EditUserActions,
+    tag: String,
+    onQualifications: () -> Unit,
+    remaining: LeaveRemaining,
+    account: AccountActionsUi,
+    accountActions: AccountActions,
+    onLeaveReport: () -> Unit,
+) {
     val loaded = ui.loaded
     if (!ui.online) item {
         // RULEBOOK §2: every Manage Users change is online only (iOS `OfflinePolicy.onlineOnlyMessage`).
@@ -186,6 +215,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
             }
         }
     }
+    // The person's own allowance, leave year and start date (iOS `annualLeaveEntitlementSection`, parity A64).
+    ui.entitlement?.let { entitlement ->
+        item { SectionTitle(stringResource(R.string.edit_user_leave_section)) }
+        item(key = "leaveEntitlement") { Card { LeaveEntitlementFields(entitlement, remaining, enabled = !ui.saving, actions, tag) } }
+    }
     // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids.
     if (!loaded.ghost && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
@@ -212,8 +246,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType
     val activeAction = loaded.sections.activeAction
-    if (changeType || activeAction || ui.showsDelete) {
+    if (changeType || activeAction || ui.showsDelete || account.any) {
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
+        accountActionRows(account, accountActions, tag, onLeaveReport)
         if (changeType) item {
             ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
         }
@@ -692,7 +727,10 @@ internal fun LineManagersSheet(
                                 Text(initialsOfName(candidate.name), fontSize = 12.sp, fontWeight = FontWeight.Black, color = LeavePalette.LeaveText)
                             }
                             Spacer(Modifier.width(12.dp))
-                            Text(candidate.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(candidate.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
+                                candidate.email?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.row.${candidate.id}.email")) }
+                            }
                         }
                     }
                 }
@@ -839,12 +877,12 @@ internal fun ToggleRow(
 
 /** iOS `ManageUserAccountActionButton`: a card-like button with a chip, title and subtitle. */
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     icon: ImageVector,
     tint: Color,
     background: Color,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     enabled: Boolean,
     chevron: Boolean,
     tag: String,
@@ -862,7 +900,7 @@ private fun ActionButton(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = titleColour)
-            Text(subtitle, fontSize = 11.sp, color = PPInk.Ink2)
+            if (subtitle != null) Text(subtitle, fontSize = 11.sp, color = PPInk.Ink2)
         }
         if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
     }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Organisation settings hub's people lines (parity A70), words as iOS OrganisationSettingsHubView. -->
+    <string name="org_owner_label">OWNER &amp; SUPER ADMIN</string>
+    <string name="org_owner_you">%1$s · you</string>
+    <string name="org_since">Since %1$s</string>
+    <plurals name="org_schedule_options_count">
+        <item quantity="one">%1$d location option in My Schedule</item>
+        <item quantity="other">%1$d location options in My Schedule</item>
+    </plurals>
+
+    <!-- Working hours: the day and "Week at a glance" (parity A72), words as iOS OrganisationWorkingHoursView. -->
+    <string name="org_day_invalid">Enter valid 24h times to see the day.</string>
+    <string name="org_day_standard">Standard day %1$s–%2$s</string>
+    <string name="org_day_break_paid">Paid break %1$s min (%2$s–%3$s)</string>
+    <string name="org_day_break_unpaid">Unpaid break %1$s min (%2$s–%3$s)</string>
+    <string name="org_day_overtime">Overtime ×%1$s</string>
+    <string name="org_glance_title">WEEK AT A GLANCE</string>
+    <string name="org_glance_weekday">Mon–Fri</string>
+    <string name="org_glance_weekday_line">%1$s–%2$s · %3$s paid · OT %4$sx</string>
+    <string name="org_glance_every_hour">Every hour worked · %1$sx</string>
+    <string name="org_glance_window">%1$s–%2$s · %3$s flat · %4$sx</string>
+    <string name="org_glance_unpaid_lunch">%1$s · unpaid lunch</string>
+    <string name="org_glance_same_as_saturday">Same as Saturday</string>
+</resources>

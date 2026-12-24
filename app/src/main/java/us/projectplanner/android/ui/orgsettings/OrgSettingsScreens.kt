@@ -55,6 +55,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.OrganisationHubData
+import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -152,6 +154,13 @@ class OrgSettingsViewModel @Inject constructor(
     val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder))
     val edit: StateFlow<OrgEditState> = editor.state
 
+    private val hubData = MutableStateFlow<OrganisationHubData?>(null)
+
+    /** The hub's owner line and "Since" pill ([OrganisationHubData]); read only while the hub shows. */
+    val hubPeople: StateFlow<OrganisationHubPeople> = hubData
+        .flatMapLatest { it?.people ?: flowOf(OrganisationHubPeople()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrganisationHubPeople())
+
     private val users = MutableStateFlow<Flow<Live>?>(null)
 
     /** The Warnings page's exclusion list ([OrgSettingsSaves.excludablePeople] over the organisation's users). */
@@ -171,6 +180,9 @@ class OrgSettingsViewModel @Inject constructor(
         val account = accountData(session, shared, config, viewModelScope)
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
         users.value = shared.organization(session).users
+        hubData.value = OrganisationHubData(
+            shared.engine, account.organizationDocument, shared.organization(session).users, session,
+        )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
         // Logo picks left by a page closed mid-way, or a crash (as Insurance & accreditations): anything older than a
@@ -220,7 +232,7 @@ private val oneDecimal = DecimalFormat("0.#")
 
 private fun monthShort(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.SHORT, Locale.UK)
 
-private fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
+internal fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
 
 /** "11 Dec 2026" for a day key. Display only. */
 internal fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${it.dayOfMonth} ${monthShort(it.monthValue)} ${it.year}" } }.getOrDefault(key)
@@ -230,14 +242,14 @@ fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewMod
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val compliance by viewModel.compliance.collectAsStateWithLifecycle()
-    OrgSettingsHubContent(settings, onBack, onOpen, compliance)
+    val people by viewModel.hubPeople.collectAsStateWithLifecycle()
+    OrgSettingsHubContent(settings, onBack, onOpen, compliance, people)
 }
 
 /**
- * iOS `OrganisationSettingsHubView` for one state (tests). Left out (Swift-only, proposal P23): the owner line, the
- * "Since" pill, the role counts under Roles & permissions, the schedule-options count. [compliance] is the Compliance
- * row's page (null hides the group: still loading, no rules, or not an admin), as iOS shows it only to whoever
- * `canManageOrganizationCompliance` allows.
+ * iOS `OrganisationSettingsHubView` for one state (tests). [compliance] is the Compliance row's page (null hides the
+ * group: still loading, no rules, or not an admin), as iOS shows it only to whoever `canManageOrganizationCompliance`
+ * allows. [people]: the owner line and the "Since" pill ([OrganisationHubData]).
  */
 @Composable
 internal fun OrgSettingsHubContent(
@@ -245,6 +257,7 @@ internal fun OrgSettingsHubContent(
     onBack: () -> Unit,
     onOpen: (String, Map<String, String>) -> Unit,
     compliance: CompliancePage? = null,
+    people: OrganisationHubPeople = OrganisationHubPeople(),
 ) {
     var deleteInfo by rememberSaveable { mutableStateOf(false) }
     val ready = (settings as? AccountLoad.Ready)?.value
@@ -252,7 +265,7 @@ internal fun OrgSettingsHubContent(
         title = stringResource(R.string.org_title),
         tag = "organisationSettingsHub",
         onBack = onBack,
-        header = { ready?.let { OrgHero(it) } },
+        header = { ready?.let { Column { OrgHero(it); OrgOwnerLine(people) } } },
     ) {
         stateItems(settings.asPageState(), "organisationSettingsHub") { s ->
             fun page(section: OrgSection) = onOpen(PAGE_ROUTE, mapOf("section" to section.id))
@@ -308,7 +321,7 @@ internal fun OrgSettingsHubContent(
             item { GroupTitle(stringResource(R.string.org_section_booking)) }
             item {
                 SettingsCard {
-                    FamilyMenuRow(stringResource(R.string.org_schedule_options), Icons.Rounded.EventNote, PPFamily.Plan, "organisationSettingsHub.calendarBadgeClock", { page(OrgSection.Schedule) })
+                    FamilyMenuRow(stringResource(R.string.org_schedule_options), Icons.Rounded.EventNote, PPFamily.Plan, "organisationSettingsHub.calendarBadgeClock", { page(OrgSection.Schedule) }, scheduleOptionsSubtitle(s.scheduleLocations))
                     CardDivider(60.dp)
                     FamilyMenuRow(stringResource(R.string.org_warnings), Icons.Rounded.Warning, PPFamily.Alert, "organisationSettingsHub.exclamationmarkTriangleFill", { page(OrgSection.Warnings) }, stringResource(R.string.org_warnings_subtitle))
                     CardDivider(60.dp)
@@ -416,6 +429,10 @@ fun OrgSettingsPageScreen(
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,
+                sundaySameAsSaturday = e::sundaySameAsSaturday,
+                weekendSameAsWeekday = e::weekendSameAsWeekday,
+                weekendCountsAsStep = e::weekendCountsAsStep,
+                openSchedule = e::openSchedule,
                 schedule = e::schedule,
                 newItem = e::newItem,
                 addItem = e::addItem,
@@ -425,6 +442,8 @@ fun OrgSettingsPageScreen(
                 paymentDate = e::paymentDate,
                 recurringPayDay = e::recurringPayDay,
                 payRunMode = e::payRunMode,
+                deadline = e::deadline,
+                deadlineReset = e::deadlineReset,
                 save = e::save,
                 scheduleHours = e::scheduleHours,
                 cancelScheduled = e::cancelScheduledHours,
@@ -436,6 +455,9 @@ fun OrgSettingsPageScreen(
                 coverDay = e::coverDay,
                 coverTime = e::coverTime,
                 excluded = e::excluded,
+                leave = e::leave,
+                leaveStart = e::leaveStart,
+                leaveEnd = e::leaveEnd,
             ),
             onBack,
             people = people,
@@ -447,8 +469,7 @@ fun OrgSettingsPageScreen(
 }
 
 /**
- * One of the hub's pages, read only: Warnings and Annual leave always (P26 item 38, P111 / P113), the others for anyone
- * but an admin, and Payment runs while the server has no `invoicing` map (P111 (d)).
+ * One of the hub's pages, read only: for anyone but an admin, and while the page's starting values have no rulebook answer.
  */
 @Composable
 internal fun OrgSettingsPageContent(

@@ -6,17 +6,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -26,11 +32,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Work
@@ -39,6 +50,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,21 +58,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,12 +86,15 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFamily
 import java.text.DateFormatSymbols
 import java.util.Locale
 
@@ -99,39 +120,9 @@ private const val TAG = "addUser"
 internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, onClose: () -> Unit) {
     val ready = (ui as? PageState.Ready)?.value
     var pickingLineManagers by remember { mutableStateOf(false) }
-    PPPage(
-        title = stringResource(R.string.add_user_title),
-        tag = TAG,
-        onBack = null,
-        plainBar = true,
-        subtitle = ready?.takeIf { it.form.created == null }?.let { stringResource(R.string.add_user_step_of, it.step, AddUserForm.STEPS) },
-        actions = {
-            TextButton(onClick = onClose, modifier = Modifier.testTag("$TAG.cancel")) {
-                Text(stringResource(R.string.add_user_cancel), color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        header = { if (ready != null && ready.form.created == null) WizardHeader(ready) },
-    ) {
-        stateItems(ui, TAG) { value ->
-            val created = value.form.created
-            if (created != null) {
-                item { Success(value, created, onClose) }
-                return@stateItems
-            }
-            item {
-                Text(
-                    stringResource(stepTitle(value.step)), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp).testTag("$TAG.stepTitle"),
-                )
-            }
-            when (value.step) {
-                1 -> item { TypeStep(value, actions) }
-                2 -> item { DetailsStep(value, actions) { pickingLineManagers = true } }
-                3 -> item { AccessStep(value, actions) }
-                else -> item { ReviewStep(value) }
-            }
-            item { Footer(value, actions) }
-        }
+    Column(Modifier.fillMaxSize().background(PPInk.Page)) {
+        Box(Modifier.weight(1f)) { WizardPage(ui, actions, onClose) { pickingLineManagers = true } }
+        if (ready != null && ready.form.created == null) Footer(ready, actions)
     }
     if (ready != null && pickingLineManagers) {
         LineManagersSheet(ready.candidates, ready.form.lineManagerIds, ready.form.hasNoLineManager, ready.lineManagerOptions) { ids, none ->
@@ -152,6 +143,54 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
             },
             dismissButton = { TextButton(onClick = actions::dismissSameName) { Text(ready.duplicateWords.cancel) } },
         )
+    }
+}
+
+@Composable
+private fun WizardPage(ui: PageState<AddUserUi>, actions: AddUserActions, onClose: () -> Unit, onPickLineManagers: () -> Unit) {
+    val ready = (ui as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.add_user_title),
+        tag = TAG,
+        onBack = null,
+        plainBar = true,
+        inlineTitle = true,
+        // iOS `wizardHeader`: Cancel, the title, then "Step 1 of 4" (the tracker says it to a screen reader).
+        leading = {
+            TextButton(onClick = onClose, modifier = Modifier.testTag("$TAG.cancel")) {
+                Text(stringResource(R.string.add_user_cancel), fontSize = barButtonFontSize(), color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        actions = {
+            if (ready != null) {
+                Text(
+                    stringResource(R.string.add_user_step_of, ready.step, AddUserForm.STEPS), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.78f), maxLines = 1,
+                    modifier = Modifier.padding(end = 12.dp).clearAndSetSemantics { testTag = "$TAG.stepOf" },
+                )
+            }
+        },
+        header = { if (ready != null && ready.form.created == null) WizardHeader(ready) },
+    ) {
+        stateItems(ui, TAG) { value ->
+            val created = value.form.created
+            if (created != null) {
+                item { Success(value, created, actions::sendEmailAgain, onClose) }
+                return@stateItems
+            }
+            item {
+                Text(
+                    stringResource(stepTitle(value.step)), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp).testTag("$TAG.stepTitle"),
+                )
+            }
+            when (value.step) {
+                1 -> item { TypeStep(value, actions) }
+                2 -> item { DetailsStep(value, actions, onPickLineManagers) }
+                3 -> item { AccessStep(value, actions) }
+                else -> item { ReviewStep(value) }
+            }
+        }
     }
 }
 
@@ -184,7 +223,9 @@ private fun WizardHeader(ui: AddUserUi) {
     val name = "${f.firstName} ${f.surname}".trim()
     Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("$TAG.userCard")) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            // iOS `PPInitialsAvatar(family: headerFamily)`; the empty person in a ring until a name is typed.
+            val avatar = Modifier.size(44.dp).clip(CircleShape)
+            Box(if (name.isEmpty()) avatar.border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape) else avatar.background(levelFamily(f.level).gradient), contentAlignment = Alignment.Center) {
                 if (name.isEmpty()) Icon(Icons.Rounded.Person, null, tint = Color.White)
                 else Text(initialsOfName(name), color = Color.White, fontWeight = FontWeight.Bold)
             }
@@ -194,14 +235,10 @@ private fun WizardHeader(ui: AddUserUi) {
                 val sub = when {
                     name.isEmpty() -> stringResource(R.string.add_user_new_user_hint)
                     ui.review -> f.email
-                    else -> buildList {
-                        if (ui.ghostMode) add(ui.ghostWords.toggleLabel)
-                        add(levelTitle(f.level))
-                        add(employmentTitle(f.employmentType))
-                        if (f.lineManagerIds.isNotEmpty() || f.hasNoLineManager) add(stringResource(R.string.add_user_line_manager_chip, ui.lineManagerLabel))
-                    }.joinToString(" · ")
+                    else -> ""
                 }
                 if (sub.isNotEmpty()) Text(sub, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
+                if (name.isNotEmpty() && !ui.review) HeaderChips(ui)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -232,7 +269,7 @@ private fun WizardHeader(ui: AddUserUi) {
         if (ui.review) {
             Spacer(Modifier.height(12.dp))
             val on = ui.summary.count { it.on }
-            val leave = if (f.leaveEnabled) stringResource(R.string.add_user_stat_leave_days, f.leaveDays) else stringResource(R.string.add_user_off)
+            val leave = if (f.leaveEnabled) stringResource(R.string.add_user_stat_leave_days, ui.leaveDaysReview) else stringResource(R.string.add_user_off)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("$TAG.reviewStats")) {
                 Stat(levelTitle(f.level), stringResource(R.string.add_user_stat_type), Modifier.weight(1f))
                 Stat(stringResource(R.string.add_user_stat_modules_value, on, ui.summary.size), stringResource(R.string.add_user_stat_modules), Modifier.weight(1f))
@@ -240,6 +277,38 @@ private fun WizardHeader(ui: AddUserUi) {
             }
         }
     }
+}
+
+/** iOS `headerChips`: ghost, account type, employment type, trade and line manager, as chosen so far. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeaderChips(ui: AddUserUi) {
+    val f = ui.form
+    val chips = buildList {
+        if (ui.ghostMode) add(ui.ghostWords.toggleLabel)
+        add(levelTitle(f.level))
+        add(employmentTitle(f.employmentType))
+        ui.tradeReview?.takeIf { f.tradePreset.isNotBlank() }?.let { add(it) }
+        if (f.lineManagerIds.isNotEmpty() || f.hasNoLineManager) add(stringResource(R.string.add_user_line_manager_chip, ui.lineManagerLabel))
+    }
+    FlowRow(
+        Modifier.padding(top = 4.dp).testTag("$TAG.headerChips"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        chips.forEach {
+            Text(
+                it, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 9.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** iOS `headerFamily`. */
+private fun levelFamily(level: String): PPFamily = when (level) {
+    AddUserData.ADMIN -> PPFamily.Plan
+    AddUserData.OPERATIVE -> PPFamily.Trade
+    else -> PPFamily.People
 }
 
 @Composable
@@ -338,10 +407,10 @@ private fun DetailsStep(ui: AddUserUi, actions: AddUserActions, onPickLineManage
         SectionTitle(stringResource(if (ui.ghostMode) R.string.add_user_pay_and_trade else R.string.add_user_employment))
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (ui.ghostMode) GhostPay(ui, actions) else EmploymentFields(ui, actions)
-                // `STAFF_TRADE_TYPES` and `staffTradeComplete` (1.128.0, P227): required for an operative or a manager
-                // (`inviteDetailsError`), optional for a ghost.
-                if (ui.tradeShown) TradePicker(ui, actions)
+                if (ui.ghostMode) {
+                    GhostPay(ui, actions)
+                    if (ui.tradeShown) TradePicker(ui, actions)
+                } else EmploymentFields(ui, actions)
             }
         }
         SectionTitle(stringResource(R.string.add_user_line_managers))
@@ -391,6 +460,9 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
         listOf(AddUserForm.PAYE to employmentTitle(AddUserForm.PAYE), AddUserForm.SELF_EMPLOYED to employmentTitle(AddUserForm.SELF_EMPLOYED)),
         f.employmentType, "$TAG.employmentType",
     ) { v -> actions.update { it.copy(employmentType = v) } }
+    // `STAFF_TRADE_TYPES` and `staffTradeComplete` (1.128.0, P227): required for an operative or a manager
+    // (`inviteDetailsError`), optional for a ghost.
+    if (ui.tradeShown) TradePicker(ui, actions)
     val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
     // The rate shows only to an adder who may set this person's pay (`canChangePersonPay`); otherwise none is sent.
     if (ui.maySetPay) {
@@ -410,10 +482,16 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
     }
     if (ui.context.canEnterTaxIds && "taxIds" in ui.visible) {
         val max = ui.context.sensitiveMax
-        Label(stringResource(R.string.add_user_vat))
-        Input(f.vat, stringResource(R.string.add_user_vat_hint), "$TAG.ifVATRegistered", capitals = true) { v -> actions.update { it.copy(vat = v.take(max)) } }
-        Label(stringResource(R.string.add_user_utr))
-        Input(f.utr, stringResource(R.string.add_user_utr_hint), "$TAG.uniqueTaxpayerReference", capitals = true) { v -> actions.update { it.copy(utr = v.take(max)) } }
+        SideBySide(
+            {
+                Label(stringResource(R.string.add_user_vat))
+                BoxedInput(f.vat, stringResource(R.string.add_user_vat_hint), "$TAG.ifVATRegistered") { v -> actions.update { it.copy(vat = v.take(max)) } }
+            },
+            {
+                Label(stringResource(R.string.add_user_utr))
+                BoxedInput(f.utr, stringResource(R.string.add_user_utr_hint), "$TAG.uniqueTaxpayerReference") { v -> actions.update { it.copy(utr = v.take(max)) } }
+            },
+        )
     }
     if (!ui.operativeOnly) Info(stringResource(R.string.add_user_timesheets_info))
 }
@@ -458,9 +536,7 @@ private fun AccessStep(ui: AddUserUi, actions: AddUserActions) {
             Card {
                 ui.permissionRows.forEachIndexed { index, row ->
                     if (index > 0) RowDivider(start = 60.dp)
-                    val icon = permissionIcon(row.field)
-                    ToggleRow(icon.first, icon.second, icon.third, row.label, row.help, row.value,
-                        enabled = row.editable, tag = "$TAG.permission.${row.field}") { actions.setToggle(row.field, it) }
+                    ModuleRow(row) { actions.setToggle(row.field, it) }
                     row.note?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 60.dp, end = 14.dp, bottom = 8.dp).testTag("$TAG.permissionNote.${row.field}")) }
                 }
             }
@@ -479,18 +555,100 @@ private fun AccessStep(ui: AddUserUi, actions: AddUserActions) {
             }
             if (f.leaveEnabled) {
                 Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Label(stringResource(R.string.add_user_days_per_year))
-                    Input(f.leaveDays, "25", "$TAG.leaveDays", KeyboardType.Decimal) { v -> actions.update { it.copy(leaveDays = v) } }
-                    Label(stringResource(R.string.add_user_year_starts))
-                    MonthPicker(f.leaveStart, "$TAG.leaveStart") { actions.setLeaveStart(it) }
-                    Label(stringResource(R.string.add_user_year_ends))
-                    Text(monthName(f.leaveEnd), fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("$TAG.leaveEnd"))
+                    SideBySide(
+                        {
+                            Label(stringResource(R.string.add_user_days_per_year))
+                            RateField(f.leaveDays, stringResource(R.string.add_user_days_hint), stringResource(R.string.add_user_days), "$TAG.leaveDays", "") { v -> actions.update { it.copy(leaveDays = v) } }
+                        },
+                        {
+                            Label(stringResource(R.string.add_user_leave_year))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MonthPicker(f.leaveStart, stringResource(R.string.add_user_from_month), "$TAG.leaveStart") { actions.setLeaveStart(it) }
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
+                                MonthPicker(f.leaveEnd, stringResource(R.string.add_user_to_month), "$TAG.leaveEnd") { actions.setLeaveEnd(it) }
+                            }
+                        },
+                    )
+                    Text(stringResource(R.string.add_user_leave_year_note), fontSize = 12.sp, color = PPInk.Ink2)
                 }
-                ToggleRow(Icons.Rounded.CheckCircle, PPInk.Green, PPInk.GreenTint, stringResource(R.string.add_user_carries_over), "", f.leaveCarries, enabled = true, tag = "$TAG.carriesOver") { on ->
+                PlainToggleRow(stringResource(R.string.add_user_carries_over), stringResource(R.string.add_user_carries_over_note), f.leaveCarries, "$TAG.carriesOver") { on ->
                     actions.update { it.copy(leaveCarries = on) }
                 }
             }
         }
+    }
+}
+
+/**
+ * iOS `PPToggleRow`: blue when on, grey when off; a tap on the name shows or hides what it is. A module locked on says
+ * "Included" in place of the switch; one locked off keeps a switch that cannot be used.
+ */
+@Composable
+private fun ModuleRow(row: PermissionToggleRow, onChange: (Boolean) -> Unit) {
+    var open by rememberSaveable(row.field) { mutableStateOf(false) }
+    val tag = "$TAG.permission.${row.field}"
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(permissionIcon(row.field).first, if (row.value) PPInk.Blue else PPInk.Slate, if (row.value) PPInk.BlueTint else PPInk.SlateTint)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(if (open) R.string.add_user_module_hide else R.string.add_user_module_show)) { open = !open }
+                    .testTag("$tag.text"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(row.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (!row.editable && !row.value) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.weight(1f, fill = false))
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = PPInk.Ink2, modifier = Modifier.padding(start = 5.dp).size(16.dp).rotate(if (open) 0f else -90f))
+            }
+            if (open) Text(row.help, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.help"))
+        }
+        Spacer(Modifier.width(8.dp))
+        if (row.value && !row.editable) {
+            val said = stringResource(R.string.add_user_module_included_label, row.label)
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(PPInk.GreenTint).padding(horizontal = 9.dp, vertical = 5.dp)
+                    .clearAndSetSemantics { contentDescription = said; testTag = "$tag.included" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Lock, null, tint = PPInk.GreenText, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.add_user_module_included), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText)
+            }
+        } else {
+            Switch(checked = row.value, onCheckedChange = onChange, enabled = row.editable, modifier = Modifier.testTag(tag).semantics { contentDescription = row.label })
+        }
+    }
+}
+
+/** A switch with a title and a line under it, and no icon (iOS `Toggle` in the leave card). */
+@Composable
+private fun PlainToggleRow(title: String, note: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(note, fontSize = 12.sp, color = PPInk.Ink2)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
+
+/** Two fields beside each other; one above the other at large text (iOS `dynamicTypeSize.isAccessibilitySize`). */
+@Composable
+private fun SideBySide(first: @Composable ColumnScope.() -> Unit, second: @Composable ColumnScope.() -> Unit) {
+    val gap = Arrangement.spacedBy(6.dp)
+    if (LocalDensity.current.fontScale >= LARGE_TEXT) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = gap, content = first)
+            Column(verticalArrangement = gap, content = second)
+        }
+    } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = gap, content = first)
+        Column(Modifier.weight(1f), verticalArrangement = gap, content = second)
     }
 }
 
@@ -505,12 +663,11 @@ private fun ReviewStep(ui: AddUserUi) {
         Card {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Text(stringResource(R.string.add_user_account), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = PPInk.Ink)
-                val type = when {
-                    ui.ghostMode -> "${levelTitle(f.level)} · ${ui.ghostWords.toggleLabel}"
-                    ui.operativeOnly -> stringResource(R.string.add_user_operative_by_manager)
-                    else -> levelTitle(f.level)
+                when {
+                    ui.ghostMode -> ReviewRow(stringResource(R.string.add_user_type), "${levelTitle(f.level)} · ${ui.ghostWords.toggleLabel}", divider = false)
+                    ui.operativeOnly -> Text(stringResource(R.string.add_user_operative_by_manager), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(vertical = 10.dp))
+                    else -> ReviewRow(stringResource(R.string.add_user_type), levelTitle(f.level), divider = false)
                 }
-                ReviewRow(stringResource(R.string.add_user_type), type)
                 ReviewRow(stringResource(R.string.add_user_name), "${f.firstName} ${f.surname}".trim())
                 if ("email" in ui.visible) ReviewRow(stringResource(R.string.add_user_review_email), f.email)
                 ReviewRow(stringResource(R.string.add_user_review_employment), employmentTitle(f.employmentType))
@@ -520,14 +677,19 @@ private fun ReviewStep(ui: AddUserUi) {
                 val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
                 val rate = if (hourly) f.ghostHourly else if (operative) f.operativeRate else f.managerRate
                 if (rate.isNotBlank() && (ui.ghostMode || ui.maySetPay)) ReviewRow(stringResource(if (hourly) R.string.add_user_review_hourly_rate else R.string.add_user_review_day_rate), rate)
-                val leave = if (f.leaveEnabled) {
-                    listOf(
-                        stringResource(R.string.add_user_review_leave_days, f.leaveDays),
-                        "${monthName(f.leaveStart)} → ${monthName(f.leaveEnd)}",
-                        stringResource(if (f.leaveCarries) R.string.add_user_review_carries else R.string.add_user_review_no_carry),
-                    ).joinToString("\n")
-                } else stringResource(R.string.add_user_off)
-                ReviewRow(stringResource(R.string.add_user_review_leave), leave)
+                ui.tradeReview?.let { ReviewRow(stringResource(R.string.add_user_review_trade), it) }
+                // iOS shows it where the trade is asked: an operative, a manager or a ghost, never an administrator.
+                if (ui.tradeShown) {
+                    if (f.leaveEnabled) {
+                        ReviewRow(
+                            stringResource(R.string.add_user_review_leave), stringResource(R.string.add_user_review_leave_days, ui.leaveDaysReview),
+                            notes = listOf(
+                                "${shortMonth(f.leaveStart)} → ${shortMonth(f.leaveEnd)}",
+                                stringResource(if (f.leaveCarries) R.string.add_user_review_carries else R.string.add_user_review_no_carry),
+                            ),
+                        )
+                    } else ReviewRow(stringResource(R.string.add_user_review_leave), stringResource(R.string.add_user_off))
+                }
             }
         }
         if ("permissions" in ui.visible) {
@@ -536,13 +698,13 @@ private fun ReviewStep(ui: AddUserUi) {
                     Text(stringResource(R.string.add_user_summary), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = PPInk.Ink)
                     val allowed = ui.summary.filter { it.on }
                     val denied = ui.summary.filter { !it.on }
-                    Text(stringResource(R.string.add_user_can_access, allowed.size).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Green)
+                    Text(stringResource(R.string.add_user_can_access, allowed.size).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        allowed.forEach { AccessChipView(it.label, PPInk.GreenTint) }
+                        allowed.forEach { AccessChipView(it.label, allowed = true) }
                     }
-                    Text(stringResource(R.string.add_user_cannot_access, denied.size).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Red)
+                    Text(stringResource(R.string.add_user_cannot_access, denied.size).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.RedText)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        denied.forEach { AccessChipView(it.label, PPInk.RedTint) }
+                        denied.forEach { AccessChipView(it.label, allowed = false) }
                     }
                 }
             }
@@ -551,26 +713,43 @@ private fun ReviewStep(ui: AddUserUi) {
 }
 
 @Composable
-private fun ReviewRow(label: String, value: String) {
+private fun ReviewRow(label: String, value: String, divider: Boolean = true, notes: List<String> = emptyList()) {
+    if (divider) RowDivider(start = 0.dp)
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
         Text(label, fontSize = 14.sp, color = PPInk.Ink2)
-        Spacer(Modifier.width(12.dp).weight(1f))
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.End)
+            notes.forEach { Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.End) }
+        }
     }
 }
 
+/** iOS `PPAccessChip`: a green tick, or a red cross on a grey chip. */
 @Composable
-private fun AccessChipView(text: String, bg: Color) {
-    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 5.dp))
+private fun AccessChipView(text: String, allowed: Boolean) {
+    val said = stringResource(if (allowed) R.string.add_user_can_access_one else R.string.add_user_cannot_access_one, text)
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(if (allowed) PPInk.GreenTint else PPInk.SlateTint).padding(horizontal = 9.dp, vertical = 5.dp)
+            .semantics(mergeDescendants = true) { contentDescription = said },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (allowed) Icons.Rounded.Check else Icons.Rounded.Close, null, tint = if (allowed) PPInk.GreenText else PPInk.RedText, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (allowed) PPInk.GreenText else PPInk.Ink)
+    }
 }
 
 // MARK: Footer and success
 
-/** iOS `wizardFooter`: the online-only line and a refused save's message, then Back and Next / Create User. */
+/** iOS `PPWizardBottomBar`, always at the bottom: the online-only line and a refused save's message, then Back and Next / Create User. */
 @Composable
 private fun Footer(ui: AddUserUi, actions: AddUserActions) {
     val f = ui.form
-    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         if (ui.review && !ui.online) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("offlinePolicy.onlineOnlyMessage")) {
                 Icon(Icons.Rounded.WifiOff, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
@@ -606,7 +785,7 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (ui.review) Icon(if (ui.ghostMode) Icons.Rounded.Add else Icons.Rounded.Email, null, tint = if (enabled) Color.White else PPInk.Ink2, modifier = Modifier.size(16.dp))
+                if (ui.review) Icon(if (ui.ghostMode) Icons.Rounded.PersonAdd else Icons.Rounded.Email, null, tint = if (enabled) Color.White else PPInk.Ink2, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(title, fontWeight = FontWeight.SemiBold, color = if (enabled) Color.White else PPInk.Ink2)
                 if (!ui.review) {
@@ -619,26 +798,31 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
 }
 
 @Composable
-private fun Success(ui: AddUserUi, created: AddUserResult.Created, onClose: () -> Unit) {
+private fun Success(ui: AddUserUi, created: AddUserResult.Created, onSendAgain: () -> Unit, onClose: () -> Unit) {
     val f = ui.form
     val emailProblem = created.emailProblem
     val name = "${f.firstName} ${f.surname}".trim()
     Column(Modifier.fillMaxWidth().padding(24.dp).testTag("$TAG.success"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(24.dp))
         Icon(Icons.Rounded.CheckCircle, null, tint = PPInk.Green, modifier = Modifier.size(80.dp))
-        Text(stringResource(R.string.add_user_success), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(stringResource(R.string.add_user_success), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
         when {
-            ui.ghostMode -> Text(stringResource(R.string.add_user_success_ghost, name), fontSize = 14.sp, color = PPInk.Ink2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            ui.ghostMode -> Text(stringResource(R.string.add_user_success_ghost, name), fontSize = 14.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
             emailProblem != null -> Text(
                 stringResource(R.string.add_user_success_email_problem, f.email.trim().lowercase(), emailProblem), fontSize = 14.sp, color = PPInk.Red,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("$TAG.success.emailNotSent"),
+                textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.emailNotSent"),
             )
-            else -> Text(stringResource(R.string.add_user_success_invite, f.email.trim().lowercase()), fontSize = 14.sp, color = PPInk.Ink2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            else -> Text(stringResource(R.string.add_user_success_invite, f.email.trim().lowercase()), fontSize = 14.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        }
+        if (created.unsent != null) {
+            TextButton(onClick = onSendAgain, enabled = !f.resending && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.sendAgain")) {
+                Text(stringResource(if (f.resending) R.string.add_user_success_sending else R.string.add_user_success_send_again), fontWeight = FontWeight.SemiBold)
+            }
         }
         created.notSaved?.let {
             Text(
                 stringResource(R.string.add_user_success_not_saved, name, it), fontSize = 14.sp, color = PPInk.Red,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notSaved"),
+                textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notSaved"),
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -735,8 +919,20 @@ private fun Pills(items: List<Pair<String, String>>, selected: String, tag: Stri
     }
 }
 
-/** English month names for the leave year (display only; the months are the rulebook's numbers). */
-private fun monthName(month: Int): String = DateFormatSymbols(Locale.UK).months.getOrNull(month - 1).orEmpty()
+/** A tax number's own box (iOS `ppFormField`). */
+@Composable
+private fun BoxedInput(value: String, hint: String, tag: String, onChange: (String) -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(Modifier.fillMaxWidth().clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Input(value, hint, tag, capitals = true, onChange = onChange)
+    }
+}
+
+/** English short month names, as iOS `shortMonthSymbols` (display only; the months are the rulebook's numbers). */
+private fun shortMonth(month: Int): String = DateFormatSymbols(Locale.UK).shortMonths.getOrNull(month - 1).orEmpty()
+
+/** Text this large puts the side-by-side fields one above the other (iOS's accessibility text sizes). */
+private const val LARGE_TEXT = 1.5f
 
 /** The trade picker (iOS `StaffTradeTypeFormSection`): the rulebook's list, and "Other"'s own words when it needs them. */
 @Composable
@@ -745,12 +941,21 @@ private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
     var open by remember { mutableStateOf(false) }
     val chosen = ui.tradeTypes.firstOrNull { it.value == f.tradePreset }?.label ?: f.tradePreset
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Label(stringResource(R.string.add_user_trade_type))
+        val shape = RoundedCornerShape(12.dp)
         Box {
-            Text(
-                chosen.ifEmpty { stringResource(R.string.add_user_trade_select) }, fontWeight = FontWeight.Medium, color = PPInk.Blue,
-                modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { open = true }.padding(vertical = 12.dp).testTag("$TAG.tradeType"),
-            )
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape)
+                    .clickable(role = Role.Button) { open = true }.padding(horizontal = 12.dp, vertical = 8.dp).testTag("$TAG.tradeType"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconChip(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(if (ui.ghostMode) R.string.add_user_trade_type else R.string.add_user_trade_type_required), fontSize = 12.sp, color = PPInk.Ink2)
+                    Text(chosen.ifEmpty { stringResource(R.string.add_user_trade_select) }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                }
+                Icon(Icons.Rounded.UnfoldMore, null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
+            }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 ui.tradeTypes.forEach { trade ->
                     DropdownMenuItem(
@@ -766,6 +971,7 @@ private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
         }
         if (ui.tradeCustomShown) {
             Input(f.tradeCustom, stringResource(R.string.add_user_trade_custom_hint), "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
+            TradeSuggestions(f.tradeCustom, "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
         }
         Text(
             stringResource(if (ui.ghostMode) R.string.add_user_trade_optional_note else R.string.add_user_trade_required_note),
@@ -774,19 +980,21 @@ private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
     }
 }
 
+/** iOS `monthPill`: the short month in a pill, with [label] read out. */
 @Composable
-private fun MonthPicker(month: Int, tag: String, onSelect: (Int) -> Unit) {
+private fun MonthPicker(month: Int, label: String, tag: String, onSelect: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
     Box {
-        Text(
-            monthName(month), fontWeight = FontWeight.Medium, color = PPInk.Blue,
-            modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { open = true }.padding(vertical = 12.dp).testTag(tag),
-        )
+        Box(
+            Modifier.widthIn(min = 60.dp).heightIn(min = 48.dp).clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape)
+                .clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.padding(horizontal = 12.dp).testTag(tag),
+            contentAlignment = Alignment.Center,
+        ) { Text(shortMonth(month), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = PPInk.Blue) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             (1..12).forEach { m ->
-                DropdownMenuItem(text = { Text(monthName(m)) }, onClick = { open = false; onSelect(m) }, modifier = Modifier.testTag("$tag.$m"))
+                DropdownMenuItem(text = { Text(shortMonth(m)) }, onClick = { open = false; onSelect(m) }, modifier = Modifier.testTag("$tag.$m"))
             }
         }
     }
 }
-

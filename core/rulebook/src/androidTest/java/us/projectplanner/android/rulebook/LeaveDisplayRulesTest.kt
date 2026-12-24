@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -45,6 +46,16 @@ class LeaveDisplayRulesTest {
         for (c in cases("leaveRowsForPerson", 2)) {
             val i = c.input()
             assertEquals(name(c), want(::readLeavePersonRows, c), engine.leaveRowsForPerson(i.objects("records"), i.text("todayDayKey")!!, i.text("timeZone")!!, i.keys("nonWorkingDayKeys")))
+        }
+    }
+
+    @Test fun aPersonsPageListsAreTheContracts() = runTest {
+        for (c in cases("leavePersonPageLists", 1)) {
+            val i = c.input()
+            assertEquals(
+                name(c), want(::readLeavePersonPageLists, c),
+                engine.leavePersonPageLists(i.objects("records"), i.text("todayDayKey")!!, i.text("timeZone")!!, i.keys("nonWorkingDayKeys")),
+            )
         }
     }
 
@@ -142,5 +153,51 @@ class LeaveDisplayRulesTest {
         assertEquals(listOf("x"), rows.requests.map { it.id })
         assertEquals(listOf("x"), rows.declined.map { it.id })
         assertEquals(emptyList<LeavePersonRow>(), rows.upcoming)
+    }
+
+    /** A Team row's name, line, trade and the two names it sorts by (1.152.0, P20), several people in one go. */
+    @Test fun aTeamPersonsRowIsTheContracts() = runTest {
+        val cases = cases("annualLeaveTeamPersonRow", 4)
+        assertEquals(
+            cases.map { want(::readLeaveTeamRow, it) },
+            engine.annualLeaveTeamPersonRows(cases.map { it.input()["user"] as? JsonObject to it.input()["operative"] as? JsonObject }),
+        )
+        assertEquals(emptyList<LeaveTeamRow>(), engine.annualLeaveTeamPersonRows(emptyList()))
+    }
+
+    /** The id sent with a row comes back, so the answer can be matched to the person. */
+    @Test fun aFilteredTeamRowKeepsItsId() = runTest {
+        val rows = answered(engine.annualLeaveTeamPersonRows(listOf(
+            null to objOf("""{"firstName":"Jo","lastName":"Bell","tradeTypePreset":"Plumber"}"""),
+            null to objOf("""{"firstName":"Al","lastName":"Ash","tradeTypePreset":"Electrician"}"""),
+        ))).mapIndexed { i, row -> row.asInput("p$i") }
+        assertEquals(listOf("p1", "p0"), engine.annualLeaveTeamFilter(rows, "", null, AnnualLeaveTeamSort.FIRST_NAME)?.map { it.text("id") })
+        assertEquals(listOf("p0"), engine.annualLeaveTeamFilter(rows, "plum", null, AnnualLeaveTeamSort.FIRST_NAME)?.map { it.text("id") })
+        assertEquals(listOf("p1"), engine.annualLeaveTeamFilter(rows, null, "Electrician", AnnualLeaveTeamSort.SURNAME)?.map { it.text("id") })
+    }
+
+    @Test fun theTeamsFiguresAreTheContracts() = runTest {
+        for (c in cases("teamLeaveHero", 2)) {
+            val i = c.input()
+            fun count(key: String) = i.getValue(key).jsonPrimitive.intOrNull!!
+            assertEquals(
+                name(c), want(::readTeamLeaveHero, c),
+                engine.teamLeaveHero(
+                    count("awayTodayCount"), count("soonCount"), count("requestsWaiting"), count("peopleCount"),
+                    i.getValue("takenDays").jsonArray.map { it.jsonPrimitive.doubleOrNull }, i.text("leaveYearLabel").orEmpty(),
+                ),
+            )
+        }
+    }
+
+    @Test fun whatIsLeftAfterARequestIsTheContracts() = runTest {
+        for (c in cases("leaveRemainingAfterText", 4)) {
+            val i = c.input()
+            fun number(key: String) = i.getValue(key).jsonPrimitive.doubleOrNull
+            assertEquals(
+                name(c), c.getValue("expected").jsonPrimitive.content,
+                engine.leaveRemainingAfterText(i.flag("hasAllowance"), number("remaining"), number("allowance"), number("days")!!, i.flag("cancellationRequested")),
+            )
+        }
     }
 }

@@ -22,6 +22,7 @@ import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.listenerReattachTriggers
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
@@ -77,6 +78,8 @@ import us.projectplanner.android.data.OrganisationSettingsEditor
 import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.HealthSafetyUploads
 import us.projectplanner.android.data.HttpDownloader
+import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.FirestoreDocumentReader
@@ -594,16 +597,40 @@ object DataModule {
             AndroidReminderPoster(context, iconNumber),
         )
 
-    /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
+    /**
+     * What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. A sign-out also
+     * deletes that person's site audit drafts (RULEBOOK §29).
+     */
     @Provides @Singleton
     fun provideOfflineSyncControl(
         store: OutboxStore,
         replayer: OutboxReplayer,
         connectivity: Connectivity,
         results: OfflineSyncResultStore,
+        siteAudits: SiteAuditSender,
     ): OfflineSyncControl = OfflineSyncControl(
         store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
+        alsoClear = siteAudits::clearOnSignOut,
+    )
+
+    /** New site audits on jobs (parity A53): drafts under `files/site-audit-drafts`, sent on the app's scope. */
+    @Provides @Singleton
+    fun provideSiteAuditSender(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        auth: AuthRepository,
+    ): SiteAuditSender = SiteAuditSender(
+        engine, writer, reader, uploader, links, gate, connectivity.isOnline,
+        store = SiteAuditDraftStore({ File(context.filesDir, "site-audit-drafts") }),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedIn = { auth.currentUid },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
@@ -1077,11 +1104,15 @@ object DataModule {
 
     /**
      * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
-     * Failed sources are attached again at once on new claims and on each return to the app (parity A79).
+     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry or a page's Refresh.
      */
     @Provides @Singleton
-    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds))
+    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds, retries))
+
+    /** Said each time Retry is pressed on a page whose read failed, or Refresh on a page (Warnings). */
+    @Provides @Singleton
+    fun provideReadRetries(): ReadRetries = ReadRetries()
 
     /** Said each time the app comes back to the foreground (iOS `willEnterForegroundNotification`). */
     @Provides @Singleton

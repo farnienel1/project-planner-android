@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -60,6 +63,13 @@ import us.projectplanner.android.rulebook.TeamLeaveSoon
 import us.projectplanner.android.rulebook.leaveAlsoOff
 import us.projectplanner.android.rulebook.leaveDaysTexts
 import us.projectplanner.android.rulebook.leaveYearLabel
+import us.projectplanner.android.rulebook.AnnualLeaveTeamSort
+import us.projectplanner.android.rulebook.LeaveRowStatus
+import us.projectplanner.android.rulebook.TeamLeaveHero
+import us.projectplanner.android.rulebook.annualLeaveTeamFilter
+import us.projectplanner.android.rulebook.annualLeaveTeamTrades
+import us.projectplanner.android.rulebook.leaveRemainingAfterText
+import us.projectplanner.android.rulebook.teamLeaveHero
 import us.projectplanner.android.rulebook.teamLeaveSoon
 import us.projectplanner.android.rulebook.teamLeaveSoonDays
 
@@ -77,7 +87,14 @@ data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: 
  * 12 Dec"), [daysText] `leaveDaysText` of the row's days ("5 days"), [slotText] ("Full day", "AM", "PM"), [status] the
  * status word and its tone.
  */
-data class LeaveRecordWords(val spanText: String, val daysText: String, val slotText: String, val status: LeaveRowStatusAnswer)
+data class LeaveRecordWords(
+    val spanText: String,
+    val daysText: String,
+    val slotText: String,
+    val status: LeaveRowStatusAnswer,
+    /** The row's leave days, for "Remaining after" (`leaveRemainingAfterText`). */
+    val days: Double,
+)
 
 /**
  * [LeaveRecordWords] by record id for every one of [records], finished leave too. `leaveRowsForPerson` words what is not
@@ -90,7 +107,7 @@ internal suspend fun RulebookEngine.leaveRecordWords(records: List<JsonObject>, 
     val lists = leaveRowsForPerson(records, firstDay, timeZone, nonWorkingDayKeys) ?: return null
     val rows = lists.upcoming + lists.declined
     val daysTexts = leaveDaysTexts(rows.map { it.days }) ?: return null
-    val words = rows.zip(daysTexts) { row, days -> row.id to LeaveRecordWords(row.spanText, days, row.slotText, LeaveRowStatusAnswer(row.status, row.statusText, row.tone)) }.toMap()
+    val words = rows.zip(daysTexts) { row, days -> row.id to LeaveRecordWords(row.spanText, days, row.slotText, LeaveRowStatusAnswer(row.status, row.statusText, row.tone), row.days) }.toMap()
     return words.takeIf { records.all { it.text("id") in words } }
 }
 
@@ -223,6 +240,8 @@ sealed interface AnnualLeaveState {
         val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The leave itself could not be read (what the phone holds is shown): the page says so, with Retry. */
+        val leaveFailed: Boolean = false,
         /**
          * Each waiting request in the rulebook's words, by record id: its days, and how many (over its own range with the
          * region's bank holidays; iOS `AnnualLeaveDateFormat` on the "Waiting for you" card).
@@ -250,8 +269,73 @@ sealed interface AnnualLeaveState {
         val lists: LeavePersonRows,
         /** What each day of [monthKey] is coloured ([LeaveDayColours]). */
         val dayColours: Map<String, LeaveDayColours>,
+        /** What the Team page's own figures and list are worked out from ([AnnualLeaveData.teamFigures]). Null in tests with no Team. */
+        val team: TeamLeaveBasis? = null,
     ) : AnnualLeaveState
 }
+
+/** What the Team page shows besides the calendar, and what its figures are worked out from. Built with the page itself. */
+data class TeamLeaveBasis(
+    /** The viewer as the Team rules take it. */
+    val viewer: JsonObject,
+    /** The people on the list with their row's words, in `annualLeaveTeamPeople`'s order. */
+    val people: List<TeamListPerson>,
+    val users: List<JsonObject>,
+    /** `parseAnnualLeaveDefaults` of the organisation. */
+    val defaults: JsonObject,
+    val todayKey: String,
+    /** Each listed person's leave records (`leaveRecordsForAccount`), by person id. */
+    val records: Map<String, List<JsonObject>>,
+    /** The requests waiting for the viewer, in the rulebook's words, by record id. */
+    val waiting: Map<String, LeaveRecordWords>,
+    /** `teamLeaveHero` with nobody's days counted yet: every figure but "Days booked" is right. */
+    val hero: TeamLeaveHero,
+    /** What [hero] was asked with besides the days, so it can be asked again with them. */
+    val heroCounts: TeamHeroCounts,
+) {
+    /** The listed person a waiting request belongs to: the one whose records (`leaveRecordsForAccount`) hold it. */
+    fun personOf(recordId: String): TeamListPerson? =
+        people.firstOrNull { person -> records[person.id].orEmpty().any { it.text("id") == recordId } }
+}
+
+/** `teamLeaveHero`'s counts. */
+data class TeamHeroCounts(val awayToday: Int, val soon: Int, val waiting: Int, val people: Int, val yearLabel: String)
+
+/** The Team page's figures that need everybody's pay record and adjustments, so they arrive after the page. */
+sealed interface TeamFigures {
+    data object Loading : TeamFigures
+
+    /** The engine had no answer: "Couldn't load the rules — try again", never a guessed figure. */
+    data object RulesUnavailable : TeamFigures
+
+    data class Ready(
+        /** `teamLeaveHero` with the days taken. */
+        val hero: TeamLeaveHero,
+        /**
+         * "Days booked" is known: everybody's balance is in. While somebody's is loading or could not be had the total
+         * would be too low, so it is not shown (the iPhone adds up what has loaded: known issue #661).
+         */
+        val daysBookedKnown: Boolean,
+        /** Balances by person id. Somebody with none is not in it. */
+        val balances: Map<String, TeamPersonBalance>,
+        /** Some balance could not be had: a line under the list says so. */
+        val missing: Boolean,
+        /** "Remaining after: 12 of 25" (`leaveRemainingAfterText`) by request id; a request with none is not in it. */
+        val remainingAfter: Map<String, String>,
+    ) : TeamFigures
+}
+
+/** What the person typed and chose above "Your team" (iOS `teamSearch`, `teamTradeFilter`, `teamSort`). */
+data class TeamListQuery(
+    val search: String = "",
+    /** Null: all trades. */
+    val trade: String? = null,
+    /** One of [AnnualLeaveTeamSort]. */
+    val sort: String = AnnualLeaveTeamSort.FIRST_NAME,
+)
+
+/** The Team list for a [TeamListQuery]: the ids to show, in order (`annualLeaveTeamFilter`), and the trades offered (`annualLeaveTeamTrades`). */
+data class TeamListing(val ids: List<String>, val trades: List<String>)
 
 /** `englishDayKeyText`'s style for a calendar day read aloud: "14 December 2026". */
 private const val SPOKEN_DAY_STYLE = "dayMonthYear"
@@ -498,6 +582,18 @@ class AnnualLeaveData(
         val teamDayTitles = teamDayKeys.zip(engine.englishDayKeyTexts(teamDayKeys, TEAM_DAY_STYLE) ?: return unavailable).toMap()
         val clashes = teamClashes(team, people, users.items, leave.items, waiting, today, nonWorking) ?: return unavailable
         val yearLabel = engine.leaveYearLabel(yearStart, yearEnd) ?: return unavailable
+        val counts = TeamHeroCounts(clashes.soon.awayTodayCount, clashes.soon.soonCount, waiting.size, people.size, yearLabel)
+        val teamBasis = TeamLeaveBasis(
+            viewer = team.viewer,
+            people = teamRows(people, users.items, operatives.items) ?: return unavailable,
+            users = users.items,
+            defaults = defaults,
+            todayKey = today,
+            records = teamRecords.associate { (person, records) -> person.text("id").orEmpty() to records },
+            waiting = waitingWords,
+            hero = engine.teamLeaveHero(counts, emptyList()) ?: return unavailable,
+            heroCounts = counts,
+        )
 
         // The balance (known issue #15): never shown without the pay record, the bank holidays of its own leave years (a
         // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
@@ -549,6 +645,7 @@ class AnnualLeaveData(
             bankHolidayStatus = holidays.status(neededYears),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            leaveFailed = leave.failedSources > 0,
             waitingWords = waitingWords,
             alsoOff = clashes.alsoOff,
             weekendDayKeys = weekend,
@@ -556,7 +653,83 @@ class AnnualLeaveData(
             spokenDays = spokenDays,
             lists = myLists,
             dayColours = dayColours,
+            team = teamBasis,
         )
+    }
+
+    private suspend fun RulebookEngine.teamLeaveHero(counts: TeamHeroCounts, takenDays: List<Double?>): TeamLeaveHero? =
+        teamLeaveHero(counts.awayToday, counts.soon, counts.waiting, counts.people, takenDays, counts.yearLabel)
+
+    /** [TeamLeave.rows]' last answer with what it was asked with, so a month tap doesn't ask again. */
+    @Volatile private var teamRowsCache: Pair<List<Any?>, List<TeamListPerson>>? = null
+
+    private suspend fun teamRows(people: List<JsonObject>, users: List<JsonObject>, operatives: List<JsonObject>): List<TeamListPerson>? {
+        val key = listOf(people, users, operatives)
+        teamRowsCache?.takeIf { it.first == key }?.let { return it.second }
+        return TeamLeave.rows(engine, people, users, operatives)?.also { teamRowsCache = key to it }
+    }
+
+    /** The Team list for what was typed and chosen. Null when the engine had no answer. */
+    suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing? {
+        val rows = people.map { it.row.asInput(it.id) }
+        val listed = engine.annualLeaveTeamFilter(rows, query.search, query.trade, query.sort) ?: return null
+        return TeamListing(listed.map { it.text("id") ?: return null }, engine.annualLeaveTeamTrades(rows) ?: return null)
+    }
+
+    /**
+     * Team's "Days booked", each person's balance and "Remaining after" (iOS `teamDaysBooked`, `teamBalance(for:)`,
+     * `remainingAfterNote`), for the page [basis] gives. Reads everybody's pay record and adjustments only while it is
+     * collected (the Team page is open), in two listeners. The page itself never waits for it.
+     */
+    fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures> {
+        // Whose figures: asked again only when the list or the roster changes, so the listeners are kept.
+        val subjects: Flow<List<TeamBalanceSubject>?> = basis.filterNotNull()
+            .map { b -> TeamAsk(b.viewer, b.people.map { it.id }, b.users) }
+            .distinctUntilChanged()
+            .mapLatest { ask -> TeamLeave.subjects(engine, ask.viewer, ask.ids.map { JsonObject(mapOf("id" to JsonPrimitive(it))) }, ask.users) }
+            .distinctUntilChanged()
+        val read: Flow<TeamReads> = subjects.flatMapLatest { people ->
+            when {
+                people == null -> flowOf(TeamReads.NoAnswer)
+                people.isEmpty() -> flowOf(TeamReads.Of(people, emptyList(), emptyList()))
+                else -> combine(reads.payRecords(people.map { it.payIds }), reads.adjustmentsEach(people.map { it.adjustmentsId })) { pay, adjustments ->
+                    TeamReads.Of(people, pay, adjustments)
+                }
+            }
+        }
+        return combine(basis.filterNotNull(), read, holidays) { b, r, h -> Triple(b, r, h) }
+            .conflate()
+            .map { (b, r, h) -> figures(b, r, h) }
+            .onStart { emit(TeamFigures.Loading) }
+            .distinctUntilChanged()
+    }
+
+    private data class TeamAsk(val viewer: JsonObject, val ids: List<String>, val users: List<JsonObject>)
+
+    private sealed interface TeamReads {
+        data object NoAnswer : TeamReads
+        data class Of(val people: List<TeamBalanceSubject>, val pay: List<LeavePayRecord>, val adjustments: List<LeaveAdjustments>) : TeamReads
+    }
+
+    private suspend fun figures(basis: TeamLeaveBasis, read: TeamReads, holidays: BankHolidayYears): TeamFigures {
+        val unavailable = TeamFigures.RulesUnavailable
+        if (read !is TeamReads.Of) return unavailable
+        val accounts = basis.users.associateBy { it.text("id") }
+        // A roster that changed a moment ago: the reads for it are on their way.
+        val rows = read.people.map { accounts[it.personId] ?: return TeamFigures.Loading }
+        val bases = TeamLeave.bases(engine, rows, read.pay, basis.defaults, basis.todayKey, session.timeZone) ?: return unavailable
+        val years = TeamLeave.years(engine, bases) ?: return unavailable
+        holidayYears.update { it + years.filterNotNull().flatten() }
+        val status = years.map { own -> own?.let { holidays.status(it) } }
+        val balances = TeamLeave.balances(engine, read.people, read.pay, read.adjustments, bases, status, basis.records, holidays.dayKeys) ?: return unavailable
+        val hero = engine.teamLeaveHero(basis.heroCounts, basis.people.map { balances.byPerson[it.id]?.taken }) ?: return unavailable
+        val after = basis.waiting.mapNotNull { (recordId, words) ->
+            val balance = basis.personOf(recordId)?.let { balances.byPerson[it.id] } ?: return@mapNotNull null
+            val text = engine.leaveRemainingAfterText(balance.hasAllowance, balance.remaining, balance.allowance, words.days, words.status.status == LeaveRowStatus.CANCELLING)
+                ?: return unavailable
+            if (text.isEmpty()) null else recordId to text
+        }.toMap()
+        return TeamFigures.Ready(hero, daysBookedKnown = balances.settled && !balances.missing, balances.byPerson, balances.missing, after)
     }
 
     /** `teamLeaveSoon` for the Team list, and "Also off: …" for each waiting request by record id (`leaveAlsoOff`). */

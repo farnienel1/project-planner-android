@@ -151,6 +151,24 @@ class JobDetailContentTest {
         rule.onNodeWithTag("jobLocation.maps").assertDoesNotExist()
     }
 
+    /** Known issue #491 (7): the small button for whoever has the Active users tile, and nobody else. */
+    @Test fun theLocationPageOpensActiveUsers() {
+        var opens = 0
+        val withTile = ready().let { it.copy(tiles = it.tiles + JobTileUi(JobTile.ActiveUsers, 3, danger = false)) }
+        rule.showUnderEachCondition(content = { JobLocationContent(withTile, onBack = {}, onOpenActiveUsers = { opens++ }) }) { condition ->
+            rule.onNodeWithTag("jobLocation.activeUsers").assertUsable()
+            rule.textOf("jobLocation.activeUsers").assertTextNotCut()
+            if (condition.dark) rule.textOf("jobLocation.activeUsers").assertStandsOutInDark()
+        }
+        rule.onNodeWithTag("jobLocation.activeUsers").performClick()
+        assertEquals(1, opens)
+    }
+
+    @Test fun withoutTheActiveUsersTileTheLocationPageHasNoButton() {
+        rule.setContent { JobLocationContent(ready(), onBack = {}) }
+        rule.onNodeWithTag("jobLocation.activeUsers").assertDoesNotExist()
+    }
+
     @Test fun theLocationPageHandsTheRulebooksLinkToMaps() {
         val opened = mutableListOf<Pair<String, Boolean>>()
         rule.setContent { JobLocationContent(ready(), onBack = {}) { url, google -> opened += url to google } }
