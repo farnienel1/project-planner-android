@@ -60,6 +60,7 @@ import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
@@ -305,10 +306,10 @@ internal fun remotePhotoSampleSize(width: Int, height: Int, targetPx: Int, crop:
     return thumbnailSampleSize(side, side, targetPx)
 }
 
-/** Initials on the glow → brand gradient (iOS Settings profile avatar). */
+/** The rulebook's initials for [name] ([nameInitials]) on the glow → brand gradient (iOS Settings profile avatar). */
 @Composable
 fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand)), rounded: Boolean = false) {
-    InitialsCircle(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, size, brush, rounded)
+    InitialsCircle(nameInitials(name), size, brush, rounded)
 }
 
 /** [initials] as given (a rulebook answer, e.g. `settingsHeaderText`'s) on the glow → brand gradient. */

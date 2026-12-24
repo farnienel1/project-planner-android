@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -497,7 +498,7 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
 /** iOS `bookLabourAvatar`: blue for people booked onto jobs as operatives, purple otherwise. */
 @Composable
 private fun PersonAvatar(name: String, labour: Boolean) {
-    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet)
+    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet, initials = nameInitials(name))
 }
 
 @Composable

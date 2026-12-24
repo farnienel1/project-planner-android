@@ -49,7 +49,7 @@ import us.projectplanner.android.rulebook.OnboardingItem
 import us.projectplanner.android.rulebook.OrgComplianceReminder
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.Routes
-import us.projectplanner.android.ui.settings.InitialsAvatar
+import us.projectplanner.android.ui.settings.InitialsCircle
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.tabs.MainTab
@@ -297,7 +297,8 @@ internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier
             .testTag("home.profile"),
     ) {
         RemotePhoto(avatar?.photoUrl, 40.dp) {
-            InitialsAvatar(name, 40.dp, SolidColor(PPInk.Blue))
+            // iOS Home has its own letters here (`HomeView.profileInitials`), not `PlannerUIInitials` (known issue #167).
+            InitialsCircle(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, 40.dp, SolidColor(PPInk.Blue))
         }
     }
 }
