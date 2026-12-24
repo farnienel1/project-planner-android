@@ -59,6 +59,9 @@ sealed interface ManagerAction {
 sealed interface ManagerSaveOutcome {
     data object Saved : ManagerSaveOutcome
 
+    /** The sheet already said so: nothing was written, so the page has nothing new to show. */
+    data object AlreadySaved : ManagerSaveOutcome
+
     /**
      * A labour line's booking was changed ([ManagerBookingEditor]); [message] is what the reviewer is told about it. [complete]:
      * false when Cancel changes left something that could not go back ([ReviewerChangesUndo]).
@@ -74,8 +77,15 @@ sealed interface ManagerSaveOutcome {
     /** The bookings, pay or people behind the figures are not in yet: `timesheetSnapshotReady`'s words. Nothing written. */
     data class NotLoaded(val message: String) : ManagerSaveOutcome
 
-    /** The rulebook refused it, in its own words (`TIMESHEET_COUNTER_SIGN_CHANGED_MESSAGE`, a bad amount). Nothing written. */
+    /** The rulebook refused it, in its own words (a bad amount, lines that could not be worked out). Nothing written. */
     data class Refused(val message: String) : ManagerSaveOutcome
+
+    /**
+     * The sheet changed after the page showed it, so this would sign or pay for something unseen: `timesheetSavePlan`'s words
+     * (`TIMESHEET_SIGN_CHANGED_MESSAGE`, `TIMESHEET_REVIEW_CHANGED_MESSAGE`, `TIMESHEET_COUNTER_SIGN_CHANGED_MESSAGE`).
+     * Nothing written. What was open over the page closes, so the new figures are looked at first.
+     */
+    data class Changed(val message: String) : ManagerSaveOutcome
 
     /** The sheet or the entry is gone: `EDIT_OF_MISSING_DOCUMENT_MESSAGE`. Nothing written. */
     data class Gone(val message: String) : ManagerSaveOutcome
@@ -106,12 +116,14 @@ sealed interface ManagerSaveOutcome {
  *
  * 1. the sheet is read fresh (`timesheetLoadedSheet`) and [reviewStanding] asked again over the pay run's live bookings
  *    (`signedTimesheetChangeForPeriod`): what may no longer be done writes nothing;
- * 2. the action is put on it: `timesheetSignOffWriteFields` for the signature (never while something waits for a decision),
+ * 2. the action is put on the sheet as the page showed it ([ManagerSheetRequest.shown]): `timesheetSignOffWriteFields` for the signature (never while something waits for a decision),
  *    a `payrollLineReviews` approval, an entry's decision, or `timesheetReviewAmountEdit`;
  * 3. `timesheetSnapshotStep` and `timesheetSignedSnapshot` build, keep or clear the signed copy;
- * 4. `timesheetSavePlan` as the reviewer says what is written: its reviews (`extraEntryReviews`), its undo records
- *    (`timesheetReviewerReviewRecord`), and its refusal when the person signed again since the page was drawn. It is written
- *    as it says ([SavePlanWrite]) with `writeMetadataFields(uid, 'android')`.
+ * 4. `timesheetSavePlan` as the reviewer, given the stored sheet, the page's and the changed one, says what is written: its
+ *    reviews (`extraEntryReviews`), its undo records (`timesheetReviewerReviewRecord`), and what another device stored since
+ *    the page was drawn, which stays (1.171.0). It refuses, in its own words, when the person signed again or the save would
+ *    pay from figures the page has not shown. It is written as it says ([SavePlanWrite]) with
+ *    `writeMetadataFields(uid, 'android')`.
  *
  * Once a signature is on the server, [notices] tells the person. Any rule without an answer ends it with nothing written.
  *
@@ -133,10 +145,12 @@ class ManagerTimesheetSaver(
     private sealed interface Step {
         /** [signed]: the notice to the person, when this save is a signature. */
         data class Written(val signed: SignedTimesheet?) : Step
+        data object Unchanged : Step
         data object Gone : Step
         data object NotNow : Step
         data object Pending : Step
         data class Refused(val message: String) : Step
+        data class Changed(val message: String) : Step
     }
 
     private class Runs {
@@ -200,10 +214,12 @@ class ManagerTimesheetSaver(
         }
         if (result is TransactionResult.Committed) return when (val step = result.value) {
             is Step.Written -> saved(step)
+            Step.Unchanged -> ManagerSaveOutcome.AlreadySaved
             Step.Gone -> ManagerSaveOutcome.Gone(gone)
             Step.NotNow -> ManagerSaveOutcome.NotNow
             Step.Pending -> ManagerSaveOutcome.DecisionsPending
             is Step.Refused -> ManagerSaveOutcome.Refused(step.message)
+            is Step.Changed -> ManagerSaveOutcome.Changed(step.message)
         }
         runs.found?.let { return saved(it) }
         val refused = (result as? TransactionResult.Failed)?.takeIf { it.code in REFUSED }
@@ -226,33 +242,31 @@ class ManagerTimesheetSaver(
         val selfSigned = request.who.subjectSelfSigned
         val change = engine.signedTimesheetChangeForPeriod(ManagerSheetBuilder.changeInput(prepared.lines.input, sheet, selfSigned)) ?: noAnswer()
         val standing = engine.reviewStanding(stored, change, request.who) ?: noAnswer()
+        // What may be done is asked of the sheet as it is now; what is done is done to the one the reviewer was looking at.
+        val shown = request.shown
 
         val next: JsonObject = when (action) {
             is ManagerAction.SignOff -> {
                 if (!standing.mayCounterSign) return Step.NotNow
                 if (engine.decisionsPending(stored, request.documentId, session.timeZone, exportedAtStored) ?: noAnswer()) return Step.Pending
                 val signature = engine.timesheetManagerSignOffFields(prepared.at, prepared.signerName, session.uid, action.signaturePngBase64) ?: noAnswer()
-                JsonObject(sheet + signature)
+                JsonObject(shown + signature)
             }
             is ManagerAction.ApproveLine -> {
                 val line = prepared.lines.line(action.lineId)
                 if (line == null || !standing.canReview) return Step.NotNow
                 if (!(engine.timesheetLabourLineReviewActions(stored, listOf(line)) ?: noAnswer()).single().approve) return Step.NotNow
                 val approved = JsonObject(mapOf("decision" to JsonPrimitive(TimesheetEntryDecisions.APPROVED), "revisedAmount" to JsonNull))
-                val reviews = sheet["payrollLineReviews"] as? JsonObject ?: JsonObject(emptyMap())
-                JsonObject(sheet + ("payrollLineReviews" to JsonObject(reviews + (action.lineId to approved))))
+                val reviews = shown["payrollLineReviews"] as? JsonObject ?: JsonObject(emptyMap())
+                JsonObject(shown + ("payrollLineReviews" to JsonObject(reviews + (action.lineId to approved))))
             }
             is ManagerAction.Decide -> {
                 notOpen(request, sheet, standing, exportedAtStored, action)?.let { return it }
-                JsonObject(sheet + (action.list to JsonArray((sheet[action.list] as JsonArray).map { raw ->
-                    val row = raw as JsonObject
-                    if (row.text("id") != action.entryId) row
-                    else JsonObject(row + mapOf("managerDecision" to JsonPrimitive(action.decision), "managerRevisedAmount" to JsonNull))
-                })))
+                shown.decided(action.list, action.entryId, action.decision) ?: noAnswer()
             }
             is ManagerAction.Amount -> {
                 notOpen(request, sheet, standing, exportedAtStored, action)?.let { return it }
-                val edit = engine.timesheetReviewAmountEdit(sheet, action.list, action.entryId, typedAmount(action.text), session.uid, request.who.reviewer, prepared.at)
+                val edit = engine.timesheetReviewAmountEdit(shown, action.list, action.entryId, typedAmount(action.text), session.uid, request.who.reviewer, prepared.at)
                     ?: noAnswer()
                 edit.text("refusal")?.let { return Step.Refused(edit.text("message") ?: noAnswer()) }
                 edit["sheet"] as? JsonObject ?: noAnswer()
@@ -260,12 +274,9 @@ class ManagerTimesheetSaver(
         }
         val signing = action is ManagerAction.SignOff
         val signed = withSignedCopy(session, request, prepared, next, signing, standing, exportedAtStored)
-        // The page's own signature of the person: the plan refuses a sign-off beside another one (web and iOS pass the
-        // sheet as the page loaded it).
-        val loaded = if (signing) JsonObject(sheet + ("operativeSignedAt" to (request.shownPersonSignedAt?.let(::JsonPrimitive) ?: JsonNull))) else sheet
         val plan = engine.timesheetSavePlan(JsonObject(mapOf(
             "stored" to stored,
-            "loaded" to loaded,
+            "loaded" to shown,
             "next" to signed,
             "writerUserId" to JsonPrimitive(session.uid),
             "writerIsReviewer" to JsonPrimitive(true),
@@ -282,9 +293,10 @@ class ManagerTimesheetSaver(
         ))) ?: noAnswer()
         when (plan.text("action")) {
             "update" -> Unit
-            // The decision is already on the sheet. A new signature always changes it, so `none` is no answer to one.
-            "none" -> if (signing) noAnswer() else return Step.Written(null)
-            "refused" -> return Step.Refused(plan.text("refusal") ?: noAnswer())
+            // The decision is already on the sheet: an earlier run of this press put it there, or it was so before. A new
+            // signature always changes it, so `none` is no answer to one.
+            "none" -> if (signing) noAnswer() else return if (runs.sent > 0) Step.Written(null) else Step.Unchanged
+            "refused" -> return Step.Changed(plan.text("refusal") ?: noAnswer())
             // A stored sheet is never created again.
             else -> noAnswer()
         }

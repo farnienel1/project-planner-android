@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingChanges
 import us.projectplanner.android.data.ManagerAction
@@ -67,6 +68,7 @@ import us.projectplanner.android.data.TimesheetEntryDecisions
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetCorrection
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -79,7 +81,8 @@ import us.projectplanner.android.ui.site.SignaturePng
 
 /**
  * What the line manager's part of Review Timesheet asks for. [onSave]: the sheet it was shown for, what is saving
- * ([SheetReviewUi.busy]), the action, and what to run once the server has it.
+ * ([SheetReviewUi.busy]), the action, and what closes the box or page it was pressed in: once the server has it, or the sheet
+ * turned out to have changed since that opened.
  */
 internal data class ManagerReviewActions(
     /** The Sign Off page is open. */
@@ -458,6 +461,10 @@ private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions
             stringResource(R.string.pay_review_pending_lines), color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("pay.review.pending"),
         )
+        // The Sign Off page closes when the sheet changed since it opened: why is said here.
+        ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
+            Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.manager.signOff.message"))
+        }
         GreenButton(
             stringResource(if (signOff.again) R.string.pay_manager_sign_again else R.string.pay_manager_sign_off),
             enabled = signOff.enabled && ui.busy == null, tag = "pay.manager.signOff",
@@ -488,7 +495,8 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 
 /**
  * What opens over Review Timesheet: ⚙ on a late extra, and the Sign Off page. The Sign Off page keeps the drawing while the
- * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be.
+ * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be. Both save over the sheet
+ * they opened with ([ReviewAmountEdit]), so nothing that changed behind them is signed for unseen.
  */
 @Composable
 internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewUi, actions: ManagerReviewActions) {
@@ -496,19 +504,21 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
     val managed = sheet?.manager
     managed?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
         val key = lateKey(late.entry)
+        val (shown, entry) = remember(key) { managed.request.shown to late.entry }
         AmountEditSheet(
-            entry = late.entry,
+            entry = entry,
             currencySymbol = sheet.currencySymbol,
             message = ui.message?.takeIf { ui.entryKey == key },
             saving = ui.busy == key,
             onCancel = { actions.onEditing(null) },
             onSave = { text ->
-                actions.onSave(managed.request, key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, late.entry.id, text)) { actions.onEditing(null) }
+                actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text)) { actions.onEditing(null) }
             },
         )
     }
     BookingRemovalDialog(actions)
     val last = remember { arrayOfNulls<ManagerSheet>(1) }
+    val opened = remember { arrayOfNulls<JsonObject>(1) }
     val offered = (managed?.signOff as? ManagerSignOff.Open)?.let { it.enabled && !it.decisionsPending } == true
     val held = when {
         state == PageState.Loading -> stringResource(R.string.loading)
@@ -516,16 +526,20 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
         else -> managed?.wait?.message
     }
     if (offered) last[0] = managed else if (held == null) last[0] = null
-    if (!actions.signOpen) return
+    if (!actions.signOpen) {
+        opened[0] = null
+        return
+    }
     val shown = last[0]
     if (shown == null) {
         LaunchedEffect(Unit) { actions.onSignOpen(false) }
         return
     }
+    val signedFor = opened[0] ?: shown.request.shown.also { opened[0] = it }
     Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ManagerSignContent(
             shown, ui, onBack = { actions.onSignOpen(false) }, held = held,
-            onSign = { drawing -> actions.onSave(shown.request, SIGN_KEY, ManagerAction.SignOff(drawing)) { actions.onSignOpen(false) } },
+            onSign = { drawing -> actions.onSave(shown.request.copy(shown = signedFor), SIGN_KEY, ManagerAction.SignOff(drawing)) { actions.onSignOpen(false) } },
         )
     }
 }
@@ -570,7 +584,7 @@ internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
  */
 @Composable
 internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null) {
-    val pad = remember(managed.totals, managed.request.shownPersonSignedAt) { SignaturePadState() }
+    val pad = remember(managed.totals, managed.request.shown.text("operativeSignedAt")) { SignaturePadState() }
     val density = LocalDensity.current.density
     val saving = ui.busy == SIGN_KEY
     PPPage(title = stringResource(R.string.pay_manager_sign_title), tag = "pay.managerSign", onBack = onBack, systemBar = true) {

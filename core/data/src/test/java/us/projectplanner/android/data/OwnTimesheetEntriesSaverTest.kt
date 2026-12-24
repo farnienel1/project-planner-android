@@ -42,7 +42,7 @@ class OwnTimesheetEntriesSaverTest {
     private val path = "organizations/org1/settings/$docId"
     private val now = 1796120130125L
     private val session = Session("u1", "sam@example.test", "org1", "Acme", "Europe/London", "operative", json("""{"id":"u1"}"""), JsonObject(emptyMap()))
-    private val request = OwnEntriesRequest(docId, "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30", selfSigned = false)
+    private val request = OwnEntriesRequest(docId, "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30", selfSigned = false, shown = null)
     private val priceWork = OwnEntryRef("priceWork", "P1")
     private val expense = OwnEntryRef("expense", "E1")
     private val late = OwnEntryRef("expense", "L1", late = true)
@@ -156,10 +156,22 @@ class OwnTimesheetEntriesSaverTest {
         UploadSource(File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }, "camera.jpg", null, photo = false), "Photo 1", "photo",
     )
 
-    private suspend fun Rig.add(entry: OwnEntryRef = priceWork, pending: List<PendingClaimEvidence> = emptyList(), request: OwnEntriesRequest = this@OwnTimesheetEntriesSaverTest.request) =
+    /** `timesheetLoadedSheet` of [stored], as [answers] gives it. */
+    private fun loaded(stored: JsonObject) = JsonObject(mapOf("exportedAtStored" to JsonPrimitive(false)) + stored)
+
+    /** A form opened on what is stored now, unless a test says another. */
+    private fun Rig.opened() = request.copy(shown = sink.docs[path]?.let(::loaded))
+
+    private suspend fun Rig.add(entry: OwnEntryRef = priceWork, pending: List<PendingClaimEvidence> = emptyList(), request: OwnEntriesRequest = opened()) =
         saver.save(session, request, entry, isNew = true, input, emptyList(), pending)
 
-    private suspend fun Rig.edit(entry: OwnEntryRef, kept: List<JsonObject> = emptyList()) = saver.save(session, request, entry, isNew = false, input, kept, emptyList())
+    private suspend fun Rig.edit(entry: OwnEntryRef, kept: List<JsonObject> = emptyList(), request: OwnEntriesRequest = opened()) =
+        saver.save(session, request, entry, isNew = false, input, kept, emptyList())
+
+    private suspend fun Rig.delete(entry: OwnEntryRef, request: OwnEntriesRequest = opened()) = saver.delete(session, request, entry)
+
+    /** `timesheetSavePlan`'s answer that writes [fields]. */
+    private fun writes(fields: String) = JsonObject(plan(json("""{"stored":{},"next":{}}""")) + mapOf("action" to JsonPrimitive("update"), "update" to json(fields)))
 
     private fun planInput() = asked.getValue("timesheetSavePlan")[0].jsonObject
     private fun next() = planInput()["next"]!!.jsonObject
@@ -206,10 +218,8 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals(setOf("priceWorkEntries", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
     }
 
-    /** Changed by its id on the sheet as it now stands: what another device added meanwhile stays (P601 is not built). */
     @Test fun anEditReplacesTheEntryAndKeepsTheOthers() = runTest {
-        val r = rig(stored = json("""{"expenseEntries":[{"id":"E1","amount":5}]}"""))
-        r.sink.beforeTransaction = { r.sink.docs[path] = json("""{"expenseEntries":[{"id":"E0"},{"id":"E1","amount":5},{"id":"E2"}],"priceWorkEntries":[{"id":"P9"}]}""") }
+        val r = rig(stored = json("""{"expenseEntries":[{"id":"E0"},{"id":"E1","amount":5},{"id":"E2"}],"priceWorkEntries":[{"id":"P9"}]}"""))
         assertEquals(OwnEntryOutcome.Saved(), r.edit(expense))
         val rows = next()["expenseEntries"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("E0", "E1", "E2"), rows.map { it.text("id") })
@@ -218,14 +228,74 @@ class OwnTimesheetEntriesSaverTest {
         assertTrue("an edit asks whether entries may be changed", "canEditTimesheetEntry" in calls && "timesheetOwnerCanAddExtras" !in calls)
     }
 
+    /**
+     * RULEBOOK §8 1.171.0: another device added E0 and changed E1 after this form opened. The change is made on the form's
+     * sheet and the plan is given all three; what it answers is what is written. Failed before: the change was made on, and
+     * compared with, the sheet as just read, so the rule could not tell that E1 had changed on both.
+     */
+    @Test fun theFormsSheetIsWhatIsCompared() = runTest {
+        val before = json("""{"expenseEntries":[{"id":"E1","amount":5}]}""")
+        val since = json("""{"managerNote":"Late","expenseEntries":[{"id":"E0"},{"id":"E1","amount":5,"details":"NCP"}]}""")
+        val r = rig(answers("timesheetSavePlan" to writes("""{"expenseEntries":[{"id":"E0"},{"id":"E1","amount":120.5,"details":"NCP"}]}""")), stored = before)
+        r.sink.beforeTransaction = { r.sink.docs[path] = since }
+        assertEquals(OwnEntryOutcome.Saved(), r.edit(expense))
+        assertEquals(listOf(since, loaded(before)), listOf(planInput()["stored"], planInput()["loaded"]))
+        assertEquals(listOf("E1"), next()["expenseEntries"]!!.jsonArray.map { it.jsonObject.text("id") })
+        assertTrue("the rule puts back what the form never had", "managerNote" !in next())
+        assertEquals("the entries rule compares with the form's sheet", loaded(before), asked.getValue("timesheetOwnerEntriesNext")[0].jsonObject["before"])
+        assertEquals("what may be done is asked of the sheet as it is now", loaded(since), asked.getValue("canEditTimesheetEntry")[0])
+        val (_, fields) = r.sink.committedUpdates.single()
+        assertEquals(setOf("expenseEntries", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
+        assertEquals(listOf(mapOf("id" to "E0"), mapOf("id" to "E1", "amount" to 120.5, "details" to "NCP")), fields["expenseEntries"])
+    }
+
+    /** Nothing was stored when the form opened, and another device made the sheet since: said as null, never as the sheet of now. */
+    @Test fun nothingStoredWhenItOpenedIsSentAsNull() = runTest {
+        val since = json("""{"priceWorkEntries":[{"id":"P9"}]}""")
+        val r = rig(answers("timesheetSavePlan" to writes("""{"priceWorkEntries":[{"id":"P9"},{"id":"P1"}]}""")), stored = since)
+        assertEquals(OwnEntryOutcome.Saved(), r.add(request = request))
+        assertEquals(listOf(since, JsonNull), listOf(planInput()["stored"], planInput()["loaded"]))
+        assertEquals("made on the empty sheet", listOf("P1"), next()["priceWorkEntries"]!!.jsonArray.map { it.jsonObject.text("id") })
+        assertEquals(loaded(JsonObject(emptyMap())), asked.getValue("timesheetOwnerEntriesNext")[0].jsonObject["before"])
+        assertEquals(listOf(mapOf("id" to "P9"), mapOf("id" to "P1")), r.sink.committedUpdates.single().second["priceWorkEntries"])
+    }
+
+    /** RULEBOOK §8 1.171.0: an entry deleted on another device and changed here is saved again. Failed before: refused, and the typing lost. */
+    @Test fun anEntryDeletedElsewhereAndChangedHereIsSaved() = runTest {
+        val r = rig(stored = json("""{"priceWorkEntries":[{"id":"P1","amount":90}]}"""))
+        r.sink.beforeTransaction = { r.sink.docs[path] = json("""{"priceWorkEntries":[]}""") }
+        assertEquals(OwnEntryOutcome.Saved(), r.edit(priceWork))
+        assertEquals(listOf("P1"), next()["priceWorkEntries"]!!.jsonArray.map { it.jsonObject.text("id") })
+        assertEquals(1, r.sink.committedUpdates.size)
+    }
+
+    /** RULEBOOK §1 `EDIT_OF_MISSING_DOCUMENT_MESSAGE`: a sheet the form showed that is gone is never made again, a new entry on it neither. */
+    @Test fun aSheetThatHasGoneIsNotMadeAgain() = runTest {
+        val open = request.copy(shown = loaded(json("""{"priceWorkEntries":[{"id":"P1"}]}""")))
+        for (save in listOf<suspend Rig.() -> OwnEntryOutcome>({ edit(priceWork, request = open) }, { add(late, listOf(photo()), open) }, { add(expense, request = open) })) {
+            val r = rig()
+            assertEquals(OwnEntryOutcome.Refused("This was deleted on another device."), r.save())
+            r.nothingWritten()
+            assertEquals(r.store.puts, r.store.deletes)
+        }
+        assertEquals("an entry of it is gone as asked", OwnEntryOutcome.Saved(), rig().delete(priceWork, open))
+    }
+
+    /** An entry the form never had cannot be deleted from it: never said to be done while it is still there. */
+    @Test fun anEntryThePageDidNotShowIsNotDeleted() = runTest {
+        val r = rig(stored = json("""{"expenseEntries":[{"id":"E1"}]}"""))
+        assertEquals(OwnEntryOutcome.Refused(null), r.delete(expense, request.copy(shown = loaded(json("""{"expenseEntries":[]}""")))))
+        r.nothingWritten()
+    }
+
     @Test fun aDeleteTakesTheEntryOutAndThenItsEvidence() = runTest {
         val r = rig(stored = json("""{"expenseEntries":[{"id":"E1","evidence":[{"path":"a.jpg"}]},{"id":"E2","evidence":[{"path":"b.jpg"}]}]}"""))
-        assertEquals(OwnEntryOutcome.Saved(), r.saver.delete(session, request, expense))
+        assertEquals(OwnEntryOutcome.Saved(), r.delete(expense))
         assertEquals(listOf("E2"), next()["expenseEntries"]!!.jsonArray.map { it.jsonObject.text("id") })
         assertEquals(listOf("a.jpg"), r.store.deletes)
         // Gone already: done, nothing written.
         val again = rig(stored = json("""{"expenseEntries":[]}"""))
-        assertEquals(OwnEntryOutcome.Saved(), again.saver.delete(session, request, expense))
+        assertEquals(OwnEntryOutcome.Saved(), again.delete(expense))
         again.nothingWritten()
     }
 
@@ -252,13 +322,11 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals(added.store.puts, added.store.deletes)
         val edited = rig(answers("canEditTimesheetEntry" to no), stored = json("""{"priceWorkEntries":[{"id":"P1"}]}"""))
         assertEquals(OwnEntryOutcome.Refused("Your line manager has signed."), edited.edit(priceWork))
-        assertEquals(OwnEntryOutcome.Refused("Your line manager has signed."), edited.saver.delete(session, request, priceWork))
-        val gone = rig(stored = JsonObject(emptyMap()))
-        assertEquals(OwnEntryOutcome.Refused("This was deleted on another device."), gone.edit(priceWork))
+        assertEquals(OwnEntryOutcome.Refused("Your line manager has signed."), edited.delete(priceWork))
         val plan = json("""{"action":"refused","refusal":"Add the job number for this price work."}""")
         val refused = rig(answers("timesheetSavePlan" to plan))
         assertEquals(OwnEntryOutcome.Refused("Add the job number for this price work."), refused.add())
-        listOf(edited, gone, refused).forEach { it.nothingWritten() }
+        listOf(edited, refused).forEach { it.nothingWritten() }
     }
 
     @Test fun aFormTheRuleRefusesUploadsNothingLasting() = runTest {
@@ -286,7 +354,7 @@ class OwnTimesheetEntriesSaverTest {
         val sheet = json("""{"operativeSignedAt":"x"}""")
         val gone = JsonObject(mapOf("sheet" to json("""{"gone":true,"priceWorkEntries":[]}"""), "signatureRemoved" to JsonPrimitive(true)))
         assertEquals(OwnEntryOutcome.Saved("Your signature was removed."), rig(answers("timesheetOwnerEntriesNext" to gone), sheet).add())
-        assertEquals(OwnEntryOutcome.Saved(), rig(answers("timesheetOwnerEntriesNext" to gone), sheet).add(request = request.copy(warned = true)))
+        assertEquals(OwnEntryOutcome.Saved(), rig(answers("timesheetOwnerEntriesNext" to gone), sheet).let { it.add(request = it.opened().copy(warned = true)) })
     }
 
     /** The server saved the change but its answer was lost, and Firestore ran the transaction again on the changed sheet. */
@@ -297,7 +365,7 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals(2 to 1, added.sink.transactionRuns to added.sink.committedUpdates.size)
         assertTrue("its photo stays", added.store.deletes.isEmpty())
         val deleted = rig(stored = stored, through = { sink -> LostReply(sink).apply { between = { sink.docs[path] = json("""{"expenseEntries":[]}""") } } })
-        assertEquals(OwnEntryOutcome.Saved(), deleted.saver.delete(session, request, expense))
+        assertEquals(OwnEntryOutcome.Saved(), deleted.delete(expense))
         assertEquals(1, deleted.sink.committedUpdates.size)
         assertEquals("the evidence of the entry this press removed", listOf("a.jpg"), deleted.store.deletes)
     }
@@ -306,11 +374,16 @@ class OwnTimesheetEntriesSaverTest {
     @Test fun aFileAnotherEntryStillNamesStays() = runTest {
         val evidence = """"evidence":[{"path":"a.jpg"}]"""
         val inPriceWork = rig(stored = json("""{"expenseEntries":[{"id":"E1",$evidence}],"priceWorkEntries":[{"id":"P9",$evidence}]}"""))
-        assertEquals(OwnEntryOutcome.Saved(), inPriceWork.saver.delete(session, request, expense))
+        assertEquals(OwnEntryOutcome.Saved(), inPriceWork.delete(expense))
         assertTrue(inPriceWork.store.deletes.isEmpty())
         val inLateExtras = rig(stored = json("""{"expenseEntries":[{"id":"E1",$evidence}],"lateExtras":[{"id":"L9",$evidence}]}"""))
-        assertEquals(OwnEntryOutcome.Saved(), inLateExtras.saver.delete(session, request, expense))
+        assertEquals(OwnEntryOutcome.Saved(), inLateExtras.delete(expense))
         assertTrue(inLateExtras.store.deletes.isEmpty())
+        // Another device put it on a second entry after the page was drawn.
+        val since = rig(answers("timesheetSavePlan" to writes("""{"expenseEntries":[]}""")), stored = json("""{"expenseEntries":[{"id":"E1",$evidence}]}"""))
+        since.sink.beforeTransaction = { since.sink.docs[path] = json("""{"expenseEntries":[{"id":"E1",$evidence}],"priceWorkEntries":[{"id":"P9",$evidence}]}""") }
+        assertEquals(OwnEntryOutcome.Saved(), since.delete(expense))
+        assertTrue(since.store.deletes.isEmpty())
     }
 
     /** Sent and never answered: it may be saved, so its photo stays and the words say so. */
@@ -363,6 +436,15 @@ class OwnTimesheetEntriesSaverTest {
         val same = rig(noteAnswers(), json("""{"managerNote":"Late on Monday"}"""))
         assertEquals(OwnNoteOutcome.Saved, same.note("Late on Monday", "Old"))
         same.nothingWritten()
+    }
+
+    /** Saved as it is typed: the page may not show the save before yet, so the note is compared with what is stored, never with the page. */
+    @Test fun aNoteIsComparedWithTheSheetAsItIsNow() = runTest {
+        val r = rig(noteAnswers(), json("""{"managerNote":"Late on"}"""))
+        val page = request.copy(shown = loaded(json("""{"managerNote":""}""")))
+        assertEquals("typed back to what the page still shows", OwnNoteOutcome.Saved, r.saver.saveNote(session, page, "", setOf("", "Late on")))
+        assertEquals("Late on", planInput()["loaded"]!!.jsonObject.text("managerNote"))
+        assertEquals("", r.sink.committedUpdates.single().second["managerNote"])
     }
 
     @Test fun aNoteAnotherDeviceWroteIsNeverWrittenOver() = runTest {

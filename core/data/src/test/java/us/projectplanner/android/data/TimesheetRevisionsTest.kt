@@ -42,7 +42,7 @@ class TimesheetRevisionsTest {
         operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = JsonObject(emptyMap()),
         bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
     )
-    private val exported = ManagerSheetRequest(exportedId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), null)
+    private val exported = ManagerSheetRequest(exportedId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), shown = JsonObject(emptyMap()))
     private val draft = exported.copy(documentId = draftId)
 
     private val monday = """{"seconds":1794787200,"nanoseconds":123456789}"""

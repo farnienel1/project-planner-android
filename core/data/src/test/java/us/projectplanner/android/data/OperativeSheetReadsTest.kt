@@ -466,6 +466,17 @@ class OperativeSheetReadsTest {
         assertFalse(note(frozen = false, maySign = false).open)
     }
 
+    /** What a save of an entry is compared with (RULEBOOK §8 1.171.0): the sheet this page shows, or null when nothing was stored for it. */
+    @Test fun anEntrysSaveIsGivenTheSheetThePageShows() = runTest(UnconfinedTestDispatcher()) {
+        val answers = rules + mapOf<String, (JsonArray) -> JsonElement>("timesheetLoadedSheet" to { a -> JsonObject(a[0].jsonObject.filterKeys { it == "userId" } + ("read" to JsonPrimitive(true))) })
+        val open = ownSheet(pages("sam", Rules("sam", true), true, answers), "sam").value
+        assertEquals(json("""{"userId":"sam","read":true}"""), open.ownEntries!!.request.shown)
+        assertEquals("the note's too", open.ownEntries!!.request.shown, open.note!!.request.shown)
+        val none = ownSheet(pages("sam", Rules("sam", true, data = stored + ("settings" to emptyList())), true, answers), "sam").value
+        assertNull("nothing stored is said as nothing, never as an empty sheet", none.ownEntries!!.request.shown)
+        assertNull(none.shownToReviewer)
+    }
+
     // MARK: - What could not be read, and Retry
 
     /** Fails without the fix: the card said the pay was still loading, for ever (iOS `PayInputsLoad.historyFailedMessage`). */
@@ -601,6 +612,23 @@ class OperativeSheetReadsTest {
         advanceTimeBy(60_000)
         assertEquals(PayLoad.RulesUnavailable, seen.last())
         assertTrue("$seen", seen.none { (it as? PayLoad.Ready)?.value?.manager != null })
+    }
+
+    /** The labour page and the page without labour both hand the reviewer's save the sheet they show; a box keeps the one it opened with. */
+    @Test fun aReviewersSaveIsGivenTheSheetThePageShows() = runTest(UnconfinedTestDispatcher()) {
+        val answers = reviewing + ("timesheetLoadedSheet" to { a: JsonArray -> JsonObject(a[0].jsonObject.filterKeys { it == "userId" } + ("exportedAtStored" to JsonPrimitive(false))) })
+        val sheet = settled(pages("mia", Rules("mia", enforced = true), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        val shown = json("""{"userId":"sam","exportedAtStored":false}""")
+        assertEquals(shown, sheet.manager!!.request.shown)
+        assertEquals(shown, sheet.shownToReviewer)
+        val opened = json("""{"userId":"sam","managerNote":"when the box opened"}""")
+        assertEquals(opened, sheet.savingOn(opened).shownToReviewer)
+        assertEquals("only the sheet it is compared with", sheet, sheet.savingOn(opened).savingOn(shown))
+        // A plan without the person's bookings: no labour part, the ✓ ✕ ⚙ alone.
+        val request = EntryReviewRequest("timesheet_sam_1", "sam", listOf("sam"), "2026-12-07", "2026-12-13", SheetReviewer(reviewer = true, subjectSelfSigned = false), shown)
+        val plain = sheet.copy(manager = null, review = SheetReview(request.who, canDecide = true, request = request))
+        assertEquals(shown to opened, plain.shownToReviewer to plain.savingOn(opened).shownToReviewer)
+        assertEquals(plain, plain.savingOn(null))
     }
 
     /**
