@@ -315,19 +315,11 @@ object MenuCatalog {
     )
 
     /**
-     * Pages Android has not built (Clients, a client, Job types: they wait for web rules P561–P568, see [PageRegistry]):
-     * their More rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their
-     * tiles out (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: when the
-     * pages are built the rows come back behind the rulebook's `canOpenClients` / `canOpenJobTypes` (known issue #560).
-     */
-    val UNBUILT_ROUTES = setOf(Routes.CLIENTS, Routes.CLIENT, Routes.JOB_TYPES)
-
-    /**
-     * The sections as the rulebook's answers in [menu] allow ([MenuEntry.shownTo]); a row opening an [UNBUILT_ROUTES] page
-     * never shows; a section left with no rows is dropped. Order is the catalogue's.
+     * The sections as the rulebook's answers in [menu] allow ([MenuEntry.shownTo]); a section left with no rows is dropped.
+     * Order is the catalogue's.
      */
     fun sectionsFor(menu: MenuState.Ready): List<MenuSection> = sections
-        .map { section -> section.copy(entries = section.entries.filter { it.shownTo(menu) && (it.target as? MenuTarget.Open)?.route !in UNBUILT_ROUTES }) }
+        .map { section -> section.copy(entries = section.entries.filter { it.shownTo(menu) }) }
         .filter { it.entries.isNotEmpty() }
 
     /** The title of a page, for its header while the page itself is not built yet. */

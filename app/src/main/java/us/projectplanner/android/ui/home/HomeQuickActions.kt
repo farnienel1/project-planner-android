@@ -124,7 +124,7 @@ private val TILE_NAME_SIZE = 12.5.sp
 
 /**
  * Where a tile opens on Android (iOS `HomeView.performQuickAction`): a main tab as iOS `selectTab`, else the page iOS
- * presents. Null for a tile whose page Android does not have yet ([HomeQuickActionsViewModel.UNBUILT]).
+ * presents. Null for a tile this version does not know.
  */
 internal fun quickActionTarget(id: String): HomeCardTarget? = when (id) {
     "op-projects", "staff-projects" -> HomeCardTarget.Tab(MainTab.Projects.name)
@@ -139,6 +139,8 @@ internal fun quickActionTarget(id: String): HomeCardTarget? = when (id) {
     "staff-managers" -> HomeCardTarget.Tab(MainTab.Managers.name)
     "staff-operatives" -> HomeCardTarget.Tab(MainTab.Operatives.name)
     "staff-subs" -> HomeCardTarget.Tab(MainTab.SubContractors.name)
+    "staff-clients" -> HomeCardTarget.Open(Routes.CLIENTS)
+    "staff-job-types" -> HomeCardTarget.Open(Routes.JOB_TYPES)
     "staff-map" -> HomeCardTarget.Open(Routes.SITE_MAP)
     "staff-create-project" -> HomeCardTarget.Open(Routes.JOB_CREATE, mapOf("kind" to "projects"))
     "staff-create-small" -> HomeCardTarget.Open(Routes.JOB_CREATE, mapOf("kind" to "smallWorks"))

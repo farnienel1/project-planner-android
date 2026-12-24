@@ -69,8 +69,8 @@ class InboxTargetTest {
         assertEquals("nobody named: Timesheets only", emptyList<Page>(), over("overtimeUser"))
     }
 
-    /** Clients is not built on Android: its notices say where to look (never a "coming later" page). */
-    @Test fun clientsSaysWhereToLookWhileThePageIsNotBuilt() {
-        assertEquals(InboxTarget.ClientsElsewhere, inboxTarget(destination("kind" to "clients")))
+    /** A "New client" notice opens the Clients list (iOS `NotificationDeepLink.open` "clients"). */
+    @Test fun aClientsNoticeOpensClients() {
+        assertEquals(InboxTarget.Open(Routes.CLIENTS), inboxTarget(destination("kind" to "clients")))
     }
 }

@@ -14,12 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -137,9 +133,6 @@ class NotificationsInboxViewModel @Inject constructor(
 sealed interface InboxTarget {
     data class Open(val route: String, val args: Map<String, String> = emptyMap(), val over: List<Page> = emptyList()) : InboxTarget
     data class Tab(val name: String, val then: Page? = null, val teamLeave: Boolean = false) : InboxTarget
-
-    /** A page the iPhone has and Android does not yet: the inbox stays and says where to look. */
-    data object ClientsElsewhere : InboxTarget
 }
 
 /**
@@ -180,8 +173,7 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
         "home" -> InboxTarget.Tab("Home")
         "warnings" -> InboxTarget.Open(Routes.WARNINGS)
         "materialOrders" -> InboxTarget.Open(Routes.WHOLESALERS)
-        // Clients is not built on Android ([MenuCatalog.UNBUILT_ROUTES]).
-        "clients" -> InboxTarget.ClientsElsewhere
+        "clients" -> InboxTarget.Open(Routes.CLIENTS)
         "manageUsers" -> InboxTarget.Open(Routes.MANAGE_USERS)
         "userEdit" -> InboxTarget.Open(Routes.MANAGE_USERS, listOfNotNull(related?.let { "id" to it }).toMap())
         "tasks" -> InboxTarget.Open(Routes.TASKS)
@@ -209,28 +201,12 @@ fun NotificationsInboxScreen(
     // iOS `.refreshable { notificationService.loadNotifications() }`: the inbox is a live listener here and is kept
     // (known issue #85), so a pull sends what is waiting (online only) and the rows stay.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    var clientsElsewhere by rememberSaveable { mutableStateOf(false) }
     NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }) { row ->
         // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a
         // tapped push (`openNotificationDeepLink` → `ContentView.routeNotificationTap`: Home first, then the page).
         viewModel.markRead(row)
-        nav.openFromInbox(inboxTarget(row.destination)) { clientsElsewhere = true }
+        nav.openFromInbox(inboxTarget(row.destination))
     }
-    if (clientsElsewhere) ClientsElsewhereDialog { clientsElsewhere = false }
-}
-
-/** A "New client" notice on Android, which has no Clients page yet (known issue #37). */
-@Composable
-internal fun ClientsElsewhereDialog(onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        modifier = Modifier.testTag("notifications.clientsElsewhere"),
-        title = { Text(stringResource(R.string.inbox_clients_title)) },
-        text = { Text(stringResource(R.string.inbox_clients_body), modifier = Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = {
-            TextButton(onClick = onClose, modifier = Modifier.testTag("notifications.clientsElsewhere.ok")) { Text(stringResource(R.string.inbox_clients_ok)) }
-        },
-    )
 }
 
 /**
@@ -238,10 +214,9 @@ internal fun ClientsElsewhereDialog(onClose: () -> Unit) {
  * Home first, then its page ([Navigator.openPush]), or its tab ([Navigator.showTab]). With no Android page for its kind
  * ([target] null) the inbox stays, as iOS shows the inbox again (`NotificationDeepLink.open`'s default). Navigation only.
  */
-internal fun Navigator.openFromInbox(target: InboxTarget?, onClients: () -> Unit) {
+internal fun Navigator.openFromInbox(target: InboxTarget?) {
     when (target) {
         is InboxTarget.Open, is InboxTarget.Tab -> openNotice(target)
-        InboxTarget.ClientsElsewhere -> onClients()
         null -> Unit
     }
 }
@@ -257,7 +232,6 @@ internal fun Navigator.openNotice(target: InboxTarget) {
             if (target.teamLeave) AnnualLeaveDeepLink.showTeam()
             showTab(target.name, target.then)
         }
-        InboxTarget.ClientsElsewhere -> openPush(null)
     }
 }
 

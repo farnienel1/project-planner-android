@@ -121,6 +121,14 @@ suspend fun RulebookEngine.nextVariationNumber(existing: List<JsonObject>, prefi
     return call("nextVariationNumber", JsonArray(given)).valueOrNull().asText()
 }
 
+/**
+ * `variationParentName({ jobNumber, siteName })` (1.158.0): the job's name kept on a variation (`parentName`),
+ * "J-1 · Station Road". Stored and shown exactly as it answers, also for a job with neither. iOS:
+ * `VariationNumbering.parentName`.
+ */
+suspend fun RulebookEngine.variationParentName(jobNumber: String, siteName: String): String? =
+    call("variationParentName", args(obj("jobNumber" to JsonPrimitive(jobNumber), "siteName" to JsonPrimitive(siteName)))).valueOrNull().asText()
+
 /** `newVariationRow`'s answer: the row to save whole, or why its number is refused. */
 sealed interface NewVariation {
     data class Row(val row: JsonObject) : NewVariation
@@ -155,6 +163,49 @@ suspend fun RulebookEngine.variationRowWithStatus(row: JsonObject, status: Strin
 suspend fun RulebookEngine.variationStatusChangeFields(row: JsonObject, status: String, actor: VariationActor, nowMs: Long): VariationWrite? =
     write(call("variationStatusChangeFields", args(row, statusChange(status, actor, nowMs))).valueOrNull())
 
+// MARK: - The copies of a renumber
+
+/** [variationRenumberCopyWrites]' answer: [item] null when there is no `settings/variationItem_{id}` copy or it already agrees. */
+data class VariationRenumberCopies(val item: VariationSaveFields?, val log: VariationSaveFields)
+
+/** What `variationNumberChangeWriteFields` decided a number's place from: every variation of the job, and the tracker's `prefix` and `padding`. */
+data class VariationNumberChangeContext(val variations: List<JsonObject>, val prefix: String, val padding: Int) {
+    internal val tracker: JsonObject get() = obj("prefix" to JsonPrimitive(prefix), "padding" to JsonPrimitive(padding))
+}
+
+/**
+ * `variationRenumberCopyWrites({ variationId, stored, set, item, actorUserId, atMs, numberChange })`: what the two
+ * settings copies take after a renumber wrote [set] on the variation [stored]. [numberChange] for Change number, null
+ * for a new order. iOS: `applyVariationOrder` / `changeVariationNumber` after their transactions
+ * (`FirebaseBackend+Variations.swift`).
+ */
+suspend fun RulebookEngine.variationRenumberCopyWrites(
+    variationId: String,
+    stored: JsonObject,
+    set: JsonObject,
+    item: JsonObject?,
+    actorUserId: String,
+    atMs: Long,
+    numberChange: VariationNumberChangeContext?,
+): VariationRenumberCopies? {
+    val change = numberChange?.let { obj("variations" to JsonArray(it.variations), "tracker" to it.tracker) }
+    val input = obj(
+        "variationId" to JsonPrimitive(variationId),
+        "stored" to stored,
+        "set" to set,
+        "item" to (item ?: JsonNull),
+        "actorUserId" to JsonPrimitive(actorUserId),
+        "atMs" to JsonPrimitive(atMs),
+        "numberChange" to (change ?: JsonNull),
+    )
+    val answer = call("variationRenumberCopyWrites", args(input)).valueOrNull() as? JsonObject ?: return null
+    val copy = when (val i = answer["item"]) {
+        null, JsonNull -> null
+        else -> saveFields(i) ?: return null
+    }
+    return VariationRenumberCopies(copy, saveFields(answer["log"]) ?: return null)
+}
+
 // MARK: - Notices
 
 /**
@@ -178,6 +229,31 @@ suspend fun RulebookEngine.variationAddedNotices(
     val named = JsonObject(listOf("id", "voNumber", "origin", "parentName", "parentType").associateWith { variation[it] ?: JsonNull })
     val input = JsonObject(people(roster, jobManagerUserIds, actorUserId) + mapOf("organizationId" to JsonPrimitive(organizationId), "variation" to named))
     return (call("variationAddedNotices", args(input)).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+}
+
+/**
+ * `variationRenumberedNotices({ …, organizationId, parentId, parentName, actorName })`: "Variation numbers updated" for
+ * everyone of [variationNoticeRecipients], one `notificationCreateFields` input each. [parentName] is the name stored on
+ * the job's variations; null reads "this job". iOS: `NotificationService.notifyVariationRenumbered`.
+ */
+suspend fun RulebookEngine.variationRenumberedNotices(
+    organizationId: String,
+    parentId: String,
+    parentName: String?,
+    actorName: String,
+    roster: List<JsonObject>,
+    jobManagerUserIds: List<String>,
+    actorUserId: String,
+): List<JsonObject>? {
+    val input = JsonObject(
+        people(roster, jobManagerUserIds, actorUserId) + mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "parentId" to JsonPrimitive(parentId),
+            "parentName" to (parentName?.let(::JsonPrimitive) ?: JsonNull),
+            "actorName" to JsonPrimitive(actorName),
+        ),
+    )
+    return (call("variationRenumberedNotices", args(input)).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
 }
 
 private fun people(roster: List<JsonObject>, jobManagerUserIds: List<String>, actorUserId: String) = obj(

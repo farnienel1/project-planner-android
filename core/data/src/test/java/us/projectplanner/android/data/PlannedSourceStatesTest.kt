@@ -91,6 +91,42 @@ class PlannedSourceStatesTest {
         assertEquals(listOf("a"), rows.documents.map { it.id })
     }
 
+    /** A manager's page without the variations' settings copies, which the rules refuse them: nothing failed, no retry. */
+    @Test
+    fun aRefusalIsAnAnswerWhereThePageWorksWithoutTheSource() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        assertFalse("not asked again", s.queryStopped(0, refused = true, refusalAnswers = true))
+        val rows = s.rows()
+        assertEquals(0, rows.failedSources)
+        assertFalse(rows.fromCache)
+        assertTrue(rows.serverAnswered)
+        assertTrue(rows.documents.isEmpty())
+    }
+
+    @Test
+    fun anyOtherErrorOfThatSourceStillCountsAndIsRetried() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        assertTrue("asked again", s.queryStopped(0, refused = false, refusalAnswers = true))
+        assertEquals(1, s.rows().failedSources)
+        assertEquals("keeps what it had", listOf("a"), s.rows().documents.map { it.id })
+        // Asked again, and refused this time: the failure is over.
+        s.attached(0)
+        assertFalse(s.queryStopped(0, refused = true, refusalAnswers = true))
+        assertEquals(0, s.rows().failedSources)
+        assertTrue(s.rows().documents.isEmpty())
+    }
+
+    @Test
+    fun aRefusalOfAnyOtherQueryStillCountsAndIsRetried() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        assertTrue(s.queryStopped(0, refused = true, refusalAnswers = false))
+        assertEquals(1, s.rows().failedSources)
+    }
+
     // MARK: RULEBOOK §27 cache snapshots (known issue #85)
 
     @Test

@@ -176,8 +176,7 @@ internal fun PushTapRouting(key: Any, routes: () -> Flow<PushRoute>) {
                 // A main tab cannot open over a page: with a draft open it still asks first (#48); the question and
                 // the tab behind it are saved with the page stack, so a rotation keeps them (Q134).
                 is InboxTarget.Tab -> nav.openNotice(target)
-                // Clients is not built: Home, and the notice stays in the inbox, where a tap says where to look (#37).
-                InboxTarget.ClientsElsewhere, null -> nav.openPush(null)
+                null -> nav.openPush(null)
             }
         }
     }

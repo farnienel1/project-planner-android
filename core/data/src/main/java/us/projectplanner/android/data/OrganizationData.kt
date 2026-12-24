@@ -66,8 +66,8 @@ sealed interface Live {
         val failedSources: Int,
         /**
          * The documents as stored ([FirestoreJson.document]), for the lists a screen edits from (the labour, manager
-         * schedule and subcontractor bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`). Empty for every
-         * other list.
+         * schedule and subcontractor bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`), and the projects then
+         * the small works, for the job type names still on them (`jobTypesRecoveredFromJobs`). Empty for every other list.
          */
         val stored: List<StoredDocument> = emptyList(),
         /**
@@ -470,12 +470,12 @@ class OrganizationData(
 
     /** Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691). */
     val jobs: Flow<Live?> = combine(
-        jobPlan.rows({ it.collection == "projects" }, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
-        jobPlan.rows({ it.collection == "smallWorks" }, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
+        jobPlan.rows({ it.collection == "projects" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
+        jobPlan.rows({ it.collection == "smallWorks" }, keepStored = true, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
     ) { a, b ->
         when {
             a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
-            a is Live.Rows && b is Live.Rows -> Live.Rows(a.items + b.items, a.fromCache || b.fromCache, a.failedSources + b.failedSources)
+            a is Live.Rows && b is Live.Rows -> Live.Rows(a.items + b.items, a.fromCache || b.fromCache, a.failedSources + b.failedSources, a.stored + b.stored)
             else -> null
         }
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
