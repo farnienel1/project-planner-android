@@ -829,12 +829,13 @@ private fun ChoiceRow(
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(if (stacked) Modifier.weight(1f) else Modifier) {
+            // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
+            Column(if (valueColor != null) Modifier.weight(1f) else Modifier) {
                 Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                 if (stacked) MenuValue(value, valueColor, enabled)
             }
             if (!stacked) {
-                Spacer(Modifier.width(12.dp).weight(1f))
+                Spacer(if (valueColor != null) Modifier.width(12.dp) else Modifier.width(12.dp).weight(1f))
                 if (valueColor == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 else MenuValue(value, valueColor, enabled)
             }

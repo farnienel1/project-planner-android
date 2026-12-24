@@ -33,7 +33,7 @@ The app lets you carry on here and doesn't warn you.
 - Your own timesheet without a signal: its hours and pay show once there is one, and until then it may say "Loading bookings…"; the
   iPhone shows the last ones it had (401, 793).
 - Approving, declining or signing off somebody's timesheet without a signal: wait for one; the iPhone keeps it and sends it later (152).
-- The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
+- The strip on Payment runs that shows every day of the month is covered: the page still refuses runs that leave a day out (506).
 - A new amount typed as "£12" or "1,250" is refused: type 12 or 1250 (408).
 - The "Line manager adjustments" list on your own timesheet: once your line manager has signed, each changed
   line shows its old and new amount instead (401).

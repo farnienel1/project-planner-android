@@ -768,7 +768,10 @@ class OrgSettingsEditController(
                 launchSave(page) {
                     // iOS `CompanyDetailsEditView.save`: the details first, then the logo.
                     val details = if (draft != null) saves.saveCompany(s, b.companyDetails, draft) else SettingsSave.NothingToSave
-                    if (logo == null) details else thenLogo(details) { fallback -> logoStep(s, logo, generation, fallback) }
+                    if (logo == null) details else thenLogo(details) { fallback ->
+                        if (draft != null) detailsSaved(generation)
+                        logoStep(s, logo, generation, fallback)
+                    }
                 }
             }
             OrgSettingsSave.Currency -> launchSave(page) { saves.saveCurrency(s, st.currency!!) }
@@ -788,6 +791,14 @@ class OrgSettingsEditController(
             OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
             OrgSettingsSave.Leave -> launchSave(page) { saves.saveLeaveDefaults(s, st.leave!!) }
         }
+    }
+
+    /** The details are saved and only the logo is left: nothing typed counts as unsaved, so another try at the logo never writes it again. */
+    private fun detailsSaved(generation: Int) {
+        if (generation != discards) return
+        mutable.update { it.copy(company = null) }
+        followers.forEach { it.cleared(mutable.value, base) }
+        refreshCompanyChoices()
     }
 
     /**

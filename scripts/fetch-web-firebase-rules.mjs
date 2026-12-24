@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fetchAgain } from './lib/fetch-again.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = process.argv[2]
@@ -41,7 +42,7 @@ const FILES = ['firebase.json', 'firestore.rules', 'storage.rules', 'firestore.i
 const headers = { Accept: 'application/vnd.github+json' }
 if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
 async function get(url, binary = false) {
-  const res = await fetch(url, { headers })
+  const res = await fetchAgain(url, { headers })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${url}`)
   return binary ? Buffer.from(await res.arrayBuffer()) : res.json()
 }
