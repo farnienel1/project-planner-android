@@ -268,8 +268,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { SectionTitle(stringResource(R.string.edit_user_leave_section)) }
         item(key = "leaveEntitlement") { Card { LeaveEntitlementFields(entitlement, remaining, enabled = !ui.saving, actions, tag) } }
     }
-    // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids.
-    if (!loaded.ghost && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
+    // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids; another company's person has no such section here (P796).
+    if (!loaded.ghost && loaded.sensitive != SensitiveFields.OtherCompanys && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
         item { TaxIdsCard(ui, actions, tag) }
     }
@@ -371,7 +371,7 @@ private fun HeaderCard(ui: EditUserUi, photo: EditUserPhoto, tag: String) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("$tag.chips")) {
                 if (loaded.summary.levelLabel.isNotEmpty()) Chip(loaded.summary.levelLabel, PPInk.VioletText, PPInk.VioletTint)
                 Chip(stringResource(if (verified) R.string.edit_user_verified else R.string.edit_user_pending), if (verified) PPInk.GreenText else PPInk.AmberText, if (verified) PPInk.GreenTint else PPInk.AmberTint)
-                Chip(stringResource(if (loaded.active) R.string.edit_user_active else R.string.edit_user_inactive), PPInk.BlueText, PPInk.BlueTint)
+                if (loaded.activeKnown) Chip(stringResource(if (loaded.active) R.string.edit_user_active else R.string.edit_user_inactive), PPInk.BlueText, PPInk.BlueTint)
             }
         }
     }
@@ -537,6 +537,7 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 RowDivider(start = 60.dp)
                 HeldRow(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_utr), sensitive.copy, "$tag.utrNumber")
             }
+            SensitiveFields.OtherCompanys -> Unit
             // As My Profile (web's words there): the numbers could not be read, so there is nothing to type over.
             SensitiveFields.NotLoaded -> Text(
                 stringResource(R.string.profile_billing_not_loaded),

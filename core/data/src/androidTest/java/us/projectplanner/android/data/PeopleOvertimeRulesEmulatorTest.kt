@@ -360,6 +360,45 @@ class PeopleOvertimeRulesEmulatorTest {
         }
     }
 
+    /**
+     * Known issue #734: an admin edits somebody at home in another company. Their membership here is read and written, with
+     * this company's name, line manager and Operatives entry; their own account is as it was, and stays active there.
+     */
+    @Test fun somebodyAtHomeInAnotherCompanyIsEditedForThisOneOnly() = runBlocking<Unit> {
+        val r = rig()
+        val row = "row-${vic.uid}"
+        val membership = "users/${vic.uid}/orgMemberships/${r.org}"
+        val pick = LineManagerPick(listOf(max.uid), none = false)
+        for (who in listOf(admin, sam)) signedIn(who) {
+            r.seed("users/${vic.uid}/orgMemberships", r.org, rigObj("role" to "operative", "accountActive" to true))
+            r.seed("organizations/${r.org}/operatives", row, rigObj("name" to "Vic Tester", "email" to vic.email, "isActive" to true))
+            val account = stored("users/${vic.uid}")
+
+            val page = edit(vic.uid) { it.active }
+            assertEquals(who.key, listOf(true, false, false, false), listOf(page.canEdit, page.canChangePhoto, page.canDelete, page.deleteAllowed))
+            assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
+            assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])
+            assertEquals("Vicky", stored("organizations/${r.org}/memberNames/${vic.uid}")!!.text("firstName"))
+            assertEquals(max.uid, stored("organizations/${r.org}/memberLineManagers/${vic.uid}")!!.text("assignedManagerUserId"))
+            assertEquals(JsonPrimitive(false), row(row)["isActive"])
+
+            // The page now says so, and a name saved later leaves them off on this company's Operatives list.
+            val off = edit(vic.uid) { !it.active && it.selectedLineManagerIds == listOf(max.uid) }
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, name = NameEdit("Victor", who.key))))
+            assertEquals(JsonPrimitive(false), row(row)["isActive"])
+            assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
+            assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
+        }
+        // A manager with Operatives sees the page only, and the rules keep the membership from her.
+        signedIn(mia) {
+            val page = edit(vic.uid)
+            assertEquals(false to false, page.canEdit to page.activeKnown)
+            val asked = found("the membership", listener.listenDocument(membership)) { it.takeIf { rows -> rows.failedSources > 0 || !rows.fromCache } }
+            assertEquals(1, asked.failedSources)
+        }
+    }
+
     /** Line managers of somebody who has joined: an admin's to change; the app and the rules refuse a manager with Operatives. */
     @Test fun lineManagersAreSavedByAdminsOnly() = runBlocking<Unit> {
         rig()
