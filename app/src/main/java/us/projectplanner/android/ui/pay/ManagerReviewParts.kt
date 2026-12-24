@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingChanges
 import us.projectplanner.android.data.ManagerAction
@@ -496,7 +495,7 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 /**
  * What opens over Review Timesheet: ⚙ on a late extra, and the Sign Off page. The Sign Off page keeps the drawing while the
  * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be. Both save over the sheet
- * they opened with ([ReviewAmountEdit]), so nothing that changed behind them is signed for unseen.
+ * they opened with ([OpenedOn]), so nothing that changed behind them is signed for unseen.
  */
 @Composable
 internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewUi, actions: ManagerReviewActions) {
@@ -504,21 +503,21 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
     val managed = sheet?.manager
     managed?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
         val key = lateKey(late.entry)
-        val (shown, entry) = remember(key) { managed.request.shown to late.entry }
-        AmountEditSheet(
-            entry = entry,
-            currencySymbol = sheet.currencySymbol,
-            message = ui.message?.takeIf { ui.entryKey == key },
-            saving = ui.busy == key,
-            onCancel = { actions.onEditing(null) },
-            onSave = { text ->
-                actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text)) { actions.onEditing(null) }
-            },
-        )
+        OpenedOn(key, managed.request.shown, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
+            AmountEditSheet(
+                entry = entry,
+                currencySymbol = sheet.currencySymbol,
+                message = ui.message?.takeIf { ui.entryKey == key },
+                saving = ui.busy == key,
+                onCancel = { actions.onEditing(null) },
+                onSave = { text ->
+                    actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text)) { actions.onEditing(null) }
+                },
+            )
+        }
     }
     BookingRemovalDialog(actions)
     val last = remember { arrayOfNulls<ManagerSheet>(1) }
-    val opened = remember { arrayOfNulls<JsonObject>(1) }
     val offered = (managed?.signOff as? ManagerSignOff.Open)?.let { it.enabled && !it.decisionsPending } == true
     val held = when {
         state == PageState.Loading -> stringResource(R.string.loading)
@@ -526,21 +525,19 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
         else -> managed?.wait?.message
     }
     if (offered) last[0] = managed else if (held == null) last[0] = null
-    if (!actions.signOpen) {
-        opened[0] = null
-        return
-    }
+    if (!actions.signOpen) return
     val shown = last[0]
     if (shown == null) {
         LaunchedEffect(Unit) { actions.onSignOpen(false) }
         return
     }
-    val signedFor = opened[0] ?: shown.request.shown.also { opened[0] = it }
-    Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ManagerSignContent(
-            shown, ui, onBack = { actions.onSignOpen(false) }, held = held,
-            onSign = { drawing -> actions.onSave(shown.request.copy(shown = signedFor), SIGN_KEY, ManagerAction.SignOff(drawing)) { actions.onSignOpen(false) } },
-        )
+    OpenedOn(SIGN_KEY, shown.request.shown, Unit, onChanged = { actions.onSignOpen(false) }) { signedFor, _ ->
+        Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            ManagerSignContent(
+                shown, ui, onBack = { actions.onSignOpen(false) }, held = held,
+                onSign = { drawing -> actions.onSave(shown.request.copy(shown = signedFor), SIGN_KEY, ManagerAction.SignOff(drawing)) { actions.onSignOpen(false) } },
+            )
+        }
     }
 }
 

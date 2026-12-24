@@ -63,6 +63,7 @@ private fun money(args: JsonArray) = JsonPrimitive("£%.2f".format(java.util.Loc
 private fun totals(labour: Double, extras: Double, submittedExtras: Double, total: Double, source: String = "live") =
     json("""{"labour":$labour,"priceWork":0,"expenses":$extras,"extras":$extras,"submittedExtras":$submittedExtras,"total":$total,"source":"$source"}""")
 
+private const val SHEET = "timesheet_u-1_1793491200"
 private const val EXTRAS = "Extras (price work & expenses)"
 private const val NOTE = "Includes line manager adjustments"
 
@@ -163,7 +164,7 @@ class OwnTimesheetLabourTest {
         decisions: TimesheetDecisionsApply = applied,
     ) = OwnTimesheetLabour(engine, "Europe/London").build(
         inputs, sheet, "2026-11-01", "2026-11-15", "GBP",
-        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, decisions = decisions,
+        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, decisions = decisions, documentId = SHEET,
     )
 
     @Test fun whileThePayInputsLoadTheCardSaysSoAndNothingIsPriced() = runTest {
@@ -241,6 +242,40 @@ class OwnTimesheetLabourTest {
     }
 
     /**
+     * An approved late extra somebody deleted since stays in the signed copy until the line manager's next save. The person's
+     * total leaves it out at once (web and iOS `draftWithCurrentLateRows`), as the reviewer's does. Fails without the fix: £65.00.
+     */
+    @Test fun aLateExtraDeletedSinceItWasSignedLeavesTheTotal() = runTest {
+        // What the rule keeps of these rows: a late extra's only while the sheet still has it.
+        val answers = answers(owner = { input ->
+            val copy = input["sheet"]!!.jsonObject.getValue("weeklyReportOverride").jsonObject
+            val counted = (copy["expenses"] as JsonArray).sumOf { it.jsonObject["amount"]!!.jsonPrimitive.doubleOrNull!! }
+            totals(997.5, counted, counted, 997.5 + counted, "override")
+        }) + mapOf(
+            "timesheetSnapshotMoneyRowsCurrent" to { a ->
+                val held = (a[0].jsonObject["lateExtras"] as? JsonArray).orEmpty().map { it.jsonObject["id"] }
+                JsonArray((a[1] as JsonArray).filter { it.jsonObject["lateExtra"] != JsonPrimitive(true) || it.jsonObject["id"] in held })
+            },
+        )
+        fun signed(lateExtras: String) = json(
+            """{"managerSignedAt":1,"lateExtras":$lateExtras,"weeklyReportOverride":{"lines":[{"id":"l1"}],"priceWork":[],
+                "expenses":[{"id":"E1","amount":40},{"id":"L1","amount":25,"lateExtra":true}]}}""",
+        ).jsonObject
+        suspend fun shown(engine: LabourCanned, sheet: JsonObject) = (build(engine, sheet, managerSigned = true, operativeSigned = true) as SheetLabour.Ready).totals
+        val engine = LabourCanned(answers)
+        val deleted = shown(engine, signed("[]"))
+        assertEquals(listOf("£40.00", "£1037.50"), listOf(deleted.expenses, deleted.total))
+        val asked = engine.argsOf("timesheetSnapshotMoneyRowsCurrent")
+        assertEquals("price work and expenses", 2, asked.size)
+        assertEquals(signed("[]"), asked.first()[0])
+        // Whether it is exported is left to the rule, from the sheet's own `exportedAt`.
+        assertEquals(json("""{"exportedAtStored":null,"sheetDocId":"$SHEET"}"""), asked.first()[2])
+        val still = shown(LabourCanned(answers), signed("""[{"id":"L1","amount":25}]"""))
+        assertEquals(listOf("£65.00", "£1062.50"), listOf(still.expenses, still.total))
+        assertNull("no answer is no total", build(LabourCanned(answers - "timesheetSnapshotMoneyRowsCurrent"), signed("[]"), managerSigned = true, operativeSigned = true))
+    }
+
+    /**
      * Private pay on: the users row holds no pay type, which the days rule reads as self-employed every day. The pay profile
      * has them PAYE until 8 Nov, so an expense dated on a PAYE day is not on their timesheet, as on web.
      */
@@ -262,7 +297,7 @@ class OwnTimesheetLabourTest {
         val sheet = json("""{"expenseEntries":[{"id":"e1","amount":40,"date":"2026-11-03T12:00:00Z"},{"id":"e2","amount":25,"date":"2026-11-10T12:00:00Z"}]}""").jsonObject
         suspend fun expenses(payProfile: JsonObject?): String = (OwnTimesheetLabour(engine, "Europe/London").build(
             inputs.copy(person = json("""{"id":"U-1","email":"sam@x.com"}""").jsonObject, payProfile = payProfile), sheet, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = false, selfSigned = false, decisions = applied,
+            managerSigned = false, operativeSigned = false, selfSigned = false, decisions = applied, documentId = SHEET,
         ) as SheetLabour.Ready).totals.expenses
         assertEquals("£25.00", expenses(profile))
         // Private pay off, or no profile stored: the users row as it is, and nothing is laid over it.
@@ -275,7 +310,7 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs.copy(bookingsFromServer = false), json("""{"operativeSignedAt":1}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = true, selfSigned = false, decisions = applied,
+            managerSigned = false, operativeSigned = true, selfSigned = false, decisions = applied, documentId = SHEET,
         )
         assertEquals(JsonPrimitive(false), engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject["liveLoaded"])
     }
@@ -347,7 +382,7 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs, json("""{"revision":1,"revisionOf":"timesheet_u-1_1"}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = false, selfSigned = false, decisions = TimesheetDecisionsApply(onLines = false, inTotals = true),
+            managerSigned = false, operativeSigned = false, selfSigned = false, decisions = TimesheetDecisionsApply(onLines = false, inTotals = true), documentId = SHEET,
         )
         assertEquals(listOf("decided"), engine.argsOf("timesheetTotalsShown").map { it[0].jsonObject["extrasMode"]?.jsonPrimitive?.content })
     }

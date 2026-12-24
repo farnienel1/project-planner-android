@@ -347,11 +347,11 @@ class OperativeSheetReadsTest {
     private suspend fun <T> settled(flow: Flow<PayLoad<T>>): PayLoad.Ready<T> =
         flow.first { it !is PayLoad.Loading }.let { it as? PayLoad.Ready ?: error("$it") }
 
-    /** Once every read has answered: the first page may still be waiting for one. */
+    /** Once every read has answered: the first page may still be waiting for one. Rules without an answer end the wait, and the test. */
     private suspend fun ownSheet(p: Pages, uid: String): PayLoad.Ready<SheetDetail> {
         var last: PayLoad<SheetDetail>? = null
         return p.pay.sheet("timesheet_${uid}_1", uid, "2026-12-07", "2026-12-13")
-            .first { load -> last = load; (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) } } as? PayLoad.Ready ?: error("$last")
+            .first { load -> last = load; load == PayLoad.RulesUnavailable || (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) } } as? PayLoad.Ready ?: error("$last")
     }
 
     // MARK: - The person's own timesheet
@@ -361,7 +361,8 @@ class OperativeSheetReadsTest {
         fun row(id: String, amount: Int, decision: String, revised: String) =
             """{"id":"$id","title":"Tolls","dayKey":"2026-12-08","amount":$amount,"managerDecision":"$decision","managerRevisedAmount":$revised}"""
         val rows = listOf(row("edited", 160, "edited", "100"), row("declined", 40, "declined", "null"), row("changed", 20, "pending", "0"), row("new", 15, "pending", "null"))
-        return rules + cannedMakeChangesRules + mapOf<String, (JsonArray) -> JsonElement>(
+        // The person's own answers last: the reviewer's `timesheetRevisionDraftState` does not say whether the person may sign.
+        return cannedMakeChangesRules + rules + mapOf<String, (JsonArray) -> JsonElement>(
             "timesheetDecisionsApply" to { obj("onLines" to JsonPrimitive(onLines), "inTotals" to JsonPrimitive(onLines)) },
             "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
             "timesheetEntryEffectiveAmount" to { a -> if (a[0] == JsonPrimitive("declined")) JsonPrimitive(0) else if (a[1] == JsonNull) a[2] else a[1] },

@@ -370,6 +370,20 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals("the evidence of the entry this press removed", listOf("a.jpg"), deleted.store.deletes)
     }
 
+    /**
+     * An edit that took a photo off was saved, its answer was lost, and something else had changed too when it ran again, so it
+     * wrote again. Failed before: the photo stayed in Storage, for the second run found the sheet without it.
+     */
+    @Test fun aPhotoTakenOffGoesWhenTheEditRanTwice() = runTest {
+        val stored = json("""{"expenseEntries":[{"id":"E1","evidence":[{"path":"a.jpg"},{"path":"b.jpg"}]}]}""")
+        val r = rig(stored = stored, through = { sink -> LostReply(sink).apply { between = {
+            sink.docs[path] = json("""{"expenseEntries":[{"id":"E1","evidence":[{"path":"b.jpg"}]}],"priceWorkEntries":[{"id":"P9"}]}""")
+        } } })
+        assertEquals(OwnEntryOutcome.Saved(), r.edit(expense, kept = listOf(json("""{"path":"b.jpg"}"""))))
+        assertEquals("it wrote in both runs", 2, r.sink.committedUpdates.size)
+        assertEquals(listOf("a.jpg"), r.store.deletes)
+    }
+
     /** The rule is given every entry of the sheet, so a file that another entry still names is not deleted. */
     @Test fun aFileAnotherEntryStillNamesStays() = runTest {
         val evidence = """"evidence":[{"path":"a.jpg"}]"""
