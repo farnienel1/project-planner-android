@@ -41,9 +41,9 @@ class ReviewSavesTest {
     private fun TestScope.saves() = ReviewSaves(backgroundScope) { played += it }.apply { page("a", a); page("b", b) }
 
     /** One press that answers [answer] at once, and whether it was taken. */
-    private fun TestScope.press(saves: ReviewSaves, sheet: String = "a", key: String = "expense:e1", answer: ReviewAnswer = ReviewAnswer(null, wrote = true), onDone: () -> Unit = {}): Boolean {
+    private fun TestScope.press(saves: ReviewSaves, sheet: String = "a", key: String = "expense:e1", answer: ReviewAnswer = ReviewAnswer(null, wrote = true)): Boolean {
         var taken = false
-        saves.save(sheet, key, onDone) { taken = true; answer }
+        saves.save(sheet, key) { taken = true; answer }
         runCurrent()
         return taken
     }
@@ -51,9 +51,8 @@ class ReviewSavesTest {
     /** Failed before: the buttons came back at once, and a quick second press was compared with a page from before the first. */
     @Test fun theNextPressWaitsForThePageToShowTheLast() = runTest {
         val saves = saves()
-        var closed = 0
-        assertTrue(press(saves, onDone = { closed++ }))
-        assertEquals("its box closes and it is heard at once", listOf(1, listOf(FeedbackDecision.save(true))), listOf(closed, played))
+        assertTrue(press(saves))
+        assertEquals("its box closes and it is heard at once", "expense:e1" to listOf(FeedbackDecision.save(true)), saves.state.value.closed to played)
         assertEquals("the page still says Saving", "expense:e1", saves.state.value.busy)
         assertFalse("and takes no other press", press(saves, key = "expense:e2"))
         // The page loses the signal for a moment: that is no newer sheet.
@@ -63,6 +62,7 @@ class ReviewSavesTest {
         a.value = page("a", "with e1 approved")
         runCurrent()
         assertNull(saves.state.value.busy)
+        assertEquals("a screen drawn after a rotation still learns what closed", "expense:e1", saves.state.value.closed)
         assertTrue(press(saves, key = "expense:e2"))
     }
 
@@ -81,15 +81,13 @@ class ReviewSavesTest {
     /** Refused, or so already: there is nothing for the page to show. */
     @Test fun nothingIsWaitedForWhenNothingWasWritten() = runTest {
         val saves = saves()
-        var closed = 0
-        press(saves, answer = ReviewAnswer("Connect to the internet to change this"), onDone = { closed++ })
+        press(saves, answer = ReviewAnswer("Connect to the internet to change this"))
         assertEquals("Connect to the internet to change this" to "expense:e1", saves.state.value.let { it.message to it.entryKey })
-        assertEquals("a refused amount keeps its box", 0, closed)
-        press(saves, answer = ReviewAnswer(null), onDone = { closed++ })
-        assertEquals(SheetReviewUi(documentId = "a", entryKey = "expense:e1"), saves.state.value)
-        assertEquals("already as asked: the box closes", 1, closed)
-        press(saves, answer = ReviewAnswer("This timesheet changed after you opened it.", closes = true), onDone = { closed++ })
-        assertEquals("the new figures are looked at first", 2, closed)
+        assertNull("a refused amount keeps its box", saves.state.value.closed)
+        press(saves, answer = ReviewAnswer(null))
+        assertEquals("already as asked: the box closes", SheetReviewUi(documentId = "a", entryKey = "expense:e1", closed = "expense:e1"), saves.state.value)
+        press(saves, answer = ReviewAnswer("This timesheet changed after you opened it.", closes = true))
+        assertEquals("the new figures are looked at first", "expense:e1", saves.state.value.closed)
         assertEquals("This timesheet changed after you opened it.", saves.state.value.message)
         assertEquals(listOf(false, true, false).map { FeedbackDecision.save(it) }, played)
     }
@@ -123,7 +121,7 @@ class ReviewSavesTest {
     }
 
     @Test fun openingABoxAnswersTheLastRefusalUnlessItAsksWhetherItWasSaved() {
-        val refused = SheetReviewUi(documentId = "a", message = "Not saved.", entryKey = "sign")
+        val refused = SheetReviewUi(documentId = "a", message = "Not saved.", entryKey = "sign", closed = "sign")
         assertEquals(SheetReviewUi(), refused.opened("a"))
         assertEquals("another sheet's", refused, refused.opened("b"))
         assertEquals(refused.copy(asksWhetherSaved = true), refused.copy(asksWhetherSaved = true).opened("a"))

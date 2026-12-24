@@ -80,6 +80,8 @@ data class ManagerSheetRequest(
     val shown: JsonObject,
     /** The sign-off ([ManagerCorrection.signedOff]) the reviewer pressed Make changes on ([ReviewStanding.reopenable]); null: not pressed. */
     val makingChangesOn: String? = null,
+    /** When [shown] was read: `timesheetLoadedSheet`'s `nowMs`, which it reads a date that is not stored as ([sheetMark]). */
+    val readAtMs: Long? = null,
 )
 
 /**

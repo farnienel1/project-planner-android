@@ -130,6 +130,8 @@ data class EntryReviewRequest(
     val who: SheetReviewer,
     /** The sheet as the page showed it (`timesheetLoadedSheet`): see [ManagerSheetRequest.shown]. */
     val shown: JsonObject,
+    /** See [ManagerSheetRequest.readAtMs]. */
+    val readAtMs: Long? = null,
 )
 
 /** The row [entryId] of [list] on this sheet (`timesheetLoadedSheet`), or null. */

@@ -159,6 +159,19 @@ class TimesheetSignRulesTest {
         assertEquals(JsonPrimitive(false), sheet["exportedAtStored"])
     }
 
+    /** What is not dated reads as the moment of reading, in these letters: `sheetMark` (core/data) leaves it out of an open box's mark. */
+    @Test fun whatIsNotDatedReadsAsTheMomentOfReading() = runTest {
+        val stored = json("""{"expenseEntries":[{"id":"E1","title":"Tolls","amount":5},{"id":"E2","title":"Parking","amount":7,"date":1796083200000}],
+            "priceWorkEntries":[{"id":"P1","title":"Wall","amount":90}],"weeklyReportOverride":{"approvedByUserId":"m1","lines":[],"expenses":[{"id":"E1","amount":5}]}}""")
+        for ((at, text) in listOf(1796120130125 to "2026-12-01T10:15:30.125Z", 1796120130000 to "2026-12-01T10:15:30.000Z")) {
+            val sheet = engine.timesheetLoadedSheet(stored, "timesheet_u1_1796083200", zone, listOf("u1"), at)!!
+            fun date(list: String, index: Int, field: String = "date") = sheet[list]!!.jsonArray[index].jsonObject[field]
+            val copy = sheet["weeklyReportOverride"]!!.jsonObject
+            assertEquals(List(4) { JsonPrimitive(text) }, listOf(date("expenseEntries", 0), date("priceWorkEntries", 0, "startDate"), copy["approvedAt"], copy["expenses"]!!.jsonArray[0].jsonObject["date"]))
+            assertEquals(JsonPrimitive("2026-12-01T00:00:00.000Z"), date("expenseEntries", 1))
+        }
+    }
+
     /** Exported as the security rules read it: an export time within a minute of the invoice was left by an older web build. */
     @Test fun anExportTimeLeftByAnInvoiceDoesNotFreezeTheSheet() = runTest {
         suspend fun loaded(data: String) = engine.timesheetLoadedSheet(json(data), "timesheet_u1_1796083200", zone, listOf("u1"), 1796120130125)!!

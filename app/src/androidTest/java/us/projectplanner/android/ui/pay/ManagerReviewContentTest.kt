@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -128,8 +129,30 @@ class ManagerReviewContentTest {
 
     private val saves = mutableListOf<Pair<String, ManagerAction>>()
 
+    private var ui by mutableStateOf(SheetReviewUi())
+    private lateinit var reviewOpen: ReviewOpen
+
+    /** The page with what is open over it as the app keeps it; [onSave] answers with the state the view model leaves. */
+    @Composable
+    private fun Page(sheet: SheetDetail, onSave: (ManagerSheetRequest, String) -> SheetReviewUi) {
+        reviewOpen = rememberReviewOpen("timesheet_ollie_1", ui)
+        var editing by reviewOpen.editing
+        var signOpen by reviewOpen.signOpen
+        var makingOn by reviewOpen.makingOn
+        SheetContent(PageState.Ready(sheet).making(makingOn), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(
+            editing = editing, onEditing = { if (it != null) ui = ui.opened("timesheet_ollie_1"); editing = it },
+            signOpen = signOpen, onSignOpen = { if (it) ui = ui.opened("timesheet_ollie_1"); signOpen = it },
+            onSave = { request, key, action -> saves += key to action; ui = onSave(request, key) },
+            onMakeChanges = { if (it != null) ui = ui.opened("timesheet_ollie_1"); makingOn = it },
+            onCancelChanges = { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = CANCEL_KEY) },
+        ))
+    }
+
+    /** What a save of [key] leaves that closes what it was pressed in. */
+    private fun closed(key: String, message: String? = null) = SheetReviewUi(documentId = "timesheet_ollie_1", message = message, entryKey = key, closed = key)
+
     private fun show(sheet: SheetDetail, ui: SheetReviewUi = SheetReviewUi()) = rule.setContent {
-        SheetContent(PageState.Ready(sheet), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(onSave = { _, key, action, _ -> saves += key to action }))
+        SheetContent(PageState.Ready(sheet), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(onSave = { _, key, action -> saves += key to action }))
     }
 
     private fun onSheet(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
@@ -279,6 +302,27 @@ class ManagerReviewContentTest {
         rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = CANCEL_KEY) }
         onSheet("pay.manager.cancelChanges").assertIsNotEnabled()
         onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
+    }
+
+    /** Known issue 858: the phone is turned while Cancel changes runs. The answer ends Make changes on the new screen too; pressed again, it stays on. */
+    @Test fun cancelChangesAnsweredOnATurnedPhoneEndsMakeChanges() {
+        val changed = sheet(signedOff.copy(cancelChanges = cancelling.cancelChanges), managerSigned = true)
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { Page(changed) { _, key -> closed(key) } }
+        onSheet("pay.manager.correct.button").performClick()
+        onSheet("pay.manager.cancelChanges").performClick()
+        rule.onNodeWithTag("pay.manager.cancelChanges.confirm").performClick()
+        onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
+
+        restoration.emulateSavedInstanceStateRestore()
+        onSheet("pay.manager.correct.stop").assertIsNotEnabled()
+        rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", closed = CANCEL_KEY) }
+        onSheet("pay.manager.correct.button").assertIsEnabled()
+        rule.onNodeWithTag("pay.manager.correct.stop").assertDoesNotExist()
+
+        onSheet("pay.manager.correct.button").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        onSheet("pay.manager.correct.stop").assertIsEnabled()
     }
 
     /** RULEBOOK §8 1.167.0: declined, then changed by its owner. It pays nothing, and neither ✓ nor ✕ is chosen. */
@@ -475,16 +519,11 @@ class ManagerReviewContentTest {
     }
 
     @Test fun aLateExtraIsApprovedDeclinedOrGivenAnotherAmount() {
-        var editing by mutableStateOf<String?>(null)
         val late = managed.copy(
             canReview = false, lateExtras = listOf(tolls, wall), lateExtrasNote = "Approve or decline each one — only what you approve is paid.", signOff = ManagerSignOff.None,
             totals = managed.totals!!.copy(latePending = 1),
         )
-        rule.setContent {
-            SheetContent(PageState.Ready(sheet(late, managerSigned = true)), onBack = {}, manager = ManagerReviewActions(
-                editing = editing, onEditing = { editing = it }, onSave = { _, key, action, onSaved -> saves += key to action; onSaved() },
-            ))
-        }
+        rule.setContent { Page(sheet(late, managerSigned = true)) { _, key -> closed(key) } }
         onSheet("pay.manager.latePending").assertTextEquals("1 added after sign-off waiting for a decision (not in the total)")
         words("pay.manager.total", "Approved total")
         onSheet("pay.manager.late.note").assertTextEquals("Approve or decline each one — only what you approve is paid.")
@@ -493,14 +532,15 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.late.0.approve").performClick()
         onSheet("pay.manager.late.0.decline").performClick()
         onSheet("pay.manager.late.0.edit").performClick()
-        assertEquals("late:l1", editing)
+        assertEquals("late:l1", reviewOpen.editing.value)
         rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("9.00").performTextReplacement("5")
         rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
         val list = TimesheetAmountEditLists.LATE_EXTRAS
         assertEquals(
             listOf(ManagerAction.Decide(list, "l1", "approved"), ManagerAction.Decide(list, "l1", "declined"), ManagerAction.Amount(list, "l1", "5")).map { "late:l1" to it }, saves,
         )
-        assertEquals("the box closes once it is saved", null, editing)
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertDoesNotExist()
+        assertEquals("the box closes once it is saved", null, reviewOpen.editing.value)
         // One nobody may decide says why, and offers nothing.
         onSheet("pay.manager.late.1.label").assertTextEquals("Can't be reviewed — same reference as a signed item")
         rule.onNodeWithTag("pay.manager.late.1.approve").assertDoesNotExist()
@@ -522,12 +562,8 @@ class ManagerReviewContentTest {
     }
 
     @Test fun signingOffNeedsADrawingAndClosesOnceItIsSaved() {
-        var signing by mutableStateOf(false)
-        rule.setContent {
-            SheetContent(PageState.Ready(sheet()), onBack = {}, manager = ManagerReviewActions(
-                signOpen = signing, onSignOpen = { signing = it }, onSave = { asked, key, action, onSaved -> assertEquals(request, asked); saves += key to action; onSaved() },
-            ))
-        }
+        val asked = mutableListOf<ManagerSheetRequest>()
+        rule.setContent { Page(sheet()) { request, key -> asked += request; closed(key) } }
         onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").performClick()
         onSign("pay.managerSign.as").assertTextEquals("Sign as Pat Lee to finalise this timesheet.")
         onSign("pay.managerSign.confirm").assertIsNotEnabled()
@@ -536,7 +572,9 @@ class ManagerReviewContentTest {
         val (key, action) = saves.single()
         assertEquals("sign", key)
         assertTrue("a base64 PNG", (action as ManagerAction.SignOff).signaturePngBase64.startsWith("iVBOR"))
-        assertEquals(false, signing)
+        assertEquals(listOf(request), asked)
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        assertEquals(false, reviewOpen.signOpen.value)
     }
 
     @Test fun aRefusedSignOffKeepsThePageAndItsDrawing() {
@@ -572,7 +610,7 @@ class ManagerReviewContentTest {
         var state by mutableStateOf(sheet())
         val asked = mutableListOf<ManagerSheetRequest>()
         rule.setContent {
-            SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(signOpen = signing, onSignOpen = { signing = it }, onSave = { request, _, _, _ -> asked += request }))
+            SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(signOpen = signing, onSignOpen = { signing = it }, onSave = { request, _, _ -> asked += request }))
         }
         draw()
         state = sheet(managed.copy(request = newer))
@@ -589,20 +627,44 @@ class ManagerReviewContentTest {
 
     /** The sheet changed since the page opened: the page goes, and the rulebook's words stand by the button, over the new figures. */
     @Test fun aSheetThatChangedClosesTheSignOffPageAndSaysWhy() {
-        var signing by mutableStateOf(true)
-        var ui by mutableStateOf(SheetReviewUi())
         val words = "This timesheet changed after you opened it, so nothing was saved."
-        rule.setContent {
-            SheetContent(PageState.Ready(sheet()), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(
-                signOpen = signing, onSignOpen = { signing = it },
-                onSave = { _, key, _, onDone -> onDone(); ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = words, entryKey = key) },
-            ))
-        }
+        rule.setContent { Page(sheet()) { _, key -> closed(key, words) } }
+        onSheet("pay.manager.signOff").performClick()
         draw()
         onSign("pay.managerSign.confirm").performClick()
         rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
         onSheet("pay.manager.signOff.message").assertTextEquals(words).assertIsDisplayed()
         rule.onNodeWithTag("pay.review.message").assertDoesNotExist()
+    }
+
+    /**
+     * The phone is turned while a save runs: its answer closes the box or page it was pressed in on the screen that shows it then.
+     * Failed before: it closed the one that was gone, so ⚙ stayed open after a save that worked, and Sign Off after "changed".
+     */
+    @Test fun aSaveAnsweredOnATurnedPhoneClosesWhatItWasPressedIn() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Page(sheet(managed.copy(lateExtras = listOf(tolls)))) { _, key -> SheetReviewUi(documentId = "timesheet_ollie_1", busy = key) } }
+        onSheet("pay.manager.late.0.edit").performClick()
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
+        // Saved; its row waits for the page to show it.
+        rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = "late:l1", closed = "late:l1") }
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertDoesNotExist()
+
+        rule.runOnIdle { ui = closed("late:l1") }
+        onSheet("pay.manager.signOff").performClick()
+        draw()
+        onSign("pay.managerSign.confirm").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.managerSign.page").assertExists()
+        rule.runOnIdle { ui = closed("sign", "This timesheet changed after you opened it, so nothing was saved.") }
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        onSheet("pay.manager.signOff.message").assertIsDisplayed()
+        // Opened again after that answer, it stays open on the next turn.
+        onSheet("pay.manager.signOff").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.managerSign.page").assertExists()
     }
 
     /** The late extra's box: the amount and the sheet it opened with, whatever the page loads while the reviewer types. */
@@ -611,7 +673,7 @@ class ManagerReviewContentTest {
         val late = managed.copy(lateExtras = listOf(tolls))
         var state by mutableStateOf(sheet(late))
         rule.setContent {
-            SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(editing = "late:l1", onSave = { request, _, _, _ -> asked += request }))
+            SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(editing = "late:l1", onSave = { request, _, _ -> asked += request }))
         }
         rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("5")
         state = sheet(late.copy(request = newer, lateExtras = listOf(tolls.copy(entry = tolls.entry.copy(editAmount = 90.0, editAmountText = "£90.00")))))
@@ -636,7 +698,7 @@ class ManagerReviewContentTest {
         val tester = StateRestorationTester(rule)
         tester.setContent {
             SheetContent(PageState.Ready(now), onBack = {}, manager = ManagerReviewActions(
-                editing = editing, onEditing = { editing = it }, signOpen = signing, onSignOpen = { signing = it }, onSave = { request, _, _, _ -> asked += request },
+                editing = editing, onEditing = { editing = it }, signOpen = signing, onSignOpen = { signing = it }, onSave = { request, _, _ -> asked += request },
             ))
         }
         tester.emulateSavedInstanceStateRestore()
@@ -685,7 +747,7 @@ class ManagerReviewContentTest {
     @Test fun thePageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val late = managed.copy(lateExtras = listOf(tolls, wall), lateExtrasNote = "Approve or decline each one — only what you approve is paid.")
         rule.showUnderEachCondition(content = {
-            SheetContent(PageState.Ready(sheet(late)), onBack = {}, manager = ManagerReviewActions(onSave = { _, key, action, _ -> saves += key to action }))
+            SheetContent(PageState.Ready(sheet(late)), onBack = {}, manager = ManagerReviewActions(onSave = { _, key, action -> saves += key to action }))
         }) { condition ->
             for (tag in listOf("pay.manager.line.op-b1-normal", "pay.manager.line.op-b1-ot", "pay.manager.hours", "pay.manager.expenses", "pay.manager.total", "pay.manager.late.0", "pay.manager.late.1")) {
                 onSheet(tag)

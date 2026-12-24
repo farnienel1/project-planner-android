@@ -15,7 +15,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.SaveFeedback
 
-/** What a reviewer's save came to on the screen. [wrote]: the sheet changed on the server. [closes]: the box or page it was pressed in goes. */
+/** What a reviewer's save came to on the screen. [wrote]: the sheet changed on the server. [closes]: the box or page it was pressed in goes ([SheetReviewUi.closed]). */
 internal class ReviewAnswer(
     val message: String?,
     val wrote: Boolean = false,
@@ -51,22 +51,27 @@ internal class ReviewSaves(private val scope: CoroutineScope, private val feedba
     /** Whether a save on [documentId] must wait: one is under way on any sheet, or the last one here is not on the page yet. */
     fun busy(documentId: String): Boolean = state.value.let { it.busy != null && (it.documentId == documentId || it !== waitsForPage) }
 
-    fun save(documentId: String, key: String, onDone: () -> Unit = {}, save: suspend () -> ReviewAnswer) {
+    fun save(documentId: String, key: String, save: suspend () -> ReviewAnswer) {
         if (busy(documentId)) return
-        val saving = SheetReviewUi(documentId = documentId, busy = key)
+        var saving = SheetReviewUi(documentId = documentId, busy = key)
         state.value = saving
         val page = pages[documentId]
         val before = page?.value?.shownToReviewer()
         scope.launch {
             val answer = save()
             feedback(answer.feedback)
-            if (answer.closes) onDone()
+            // Another person took its place meanwhile.
+            if (state.value !== saving) return@launch
+            if (answer.closes) {
+                saving = saving.copy(closed = key)
+                state.value = saving
+            }
             if (answer.wrote && page != null && before != null) {
                 waitsForPage = saving
                 nextPageAfter(page.map { it.shownToReviewer() }, before)
             }
             // Unless another sheet's save, or another person, took its place while this one waited.
-            if (state.value === saving) state.value = SheetReviewUi(documentId = documentId, message = answer.message, entryKey = key, asksWhetherSaved = answer.asksWhetherSaved)
+            if (state.value === saving) state.value = saving.copy(busy = null, message = answer.message, entryKey = key, asksWhetherSaved = answer.asksWhetherSaved)
         }
     }
 
