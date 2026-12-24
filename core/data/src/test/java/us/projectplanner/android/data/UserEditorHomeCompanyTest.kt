@@ -137,10 +137,11 @@ class UserEditorHomeCompanyTest {
     )
 
     private val sink = FakeSink()
-    private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditSave {
+    private fun editor(rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditor {
         val engine = CannedEngine(rules)
-        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), NoListener, MutableStateFlow(true), readWaitMillis = 1_000).save(session, edit)
+        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), NoListener, MutableStateFlow(true), readWaitMillis = 1_000)
     }
+    private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditSave = editor(rules).save(session, edit)
 
     /** The settings of the account, one save each, and the fields each would write. */
     private fun settings(person: JsonObject): Map<UserEdit, Set<String>> = mapOf(
@@ -199,6 +200,30 @@ class UserEditorHomeCompanyTest {
             listOf("organizations/org1/memberNames/U1", "organizations/org1/memberLineManagers/U1", "users/U1/orgMemberships/org1", "users/U1/orgMemberships/org1"),
             sink.written.map { it.first },
         )
+    }
+
+    /** Change user type: this company's member list and the membership here, with the rulebook's note. The account is not written. */
+    @Test fun theUserTypeOfAnotherCompanysPersonChangesInThisCompanyOnly() = runTest {
+        val plan = "accountTypeChangeWrites" to { a: JsonArray ->
+            homeGiven["accountTypeChangeWrites"] = a[0].jsonObject.getValue("person").jsonObject["organizationId"]
+            json(
+                """{"ok":true,"role":"manager","note":"HERE ONLY","writes":[
+                    {"path":"organizations/org1","kind":"organizationMember","fields":{"members.U1":"manager"}},
+                    {"path":"users/U1/orgMemberships/org1","kind":"membership","role":"manager","permissions":{"manager":true}}]}""",
+            )
+        }
+        assertEquals(UserEditSave.Saved("HERE ONLY"), editor(answers + plan).changeType(session, loaded(away), "manager", emptyMap()))
+        assertEquals(JsonPrimitive("org2"), homeGiven["accountTypeChangeWrites"])
+        val (list, membership) = sink.written.also { assertEquals(2, it.size) }
+        assertEquals("organizations/org1" to "manager", list.first to list.second["members.U1"])
+        assertEquals("users/U1/orgMemberships/org1" to "manager", membership.first to membership.second["role"])
+    }
+
+    /** VAT and UTR are one document, their own company's: refused with no rule to ask, before anything of the save is sent. */
+    @Test fun theTaxNumbersOfAnotherCompanysPersonAreNotSent() = runTest {
+        val theirs = loaded(away, repairLevel = "operative").copy(sensitive = SensitiveFields.OtherCompanys)
+        assertEquals(UserEditSave.RulesUnavailable, save(UserEdit(theirs, name = NameEdit("Samira", "Lee"), sensitive = "GB123" to "999")))
+        assertEquals(emptyList<Any>(), sink.written)
     }
 
     /** An account that names no company: the copy says so with a null, and the open company is never taken for it. */

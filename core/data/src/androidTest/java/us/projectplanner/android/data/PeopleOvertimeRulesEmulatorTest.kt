@@ -399,6 +399,23 @@ class PeopleOvertimeRulesEmulatorTest {
         }
     }
 
+    /** Change user type of the same person, there and back: this company's member list and membership, never their own account. */
+    @Test fun theUserTypeOfSomebodyAtHomeInAnotherCompanyChangesHereOnly() = runBlocking<Unit> {
+        val r = rig()
+        r.seed("users/${vic.uid}/orgMemberships", r.org, rigObj("role" to "operative", "accountActive" to true))
+        for (who in listOf(admin, sam)) signedIn(who) {
+            val account = stored("users/${vic.uid}")
+            for ((old, kind) in listOf("operative" to "manager", "manager" to "operative")) {
+                val out = editor().changeType(session, edit(vic.uid) { it.level == old }, kind, emptyMap())
+                assertTrue("${who.key}, $kind: $out", out is UserEditSave.Saved && out.note != null)
+                val membership = stored("users/${vic.uid}/orgMemberships/${r.org}")!!
+                assertEquals("only their user type changed there", kind to JsonPrimitive(true), membership.text("role") to membership["accountActive"])
+                assertEquals(kind, (stored("organizations/${r.org}")!!["members"] as JsonObject).text(vic.uid))
+            }
+            assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
+        }
+    }
+
     /** Line managers of somebody who has joined: an admin's to change; the app and the rules refuse a manager with Operatives. */
     @Test fun lineManagersAreSavedByAdminsOnly() = runBlocking<Unit> {
         rig()
