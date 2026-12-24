@@ -167,6 +167,8 @@ sealed interface PersonState {
          * none, a link the rulebook refuses, or no answer: the initials show, as iOS before the photo loads.
          */
         val photoUrl: String? = null,
+        /** What [pay] was read from, for Edit user's own starting values; null unless [pay] is [ProfilePay.Shown]. */
+        val paySource: PaySource? = null,
     ) : PersonState
 }
 
@@ -478,12 +480,14 @@ class PeopleData(
         val unavailable = PersonState.RulesUnavailable
         val zone = session.timeZone
 
+        var paySource: PaySource? = null
         val pay: ProfilePay = when {
             engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> when {
                 privatePay == null -> return unavailable
                 privatePay == Waiting || profileRead is PayProfileRead.Loading -> ProfilePay.Loading
                 else -> {
                     val profile = (profileRead as? PayProfileRead.Read)?.profile
+                    paySource = PaySource(profile, privatePay == true)
                     val shown = engine.payEditorStartingValues(person, profile, privatePay == true) ?: return unavailable
                     val stored = shown["pay"] as? JsonObject ?: return unavailable
                     // The rate is the rulebook's `rate` (it picks the day or hourly rate by the basis); the basis only
@@ -516,6 +520,7 @@ class PeopleData(
                 (waited && lists.any { (it as Live.Rows).fromCache }) ||
                 (profileRead as? PayProfileRead.Read)?.offline == true,
             photoUrl = engine.safeExternalUrl(person.text("profilePhotoURL"))?.value,
+            paySource = paySource,
         )
     }
 

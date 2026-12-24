@@ -104,4 +104,26 @@
     <string name="edit_user_start_date_set">Set start date</string>
     <string name="edit_user_start_date_clear">Clear</string>
     <string name="edit_user_start_date_note">The day this person started. Their allowance for that leave year is pro rata from it. Leave blank for a full allowance.</string>
+
+    <!-- Name, employment type and day rate (parity A56), iOS EditUserView, ManageUserDayRateEditRow and EditUserDialogModifier. -->
+    <string name="edit_user_first_name">First name</string>
+    <string name="edit_user_surname">Surname</string>
+    <string name="edit_user_this_company">this company</string>
+    <string name="edit_user_name_note">The name %1$s uses for them. Their other companies keep their own.</string>
+    <string name="edit_user_employment_date">Employment date</string>
+    <string name="edit_user_rate_hint">Leave blank if not set</string>
+    <string name="edit_user_previous_rates">Previous day rates</string>
+    <string name="edit_user_rate_not_set">Not set</string>
+    <string name="edit_user_employment_confirm_title">Change Employment Type?</string>
+    <string name="edit_user_employment_confirm_message">You are changing employment type to %1$s. This affects timesheet access and day-rate handling.</string>
+    <string name="edit_user_employment_confirm">Confirm Change</string>
+    <string name="edit_user_employment_start_message">When should %1$s start? Timesheets and the weekly report use the type that applies on each working day.</string>
+    <string name="edit_user_employment_pick">Or pick a working day</string>
+    <string name="edit_user_employment_use_date">Use this date</string>
+    <string name="edit_user_start_today">Today</string>
+    <string name="edit_user_start_tomorrow">Tomorrow</string>
+    <string name="edit_user_rate_change_title">Day rate change</string>
+    <string name="edit_user_rate_change_message">When the day rate is changed, the weekly report and invoicing (invoicing will be available in a future update) use the new rate from the working day you choose. If you want the new rate to apply from tomorrow, choose Tomorrow.</string>
+    <string name="edit_user_paye_rate_title">PAYE day rate</string>
+    <string name="edit_user_paye_rate_message">This user is currently set as PAYE. If you add a day rate, then their rate will appear on the weekly report, as well as their timesheet.</string>
 </resources>

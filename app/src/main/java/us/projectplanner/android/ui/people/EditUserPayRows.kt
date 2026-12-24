@@ -1,0 +1,241 @@
+package us.projectplanner.android.ui.people
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.R
+import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.PreviousRate
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+
+// The name, employment type and day rate on Edit user (parity A56): iOS `ManageUserNameEditRow`,
+// `ManageUserDayRateEditRow`, the "Employment type" menu, "Employment date", `dayRateHistoryChromeBlock` and the pay
+// alerts of `EditUserDialogModifier`. Words exactly as iOS; who may change what and what is written are the rulebook's.
+
+/** "First name" and "Surname", with the note that the name is this company's own (RULEBOOK §11). */
+@Composable
+internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: String, enabled: Boolean, actions: EditUserActions, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.detail.name"), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TypedField(stringResource(R.string.edit_user_first_name), name.firstName, draft.firstName != null, enabled, WORDS, "$tag.firstName", onType = actions::setFirstName)
+            TypedField(stringResource(R.string.edit_user_surname), name.surname, draft.surname != null, enabled, WORDS, "$tag.surname", onType = actions::setSurname)
+        }
+    }
+    val company = organizationName.ifBlank { stringResource(R.string.edit_user_this_company) }
+    Text(
+        stringResource(R.string.edit_user_name_note, company), fontSize = 11.sp, color = PPInk.Ink2,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp).testTag("$tag.nameNote"),
+    )
+}
+
+/** "Employment type" (a menu for whoever may change it) and "Employment date". */
+@Composable
+internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserActions, tag: String) {
+    if (pay.canChange) {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            ChevronRow(
+                Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employmentTitle(pay.employmentType),
+                enabled = enabled, tag = "$tag.detail.employment",
+            ) { open = true }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                listOf(AddUserForm.PAYE, AddUserForm.SELF_EMPLOYED).forEach { type ->
+                    DropdownMenuItem(
+                        text = { Text(employmentTitle(type)) },
+                        onClick = { open = false; actions.setEmploymentType(type) },
+                        modifier = Modifier.testTag("$tag.employment.$type"),
+                    )
+                }
+            }
+        }
+    } else {
+        StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employmentTitle(pay.employmentType), "$tag.detail.employment")
+    }
+    RowDivider(start = 60.dp)
+    StaticRow(Icons.Rounded.CalendarMonth, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_employment_date), pay.employmentDate, "$tag.detail.employmentDate")
+}
+
+@Composable
+private fun employmentTitle(type: String): String =
+    stringResource(if (type == AddUserForm.PAYE) R.string.person_employment_paye else R.string.person_employment_self_employed)
+
+/** The rate field with the organisation's currency sign, the rulebook's refusal in red and its note on day and hourly pay. */
+@Composable
+internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserActions, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.dayRate"), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
+        Spacer(Modifier.width(12.dp))
+        TypedField(
+            stringResource(if (pay.hourly) R.string.person_hourly_rate else R.string.person_day_rate), pay.rateText, pay.rateEdited, enabled,
+            KeyboardOptions(keyboardType = KeyboardType.Decimal), "$tag.dayRate.field",
+            hint = stringResource(R.string.edit_user_rate_hint), sign = pay.currencySymbol, onType = actions::setRate, accepts = ::isRateText,
+        )
+    }
+    pay.rateError?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 14.dp).testTag("$tag.payRateRequired"))
+    }
+    Text(pay.saveNote, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp).testTag("$tag.payBasisNote"))
+}
+
+/** Only what can be a rate (or nothing): digits, then one point or comma, so a slip never reads as "no rate". */
+internal fun isRateText(text: String): Boolean = text.isEmpty() || Regex("""\d+[.,]?\d*""").matches(text)
+
+/** iOS `dayRateHistoryChromeBlock`: newest first, the day it starts and the amount. */
+@Composable
+internal fun PreviousRates(rates: List<PreviousRate>, tag: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag("$tag.previousRates"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.edit_user_previous_rates), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+        rates.forEach { rate ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(rate.day, fontSize = 11.sp, color = PPInk.Ink2)
+                Spacer(Modifier.width(8.dp))
+                Text(rate.amount ?: stringResource(R.string.edit_user_rate_not_set), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            }
+        }
+    }
+}
+
+private val WORDS = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+
+/**
+ * A small label over a one-line field. What is typed is held here as it is typed, never overwritten by the draft coming
+ * back a key late; while nothing typed is waiting to be saved ([edited] false) it follows the stored [value].
+ */
+@Composable
+private fun TypedField(
+    label: String, value: String, edited: Boolean, enabled: Boolean, keyboard: KeyboardOptions, tag: String,
+    hint: String = "", sign: String = "", accepts: (String) -> Boolean = { true }, onType: (String) -> Unit,
+) {
+    var typed by remember { mutableStateOf(value) }
+    LaunchedEffect(value, edited) { if (!edited) typed = value }
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, fontSize = 11.sp, color = PPInk.Ink2)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            val style = MaterialTheme.typography.bodyMedium
+            if (sign.isNotEmpty()) {
+                Text(sign, style = style, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+                Spacer(Modifier.width(4.dp))
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (typed.isEmpty() && hint.isNotEmpty()) Text(hint, style = style, color = PPInk.Ink2)
+                BasicTextField(
+                    value = typed,
+                    onValueChange = { if (accepts(it)) { typed = it; onType(it) } },
+                    enabled = enabled,
+                    singleLine = true,
+                    keyboardOptions = keyboard,
+                    textStyle = style.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag(tag),
+                )
+            }
+        }
+    }
+}
+
+/** iOS "Change Employment Type?", the "Employment type" start sheet, "Day rate change" and "PAYE day rate". */
+@Composable
+internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, tag: String) {
+    val cancel: @Composable () -> Unit = {
+        TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payQuestion.cancel")) { Text(stringResource(R.string.edit_user_cancel)) }
+    }
+    when (question) {
+        PayQuestion.PayeRate -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_paye_rate_title)) },
+            text = { Text(stringResource(R.string.edit_user_paye_rate_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payeRate")) },
+            confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payeRate.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
+        is PayQuestion.ConfirmEmployment -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_employment_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(R.string.edit_user_employment_confirm_message, employmentTitle(question.type)),
+                    Modifier.verticalScroll(rememberScrollState()).testTag("$tag.employmentConfirm"),
+                )
+            },
+            confirmButton = { TextButton(onClick = actions::confirmEmployment, modifier = Modifier.testTag("$tag.employmentConfirm.yes")) { Text(stringResource(R.string.edit_user_employment_confirm)) } },
+            dismissButton = cancel,
+        )
+        is PayQuestion.EmploymentStart -> {
+            var picking by rememberSaveable { mutableStateOf(false) }
+            StartDialog(
+                stringResource(R.string.edit_user_employment_type), stringResource(R.string.edit_user_employment_start_message, employmentTitle(question.type)),
+                question.days, actions, "$tag.employmentStart", cancel,
+            ) {
+                TextButton(onClick = { picking = true }, modifier = Modifier.testTag("$tag.employmentStart.pick")) { Text(stringResource(R.string.edit_user_employment_pick)) }
+            }
+            if (picking) OrganizationDayPickerDialog(
+                initialKey = question.days.today, okText = stringResource(R.string.edit_user_employment_use_date), cancelText = stringResource(R.string.edit_user_cancel),
+                onDismiss = { picking = false }, onPicked = { picking = false; actions.startPayChange(it) },
+                okTag = "$tag.employmentStart.useDate", cancelTag = "$tag.employmentStart.pickCancel", tag = "$tag.employmentStart.picker",
+            )
+        }
+        is PayQuestion.RateStart -> StartDialog(
+            stringResource(R.string.edit_user_rate_change_title), stringResource(R.string.edit_user_rate_change_message),
+            question.days, actions, "$tag.rateStart", cancel,
+        )
+    }
+}
+
+@Composable
+private fun StartDialog(
+    title: String, message: String, days: StartDays, actions: EditUserActions, tag: String, cancel: @Composable () -> Unit,
+    more: @Composable () -> Unit = {},
+) = AlertDialog(
+    onDismissRequest = actions::closeQuestion,
+    title = { Text(title) },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(message, Modifier.testTag(tag))
+            TextButton(onClick = { actions.startPayChange(days.today) }, modifier = Modifier.testTag("$tag.today")) { Text(stringResource(R.string.edit_user_start_today)) }
+            TextButton(onClick = { actions.startPayChange(days.tomorrow) }, modifier = Modifier.testTag("$tag.tomorrow")) { Text(stringResource(R.string.edit_user_start_tomorrow)) }
+            more()
+        }
+    },
+    confirmButton = {},
+    dismissButton = cancel,
+)

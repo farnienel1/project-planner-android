@@ -303,7 +303,7 @@ class ManageUsersViewModel @Inject constructor(
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, editData::state, deleter, deleteNotices, online)
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, deleter, deleteNotices, online)
     }
 
     /** iOS: changing tab resets the segment to Active. */
@@ -387,7 +387,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
         if (source.value != null) return
         val people = peopleData(session, shared, config, this)
         source.value = people.person(id) to session.timeZone
-        gate.value = editGate(EditUserData(shared.engine, shared.listener, session, people, shared.organization(session)).state(id))
+        gate.value = editGate(EditUserData(shared.engine, shared.listener, session, people, shared.organization(session)).state(id, payHistory = false))
     }
 
     private fun present(state: PersonState.Ready, zone: String): PersonUi.Ready {
