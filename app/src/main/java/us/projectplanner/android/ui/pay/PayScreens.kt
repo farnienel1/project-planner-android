@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +82,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.MyTimesheets
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
+import us.projectplanner.android.data.OwnPayWait
+import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.Session
@@ -102,6 +105,7 @@ import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
 import us.projectplanner.android.ui.components.IosRowChevron
+import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -375,6 +379,12 @@ internal fun TimesheetsLandingContent(
         },
     ) {
         stateItems(state, "pay.landing") { landing ->
+            // iOS `ownPayWaitingCard` (InvoicingView.swift:57): until the viewer's own pay is known, a line manager also
+            // keeps their team's tiles and anyone else sees only this card, never "Timesheets unavailable".
+            landing.ownPay?.let { wait ->
+                item { OwnPayWaitCard(wait) }
+                if (!landing.showsUsers) return@stateItems
+            }
             val nothing = !landing.showsMine && !landing.showsUsers
             if (nothing && !landing.overtimeButton) {
                 item {
@@ -465,6 +475,22 @@ internal fun TimesheetsLandingContent(
                     HeroTile(landing.signed?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.landing.signed")
                     HeroTile(landing.exported?.toString() ?: dash, stringResource(R.string.pay_exported), PPInk.Slate, Modifier.weight(1f), tag = "pay.landing.exported")
                 }
+            }
+        }
+    }
+}
+
+/** The viewer's own pay details being read, or not readable (iOS `ownPayWaitingCard`). */
+@Composable
+private fun OwnPayWaitCard(wait: OwnPayWait) {
+    if (!wait.failed) return LoadingRow("pay.landing.ownPay", wait.loadingText)
+    PPCard(tag = "pay.landing.ownPay.failed") {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.WifiOff, PPInk.Ink3, PPInk.SlateTint)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(stringResource(R.string.pay_details_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                Text(stringResource(R.string.pay_own_details_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         }
     }
@@ -1069,6 +1095,10 @@ internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: Strin
                 item { Note(stringResource(R.string.pay_person_not_visible), "pay.overtimePerson.notVisible") }
                 return@stateItems
             }
+            ranges.payFailed?.let { whose ->
+                item { Note(payFailedText(whose, ranges.personName), "pay.overtimePerson.payFailed") }
+                return@stateItems
+            }
             item {
                 PPCard(tag = "pay.overtimePerson.tiles") {
                     MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") }, family = null, titleWeight = OvertimeTileWeight)
@@ -1080,6 +1110,13 @@ internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: Strin
             }
         }
     }
+}
+
+/** A pay type that could not be read, in the iPhone's words (`PrivatePayOverlayReadiness.ownFailedMessage`, `personFailedMessage`). */
+@Composable
+internal fun payFailedText(whose: PayFailed, personName: String): String = when (whose) {
+    PayFailed.OWN -> stringResource(R.string.pay_own_details_failed)
+    PayFailed.THEIRS -> stringResource(R.string.pay_person_details_failed, personName)
 }
 
 /** The page title of one kind's ranges (iOS `OvertimeScreenScaffold(title:)`). */
@@ -1097,6 +1134,10 @@ private fun kindTitle(kind: String): String = stringResource(when (kind) {
 private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String): Boolean {
     if (!ranges.visible) {
         item { Note(stringResource(R.string.pay_person_not_visible), "$tag.notVisible") }
+        return false
+    }
+    ranges.payFailed?.let { whose ->
+        item { Note(payFailedText(whose, ranges.personName), "$tag.payFailed") }
         return false
     }
     if (!ranges.paye) {

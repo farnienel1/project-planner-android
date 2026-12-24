@@ -1,0 +1,313 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
+
+/**
+ * Whose pay type the Timesheets and overtime pages decide on (known issue #625). With private pay on, a users row holds
+ * no `employmentType` and `parseUserDocument` reads it as self-employed; the type is on `payProfiles/{id}`. The rules
+ * answer here as the rulebook does for these people; the real rules are asked in `PayDataTest` on the emulator.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OwnPayTypeTest {
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+    private fun JsonElement.type(): String? = (jsonObject["employmentType"] as? JsonPrimitive)?.contentOrNull
+    private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+    private val empty = JsonArray(emptyList())
+    private fun list(vararg ids: String) = JsonArray(ids.map(::JsonPrimitive))
+
+    /** Mia manages Pia and Sam. Mia and Pia are PAYE, Sam is self-employed. */
+    private val types = mapOf("mia" to "paye", "pia" to "paye", "sam" to "self_employed")
+    private fun users(privatePay: Boolean) = types.map { (id, type) ->
+        StoredDocument(id, if (privatePay) json("""{"email":"$id@example.test"}""") else json("""{"email":"$id@example.test","employmentType":"$type"}"""))
+    }
+    private val profiles = types.mapValues { (_, type) -> json("""{"employmentType":"$type"}""") }
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + a[1].jsonObject) },
+        "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
+        "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
+        "dayKeyInOrganizationZone" to { JsonPrimitive("2026-12-08") },
+        "addCalendarDayKeys" to { JsonPrimitive("2026-12-09") },
+        "organizationDayStartMs" to { JsonPrimitive(1796774400000) },
+        "parseOrganizationDocument" to { a -> a[1] },
+        "taskViewerRole" to { json("{}") },
+        "effectivePermissions" to { json("{}") },
+        "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
+        "bookingIdsForAccount" to { empty },
+        "parseInvoicing" to { json("{}") },
+        "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
+        "resolveOrganizationCurrency" to { JsonPrimitive("GBP") },
+        "rosterPeople" to { a -> obj("people" to a[0], "userIdAliases" to json("{}")) },
+        "timesheetSelfSigned" to { JsonPrimitive(false) },
+        "isOrganizationSuperAdmin" to { JsonPrimitive(false) },
+        "canOpenUserTimesheets" to { a -> JsonPrimitive(a[0].jsonObject.getValue("viewer").jsonObject.getValue("id").jsonPrimitive.content == "mia") },
+        "seesEveryUserTimesheet" to { JsonPrimitive(false) },
+        "exportedTimesheetHistorySubjects" to { empty },
+        "userTimesheetSubjects" to { empty },
+        "OVERTIME_HUB_LABEL" to { JsonPrimitive("Overtime, Expenses & Price Work") },
+        "OVERTIME_MINE_LABEL" to { JsonPrimitive("My Overtime") },
+        "OVERTIME_USERS_LABEL" to { JsonPrimitive("Users' Overtime") },
+        "TIMESHEET_EXPORT_PAY_LOADING_MESSAGE" to { JsonPrimitive("Loading pay details…") },
+        "payePaydayBanner" to { JsonNull },
+        // The pay type rules.
+        "showsMyTimesheets" to { a -> JsonPrimitive(a[0].type() != "paye") },
+        "isPayeAccount" to { a -> JsonPrimitive(a[0].type() == "paye") },
+        "overtimeHubAccess" to { a ->
+            val viewer = a[0].jsonObject.getValue("viewer")
+            val mine = viewer.type() == "paye"
+            val users = viewer.jsonObject.getValue("id").jsonPrimitive.content == "mia"
+            obj("showButton" to JsonPrimitive(mine || users), "mine" to JsonPrimitive(mine), "users" to JsonPrimitive(users))
+        },
+        "overtimeUserSubjects" to { a -> if (a[0].jsonObject.getValue("id").jsonPrimitive.content == "mia") list("pia", "sam") else empty },
+        // The pay profiles.
+        "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+        "payProfileReadPlan" to { a ->
+            val id = a[0].jsonObject.getValue("id").jsonPrimitive.content
+            obj("kind" to JsonPrimitive("documents"), "ids" to if (id == "mia") list("mia", "pia", "sam") else list(id))
+        },
+        "payProfilePath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/payProfiles/${a[1].jsonPrimitive.content}") },
+        "parsePayProfileDocument" to { a -> obj("subjectId" to a[0], "fields" to a[1]) },
+        "personPayProfileIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
+        "personPayProfile" to { a -> a[1].jsonArray.firstOrNull { it.jsonObject["subjectId"] == a[0].jsonObject["id"] } ?: JsonNull },
+        "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + a[1].jsonObject.getValue("fields").jsonObject) },
+        // The PAYE pages.
+        "payePayrunPeriod" to { JsonNull },
+        "payePastPayruns" to { empty },
+        "PAYE_PAYDAY_NOT_SET_MESSAGE" to { JsonPrimitive("Not set") },
+        "formatPayePayrunDay" to { a -> a[0] },
+        "canViewPayeClaims" to { JsonPrimitive(true) },
+        "overtimePersonIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("person").jsonObject.getValue("id"))) },
+        "PRICE_WORK_ITEMS_COLLECTION" to { JsonPrimitive("priceWorkItems") },
+        "PAYE_CLAIM_REVIEWS_COLLECTION" to { JsonPrimitive("payeClaimReviews") },
+        "PAYE_CLAIM_REPORTS_COLLECTION" to { JsonPrimitive("payeClaimReports") },
+        "canWritePayeClaim" to { a -> JsonPrimitive(a[0] == a[1].jsonObject["userId"]) },
+        "canReviewPayeClaims" to { JsonPrimitive(false) },
+        "payeClaimsInRange" to { a -> a[0] },
+        "payeClaimListRows" to { empty },
+        "payeClaimsTotal" to { JsonPrimitive(0) },
+        "formatMoney" to { JsonPrimitive("£0.00") },
+        "payeClaimReportReady" to { JsonPrimitive(false) },
+        "payeClaimReportsOfKind" to { a -> a[0] },
+        "OVERTIME_REPORT_TOTAL_LABEL" to { JsonPrimitive("Total overtime") },
+        "OVERTIME_NO_LINES_MESSAGE" to { JsonPrimitive("There is no overtime in this range.") },
+        "payeOvertimeLines" to { empty },
+        "overtimeLinesTotal" to { JsonPrimitive(0) },
+        "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
+        "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
+        "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },
+        "timesheetVersionsForPeriod" to { empty },
+        "parsePayeClaimReportDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "payeClaimReportRows" to { json("""{"title":"26 Oct – 25 Nov"}""") },
+        "parseOvertimeReportDocument" to { a -> JsonObject(mapOf("id" to a[0], "start" to JsonPrimitive("2026-10-26"), "end" to JsonPrimitive("2026-11-25"))) },
+        "overtimeReportRows" to { json("""{"rows":[],"total":"0h"}""") },
+        "hasActiveLineManager" to { JsonPrimitive(true) },
+        "overtimeEditableUntil" to { JsonPrimitive("2026-12-31") },
+    )
+
+    /** The organisation's documents. [refused] and [cached] pay profiles: the server says no, or only the phone answers. */
+    private inner class Store(val privatePay: Boolean, val refused: Set<String> = emptySet(), val cached: Set<String> = emptySet()) : PlannedListener {
+        val asked = mutableListOf<String>()
+        private fun profile(ids: List<String>): PlannedRows {
+            asked += ids
+            return PlannedRows(
+                ids.filterNot(refused::contains).mapNotNull { id -> profiles[id]?.let { StoredDocument(id, it) } },
+                fromCache = ids.any { it in cached || it in refused }, failedSources = ids.count(refused::contains),
+            )
+        }
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            val ids = queries.filterIsInstance<PlannedQuery.Documents>().filter { it.collection == "payProfiles" }.flatMap { it.ids }
+            if (ids.isNotEmpty()) return flowOf(profile(ids))
+            val reports = if (queries.any { it.collection in setOf("payeClaimReports", "overtimeReports") }) listOf(StoredDocument("r1", json("{}"))) else emptyList()
+            return flowOf(PlannedRows(reports, false, 0))
+        }
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(users(privatePay), false, 0))
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("orgA", json("{}"))), false, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            flowOf(if ("/payProfiles/" in path) profile(listOf(path.substringAfterLast('/'))) else PlannedRows(emptyList(), false, 0))
+    }
+
+    private class Pages(val pay: PayData, val work: OvertimeWork)
+
+    private fun TestScope.pages(
+        uid: String,
+        privatePay: Boolean = true,
+        store: Store = Store(privatePay),
+        config: PlatformConfigSnapshot = PlatformConfigSnapshot(obj("privatePay" to JsonPrimitive(privatePay)), fromCache = false, failed = false),
+        rules: Map<String, (JsonArray) -> JsonElement> = this@OwnPayTypeTest.rules,
+    ): Pages {
+        val engine = CannedEngine(rules)
+        val raw = users(privatePay).firstOrNull { it.id == uid }?.data ?: json("{}")
+        val user = JsonObject(mapOf("id" to JsonPrimitive(uid), "employmentType" to JsonPrimitive("self_employed")) + raw)
+        val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", "operative", user, raw)
+        val now = { 1796724000000L }
+        val org = OrganizationData(engine, store, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = now)
+        val pay = PayData(engine, org, store, session, backgroundScope, nowMs = now, platformConfig = flowOf(config))
+        return Pages(pay, OvertimeWork(engine, pay, org, store, session, now))
+    }
+
+    private suspend fun <T> ready(flow: Flow<PayLoad<T>>): T = when (val load = flow.first { it !is PayLoad.Loading }) {
+        is PayLoad.Ready -> load.value
+        else -> error("$load")
+    }
+
+    /** Runs [check] with the pay type on the users row (private pay off), then on the pay profile (on). */
+    private fun bothWays(check: suspend TestScope.(privatePay: Boolean) -> Unit) = listOf(false, true).forEach { on ->
+        runTest(UnconfinedTestDispatcher()) { check(on) }
+    }
+
+    private suspend fun Pages.landing() = ready(pay.landing.filter { (it as? PayLoad.Ready)?.value?.ownPay?.failed != false })
+
+    // MARK: - Each place, with private pay off and on
+
+    @Test fun myTimesheetsShowsForTheSelfEmployedOnly() = bothWays { on ->
+        assertEquals("Pia is PAYE", false, pages("pia", on).landing().showsMine)
+        assertEquals("Sam is self-employed", true, pages("sam", on).landing().showsMine)
+    }
+
+    @Test fun thePayeOvertimeButtonAndHubFollowThePayType() = bothWays { on ->
+        val pia = pages("pia", on)
+        assertEquals(listOf(true, true), pia.landing().let { listOf(it.overtimeButton, it.overtimeMine) })
+        assertEquals(true, ready(pia.pay.overtimeHub).mine)
+        val sam = pages("sam", on)
+        assertEquals(listOf(false, false), sam.landing().let { listOf(it.overtimeButton, it.overtimeMine) })
+        assertEquals(false, ready(sam.pay.overtimeHub).mine)
+    }
+
+    @Test fun theirOwnPayrunsFollowThePayType() = bothWays { on ->
+        assertEquals(listOf(true, true), ready(pages("pia", on).pay.ranges("pia")).let { listOf(it.visible, it.paye) })
+        assertEquals("no overtime of his own", false, ready(pages("sam", on).pay.ranges("sam")).visible)
+    }
+
+    @Test fun theirOwnClaimsFollowThePayType() = bothWays { on ->
+        assertEquals(listOf(true, true), ready(claims(pages("pia", on), "pia")).let { listOf(it.paye, it.writable) })
+        assertEquals(false, ready(claims(pages("sam", on), "sam")).paye)
+    }
+
+    @Test fun theirOwnClaimReportsFollowThePayType() = bothWays { on ->
+        assertEquals(listOf("r1"), ready(pages("pia", on).pay.claimReports("pia", "priceWork")).items.map { it.id })
+        assertTrue(ready(pages("sam", on).pay.claimReports("sam", "priceWork")).items.isEmpty())
+    }
+
+    @Test fun theirOwnOvertimeReportsFollowThePayType() = bothWays { on ->
+        assertEquals(1, ready(pages("pia", on).pay.overtimeReports("pia")).items.size)
+        assertTrue(ready(pages("sam", on).pay.overtimeReports("sam")).items.isEmpty())
+    }
+
+    @Test fun theirOwnOvertimeListFollowsThePayType() = bothWays { on ->
+        assertEquals(true, ready(pages("pia", on).pay.overtimeLines("pia", FROM, TO)).visible)
+        assertEquals(false, ready(pages("sam", on).pay.overtimeLines("sam", FROM, TO)).visible)
+        assertEquals(true, ready(pages("pia", on).work.page("pia", FROM, TO)).visible)
+        assertEquals(false, ready(pages("sam", on).work.page("sam", FROM, TO)).visible)
+    }
+
+    @Test fun aManagerSeesEachPersonsOwnPayType() = bothWays { on ->
+        val mia = pages("mia", on)
+        assertEquals(listOf(true, true), ready(mia.pay.ranges("pia")).let { listOf(it.visible, it.paye) })
+        assertEquals(listOf(true, false), ready(mia.pay.ranges("sam")).let { listOf(it.visible, it.paye) })
+        assertEquals(listOf(true, false), listOf("pia", "sam").map { ready(claims(mia, it)).paye })
+        assertEquals(listOf(1, 0), listOf("pia", "sam").map { ready(mia.pay.claimReports(it, "priceWork")).items.size })
+    }
+
+    /** A person the viewer may not see: nothing of their pay is asked for. */
+    @Test fun nobodysPayIsReadForAPageThatDoesNotShow() = runTest(UnconfinedTestDispatcher()) {
+        val store = Store(privatePay = true)
+        val sam = pages("sam", store = store, rules = rules + ("canViewPayeClaims" to { JsonPrimitive(false) }))
+        assertFalse(ready(sam.pay.ranges("pia")).visible)
+        assertFalse(ready(claims(sam, "pia")).visible)
+        assertTrue(ready(sam.pay.claimReports("pia", "priceWork")).items.isEmpty())
+        assertTrue("${store.asked}", store.asked.isEmpty())
+    }
+
+    // MARK: - The pay type is not known
+
+    /** Never decided from the bare row (web `ownPay.status !== 'ready'`; iOS `ownPayReady`): Pia has no My Timesheets, and Sam's tile waits. */
+    @Test fun whileOrWhenTheirOwnPayCannotBeReadNothingIsDecided() = runTest(UnconfinedTestDispatcher()) {
+        for (uid in listOf("pia", "sam")) {
+            val p = pages(uid, store = Store(true, refused = setOf(uid)))
+            val states = mutableListOf<OwnPayWait?>()
+            val mine = mutableListOf<Boolean>()
+            p.pay.landing.takeWhile { load -> (load as? PayLoad.Ready)?.value?.let { states += it.ownPay; mine += it.showsMine }; states.lastOrNull()?.failed != true }.collect {}
+            assertEquals(OwnPayWait(failed = true, "Loading pay details…"), states.last())
+            assertFalse(mine.any { it })
+            assertEquals(PayFailed.OWN, ready(p.pay.ranges(uid)).payFailed)
+            assertEquals(PayFailed.OWN, ready(claims(p, uid)).payFailed)
+            assertTrue(ready(p.pay.claimReports(uid, "priceWork")).failed)
+            assertTrue(ready(p.pay.overtimeReports(uid)).failed)
+            assertTrue(ready(p.work.page(uid, FROM, TO)).payFailed)
+        }
+    }
+
+    @Test fun theLandingSaysThePayDetailsAreLoading() = runTest(UnconfinedTestDispatcher()) {
+        val p = pages("pia", config = PlatformConfigSnapshot(null, fromCache = true, failed = false))
+        val first = p.pay.landing.first { it is PayLoad.Ready } as PayLoad.Ready
+        assertEquals(OwnPayWait(failed = false, "Loading pay details…"), first.value.ownPay)
+        assertFalse(first.value.showsMine)
+    }
+
+    /** `platformConfig/app` never answered: private pay may be on, so the bare row decides nothing (web: `failed`). */
+    @Test fun aSwitchNobodyCouldReadIsNotOff() = runTest(UnconfinedTestDispatcher()) {
+        for (config in listOf(PlatformConfigSnapshot(null, fromCache = true, failed = false), PlatformConfigSnapshot(null, fromCache = false, failed = true))) {
+            val p = pages("pia", config = config)
+            assertEquals(true, p.landing().ownPay?.failed)
+            assertEquals(PayFailed.OWN, ready(p.pay.ranges("pia")).payFailed)
+        }
+    }
+
+    @Test fun somebodyElsesPayThatCannotBeReadIsSaidWithTheirName() = runTest(UnconfinedTestDispatcher()) {
+        val p = pages("mia", store = Store(true, refused = setOf("pia")))
+        val ranges = ready(p.pay.ranges("pia"))
+        assertEquals(listOf(true, PayFailed.THEIRS, "pia@example.test"), listOf(ranges.visible, ranges.payFailed, ranges.personName))
+        assertEquals(PayFailed.THEIRS, ready(claims(p, "pia")).payFailed)
+    }
+
+    /** Offline the phone's copy decides what shows, marked offline (iOS `answeredFromCache`); no copy is never "no profile". */
+    @Test fun offlineThePhonesCopyCounts() = runTest(UnconfinedTestDispatcher()) {
+        val pia = pages("pia", store = Store(true, cached = setOf("pia")))
+        val load = pia.pay.ranges("pia").first { it !is PayLoad.Loading } as PayLoad.Ready
+        assertEquals(listOf(true, true, null, true), listOf(load.value.visible, load.value.paye, load.value.payFailed, load.offline))
+        assertEquals(listOf(false, true, null), pia.landing().let { listOf(it.showsMine, it.overtimeMine, it.ownPay) })
+        val nothing = pages("ghost", store = Store(true, cached = setOf("ghost")))
+        assertEquals(true, nothing.landing().ownPay?.failed)
+    }
+
+    @Test fun noRulebookAnswerIsNotAPayType() = runTest(UnconfinedTestDispatcher()) {
+        for (gone in listOf("overlayPayProfile", "personPayProfile", "securitySwitchOn", "payProfileReadPlan")) {
+            val p = pages("pia", rules = rules - gone)
+            for (flow in listOf<Flow<PayLoad<*>>>(p.pay.landing.filter { it !is PayLoad.Ready }, p.pay.ranges("pia"), claims(p, "pia"))) {
+                assertEquals(gone, PayLoad.RulesUnavailable, flow.first { it !is PayLoad.Loading })
+            }
+        }
+    }
+
+    private fun claims(p: Pages, person: String) = p.pay.claims(person, "priceWork", FROM, TO)
+
+    private companion object {
+        const val FROM = "2026-11-26"
+        const val TO = "2026-12-25"
+    }
+}

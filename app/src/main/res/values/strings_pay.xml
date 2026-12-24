@@ -7,6 +7,10 @@
     <string name="pay_current_payment_run">CURRENT PAYMENT RUN</string>
     <string name="pay_unavailable_title">Timesheets unavailable</string>
     <string name="pay_unavailable_body">No timesheet section is available for this account.</string>
+    <!-- The person's private pay type could not be read (iPhone `PrivatePayOverlayReadiness`). -->
+    <string name="pay_details_unavailable_title">Pay details unavailable</string>
+    <string name="pay_own_details_failed">Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.</string>
+    <string name="pay_person_details_failed">Pay details for %1$s could not be loaded, so their pay cannot be worked out. Check your connection and try again.</string>
     <string name="pay_disabled_title">Timesheets follow employment type</string>
     <string name="pay_disabled_body">My Timesheets is for self-employed pay. PAYE accounts keep the current pay run until it is paid, then schedule hours no longer fill the next timesheet. Switch the person back to self-employed if they need timesheets again.</string>
     <string name="pay_my_timesheets">My Timesheets</string>

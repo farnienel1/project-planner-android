@@ -88,12 +88,20 @@ class PayDataTest {
             }.distinctBy { it.id }, fromCache, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
-        override fun listenDocument(path: String) =
-            flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            val (collection, id) = path.split('/').takeLast(2)
+            return flowOf(PlannedRows(stored[collection].orEmpty().filter { it.id == id }, fromCache, 0))
+        }
     }
 
-    /** [fromCache]: every listener gives only a cache snapshot (offline); [drop] leaves those collections out. */
-    private suspend fun data(uid: String, fromCache: Boolean = false, drop: Set<String> = emptySet(), change: Map<String, List<StoredDocument>> = emptyMap()): PayData {
+    /**
+     * [fromCache]: every listener gives only a cache snapshot (offline); [drop] leaves those collections out. [config]:
+     * `platformConfig/app` as the server gave it (`{}`: private pay is off); null: no reader of it.
+     */
+    private suspend fun data(
+        uid: String, fromCache: Boolean = false, drop: Set<String> = emptySet(), change: Map<String, List<StoredDocument>> = emptyMap(),
+        config: JsonObject? = JsonObject(emptyMap()),
+    ): PayData {
         val all = stored() + change
         val docs = all.mapValues { (k, v) -> if (k in drop) emptyList() else v }
         val raw = all.getValue("users").first { it.id == uid }.data
@@ -105,7 +113,7 @@ class PayDataTest {
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
-        return PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
+        return PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200, platformConfig = config?.let { flowOf(PlatformConfigSnapshot(it, fromCache = false, failed = false)) })
     }
 
     private suspend fun <T> ready(flow: Flow<PayLoad<T>>): T {
@@ -223,7 +231,7 @@ class PayDataTest {
 
     @Test fun aNeverSavedSheetOfflineShowsEmptyAndOffline() = runTest(timeout = 120.seconds) {
         val sheetId = engine.timesheetDocumentId("ollie", "2026-12-07", zone)!!
-        val result = data("ollie", fromCache = true, drop = setOf("settings")).sheet(sheetId, "ollie", "2026-12-07", "2026-12-13")
+        val result = data("ollie", fromCache = true, drop = setOf("settings"), config = null).sheet(sheetId, "ollie", "2026-12-07", "2026-12-13")
             .first { it !is PayLoad.Loading }
         assertTrue("got $result", result is PayLoad.Ready)
         result as PayLoad.Ready
@@ -238,6 +246,40 @@ class PayDataTest {
         assertNull((hub as PayLoad.Ready).value.banner)
         assertTrue(hub.offline)
         assertEquals(PayLoad.RulesUnavailable, pay.ranges("pat").first { it !is PayLoad.Loading })
+    }
+
+    // MARK: - Private pay on: the pay type is on `payProfiles`, not on the users row (known issue #625)
+
+    private val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+    private val stripped = mapOf(
+        "users" to users.map { it.copy(data = JsonObject(it.data - "employmentType")) },
+        "payProfiles" to users.map { StoredDocument(it.id, JsonObject(mapOf("userId" to JsonPrimitive(it.id), "employmentType" to it.data.getValue("employmentType")))) },
+    )
+
+    @Test fun withPrivatePayOnAPayePersonHasOvertimeAndNoTimesheets() = runTest(timeout = 120.seconds) {
+        val pat = data("pat", change = stripped, config = privatePay)
+        val landing = ready(pat.landing.filter { (it as? PayLoad.Ready)?.value?.ownPay == null })
+        assertEquals(listOf(false, true, true), listOf(landing.showsMine, landing.overtimeButton, landing.overtimeMine))
+        assertEquals(true, ready(pat.overtimeHub).mine)
+        assertEquals(listOf(true, true), ready(pat.ranges("pat")).let { listOf(it.visible, it.paye) })
+        val claims = ready(pat.claims("pat", "priceWork", "2026-11-26", "2026-12-25"))
+        assertEquals(listOf(true, true), listOf(claims.paye, claims.writable))
+        assertEquals(listOf("pw1"), claims.rows.map { it.id })
+        assertEquals(listOf("r1"), ready(pat.overtimeReports("pat")).items.map { it.id })
+        assertTrue(ready(pat.overtimeLines("pat", "2026-11-26", "2026-12-25")).visible)
+    }
+
+    @Test fun withPrivatePayOnASelfEmployedPersonKeepsTheirTimesheets() = runTest(timeout = 120.seconds) {
+        val ollie = data("ollie", change = stripped, config = privatePay)
+        val landing = ready(ollie.landing.filter { (it as? PayLoad.Ready)?.value?.ownPay == null })
+        assertEquals(listOf(true, false), listOf(landing.showsMine, landing.overtimeMine))
+        assertFalse(ready(ollie.ranges("ollie")).visible)
+    }
+
+    @Test fun withPrivatePayOnALineManagerSeesEachPersonsPayType() = runTest(timeout = 120.seconds) {
+        val mia = data("mia", change = stripped, config = privatePay)
+        assertEquals(listOf(true, false), listOf("pat", "ollie").map { ready(mia.ranges(it)).paye })
+        assertEquals(listOf("pw1"), ready(mia.claims("pat", "priceWork", "2026-11-26", "2026-12-25")).rows.map { it.id })
     }
 
     @Test fun anOperativeCannotOpenSomeoneElsesOvertime() = runTest(timeout = 120.seconds) {
