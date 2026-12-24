@@ -14,6 +14,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
@@ -110,6 +111,14 @@ object FeedbackOutcomes {
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
         is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, is WholesalerSave.Incomplete -> refused
+    }
+
+    /** A sub contractor firm or its operative saved (iOS `SubcontractorFirmEditorView.save`, `SubcontractorFirmDetailView.save`). */
+    fun subcontractorFirm(result: SubcontractorFirmSave): SaveFeedback? = when (result) {
+        SubcontractorFirmSave.Saved -> saved
+        SubcontractorFirmSave.PendingSync, is SubcontractorFirmSave.WaitingForServer -> offline
+        SubcontractorFirmSave.NothingToSave -> null
+        is SubcontractorFirmSave.OnlineOnly, SubcontractorFirmSave.RulesUnavailable, is SubcontractorFirmSave.Failed -> refused
     }
 
     /** Add, edit and status of a variation (iOS `VariationEditorSheet.save`, `VariationDetailView.applyStatus`). */

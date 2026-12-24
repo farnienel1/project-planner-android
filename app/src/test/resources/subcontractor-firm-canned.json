@@ -1,0 +1,113 @@
+{
+ "about": "Made with node from the packed canonical-business.js 1.164.0. Each call: a function, the exact arguments Android passes, the rulebook's answer.",
+ "refs": {
+  "opened": {
+   "id": "f1",
+   "name": "Bolt Ltd",
+   "subcontractorType": "Electrical",
+   "website": null,
+   "address": "1 High Street",
+   "contacts": [
+    {
+     "id": "c1",
+     "idStored": true,
+     "name": "Al Ash",
+     "email": "al@bolt.test",
+     "contactNumber": "07700 900001",
+     "position": "Supervisor",
+     "tradeType": "Fixer",
+     "createdAtMs": 1700000100123
+    },
+    {
+     "id": "c2",
+     "idStored": true,
+     "name": "Bea Birch",
+     "email": "",
+     "contactNumber": "",
+     "position": "Installer",
+     "tradeType": null,
+     "createdAtMs": 1700000200000
+    }
+   ],
+   "createdAtMs": 1700000000000,
+   "updatedAtMs": 1700000000000
+  }
+ },
+ "calls": [
+  {
+   "function": "subcontractorTrades",
+   "args": [
+    [
+     {
+      "id": "f1",
+      "name": "Bolt Ltd",
+      "subcontractorType": "Electrical",
+      "website": null,
+      "address": "1 High Street",
+      "contacts": [
+       {
+        "id": "c1",
+        "idStored": true,
+        "name": "Al Ash",
+        "email": "al@bolt.test",
+        "contactNumber": "07700 900001",
+        "position": "Supervisor",
+        "tradeType": "Fixer",
+        "createdAtMs": 1700000100123
+       },
+       {
+        "id": "c2",
+        "idStored": true,
+        "name": "Bea Birch",
+        "email": "",
+        "contactNumber": "",
+        "position": "Installer",
+        "tradeType": null,
+        "createdAtMs": 1700000200000
+       }
+      ],
+      "createdAtMs": 1700000000000,
+      "updatedAtMs": 1700000000000
+     }
+    ]
+   ],
+   "answer": [
+    "Electrical"
+   ]
+  },
+  {
+   "function": "subcontractorTrades",
+   "args": [
+    []
+   ],
+   "answer": []
+  },
+  {
+   "function": "SUBCONTRACTOR_CONTACT_POSITIONS",
+   "args": [],
+   "answer": [
+    "Finance",
+    "Contract Manager",
+    "Project Manager",
+    "Site Manager",
+    "Supervisor",
+    "Installer"
+   ]
+  },
+  {
+   "function": "SUBCONTRACTOR_DEFAULT_POSITION",
+   "args": [],
+   "answer": "Installer"
+  },
+  {
+   "function": "subcontractorContactNameParts",
+   "args": [
+    "Al Ash"
+   ],
+   "answer": {
+    "firstName": "Al",
+    "lastName": "Ash"
+   }
+  }
+ ]
+}

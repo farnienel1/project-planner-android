@@ -1,0 +1,212 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SubcontractorContactForm
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.canManageSubcontractors
+import us.projectplanner.android.rulebook.offlineAvailability
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.subcontractorContactFields
+import us.projectplanner.android.rulebook.subcontractorContactReady
+import us.projectplanner.android.rulebook.subcontractorContactsWith
+import us.projectplanner.android.rulebook.subcontractorFirmFields
+import us.projectplanner.android.rulebook.subcontractorFirmReady
+import us.projectplanner.android.rulebook.subcontractorWriteFields
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+import java.util.UUID
+
+/** The firm as the editor holds it (iOS `SubcontractorFirmEditorView`'s fields), as typed; [contacts] are the reader's rows or `subcontractorContactFields`'. */
+data class SubcontractorFirmInput(
+    val name: String = "",
+    val trade: String = "",
+    val website: String = "",
+    val address: String = "",
+    val contacts: List<JsonObject> = emptyList(),
+)
+
+/** What one firm save came to. */
+sealed interface SubcontractorFirmSave {
+    /** The server confirmed it. */
+    data object Saved : SubcontractorFirmSave
+
+    /** Nothing had changed, so nothing was written. */
+    data object NothingToSave : SubcontractorFirmSave
+
+    /** Firestore holds the write and sends it. */
+    data object PendingSync : SubcontractorFirmSave
+
+    /** Offline: `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing was written. */
+    data class OnlineOnly(val message: String) : SubcontractorFirmSave
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
+    data object RulesUnavailable : SubcontractorFirmSave
+
+    /** The server or the rulebook refused it; [message] says why. */
+    data class Failed(val message: String) : SubcontractorFirmSave
+
+    /** The server did not answer in time (known issue #128); [confirmation] gives its answer when it comes. */
+    data class WaitingForServer(val confirmation: ServerConfirmation<SubcontractorFirmSave>) : SubcontractorFirmSave
+}
+
+/** The sub contractor pages' view of [SubcontractorFirmEditor], so their controller is tested with a fake. */
+interface SubcontractorFirmEditing {
+    /** The phone's connection: [blocked] is asked again when it changes. */
+    val connection: StateFlow<Boolean>
+    /** Null when a save may be made now; otherwise why not. */
+    suspend fun blocked(): SubcontractorFirmSave?
+    /** `subcontractorFirmReady`: a name and a trade. Null without an answer. */
+    suspend fun firmReady(input: SubcontractorFirmInput): Boolean?
+    /** `subcontractorContactReady`: a first and a last name. Null without an answer. */
+    suspend fun contactReady(form: SubcontractorContactForm): Boolean?
+    /** A new operative's id (iOS `UUID()`). */
+    fun newContactId(): String
+    /** [contacts] with the operative in [form] added or changed (`subcontractorContactFields`, `subcontractorContactsWith`); null without an answer or without both names. */
+    suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject>?
+    /** [opened] null: a new firm; else the firm's reader row as the editor opened it, saved as [input]. */
+    suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave
+}
+
+/**
+ * The sub contractor firm editor's writes (parity A46; iOS `SubcontractorFirmEditorView.save`,
+ * `SubcontractorFirmDetailView.appendOperative` / `upsertOperative` → `FirebaseBackend.saveSubcontractor`): a new firm,
+ * and an edit of a firm or its operatives, each one document `organizations/{orgId}/subcontractors/{id}`.
+ *
+ * - **Who**: `canManageSubcontractors(users/{uid})`, asked before every write and by the screens before showing "+",
+ *   Edit and Add (web `firestore.rules` lets any member of the organisation write a firm without its documents).
+ * - **Offline**: `offlineAvailability('subcontractors.save')`: online only.
+ * - **The fields**: `subcontractorFirmFields(firm, { nowMs, storedContacts, openedContacts })`, then
+ *   `subcontractorWriteFields(stored, next)`: only what changed. An edit reads the server's copy first and passes its
+ *   `contacts` as stored, so an operative another device added stays. `documents` is never in the payload.
+ * - **Metadata**: `writeMetadataFields(uid, 'android')` with the server's `updatedAt`, and the server's `createdAt` on a
+ *   new firm. The operatives' `createdAt` is a Firestore Timestamp, a stored one kept.
+ * - A firm deleted elsewhere is refused with `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never made again.
+ */
+class SubcontractorFirmEditor(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val reader: DocumentReader,
+    private val online: StateFlow<Boolean>,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) : SubcontractorFirmEditing {
+    override val connection: StateFlow<Boolean> get() = online
+
+    override fun newContactId(): String = newId()
+
+    override suspend fun blocked(): SubcontractorFirmSave? {
+        val availability = engine.offlineAvailability(SAVE_ACTION) ?: return SubcontractorFirmSave.RulesUnavailable
+        if (availability == OfflineAvailability.ALLOWED_OFFLINE || online.value) return null
+        return SubcontractorFirmSave.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return SubcontractorFirmSave.RulesUnavailable)
+    }
+
+    override suspend fun firmReady(input: SubcontractorFirmInput): Boolean? = engine.subcontractorFirmReady(input.name, input.trade)
+
+    override suspend fun contactReady(form: SubcontractorContactForm): Boolean? = engine.subcontractorContactReady(form.firstName, form.lastName)
+
+    override suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject>? {
+        val contact = engine.subcontractorContactFields(form, nowMs()) as? JsonObject ?: return null
+        return engine.subcontractorContactsWith(contacts, contact)
+    }
+
+    override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave {
+        when (engine.canManageSubcontractors(session.userDocument)) {
+            null -> return SubcontractorFirmSave.RulesUnavailable
+            false -> return SubcontractorFirmSave.Failed(engine.textConstant(PERMISSION_MESSAGE) ?: return SubcontractorFirmSave.RulesUnavailable)
+            true -> Unit
+        }
+        blocked()?.let { return it }
+        val id = if (opened == null) newId() else opened.text("id")?.takeIf(String::isNotBlank) ?: return SubcontractorFirmSave.Failed(RETRY_MESSAGE)
+        val path = path(session, id)
+        val stored = if (opened == null) null else when (val read = reader.serverOnly(path)) {
+            is DocumentRead.Found -> if (read.fromCache) return SubcontractorFirmSave.Failed(RETRY_MESSAGE) else FirestoreJson.document(read.data)
+            DocumentRead.Missing -> return SubcontractorFirmSave.Failed(engine.textConstant(MISSING_MESSAGE) ?: return SubcontractorFirmSave.RulesUnavailable)
+            is DocumentRead.Failed -> return SubcontractorFirmSave.Failed(read.error.localizedMessage?.ifBlank { null } ?: RETRY_MESSAGE)
+        }
+        val firm = JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "name" to JsonPrimitive(input.name), "subcontractorType" to JsonPrimitive(input.trade),
+            "website" to JsonPrimitive(input.website), "address" to JsonPrimitive(input.address), CONTACTS to JsonArray(input.contacts),
+            "createdAtMs" to (opened?.get("createdAtMs") ?: JsonNull),
+        ))
+        val openedContacts = (opened?.get(CONTACTS) as? JsonArray)?.mapNotNull { it as? JsonObject }
+        val answer = engine.subcontractorFirmFields(firm, nowMs(), stored?.get(CONTACTS) as? JsonArray, openedContacts) ?: return SubcontractorFirmSave.RulesUnavailable
+        // No name or trade: Save is off then (`subcontractorFirmReady`), so this is only ever a late press.
+        val whole = answer.value ?: return SubcontractorFirmSave.NothingToSave
+        // The firm's own times are the server's (the write metadata and, on a new firm, `createdAt`).
+        val next = JsonObject(whole.fields.filterKeys { it !in whole.timestampFields })
+        val write = RulebookWrite.fromAnswer(engine.subcontractorWriteFields(stored, next)) ?: return SubcontractorFirmSave.RulesUnavailable
+        val (set, tokens) = contactTimes(write.set, whole.contactTimestampFields)
+        val late = LateServerAnswer()
+        val result = if (stored == null) {
+            writer.create(
+                path = path, fields = set, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                serverTimeFields = listOf("createdAt"), tokens = tokens, wait = null, onSettledAfterTimeout = late.onSettled,
+            )
+        } else {
+            writer.update(
+                path = path, write = RulebookWrite(set, write.remove), uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION,
+                withMetadata = true, tokens = tokens, wait = null, onSettledAfterTimeout = late.onSettled,
+            )
+        }
+        if (result != WriteResult.PendingSync) return outcome(result)
+        return SubcontractorFirmSave.WaitingForServer(ServerConfirmation { late.await()?.let { outcome(writer.outcomeOf(it, stored == null)) } ?: SubcontractorFirmSave.Saved })
+    }
+
+    /**
+     * The operatives in [set] with their times as Firestore Timestamps: a number in one of [timestampFields] (a new
+     * operative's epoch milliseconds) and any stored Timestamp (read as `{ seconds, nanoseconds }`), each swapped for a
+     * token the writer turns into a Timestamp. Plain conversion, no rule.
+     */
+    private fun contactTimes(set: JsonObject, timestampFields: List<String>): Pair<JsonObject, Map<String, Any?>> {
+        val contacts = set[CONTACTS] as? JsonArray ?: return set to emptyMap()
+        val tokens = LinkedHashMap<String, Any?>()
+        val rows = contacts.mapIndexed { index, row ->
+            val contact = row as? JsonObject ?: return@mapIndexed row
+            JsonObject(contact.mapValues { (key, value) ->
+                val ms = storedTimeMs(value) ?: if (key in timestampFields) (value as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull else null
+                if (ms == null) value else "__subcontractor_contact_${index}_${key}__".let { token -> tokens[token] = writer.timestamp(ms); JsonPrimitive(token) }
+            })
+        }
+        return JsonObject(set + (CONTACTS to JsonArray(rows))) to tokens
+    }
+
+    private fun storedTimeMs(value: JsonElement): Long? {
+        val time = (value as? JsonObject)?.takeIf { it.keys == setOf("seconds", "nanoseconds") } ?: return null
+        val seconds = (time["seconds"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return null
+        val nanos = (time["nanoseconds"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return null
+        return seconds * 1_000 + nanos / 1_000_000
+    }
+
+    private fun outcome(result: WriteResult): SubcontractorFirmSave = when (result) {
+        WriteResult.Saved -> SubcontractorFirmSave.Saved
+        WriteResult.NothingToWrite -> SubcontractorFirmSave.NothingToSave
+        WriteResult.PendingSync -> SubcontractorFirmSave.PendingSync
+        WriteResult.RulesUnavailable, WriteResult.NotAllowed -> SubcontractorFirmSave.RulesUnavailable
+        is WriteResult.Refused -> SubcontractorFirmSave.Failed(result.message)
+        is WriteResult.Failed -> SubcontractorFirmSave.Failed(result.message)
+    }
+
+    companion object {
+        /** Online only in the rulebook's `OFFLINE_ACTIONS` (P113). */
+        const val SAVE_ACTION = "subcontractors.save"
+        private const val CONTACTS = "contacts"
+        private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
+        private const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
+        private const val RETRY_MESSAGE = "Please try again."
+
+        fun path(session: Session, id: String) = "organizations/${session.organizationId}/subcontractors/$id"
+    }
+}
