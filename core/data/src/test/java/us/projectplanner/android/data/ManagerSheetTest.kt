@@ -91,6 +91,8 @@ class ManagerSheetTest {
                 val waiting = (a[0].jsonObject["sheet"]!!.jsonObject["entriesWaiting"] ?: JsonPrimitive(0)).jsonPrimitive.content
                 json("""{"hours":14,"standardLabour":255,"overtimeLabour":191.25,"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25,"pendingEntries":$waiting,"source":"live"}""")
             },
+            // Asked by the lines' own reader, whose figures this page does not show.
+            "timesheetTotalsShown" to { _ -> json("""{"totals":{"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25},"extrasLabel":"Extras","extras":140,"extrasWas":null,"note":null}""") },
             "timesheetSnapshotMoneyRowsCurrent" to { _ -> JsonArray(emptyList()) },
             "formatMoney" to { a -> JsonPrimitive("£%.2f".format(java.util.Locale.UK, a[0].jsonPrimitive.doubleOrNull ?: 0.0)) },
             "formatTimesheetHours" to { _ -> JsonPrimitive("14") },
@@ -139,6 +141,8 @@ class ManagerSheetTest {
     }
 
     @Test fun aLineTheManagerDeclinedIsStruckThroughAtNothing() = runTest {
+        val plain = answers("parseMultipliedHoursText" to JsonNull)
+        assertEquals("nothing multiplied: no second line, as iOS", "", build(signed, plain)!!.lines[1].calculation)
         val sheet = build(JsonObject(signed + json("""{"payrollLineReviews":{"op-b1-ot":{"decision":"declined","revisedAmount":null}}}""")))!!
         val overtime = sheet.lines[1]
         assertEquals(listOf("declined", "£0.00", "£191.25"), listOf(overtime.decision, overtime.amount, overtime.amountWas))

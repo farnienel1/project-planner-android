@@ -77,29 +77,6 @@ suspend fun RulebookEngine.timesheetLabourLineReviewActions(sheet: JsonObject, l
         )
     }
 
-/** One line's own amount, what its decision pays (`timesheetEntryEffectiveAmount`) and that decision ('' for none). */
-data class ReviewedAmount(val amount: Double, val paid: Double, val decision: String)
-
-/** What a reviewed line shows: its amount, and the old one struck through beside it ([was], or null). */
-data class ReviewedAmountShown(val amount: Double, val was: Double?)
-
-/**
- * `timesheetLineAmountShown({ amount, paidAmount, decision, decisionsApply })` for each of [lines]: a declined line shows 0
- * and an edited one its new amount, each with the old one beside it. iOS: `TimesheetAdjustedAmountText`.
- */
-suspend fun RulebookEngine.reviewedLineAmounts(lines: List<ReviewedAmount>, decisionsApply: Boolean): List<ReviewedAmountShown>? =
-    each("timesheetLineAmountShown", lines.map {
-        args(options(
-            "amount" to JsonPrimitive(it.amount),
-            "paidAmount" to JsonPrimitive(it.paid),
-            "decision" to JsonPrimitive(it.decision),
-            "decisionsApply" to JsonPrimitive(decisionsApply),
-        ))
-    })?.map {
-        val row = it as? JsonObject ?: return null
-        ReviewedAmountShown(row["amount"].numberAnswer() ?: return null, row["was"].numberAnswer())
-    }
-
 /** `formatTimesheetHours(hours)`: "8", "37.50". iOS: `CanonicalBusinessEngine.formatTimesheetHours`. */
 suspend fun RulebookEngine.formatTimesheetHours(hours: Double): String? =
     call("formatTimesheetHours", args(JsonPrimitive(hours)), memo = true).valueOrNull().textAnswer()

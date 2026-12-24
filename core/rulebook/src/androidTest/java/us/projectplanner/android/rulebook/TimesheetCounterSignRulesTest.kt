@@ -70,14 +70,14 @@ class TimesheetCounterSignRulesTest {
             val i = e.getValue("input").jsonObject
             val amount = i["amount"]?.jsonPrimitive?.doubleOrNull ?: continue
             val paid = i["paidAmount"]?.jsonPrimitive?.doubleOrNull ?: continue
-            val got = engine.reviewedLineAmounts(
-                listOf(ReviewedAmount(amount, paid, (i["decision"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty())),
+            val got = engine.timesheetLineAmountsShown(
+                listOf(TimesheetLineAmount(amount, paid, (i["decision"] as? JsonPrimitive)?.takeIf { it.isString }?.content)),
                 decisionsApply = i["decisionsApply"]?.jsonPrimitive?.booleanOrNull == true,
             )
             val want = e.getValue("expected").jsonObject
-            assertEquals(e.title, listOf(ReviewedAmountShown(want.getValue("amount").jsonPrimitive.doubleOrNull!!, (want["was"] as? JsonPrimitive)?.doubleOrNull)), got)
+            assertEquals(e.title, listOf(TimesheetAmountShown(want.getValue("amount").jsonPrimitive.doubleOrNull!!, (want["was"] as? JsonPrimitive)?.doubleOrNull)), got)
         }
-        assertEquals(emptyList<ReviewedAmountShown>(), engine.reviewedLineAmounts(emptyList(), true))
+        assertEquals(emptyList<TimesheetAmountShown>(), engine.timesheetLineAmountsShown(emptyList(), true))
     }
 
     /** RULEBOOK §8: ✓ ✕ ⚙ on a line with a booking; ✓ only without one; nothing on a PAYE day, leave or an exported sheet. */
@@ -182,7 +182,8 @@ class TimesheetCounterSignRulesTest {
     /** The two steps a reviewer's save asks for besides the contract's own cases: only a signature takes the money afresh or rebuilds the copy. */
     @Test fun aSignatureRefreshesTheSignedCopyAndADecisionDoesNot() = runTest {
         val copy = json("""{"lines":[{"id":"op-b1-normal","amount":255}],"priceWork":[],"expenses":[]}""")
-        val sheet = JsonObject(signedOff("") + ("weeklyReportOverride" to copy))
+        // The person's signature needs their name or drawing (`isTimesheetOperativeSigned`), or the sheet is not signed at all.
+        val sheet = JsonObject(signedOff(""","operativeSignedByName":"Sam Lee"""") + ("weeklyReportOverride" to copy))
         suspend fun step(action: String, reopened: Boolean) = engine.timesheetSnapshotStep(sheet, action, bookingsReopened = reopened, selfSigned = false)
         assertEquals(TimesheetSnapshotStep(collectLines = true, rebuildSnapshot = true, refreshSignedMoney = true), step(TimesheetSnapshotActions.COUNTER_SIGN, true))
         assertEquals(TimesheetSnapshotStep(collectLines = false, rebuildSnapshot = false, refreshSignedMoney = true), step(TimesheetSnapshotActions.COUNTER_SIGN, false))

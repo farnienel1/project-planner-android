@@ -95,7 +95,7 @@
 
     <!-- Review Timesheet (A67, iOS OperativeTimesheetReviewView) -->
     <string name="pay_review_title">Review Timesheet</string>
-    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve, ✕ decline, or ⚙ edit. Changes are shown to the operative when you sign off.</string>
+    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve or ✕ decline, and ⚙ to edit an expense or price-work amount. Changes are shown to the operative when you sign off.</string>
     <string name="pay_review_expenses_required">Expenses — review required</string>
     <string name="pay_review_price_work_required">Price work — review required</string>
     <string name="pay_review_agreed_with">Agreed with: %1$s · %2$s · %3$s</string>

@@ -8,8 +8,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import us.projectplanner.android.rulebook.ReviewedAmount
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.claimEvidenceCountText
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
@@ -20,13 +20,13 @@ import us.projectplanner.android.rulebook.isTimesheetExported
 import us.projectplanner.android.rulebook.isTimesheetFullySigned
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.overlappingBookingNote
+import us.projectplanner.android.rulebook.parseMultipliedHoursTexts
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.payrollLineReviews
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
 import us.projectplanner.android.rulebook.reviewedLateExtraLabel
-import us.projectplanner.android.rulebook.reviewedLineAmounts
 import us.projectplanner.android.rulebook.signedTimesheetActions
 import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
 import us.projectplanner.android.rulebook.text
@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLabourLineReviewActions
 import us.projectplanner.android.rulebook.timesheetLateExtraReviewable
 import us.projectplanner.android.rulebook.timesheetLateExtrasPending
+import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
 import us.projectplanner.android.rulebook.timesheetPayrollLines
 import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
@@ -141,7 +142,7 @@ data class ManagerLabourLine(
     /** `timesheetLineDisplay`: its title and its own times ('' when none). */
     val title: String,
     val times: String,
-    /** An overtime line's hours ("3h × 2 = 6h"; the reviewer's row shows no rate, as iOS), '' on a standard line. */
+    /** The hours an overtime line's stored text multiplies ("6.5h × 2 − 0.5h break = 12.5h"; no rate, as iOS `lineOvertimeText`), else ''. */
     val calculation: String,
     val overlapping: Boolean,
     /** Drawn struck through: declined, or the empty standard part beside a declined overtime line. */
@@ -319,11 +320,12 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             val own = row.number("amount") ?: return null
             val decision = decisions[i]?.text("decision").orEmpty()
             val paid = if (decision.isEmpty()) own else engine.timesheetEntryEffectiveAmount(decision, decisions[i]?.number("revisedAmount"), own) ?: return null
-            ReviewedAmount(own, paid, decision)
+            TimesheetLineAmount(own, paid, decision.ifEmpty { null })
         }
-        val shownAmounts = engine.reviewedLineAmounts(amounts, decisionsApply) ?: return null
+        val shownAmounts = engine.timesheetLineAmountsShown(amounts, decisionsApply) ?: return null
         val money = engine.formatMoneyEach(shownAmounts.flatMap { listOfNotNull(it.amount, it.was) }, currency) ?: return null
         val actions = engine.timesheetLabourLineReviewActions(stored, rows) ?: return null
+        val multiplied = engine.parseMultipliedHoursTexts(rows.map { it.text("details").orEmpty() }) ?: return null
         var next = 0
         return shown.mapIndexed { i, line ->
             ManagerLabourLine(
@@ -331,10 +333,10 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                 dayKey = line.dayKey,
                 title = line.title,
                 times = line.times,
-                calculation = if (rows[i].flag("isOvertimeLine") == true) line.hours else "",
+                calculation = if (rows[i].flag("isOvertimeLine") == true && multiplied[i] != null) line.hours else "",
                 overlapping = line.overlapping,
                 removed = line.removed || amounts[i].decision == TimesheetEntryDecisions.DECLINED,
-                decision = amounts[i].decision,
+                decision = amounts[i].decision.orEmpty(),
                 amount = money[next++],
                 amountWas = if (shownAmounts[i].was != null) money[next++] else null,
                 canApprove = standing.canReview && actions[i].approve,
