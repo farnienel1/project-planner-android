@@ -246,7 +246,7 @@ class ToolboxIssueRulesTest {
     @Test fun theJobsTalksAreTheOnesThePickerLists() = runTest {
         val rows = engine.toolboxTalksForJob(none, uploaded)!!
         val listed = engine.toolboxTalkPicker(none, uploaded, "", null)!!.groups.flatMap { it.talks }.map { it.id }
-        assertEquals(listed.sorted(), rows.map { it.words("id") }.sorted())
+        assertEquals(listed.sorted(), rows.map { it.words("id").orEmpty() }.sorted())
         assertEquals("every id once", rows.size, rows.map { it.words("id") }.toSet().size)
         val own = rows.single { it.words("id") == "up-1" }
         assertEquals("uploaded", own.words("source"))

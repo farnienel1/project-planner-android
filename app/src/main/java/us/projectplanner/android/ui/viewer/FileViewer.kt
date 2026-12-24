@@ -114,9 +114,9 @@ interface FileViewerEntryPoint {
 @Composable
 fun FileViewerDialog(
     request: FileViewerRequest,
-    onClose: () -> Unit,
     /** The page's own "Download / share": the share sheet opens as soon as the file is here, and the viewer closes. */
     shareAtOnce: Boolean = false,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val fetcher = remember {
