@@ -98,7 +98,7 @@ None of these holds a core flow up. The web chat reads the files itself, so the 
 | P581, P584 | Book labour: two small questions (known issues #503, #504) | none: write it from the known issue |
 | P586 | The payment run lines "At a glance": **written on web** (1.169.0, `paymentRunGlanceLines`); Android builds it once synced | `docs/reports/WEB_PROMPT_P585_P586.md` |
 | P773 | The payment run lines in the Weekly report: **written on web** (1.170.0, `paymentRunScheduleRows`), not merged yet; nothing to paste | `docs/reports/WEB_PROMPT_P773.md` |
-| P590, P592 to P596 (a), (b) | The variation form: standard trades, merging lines, blank quantity, the writer's name | `docs/reports/WEB_PROMPT_P590_P596.md` |
+| P590, P592 to P596 (a) | The variation form: standard trades, hours buttons, a catalogue material's unit, merging lines, blank quantity | `docs/reports/WEB_PROMPT_P590_P596.md` |
 
 ## Open proposals, in paste order
 
@@ -120,7 +120,6 @@ None of these holds a core flow up. The web chat reads the files itself, so the 
 |---|---|---|---|---|---|
 | 40 | P471 | The signed toolbox talk PDF. | — (#371) | `docs/reports/WEB_PROMPT_P470_P473.md` | — |
 | 42 | P473 | H&S uploads and Quick actions. | — (#372, #374) | `docs/reports/WEB_PROMPT_P470_P473.md` | — |
-| 44 | P361 | "Signed by … at" with the time, not only the day. | — (#260, #371) | none: write it from the known issue | — |
 | 45 | P465 | H&S words and timings the iPhone keeps in Swift. | — (#365) | none: write it from the known issue | — |
 
 ### Release 4 — Access and people (pay / access correctness)
