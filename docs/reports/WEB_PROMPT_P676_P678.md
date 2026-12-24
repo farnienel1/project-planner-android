@@ -28,8 +28,12 @@ P677. Export the times the settings pages offer: every half hour from 00:00 to 2
 (OrganisationMaterialCutOffSettingsView), Android as the same steps. Move the constant into lib/canonical (for example
 `SETTINGS_CLOCK_OPTIONS`), used by the cut-off and by the "Timesheet reminders" deadline and notice times.
 
-P678. `validateAnnualLeaveDefaults` checks the 12-month leave year only. RULEBOOK §4.4 does not say who checks days per
-year; only the comment on that function in `annualLeaveBalance.ts` says the app does. Let it also refuse days per year that is not a number above zero, with the iPhone's sentence "Enter a valid annual
-leave allowance (a positive number of days)." (OrganisationAnnualLeaveDefaultsView), so `annualLeaveDefaultsWriteFields`
-refuses it too. Today it writes 0 or a negative number if an app forgets the check.
+P678. `validateAnnualLeaveDefaults` checks the 12-month leave year only (still so in 1.166.0). RULEBOOK §4.4 does not
+say who checks the company's days per year; only the comment on that function in `annualLeaveBalance.ts` says the app
+does, and the apps differ: web refuses 0, a negative number and anything over 365 ("Enter a valid annual leave allowance
+(a positive number of days, up to 365).", AnnualLeaveDefaultsPanel, `LEAVE_DAYS_SAVE_MAX`); the iPhone and Android refuse
+0 and below only ("Enter a valid annual leave allowance (a positive number of days).", OrganisationAnnualLeaveDefaultsView)
+and save 400. Let the function refuse all of these with one sentence, so `annualLeaveDefaultsWriteFields` refuses them too
+(today it writes any number it is given), and say in §4.4 what the highest figure is: a person's own days stop at 366
+(`ADD_USER_LEAVE_DAYS_MAX`), the company's at 365 on web. Then web, the iPhone and Android drop their own check.
 ```

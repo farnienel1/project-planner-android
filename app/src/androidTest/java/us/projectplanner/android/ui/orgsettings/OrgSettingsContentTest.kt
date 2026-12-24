@@ -461,6 +461,31 @@ class OrgSettingsContentTest {
         }
     }
 
+    @Test fun theCutOffPageFitsEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(
+            OrgSection.CutOff, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true, cutOffTimes = listOf(OrgChoice("840", "14:00"))), OrgEditActions(), onBack = {},
+        )
+    }) {
+        listOf("toggle", "time", "footer", "saturday", "sunday").forEach { name ->
+            val tag = "orgSettings.cutOff.$name"
+            rule.onNodeWithTag("orgSettings.cutOff.page").performScrollToNode(hasTestTag(tag))
+            if (name == "footer") rule.onNodeWithTag(tag).assertIsDisplayed() else rule.onNodeWithTag(tag).assertUsable()
+            rule.assertTextsNotCut(tag)
+        }
+    }
+
+    @Test fun theScheduleOptionsFitEveryPhone() = rule.showUnderEachCondition(content = {
+        val options = ScheduleOptionsDraft(customItems = listOf("Collecting materials from the yard"))
+        OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase.copy(scheduleOptions = options)), OrgEditState(mayEdit = true, newItem = "Training"), OrgEditActions(), onBack = {})
+    }) {
+        listOf("office", "wfh", "siteSurvey", "custom.0", "custom.0.remove", "newItem", "add").forEach { name ->
+            val tag = "orgSettings.schedule.$name"
+            rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).assertUsable()
+            if (name != "newItem") rule.assertTextsNotCut(tag)
+        }
+    }
+
     @Test fun theCutOffTimeIsChosenFromTheList() {
         val drafts = mutableListOf<CutOffDraft>()
         val edit = OrgEditState(mayEdit = true, cutOffTimes = listOf(OrgChoice("570", "09:30"), OrgChoice("840", "14:00")))
