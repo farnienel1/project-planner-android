@@ -418,7 +418,7 @@ class QualificationsEditor(
             if (stored == null) createRow(path, create ?: noAnswer(), changed) else writeDifference(path, changed)
             after
         }
-        if (result is TransactionResult.Committed) return result.value?.let(::outcomeOf) ?: gone()
+        if (result is TransactionResult.Committed) return result.value?.let { outcomeOf(it) } ?: gone()
         return outcomeOf(result)
     }
 
@@ -522,11 +522,14 @@ class QualificationsEditor(
     private suspend fun gone(): QualificationOutcome =
         engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE")?.let { QualificationOutcome.Refused(it) } ?: QualificationOutcome.RulesUnavailable
 
-    private fun outcomeOf(result: TransactionResult<*>): QualificationOutcome = when (result) {
+    /** A write the security rules refused reads the rulebook's words for it (never the server's own text), as a sentence. */
+    private suspend fun outcomeOf(result: TransactionResult<*>): QualificationOutcome = when (result) {
         is TransactionResult.Committed -> QualificationOutcome.Saved
         TransactionResult.RulesUnavailable -> QualificationOutcome.RulesUnavailable
         TransactionResult.NotAllowed -> QualificationOutcome.Failed(null)
-        is TransactionResult.Failed -> QualificationOutcome.Failed(result.message)
+        is TransactionResult.Failed -> QualificationOutcome.Failed(
+            if (result.code != PERMISSION_DENIED) result.message else engine.textConstant(PERMISSION_MESSAGE)?.replaceFirstChar { it.uppercase() },
+        )
     }
 
     private suspend fun gateOutcome(actionId: String): QualificationOutcome? = when (val g = gate(actionId)) {
@@ -545,6 +548,10 @@ class QualificationsEditor(
         /** iOS `OperativeQualificationsEditorView.writeWaitSeconds`. */
         const val WRITE_WAIT_MS = 20_000L
         const val PHOTO_TYPE = "image/"
+        const val PERMISSION_DENIED = "permission-denied"
+
+        /** "you no longer have permission": the words of every other editor's refused write ([ClientEditor], [JobTypesEditor]). */
+        const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
         const val LIST = "qualifications"
         const val EXPIRY = "qualificationExpiryDates"
         const val CERTIFICATES = "qualificationCertificateURLs"

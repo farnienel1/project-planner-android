@@ -144,6 +144,7 @@ class QualificationsEditorTest {
             ))
         },
         "fileDeletePermission" to { _ -> json("""{"allowed":true}""") },
+        "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to { _ -> JsonPrimitive("you no longer have permission") },
         "securitySwitchOn" to { a -> JsonPrimitive(a[0] is JsonObject && a[2].string() == "privatePay") },
         "resolveOrganizationCurrency" to { _ -> JsonPrimitive("GBP") },
         "qualificationRowCreateDocument" to { a ->
@@ -435,6 +436,18 @@ class QualificationsEditorTest {
         unread.reader.answer = DocumentRead.Failed(Refusal("unavailable"))
         assertTrue(unread.editor.save(session, "op1", firstAid, newRowFor = pat) is QualificationOutcome.Failed)
         assertTrue(unread.sink.docs.isEmpty())
+    }
+
+    /** A manager whose save web's rules refuse (known issue 864) reads plain words, never the server's own. */
+    @Test
+    fun aRefusedSaveSaysSoInPlainWords() = runTest {
+        for ((without, words) in listOf(null to "You no longer have permission", "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION" to null)) {
+            val r = rig(without = without, document = null).apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+            assertEquals(QualificationOutcome.Failed(words), r.editor.save(session, "op1", firstAid, newRowFor = pat))
+            assertTrue(r.sink.docs.isEmpty())
+        }
+        val offline = rig(document = null).apply { sink.transactionErrors.addLast(Refusal("unavailable")) }
+        assertEquals(QualificationOutcome.Failed("refused: unavailable"), offline.editor.save(session, "op1", firstAid, newRowFor = pat))
     }
 
     @Test
