@@ -66,7 +66,7 @@ class WeeklyReportLists(
  *
  * Every list must be the server's whole answer. One that is still the phone's copy, or was refused, stops the report
  * after [waitMs]: a report never leaves out a figure without saying so. Whose timesheets are read is
- * `weeklyReportTimesheetReads`, and whether the reads are enough `reportReadsCheck`. Bookings are loaded from the first
+ * `weeklyReportTimesheetReads`, and whether the reads, the bookings and the jobs are enough `reportReadsCheck`. Bookings are loaded from the first
  * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Two reads never stop
  * it, as on web and iPhone: the bank holidays (P620) and the names of deleted people (P621). Writes nothing.
  *
@@ -127,7 +127,7 @@ class WeeklyReportGenerator(
         val managerBookings = async { covering(wait, lists.managerBookings, from) }
         val subcontractorBookings = async { covering(wait, lists.subcontractorBookings, from) }
         val subcontractors = async { whole(wait, lists.subcontractors) }
-        val jobs = async { whole(wait, lists.jobs) }
+        val jobs = async { wholeOrNull(wait, lists.jobs) }
         val leave = async { whole(wait, lists.leave) }
         val operatives = async { whole(wait, lists.operatives) }
         val users = async { stored(wait, lists.users) }
@@ -150,15 +150,20 @@ class WeeklyReportGenerator(
         val usersById = people.users.associateBy { it.text("id") }
         val decisions = approvals.await()
         if (decisions is ReportClashDecisions.RulesUnavailable) rules()
+        // Null: the server did not give them whole in time, so all there is of them is the phone's own copy.
+        val labour = bookings.await()
+        val site = managerBookings.await()
+        val firms = subcontractorBookings.await()
+        val work = jobs.await()
         val check = engine.reportReadsCheck(
             timesheetsFailedNames = sheets.failedPersonIds.map { engine.weeklyReportPersonName(usersById[it], null) ?: rules() },
             payRateHistoryFailed = history.await() == null,
             clashApprovalsFailed = decisions is ReportClashDecisions.Failed,
+            bookingsFailed = listOf(labour, site, firms, work).any { it == null },
         ) ?: rules()
         if (!check.ready) throw Stop(check.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
+        if (labour == null || site == null || firms == null || work == null) notRead()
 
-        val labour = bookings.await()
-        val site = managerBookings.await()
         builder.build(
             range,
             WeeklyReportSources(
@@ -167,10 +172,10 @@ class WeeklyReportGenerator(
                 organization = organization,
                 bookings = labour.items,
                 managerBookings = site.items,
-                subcontractorBookings = subcontractorBookings.await().items,
+                subcontractorBookings = firms.items,
                 bookingsCoverFromDayKey = listOf(labour, site).maxOf { coveredFrom(it) ?: rules() },
                 subcontractors = subcontractors.await().items,
-                jobs = jobs.await().items,
+                jobs = work.items,
                 leave = leave.await().items,
                 bankHolidayDayKeys = holidayKeys.await(),
                 // Not read: a deleted person's leave loses "Former: …", as on web (`loadFormerPeople`) and iPhone (P621).
@@ -183,26 +188,29 @@ class WeeklyReportGenerator(
         )
     }
 
-    /** The list once the server has given all of it ([ready] too, when a list has more to say); stops when it does not. */
-    private suspend fun whole(wait: Long, list: Flow<Live?>, ready: suspend (Live.Rows) -> Boolean = { true }): Live.Rows {
+    /** The list once the server has given all of it; stops when it does not. */
+    private suspend fun whole(wait: Long, list: Flow<Live?>): Live.Rows = wholeOrNull(wait, list) ?: notRead()
+
+    /** The list once the server has given all of it, or null when it does not in time. */
+    private suspend fun wholeOrNull(wait: Long, list: Flow<Live?>): Live.Rows? {
         val answer = withTimeoutOrNull(wait) {
-            list.firstOrNull { it is Live.RulesUnavailable || (it is Live.Rows && !it.fromCache && it.failedSources == 0 && ready(it)) }
+            list.firstOrNull { it is Live.RulesUnavailable || (it is Live.Rows && !it.fromCache && it.failedSources == 0) }
         }
         return when (answer) {
             is Live.Rows -> answer
             Live.RulesUnavailable -> rules()
-            null -> notRead()
+            null -> null
         }
     }
 
-    /** A booking list whose download holds every day from [from] on. */
-    private suspend fun covering(wait: Long, list: Flow<Live?>, from: String): Live.Rows {
+    /** A booking list whose download holds every day from [from] on, or null when the server does not give it in time. */
+    private suspend fun covering(wait: Long, list: Flow<Live?>, from: String): Live.Rows? {
         val answer = withTimeoutOrNull(wait) {
             combine(list, lists.downloadStartUnanswered) { rows, unanswered -> rows to unanswered }.firstOrNull { (rows, unanswered) ->
                 unanswered || rows is Live.RulesUnavailable ||
                     (rows is Live.Rows && !rows.fromCache && rows.failedSources == 0 && (coveredFrom(rows)?.let { it <= from } ?: false))
             }
-        } ?: notRead()
+        } ?: return null
         val rows = answer.first as? Live.Rows
         if (answer.second || rows == null) rules()
         return rows

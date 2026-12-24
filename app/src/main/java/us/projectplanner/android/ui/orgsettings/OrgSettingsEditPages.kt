@@ -425,6 +425,8 @@ private fun LazyListScope.hoursPage(
     }
     // A72: the admins' Working hours history, under the scheduled change as iOS (`showsHistory`).
     workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
+    // A72: the day drawn and "Week at a glance", following the draft.
+    workingHoursPictures(p, edit.hoursPreview?.glance, tag)
     item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
     item {
         SettingsCard {
@@ -441,6 +443,7 @@ private fun LazyListScope.hoursPage(
     edit.hoursPreview?.let { preview ->
         preview.error?.let { item { SaveNoteLine(it, ok = false, tag = "$tag.error") } }
         preview.paidDayLine?.let { item { SettingsFooter(it, "$tag.paidDayLine") } }
+        preview.dayRateNote?.let { item { SettingsFooter(it, "$tag.dayRateNote") } }
     }
     for (day in listOf("saturday", "sunday")) {
         item { GroupTitle(stringResource(if (day == "saturday") R.string.org_hours_saturday else R.string.org_hours_sunday)) }
@@ -460,10 +463,22 @@ private fun LazyListScope.hoursPage(
                         NumberField(stringResource(R.string.org_edit_counts_as), field(day, "countsAsStandardHours"), "$tag.$day.countsAs", enabled) { actions.hoursField(listOf(day, "countsAsStandardHours"), it) }
                         NumberField(stringResource(R.string.org_edit_outside_multiplier), field(day, "outsideWindowMultiplier"), "$tag.$day.outside", enabled) { actions.hoursField(listOf(day, "outsideWindowMultiplier"), it) }
                     }
-                    SwitchRow(stringResource(R.string.org_edit_weekend_break_paid), flag(day, "breakPaid"), "$tag.$day.breakPaid", enabled) { actions.hoursField(listOf(day, "breakPaid"), JsonPrimitive(it)) }
+                    // iOS `weekendLunchBreakContent`: what the day does not store shows the weekday lunch, and stays unset until changed.
+                    val lunch = edit.hoursPreview?.weekend?.get(day)
+                    SwitchRow(
+                        lunch?.lunchTitle ?: stringResource(R.string.org_edit_weekend_break_paid), lunch?.paid ?: flag(day, "breakPaid"), "$tag.$day.breakPaid", enabled,
+                        subtitle = lunch?.let { listOfNotNull(stringResource(if (it.paid) R.string.org_edit_lunch_paid else R.string.org_edit_lunch_unpaid), it.lunchDetail).joinToString(" · ") },
+                    ) { actions.hoursField(listOf(day, "breakPaid"), JsonPrimitive(it)) }
+                    lunch?.let {
+                        val length = if (day == "saturday") R.string.org_edit_saturday_break_length else R.string.org_edit_sunday_break_length
+                        NumberField(stringResource(length), field(day, "breakMinutes") ?: it.minutes, "$tag.$day.breakMinutes", enabled) { v -> actions.hoursField(listOf(day, "breakMinutes"), v) }
+                        EditField(stringResource(R.string.org_edit_weekend_break_start), field(day, "breakWindowStart")?.let { text(day, "breakWindowStart") } ?: it.start, "$tag.$day.breakStart", enabled) { v -> actions.hoursField(listOf(day, "breakWindowStart"), JsonPrimitive(v)) }
+                        EditField(stringResource(R.string.org_edit_weekend_break_end), field(day, "breakWindowEnd")?.let { text(day, "breakWindowEnd") } ?: it.end, "$tag.$day.breakEnd", enabled) { v -> actions.hoursField(listOf(day, "breakWindowEnd"), JsonPrimitive(v)) }
+                    }
                 }
             }
         }
+        edit.hoursPreview?.weekend?.get(day)?.dayRateNote?.let { item { SettingsFooter(it, "$tag.$day.dayRateNote") } }
         (if (day == "saturday") edit.hoursPreview?.saturday else edit.hoursPreview?.sunday)?.let { item { SettingsFooter(it, "$tag.$day.preview") } }
     }
     item {

@@ -153,6 +153,67 @@ class PayrunRecordsTest {
         assertEquals(1, asked)
     }
 
+    /** The bookings or jobs are only the phone's own copy (1.166.0): refused, no connection, or no answer in time. */
+    @Test fun bookingsOrJobsOnlyFromThePhonesCopyCountAsFailed() = runTest {
+        fun rows(answered: Boolean, failed: Int = 0) = Live.Rows(emptyList(), fromCache = !answered, failedSources = failed, serverAnswered = answered)
+        val online = MutableStateFlow(true)
+        val bookings = MutableStateFlow<Live?>(rows(answered = true))
+        val jobs = MutableStateFlow<Live?>(rows(answered = false))
+        val seen = mutableListOf<Boolean?>()
+        val watching = launch { payrunBookingsFailed(online, listOf(bookings, jobs), waitMs = 4_000).collect { seen += it } }
+        runCurrent()
+        advanceTimeBy(3_900)
+        assertEquals("the server may still answer", listOf<Boolean?>(null), seen)
+        jobs.value = rows(answered = true)
+        advanceTimeBy(10_000)
+        assertEquals(listOf(null, false), seen)
+        // An earlier period's download that never answers, and then does.
+        bookings.value = rows(answered = false)
+        advanceTimeBy(4_100)
+        assertEquals(listOf(null, false, null, true), seen)
+        bookings.value = rows(answered = true)
+        runCurrent()
+        assertEquals(false, seen.last())
+        // What the server did answer is still its answer when the connection goes: the records are read again for that.
+        online.value = false
+        runCurrent()
+        assertEquals(false, seen.last())
+        jobs.value = rows(answered = false)
+        runCurrent()
+        assertEquals("no connection to answer it", true, seen.last())
+        online.value = true
+        jobs.value = rows(answered = true, failed = 1)
+        runCurrent()
+        assertEquals("refused", true, seen.last())
+        watching.cancel()
+    }
+
+    /** One message names all that failed; while the bookings may still come it is not said without them. */
+    @Test fun whyThereIsNoSnapshotIsOneMessageOfTheRulebooks() = runTest {
+        val whole = read()
+        assertTrue(engine.payrunStopped(whole, bookingsFailed = true) is PayrunSnapshotLoad.Stopped)
+        assertEquals(strings(), engine.input("reportReadsCheck")["timesheetsFailedNames"])
+        assertEquals(JsonPrimitive(true), engine.input("reportReadsCheck")["bookingsFailed"])
+
+        reads.failing += "$org/settings?userId=ollie"
+        val lacking = read() as PayrunRecords.Stopped
+        assertEquals(JsonPrimitive(false), engine.input("reportReadsCheck")["bookingsFailed"])
+        assertEquals(PayrunSnapshotLoad.Loading, engine.payrunStopped(lacking, bookingsFailed = null))
+        assertEquals(PayrunSnapshotLoad.Stopped(lacking.message), engine.payrunStopped(lacking, bookingsFailed = false))
+        assertTrue(engine.payrunStopped(lacking, bookingsFailed = true) is PayrunSnapshotLoad.Stopped)
+        val check = engine.input("reportReadsCheck")
+        assertEquals(strings("Ollie Op"), check["timesheetsFailedNames"])
+        assertEquals(JsonPrimitive(false), check["payrunRecordsFailed"])
+        assertEquals(JsonPrimitive(true), check["bookingsFailed"])
+
+        // No words, or no answer: the rules could not be loaded, never a Snapshot.
+        engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
+        assertEquals(PayrunSnapshotLoad.RulesUnavailable, engine.payrunStopped(whole, bookingsFailed = true))
+        engine.answers -= "reportReadsCheck"
+        assertEquals(PayrunSnapshotLoad.RulesUnavailable, engine.payrunStopped(whole, bookingsFailed = true))
+        assertEquals(PayrunSnapshotLoad.RulesUnavailable, engine.payrunStopped(PayrunRecords.RulesUnavailable, bookingsFailed = null))
+    }
+
     /** Wi-Fi with no internet behind it: the phone says online and no list says the signal went, but no answer comes. */
     @Test fun bookingsUnansweredForTooLongCountAsALostSignal() = runTest {
         fun rows(answered: Boolean, lost: Boolean = false) = Live.Rows(emptyList(), fromCache = !answered || lost, failedSources = 0, serverAnswered = answered, signalLost = lost)

@@ -109,6 +109,7 @@ class OperativeSheetReadsTest {
         "parseTimesheetStatusFields" to { json("{}") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
         "timesheetTotals" to { json("""{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"}""") },
+        "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasWas":null,"note":null}""") },
         "isTimesheetOperativeSigned" to { JsonPrimitive(false) },
         "isTimesheetManagerSigned" to { JsonPrimitive(false) },
         "timesheetSheetIsRevision" to { JsonPrimitive(false) },

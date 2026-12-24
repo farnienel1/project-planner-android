@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
+import java.util.UUID
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingScreen
 import us.projectplanner.android.ui.booklabour.BookLabourScreen
@@ -95,6 +96,7 @@ import us.projectplanner.android.ui.site.JobSiteAuditsScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditsScreen
+import us.projectplanner.android.ui.site.SiteAuditCreateScreen
 import us.projectplanner.android.ui.site.SiteAuditDetailScreen
 import us.projectplanner.android.ui.site.SiteAuditHubScreen
 import us.projectplanner.android.ui.site.SiteAuditJobsScreen
@@ -213,10 +215,15 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             else VariationDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
         }
         Routes.SITE_AUDIT -> SiteAuditHubScreen(
+            hiltViewModel(key = page.encode()), session,
             onBack = nav::back,
             onBrowse = { kind -> nav.open(Routes.SITE_AUDIT_JOBS, "kind" to kind) },
             onPersonal = { nav.open(Routes.PERSONAL_SITE_AUDITS) },
-            browse = !session.operativeMode,
+            onCreate = { draft -> if (draft == null) nav.openNewSiteAudit() else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
+        )
+        Routes.SITE_AUDIT_CREATE -> SiteAuditCreateScreen(
+            hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), onClose = nav::back,
+            onOpenAudit = { audit, job -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to job.id, "kind" to job.kind) },
         )
         Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
             SiteAuditJobsScreen(hiltViewModel(key = page.encode()), session, shared, kind, onBack = nav::back) { id ->
@@ -224,9 +231,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             }
         } ?: NotBuiltYet(page)
         Routes.JOB_SITE_AUDITS -> jobArgs(page)?.let { (id, kind) ->
-            JobSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { audit ->
-                nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind)
-            }
+            JobSiteAuditsScreen(
+                hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back,
+                onOpen = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind) },
+                onAdd = { nav.openNewSiteAudit(id, kind) },
+            )
         } ?: NotBuiltYet(page)
         Routes.SITE_AUDIT_DETAIL -> {
             val id = page.arg("id")
@@ -394,7 +403,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
             onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") },
         )
-        Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
+        Routes.JOB_LOCATION -> JobLocationScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back,
+            onOpenActiveUsers = { nav.open(Routes.JOB_ACTIVE_USERS, "id" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
+        )
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
         Routes.JOB_TASKS -> JobTasksScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
@@ -416,8 +428,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
             onBack = nav::back,
             // iOS `attachmentCard` opens the linked audit's `SiteAuditView`; Android's page for it is the job's audit page.
-            // Not in operative mode: which audits an operative may see has no rulebook function yet (known issue #25).
-            onOpenAudit = if (session.operativeMode) null else { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
+            // That page lists only the audits this person may see (`siteAuditsVisibleToViewer`).
+            onOpenAudit = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
@@ -441,6 +453,13 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         else -> NotBuiltYet(page)
     }
 }
+
+/**
+ * "New site audit", or a job's "+ Add". Its own `new` id, because a page's view model lives as long as the session and is
+ * found again by the page's words: without it the second new audit would show the first one's form. A kept draft needs none.
+ */
+internal fun Navigator.openNewSiteAudit(jobId: String? = null, kind: String? = null) =
+    open(Routes.SITE_AUDIT_CREATE, "job" to jobId, "kind" to kind, "new" to UUID.randomUUID().toString())
 
 /** The job collections a page can read; a missing or unknown kind never falls back to one of them. */
 private val JOB_KINDS = setOf("projects", "smallWorks")

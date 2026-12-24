@@ -64,7 +64,7 @@ class UserEditorTogglesTest {
                 JsonPrimitive(when (key) {
                     in alwaysOn -> true
                     in alwaysOff -> false
-                    else -> flag ?: (key == "wholesalersOrderHistory" || key == "dailyOverview")
+                    else -> flag ?: (key == "siteAudit" || key == "wholesalersOrderHistory" || key == "dailyOverview")
                 })
             })
         },
@@ -113,7 +113,7 @@ class UserEditorTogglesTest {
 
     @Test fun anOlderOperativesMaterialsIsTheOnlyToggleSent() = runTest {
         // Before the fix every toggle this document lacks was sent too ("projects", "dailyOverview", …), and refused.
-        val sent = sent(older, mapOf("materials" to true, "siteAudit" to false))!!
+        val sent = sent(older, mapOf("materials" to true, "siteAudit" to true))!!
         assertEquals(
             mapOf("materials" to true, "permissions.materials" to true, "updatedBy" to "m1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"),
             sent,
@@ -123,19 +123,19 @@ class UserEditorTogglesTest {
 
     @Test fun siteAuditOnTopOfAStoredMaterialsLeavesMaterialsAlone() = runTest {
         val stored = JsonObject(older + ("permissions" to json("""{"operativeMode":true,"materials":true}""")))
-        val sent = sent(stored, mapOf("materials" to true, "siteAudit" to true))!!
+        val sent = sent(stored, mapOf("materials" to true, "siteAudit" to false))!!
         assertEquals(setOf("siteAudit", "permissions.siteAudit", "updatedBy", "updatedFrom", "updatedAt"), sent.keys)
     }
 
     @Test fun turningOneOffWritesOffInBothPlaces() = runTest {
         val stored = JsonObject(older + mapOf("materials" to JsonPrimitive(true), "permissions" to json("""{"materials":true}""")))
-        val sent = sent(stored, mapOf("materials" to false, "siteAudit" to false))!!
+        val sent = sent(stored, mapOf("materials" to false, "siteAudit" to true))!!
         assertEquals(false, sent["materials"])
         assertEquals(false, sent["permissions.materials"])
         assertEquals(5, sent.size)
     }
 
     @Test fun nothingChangedSendsNothing() = runTest {
-        assertEquals(null, sent(older, mapOf("materials" to false, "siteAudit" to false)))
+        assertEquals(null, sent(older, mapOf("materials" to false, "siteAudit" to true)))
     }
 }

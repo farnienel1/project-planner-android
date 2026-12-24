@@ -110,7 +110,8 @@ class OwnTimesheetSaverTest {
 
     /**
      * The stored fields, marked; the times this test's sink stored as `timesheetLoadedSheet` gives them, ISO text: a stored
-     * `operativeSignedAt` to the whole second, `operativeSignedBookingsSignedAt` to the millisecond (known issue #577).
+     * `operativeSignedAt` to the whole second, `operativeSignedBookingsSignedAt` to the millisecond, as the rulebook gave them
+     * before 1.166.0 (known issue #577): the saver goes by the second one only.
      */
     private fun loaded(data: JsonObject): JsonObject {
         fun time(field: String, stepMs: Long) = data.text(field)?.let(Regex("""TIMESTAMP\((\d+)\)""")::matchEntire)?.groupValues?.get(1)?.toLong()

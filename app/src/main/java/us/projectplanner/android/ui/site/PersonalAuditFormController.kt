@@ -30,13 +30,15 @@ import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
+import us.projectplanner.android.rulebook.siteAuditTypeChips
+import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 import java.time.Instant
 import java.util.UUID
 
-/** The rulebook's words of the form: its title, privacy note and field labels (`SITE_AUDIT_FIELD_LABELS`). */
-data class PersonalAuditWords(val title: String, val note: String, val labels: Map<String, String>) {
+/** The rulebook's words of the form: its title, privacy note, field labels (`SITE_AUDIT_FIELD_LABELS`) and `SITE_AUDIT_TYPES`. */
+data class PersonalAuditWords(val title: String, val note: String, val labels: Map<String, String>, val types: List<String> = emptyList()) {
     fun label(field: String): String = labels[field].orEmpty()
 }
 
@@ -135,16 +137,19 @@ class PersonalAuditFormController(
             val title = engine.personalSiteAuditCreateLabel()
             val note = engine.personalSiteAuditPrivateNote()
             val labels = engine.siteAuditFieldLabels()
+            val types = engine.siteAuditTypes()
+            // What a missing type reads as ("General"): the one the form starts on, as iOS.
+            val general = engine.siteAuditTypeChips(listOf(""))?.single()
             val today = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone)
             val author = engine.personSignatureName(session.user)
-            if (title == null || note == null || labels == null || today.isNullOrBlank() || author == null) {
+            if (title == null || note == null || labels == null || types == null || general == null || today.isNullOrBlank() || author == null) {
                 _ui.update { it?.copy(words = null, notice = PersonalAuditNotice.RulesUnavailable { retryLoad() }) }
                 return@launch
             }
             _ui.update {
                 it?.copy(
-                    words = PersonalAuditWords(title, note, labels),
-                    draft = it.draft.copy(date = it.draft.date.ifEmpty { today }, authorName = author),
+                    words = PersonalAuditWords(title, note, labels, types),
+                    draft = it.draft.copy(date = it.draft.date.ifEmpty { today }, authorName = author, type = it.draft.type.ifEmpty { general }),
                     notice = null,
                 )
             }
@@ -188,7 +193,7 @@ class PersonalAuditFormController(
         }
     }
 
-    /** Changes the audit's own fields (job number, job name, title, date). */
+    /** Changes the audit's own fields (type, job number, job name, title, date). */
     fun edit(change: (PersonalAuditDraft) -> PersonalAuditDraft) {
         if (_ui.value?.canEdit != true) return
         _ui.update { it?.copy(draft = change(it.draft).copy(photos = it.draft.photos)) }

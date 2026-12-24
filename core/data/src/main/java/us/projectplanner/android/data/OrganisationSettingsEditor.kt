@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -17,6 +18,7 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
+import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.LeaveDefaultsWrite
 import us.projectplanner.android.rulebook.defaultTimesheetSubmissionFromPaymentDay
@@ -43,7 +45,10 @@ import us.projectplanner.android.rulebook.lineManagerReminderSummary
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetSubmissionAfterPaymentDayChange
 import us.projectplanner.android.rulebook.timesheetSubmissionAfterPaymentWeekdayChange
+import us.projectplanner.android.rulebook.weekdayDayRateNote
 import us.projectplanner.android.rulebook.weekdayPaidDayPreview
+import us.projectplanner.android.rulebook.weekendBreakFor
+import us.projectplanner.android.rulebook.weekendCountsAsHours
 import us.projectplanner.android.rulebook.weekendDayPreview
 import us.projectplanner.android.rulebook.companyDetailsValidationError
 import us.projectplanner.android.rulebook.companyDetailsWriteFields
@@ -84,6 +89,8 @@ import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
 import us.projectplanner.android.rulebook.validatePayrollTimePolicy
+import us.projectplanner.android.rulebook.weekendDayRateNote
+import us.projectplanner.android.rulebook.weekendLunchBreakCopy
 import us.projectplanner.android.rulebook.withDerivedWeekdayPaidHours
 import us.projectplanner.android.rulebook.clashScanDays
 import us.projectplanner.android.rulebook.listedCurrentLabourPeople
@@ -455,6 +462,32 @@ data class HoursPreview(
     /** `weekendDayPreview(draft, day).summary`. */
     val saturday: String?,
     val sunday: String?,
+    /** "Week at a glance"'s hours (A72). */
+    val glance: HoursGlance = HoursGlance(),
+    /** `weekdayDayRateNote(draft)`. */
+    val dayRateNote: String? = null,
+    /** `saturday` and `sunday`: the lunch break as the rule reads it, and the day's own note. */
+    val weekend: Map<String, WeekendHours> = emptyMap(),
+)
+
+/** A weekend day's lunch break (`weekendBreakFor`, worded by `weekendLunchBreakCopy`) and its `weekendDayRateNote`. */
+data class WeekendHours(
+    val lunchTitle: String,
+    val lunchDetail: String?,
+    val paid: Boolean,
+    val minutes: JsonPrimitive,
+    val start: String,
+    val end: String,
+    val dayRateNote: String?,
+)
+
+/** The hours in iOS `weekAtAGlanceCard`, worded by `formatOverviewHours` ("7.25"); null when the rulebook gave none. */
+data class HoursGlance(
+    /** `weekdayPaidDayPreview(draft).paidHours`. */
+    val weekdayPaid: String? = null,
+    /** `weekendCountsAsHours(day, draft)`. */
+    val saturdayCountsAs: String? = null,
+    val sundayCountsAs: String? = null,
 )
 
 /** The Payment runs page's choices: the weekdays (`capitalizeTimesheetWeekday`) and `LINE_MANAGER_REMINDER_DAYS_OPTIONS`. */
@@ -636,11 +669,35 @@ class OrganisationSettingsEditor(
 
     override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String): HoursPreview? {
         val check = hoursError(policy, loaded) ?: return null
+        val weekday = engine.weekdayPaidDayPreview(policy)
+        suspend fun countsAs(day: String) = (policy[day] as? JsonObject)?.let { engine.weekendCountsAsHours(it, policy) }?.let { engine.formatOverviewHours(it) }
         return HoursPreview(
             error = check.message,
-            paidDayLine = engine.weekdayPaidDayPreview(policy)?.text("line"),
+            paidDayLine = weekday?.text("line"),
             saturday = engine.weekendDayPreview(policy, "saturday", timeZone)?.text("summary"),
             sunday = engine.weekendDayPreview(policy, "sunday", timeZone)?.text("summary"),
+            glance = HoursGlance(
+                weekdayPaid = (weekday?.get("paidHours") as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { engine.formatOverviewHours(it) },
+                saturdayCountsAs = countsAs("saturday"),
+                sundayCountsAs = countsAs("sunday"),
+            ),
+            dayRateNote = engine.weekdayDayRateNote(policy),
+            weekend = listOf("saturday", "sunday").mapNotNull { day -> weekendHours(policy, day)?.let { day to it } }.toMap(),
+        )
+    }
+
+    /** Null without an answer: the page then offers no lunch fields for that day. */
+    private suspend fun weekendHours(policy: JsonObject, day: String): WeekendHours? {
+        val lunch = engine.weekendBreakFor(policy, policy[day] as? JsonObject ?: return null) ?: return null
+        val copy = engine.weekendLunchBreakCopy(policy, day) ?: return null
+        return WeekendHours(
+            lunchTitle = copy.text("title") ?: return null,
+            lunchDetail = copy.text("detail")?.ifBlank { null },
+            paid = lunch.flag("paid") ?: return null,
+            minutes = lunch["minutes"] as? JsonPrimitive ?: return null,
+            start = lunch.text("start").orEmpty(),
+            end = lunch.text("end").orEmpty(),
+            dayRateNote = engine.weekendDayRateNote(policy, day),
         )
     }
 

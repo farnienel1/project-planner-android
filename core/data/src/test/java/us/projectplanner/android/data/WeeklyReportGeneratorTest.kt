@@ -292,20 +292,12 @@ class WeeklyReportGeneratorTest {
     @Test fun aListThatIsNotWholeStopsTheReport() = runTest {
         val cached = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
         val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
-        val late = world.rows(window = DownloadStart.From(1794787200000)) // from 16 Nov: the pay run starts on the 15th
         val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
             "organisation" to { organization.value = cached },
             "users" to { users.value = PlannedRows(listOf(ollie), fromCache = true, failedSources = 0) },
             "users refused" to { users.value = PlannedRows(listOf(ollie), fromCache = false, failedSources = 1) },
             "operatives" to { operatives.value = refused },
-            "bookings" to { bookings.value = cached },
-            "bookings missing" to { bookings.value = null },
-            "bookings late" to { bookings.value = late },
-            "manager bookings" to { managerBookings.value = refused },
-            "manager bookings late" to { managerBookings.value = late },
-            "subcontractor bookings" to { subcontractorBookings.value = cached },
             "subcontractors" to { subcontractors.value = refused },
-            "jobs" to { jobs.value = null },
             "leave" to { leave.value = cached },
         )
         for ((name, breaking) in breaks) {
@@ -313,6 +305,36 @@ class WeeklyReportGeneratorTest {
             assertEquals(name, WeeklyReportResult.Stopped("generate failed"), broken.generate())
             assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
         }
+    }
+
+    /** Bookings or jobs the server did not give whole (1.166.0): `reportReadsCheck` is told, and its message is shown. */
+    @Test fun bookingsOrJobsOnlyFromThePhonesCopyStopTheReportInTheRulebooksWords() = runTest {
+        val cached = Live.Rows(listOf(figuresObj("id" to "b1")), fromCache = true, failedSources = 0)
+        val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
+        val late = world.rows(window = DownloadStart.From(1794787200000)) // from 16 Nov: the pay run starts on the 15th
+        val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
+            "bookings" to { bookings.value = cached },
+            "bookings missing" to { bookings.value = null },
+            "bookings late" to { bookings.value = late },
+            "manager bookings" to { managerBookings.value = refused },
+            "manager bookings late" to { managerBookings.value = late },
+            "subcontractor bookings" to { subcontractorBookings.value = cached },
+            "jobs" to { jobs.value = cached },
+            "jobs missing" to { jobs.value = null },
+        )
+        for ((name, breaking) in breaks) {
+            val broken = ReportWorld().apply(breaking)
+            val result = broken.generate()
+            assertTrue("$name: $result", (result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            assertEquals(name, JsonPrimitive(true), broken.engine.input("reportReadsCheck")["bookingsFailed"])
+            assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+        // The rulebook would let it through: still never a report from the phone's copy.
+        val through = ReportWorld().apply { jobs.value = cached }
+        through.engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
+        assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
+        world.generate()
+        assertEquals(JsonPrimitive(false), world.engine.input("reportReadsCheck")["bookingsFailed"])
     }
 
     /** The wait ends as soon as the server's answer comes, not at the limit. */
