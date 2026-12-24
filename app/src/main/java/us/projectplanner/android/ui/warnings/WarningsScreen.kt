@@ -187,7 +187,7 @@ internal data class WarningsContentActions(
     val onUnapprove: (String) -> Unit = {},
     /** A card's "Open daily overview", with its organisation day (`YYYY-MM-DD`). */
     val onOpenDay: (String) -> Unit = {},
-    /** A card's Dismiss, with [NoticeCard.key]. */
+    /** A card's Dismiss, with [NoticeCard.key] or [ClashCard.cardId]. */
     val onDismiss: (String) -> Unit = {},
 )
 
@@ -269,8 +269,8 @@ internal fun WarningsContent(
                 val drawn = HashSet<String>()
                 for (row in rows) {
                     when (row) {
-                        is ClashCard -> item(key = "a-${row.key}") {
-                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) }, onOpenDay = { actions.onOpenDay(row.dayKey) }, onDismiss = { actions.onDismiss(row.key) })
+                        is ClashCard -> item(key = "a-${row.cardId}") {
+                            ClashCardView(row, r, onApprove = { actions.onApprove(row.cardId) }, onOpenDay = { actions.onOpenDay(row.dayKey) }, onDismiss = { actions.onDismiss(row.cardId) })
                         }
                         is NoticeRow -> {
                             val card = r.cards.byRow[row.key]
@@ -341,7 +341,7 @@ private fun LazyListScope.approvedItems(r: WarningsUi.Ready, actions: WarningsCo
     item {
         Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
     }
-    for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
+    for (card in r.approved) item(key = "ok-${card.cardId}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.cardId) }) }
 }
 
 /**
@@ -629,7 +629,7 @@ private fun ControlReason(text: String, tag: String) =
  */
 @Composable
 private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit, onDismiss: () -> Unit) {
-    val tag = "warnings.clash.${card.key}"
+    val tag = "warnings.clash.${card.cardId}"
     StripeCard(severityStripe(card.severity), tag = tag) {
         Column(Modifier.padding(14.dp)) {
             WarningCardTop(Icons.Rounded.Warning, card.severity, "$tag.priority", Modifier.testTag("$tag.top")) {
@@ -644,7 +644,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                 ClashBookingRow(booking, "$tag.booking.${booking.id}")
             }
             if (r.approveGate !is ActionGate.RulesUnavailable) {
-                val busy = card.key in r.approving
+                val busy = card.cardId in r.approving
                 TextButton(
                     onClick = onApprove,
                     enabled = r.approveGate == ActionGate.Enabled && !busy,
@@ -969,27 +969,27 @@ private fun SortRow(direction: String, onSort: (String) -> Unit) {
 
 @Composable
 private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () -> Unit) {
-    StripeCard(PPInk.Slate, tag = "warnings.approved.${card.key}") {
+    StripeCard(PPInk.Slate, tag = "warnings.approved.${card.cardId}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
                 if (r.approveGate !is ActionGate.RulesUnavailable) {
-                    if (r.unapproving == card.key) {
-                        CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.key}.busy"), strokeWidth = 2.dp)
+                    if (r.unapproving == card.cardId) {
+                        CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.cardId}.busy"), strokeWidth = 2.dp)
                     } else {
                         TextButton(
                             onClick = onUnapprove,
                             enabled = r.approveGate == ActionGate.Enabled && r.unapproving == null,
-                            modifier = Modifier.testTag("warnings.approved.${card.key}.unapprove"),
+                            modifier = Modifier.testTag("warnings.approved.${card.cardId}.unapprove"),
                         ) {
                             Text(stringResource(R.string.warnings_unapprove), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-            GateReason(r.approveGate, "warnings.approved.${card.key}")
+            GateReason(r.approveGate, "warnings.approved.${card.cardId}")
         }
     }
 }

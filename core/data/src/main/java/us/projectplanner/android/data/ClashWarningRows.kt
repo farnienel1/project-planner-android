@@ -99,7 +99,7 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
                 val hidden = engine.isClashGroupApproved(group, hiding) ?: return null
                 if (isApproved) approved += card else if (!hidden) active += card
             }
-            return Family(active, approved).withOwnKeys()
+            return Family(active, approved)
         }
 
         suspend fun managerFamily(): Family? {
@@ -122,20 +122,10 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
                 val isActive = engine.isWarningActive(group, decisions) ?: return null
                 if (isApproved) approved += card else if (isActive) active += card
             }
-            return Family(active, approved).withOwnKeys()
+            return Family(active, approved)
         }
 
         return Families(operativeFamily(), managerFamily())
-    }
-
-    /**
-     * Two days of one run of night bookings can start with the same pair, so with the same `resolutionKey`: the later card
-     * then carries its day in its [ClashCard.key], or the page could not tell the two apart. What is written stays the pairs'.
-     */
-    private fun Family.withOwnKeys(): Family {
-        val seen = HashSet<String>()
-        fun own(cards: List<ClashCard>) = cards.map { if (seen.add(it.key)) it else it.copy(key = "${it.key}|${it.dayKey}").also { card -> seen.add(card.key) } }
-        return Family(own(active), own(approved))
     }
 
     /** The rulebook's row as the page's card. Null when a word, its key or its Dismiss is missing. */
@@ -166,6 +156,7 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
             overlap = overlap?.let { ClashOverlap(it.text("text") ?: return null, it.text("window"), it.text("peak")) },
             note = words.text("note"),
             dismiss = WarningCards.ask(row["dismiss"] as? JsonObject ?: return null) ?: return null,
+            cardId = group.text("pairKey")?.takeIf { it.isNotEmpty() } ?: return null,
         )
     }
 

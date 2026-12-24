@@ -89,7 +89,7 @@ sealed interface WarningRow {
  * word the rulebook's (`warningCard`; [ClashWarningRows]).
  */
 data class ClashCard(
-    /** The group's `resolutionKey`; with its day too where two days' cards would share one. Names the card on the page only. */
+    /** The group's `resolutionKey`. Two days' cards can share one (a run of night bookings): [cardId] tells them apart. */
     override val key: String,
     /** "operative" or "manager". */
     val kind: String,
@@ -116,6 +116,8 @@ data class ClashCard(
     val note: String? = null,
     /** The Dismiss question and the keys it writes; [ClashWarningRows] gives every card one. */
     val dismiss: NoticeDismiss.Ask? = null,
+    /** The group's `pairKey`, one per card: which card on the page this is (web's card id). Never written or counted. */
+    val cardId: String = key,
 ) : WarningRow
 
 /**

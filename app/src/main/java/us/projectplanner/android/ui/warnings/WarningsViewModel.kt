@@ -218,10 +218,10 @@ class WarningsViewModel @Inject constructor(
         viewModelScope.launch { sortPreference.save(uid, next)?.let { direction.value = it } }
     }
 
-    /** "Approve for weekly report" on the active clash [key] (iOS `approveClash`). */
+    /** "Approve for weekly report" on the active clash [key] ([ClashCard.cardId]; iOS `approveClash`). */
     override fun approve(key: String) {
         val session = session ?: return
-        val card = shown?.active?.firstOrNull { it.key == key } as? ClashCard ?: return
+        val card = shown?.active?.firstOrNull { (it as? ClashCard)?.cardId == key } as? ClashCard ?: return
         // One approve per clash at a time (the button spins meanwhile).
         while (true) {
             val running = approving.value
@@ -229,7 +229,7 @@ class WarningsViewModel @Inject constructor(
             if (approving.compareAndSet(running, running + key)) break
         }
         // The other active warnings on screen, for `allWarningsClear` (iOS counts its list after the approve).
-        val remaining = shown?.active?.count { it.key != key } ?: 0
+        val remaining = shown?.active?.count { (it as? ClashCard)?.cardId != key } ?: 0
         viewModelScope.launch {
             try {
                 val result = approvals.approve(session, card)
@@ -241,11 +241,11 @@ class WarningsViewModel @Inject constructor(
         }
     }
 
-    /** "Un-approve" on the approved clash [key] (iOS `unapproveClash`): one at a time. */
+    /** "Un-approve" on the approved clash [key] ([ClashCard.cardId]; iOS `unapproveClash`): one at a time. */
     override fun unapprove(key: String) {
         val session = session ?: return
         val state = shown ?: return
-        val card = state.approved.firstOrNull { it.key == key } ?: return
+        val card = state.approved.firstOrNull { it.cardId == key } ?: return
         val decisions = state.decisions ?: return
         if (!unapproving.compareAndSet(null, key)) return
         viewModelScope.launch {

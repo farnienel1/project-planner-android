@@ -45,10 +45,10 @@ class WarningDismissModel(
     val question: Flow<DismissQuestion?> = asked.map { it?.question }.distinctUntilChanged()
     val busyCards: StateFlow<Set<String>> get() = running
 
-    /** Dismiss pressed on the card [key] of [state]: opens its question, or returns the qualification to dismiss now. */
+    /** Dismiss pressed on the card [key] ([ClashCard.cardId] or [NoticeCard.key]) of [state]: opens its question, or returns the qualification to dismiss now. */
     fun press(state: WarningsState.Ready, key: String): Pair<NoticeCard, NoticeDismiss.Qualification>? {
         val copy = state.cards.copy ?: return null
-        val clash = state.active.firstOrNull { it.key == key } as? ClashCard
+        val clash = state.active.firstOrNull { (it as? ClashCard)?.cardId == key } as? ClashCard
         val card = state.cards.byRow.values.firstOrNull { it.key == key }
         when (val dismiss = clash?.dismiss ?: card?.dismiss) {
             null -> return null

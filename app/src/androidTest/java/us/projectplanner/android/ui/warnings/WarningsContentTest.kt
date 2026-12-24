@@ -112,8 +112,25 @@ class WarningsContentTest {
     }
 
     @Test fun aClashWithNoDayHasNoDailyOverviewButton() {
-        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false))
+        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", cardId = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.clash.m1.openDailyOverview").assertDoesNotExist()
+    }
+
+    /** Two days of night bookings can share a `resolutionKey`: both cards are drawn (one key twice would stop the app), each with its own buttons. */
+    @Test fun twoCardsWithOneResolutionKeyAreBothDrawn() {
+        val later = threeAtOnce.copy(key = clash.key, cardId = "b3|b4|b5")
+        show(WarningsUi.Ready(listOf(clash, later), listOf(old.copy(cardId = "o1"), old.copy(cardId = "o2")), "oldest", null, false, cards = cards()))
+        for (id in listOf(clash.cardId, later.cardId)) {
+            scrollTo("warnings.clash.$id.approve")
+            rule.onNodeWithTag("warnings.clash.$id.approve").performClick()
+            scrollTo("warnings.clash.$id.dismiss")
+            rule.onNodeWithTag("warnings.clash.$id.dismiss").performClick()
+        }
+        scrollTo("warnings.approved.o2.unapprove")
+        rule.onNodeWithTag("warnings.approved.o2.unapprove").performClick()
+        assertEquals(listOf("b1|b2", "b3|b4|b5"), approved)
+        assertEquals(listOf("b1|b2", "b3|b4|b5"), dismissed)
+        assertEquals(listOf("o2"), unapproved)
     }
 
     @Test fun aClashCardListsItsBookings() {

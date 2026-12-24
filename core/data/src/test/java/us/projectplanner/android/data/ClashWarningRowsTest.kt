@@ -124,8 +124,8 @@ class ClashWarningRowsTest {
     }
 
     /**
-     * Two days of one run of night bookings can share a first pair, so a `resolutionKey`: the page could then not tell the
-     * cards apart (a list with one key twice stops the app). Each card gets its own, and still writes its own pairs.
+     * Two days of one run of night bookings can share a first pair, so a `resolutionKey`: the page tells the cards apart by
+     * the rulebook's `pairKey` (a list with one key twice stops the app). The shared key stays, as the rules read it.
      */
     @Test fun twoDaysWithTheSameKeyAreTwoCards() = runTest {
         val sameKey = changed("operativeClashCards") { row ->
@@ -134,7 +134,8 @@ class ClashWarningRowsTest {
         // The groups differ from the recorded ones only by that key, so the decisions answer as for the recorded groups.
         val answers = sameKey + mapOf("isClashGroupApproved" to { _: JsonArray -> JsonPrimitive(false) })
         val active = families(answers = answers).operative!!.active
-        assertEquals(listOf("b1|b2", "b1|b2|2026-12-09"), active.map { it.key })
+        assertEquals(listOf("b1|b2", "b1|b2"), active.map { it.key })
+        assertEquals(listOf("b1|b2", "b3|b4|b5"), active.map { it.cardId })
         assertEquals(listOf(listOf("b1|b2"), listOf("b3|b4", "b3|b5", "b4|b5")), active.map { it.dismiss!!.keys })
     }
 
@@ -178,5 +179,7 @@ class ClashWarningRowsTest {
         assertNull(families(answers = noKeys).manager)
         val noDismiss = changed("operativeClashCards") { row -> JsonObject(row + ("dismiss" to JsonPrimitive("x"))) }
         assertNull(families(answers = noDismiss).operative)
+        val noPairKey = changed("operativeClashCards") { row -> JsonObject(row + ("group" to JsonObject(row.getValue("group").jsonObject - "pairKey"))) }
+        assertNull(families(answers = noPairKey).operative)
     }
 }

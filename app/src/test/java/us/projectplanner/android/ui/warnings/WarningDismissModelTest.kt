@@ -107,6 +107,14 @@ class WarningDismissModelTest {
         assertEquals(listOf<Pair<ClashApprovalResult, Int>>(ClashApprovalResult.Saved to 2), played)
     }
 
+    /** Two days' cards can share a `resolutionKey`: the one pressed is asked about, by its [ClashCard.cardId]. */
+    @Test fun ofTwoClashesWithOneKeyThePressedOneIsAskedAbout() = runTest {
+        val laterAsk = clashAsk.copy(keys = listOf("b1|b2", "b1|b3"), detail = "Ollie Op on Wed 9 Dec 2026: Operative booking clash.")
+        val later = clash.copy(dayKey = "2026-12-09", dismiss = laterAsk, cardId = "b1|b2|b3")
+        assertNull(model.press(state.copy(active = listOf(clash, later)), later.cardId))
+        assertEquals("Ollie Op on Wed 9 Dec 2026: Operative booking clash.", model.question.first()?.detail)
+    }
+
     /** With no question's words, or an approved clash, there is nothing to press. */
     @Test fun aClashThatCannotBeAskedAboutDoesNothing() = runTest {
         assertNull(model.press(state.copy(cards = state.cards.copy(copy = null)), clash.key))
