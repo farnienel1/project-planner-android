@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.organizationTimeZone
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -97,6 +98,8 @@ class ScheduleDataTest {
         needed: Flow<List<String>>? = null,
         /** This phone's queue, as a job's Scheduling is given it; null: a page that shows what is synced. */
         waiting: List<OutboxEntry>? = null,
+        /** The company's time zone, as signing in works it out from its country. */
+        zone: String = this.zone,
     ): ScheduleSources {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
@@ -577,7 +580,9 @@ class ScheduleDataTest {
     @Test fun aPaymentRunCrossesTheYearEnd() = runTest(timeout = 120.seconds) {
         suspend fun period(nowIso: String, invoicing: Map<String, Any?>, country: String = "GB"): ReportRange {
             val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to country, "invoicing" to invoicing)))
-            val state = WeeklyReportData(engine, sources("ada", docs, nowIso = nowIso)).ranges().first { it !is WeeklyReportState.Loading }
+            // Signing in gives the session the zone of its company's country (`organizationTimeZone`, as SessionRepository).
+            val companyZone = checkNotNull(engine.organizationTimeZone(country)) { "no zone for $country" }
+            val state = WeeklyReportData(engine, sources("ada", docs, nowIso = nowIso, zone = companyZone)).ranges().first { it !is WeeklyReportState.Loading }
             assertTrue("got $state", state is WeeklyReportState.Ready)
             return (state as WeeklyReportState.Ready).invoicingPeriod
         }
