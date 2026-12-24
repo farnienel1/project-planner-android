@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.PayrunSnapshotBuilder.Bookings
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PayrunPeriod
 import us.projectplanner.android.rulebook.PayrunPeriods
@@ -245,13 +246,39 @@ class PayrunSnapshotBuilderTest {
         val builder = PayrunSnapshotBuilder(Canned(rules), zone)
         val period = PayrunPeriod("paye", "2026-11-26", "2026-12-25", "PAYE payrun")
         val invoicing = obj("organization" to obj("invoicing" to obj("paymentRunMode" to s("recurring_timeframe"))))
-        assertEquals("2026-11-23", builder.bookingsNeededFrom(invoicing, period))
-        assertNull(PayrunSnapshotBuilder(Canned(rules - "payRunsOverlapping"), zone).bookingsNeededFrom(invoicing, period))
-        fun snapshot(from: String?, unanswered: Boolean = false) = PayrunSnapshot(noTexts, PayrunPeriods(null, null, null, null), "2026-12-09", obj(), bookingsFrom = from, downloadUnanswered = unanswered)
-        assertTrue(builder.waitsForBookings(snapshot("2026-12-09"), "2026-11-23"))
-        assertFalse(builder.waitsForBookings(snapshot("2026-11-23"), "2026-11-23"))
-        assertFalse("every booking is loaded", builder.waitsForBookings(snapshot(""), "2026-11-23"))
-        assertFalse("nothing more will come", builder.waitsForBookings(snapshot("2026-12-09", unanswered = true), "2026-11-23"))
+        assertEquals("2026-11-23", builder.bookingsNeededFrom(invoicing, period, "2026-12-09"))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "payRunsOverlapping"), zone).bookingsNeededFrom(invoicing, period, "2026-12-09"))
+        fun snapshot(from: String?, unanswered: Boolean = false, answered: Boolean = true) =
+            PayrunSnapshot(noTexts, PayrunPeriods(null, null, null, null), "2026-12-09", obj(), bookingsFrom = from, downloadUnanswered = unanswered, bookingsAnswered = answered)
+        assertEquals(Bookings.Coming, builder.bookings(snapshot("2026-12-09"), "2026-11-23"))
+        assertEquals("no download yet", Bookings.Coming, builder.bookings(snapshot(null), "2026-11-23"))
+        assertEquals(Bookings.Here, builder.bookings(snapshot("2026-11-23"), "2026-11-23"))
+        assertEquals("every booking is loaded", Bookings.Here, builder.bookings(snapshot(""), "2026-11-23"))
+        // The earlier bookings saved on this phone come first: they cannot say whether a signed sheet changed.
+        assertEquals("only this phone's copy", Bookings.Coming, builder.bookings(snapshot("2026-11-23", answered = false), "2026-11-23"))
+        // The rulebook cannot say where the download starts, so they will not come: the page says so, never "Signed".
+        assertEquals(Bookings.RulesUnavailable, builder.bookings(snapshot("2026-12-09", unanswered = true), "2026-11-23"))
+        assertEquals("the days are here all the same", Bookings.Here, builder.bookings(snapshot("2026-11-23", unanswered = true), "2026-11-23"))
+    }
+
+    /** A sheet made under older pay run settings can start before the first pay run of today's: its whole run is needed too. */
+    @Test fun aSheetFromOlderPayRunSettingsIsCheckedAgainstItsWholeRun() = runTest {
+        val period = PayrunPeriod("paye", "2026-11-26", "2026-12-25", "PAYE payrun")
+        fun sheet(start: String, end: String) = obj("documentId" to s("sheet-$start"), "startDayKey" to s(start), "endDayKey" to s(end))
+        fun input(vararg sheets: JsonObject) = obj("organization" to obj("invoicing" to obj("paymentRunMode" to s("recurring_timeframe"))), "sheets" to JsonArray(sheets.toList()))
+        // As `payrunSnapshotSheetRun` answers a stored start and end; an end before its start has no run.
+        val withRuns = rules + ("payrunSnapshotSheetRun" to { a: JsonArray ->
+            val asked = a[0].jsonObject["sheet"]!!.jsonObject
+            if (asked["endDayKey"]!!.jsonPrimitive.content < asked["startDayKey"]!!.jsonPrimitive.content) JsonNull else asked
+        })
+        val engine = Canned(withRuns)
+        val builder = PayrunSnapshotBuilder(engine, zone)
+        suspend fun from(vararg sheets: JsonObject) = builder.bookingsNeededFrom(input(*sheets), period, "2026-12-09")
+        assertEquals("2026-11-16", from(sheet("2026-11-16", "2026-11-29"), sheet("2026-12-07", "2026-12-13")))
+        assertEquals("2026-12-09", engine.argsOf("payrunSnapshotSheetRun")[0].jsonObject["todayKey"]!!.jsonPrimitive.content)
+        assertEquals("over before the period", "2026-11-23", from(sheet("2026-11-09", "2026-11-15")))
+        assertEquals("days that cannot be read", "2026-11-23", from(sheet("2026-11-09", "2026-10-01")))
+        assertNull(PayrunSnapshotBuilder(Canned(rules), zone).bookingsNeededFrom(input(sheet("2026-11-16", "2026-11-29")), period, "2026-12-09"))
     }
 
     private val noTexts = PayrunSnapshotTexts("", emptyList(), emptyMap(), "", "", "")

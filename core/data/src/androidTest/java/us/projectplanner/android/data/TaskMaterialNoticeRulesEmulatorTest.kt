@@ -29,7 +29,8 @@ import us.projectplanner.android.rulebook.text
  * "New Task Assigned", "Task Completed" and "Material added" ([TaskNotifier], [MaterialNotifier]) against **web's real
  * security rules** on the Firebase emulator (web's `firestore.rules` read in place, never copied), with the app's own
  * writer and the real rulebook: the task or line is saved first, then each row is created in somebody else's inbox
- * (`actorUserId` is the sender) and they can read it.
+ * (`actorUserId` is the sender) and they can read it. The security switches are on, and the people are read by the sender's
+ * own phone, an operative's among them.
  *
  * Skipped (not failed) when the emulators are not running. To run it (owner, on the Mac, from the Android folder):
  *
@@ -51,6 +52,8 @@ class TaskMaterialNoticeRulesEmulatorTest {
             runBlocking {
                 val r = WriterRulesRig("tasknotices")
                 r.organisation()
+                // The security switches on for this company, as in production.
+                r.seed("platformConfig", "app", rigObj(*listOf("enforcedReads", "privatePay", "operativeOwnLeave").map { "${it}OrganizationIds" to listOf(r.org) }.toTypedArray()))
                 r.person("ada", "admin")
                 manager = r.person("mia", "manager")
                 operative = r.person("ollie", "operative")
@@ -96,9 +99,11 @@ class TaskMaterialNoticeRulesEmulatorTest {
     /** [work] with the app's own notice writer for [who]; its notices have been sent (or refused) by the time this returns. */
     private suspend fun <T> withNotices(who: WriterRulesRig.Person, work: suspend (NoticeRosterSource, NoticeRowWriter, ReplaySessionContext, CoroutineScope) -> T): T {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        val rosters = NoticeRosterSource { rig().roster() }
+        // The list of people as [who]'s own phone reads it, with the switches on.
+        val context = open(who)
+        val rosters = SessionNoticeRosters(engine, context, { who.uid }, FirestoreDocumentReader(who.db), FirestoreOrganizationUsersQuery(who.db))
         val rows = BookingLeaveNotices(engine, rig().writer(who.db), FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
-        val result = work(rosters, rows, open(who), scope)
+        val result = work(rosters, rows, context, scope)
         scope.coroutineContext.job.children.toList().joinAll()
         return result
     }

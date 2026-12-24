@@ -66,12 +66,13 @@ class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteR
     private fun start(session: Session, shared: SessionDataViewModel) {
         val org = shared.organization(session)
         val pay = PayData(shared.engine, org, shared.listener, session, viewModelScope)
-        source.value = Source(shared.engine, PayrunSnapshotData(shared.engine, pay, org, shared.listener, session, shared.platformConfigSnapshots, reads, needDays = { shared.need(NEEDED_DAYS, it) }))
+        source.value = Source(shared.engine, PayrunSnapshotData(shared.engine, pay, org, shared.listener, session, shared.platformConfigSnapshots, reads, needDays = { shared.need(NEEDED_DAYS, it) }, online = shared.isOnline))
     }
 
-    /** "Try again": everything is read and asked again. The period picked stays. */
+    /** "Try again": everything is read and asked again, also where the booking download starts. The period picked stays. */
     fun retry() {
         val (session, shared) = opened ?: return
+        shared.organization(session).retryDownloadStart()
         start(session, shared)
     }
 

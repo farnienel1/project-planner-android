@@ -194,6 +194,28 @@ suspend fun RulebookEngine.payrunSnapshotRows(input: JsonObject): List<PayrunRow
     return rows.map { row(it) ?: return null }
 }
 
+/**
+ * `payrunSnapshotSheetRun({ sheet, invoicing, todayKey, timeZone })` for each of [sheets]: the pay run it covers, as the
+ * booking changes read it. A sheet whose days cannot be read is answered with no run. Null when the engine had no answer.
+ * iOS: `TimesheetPayrollPolicy.periodMatchingStoredStart` in `PayrunSnapshotView.recompute`.
+ */
+suspend fun RulebookEngine.payrunSnapshotSheetRuns(sheets: List<JsonObject>, invoicing: JsonObject, todayKey: String, timeZone: String): List<Answered<DayKeyRange>>? =
+    batchInTrips(sheets.map { sheet ->
+        RuleCall("payrunSnapshotSheetRun", args(JsonObject(mapOf(
+            "sheet" to JsonObject(listOf("startDayKey", "endDayKey").associateWith { sheet[it] ?: JsonNull }),
+            "invoicing" to invoicing, "todayKey" to JsonPrimitive(todayKey), "timeZone" to JsonPrimitive(timeZone),
+        ))))
+    }).map { answer ->
+        when (val run = answer.valueOrNull()) {
+            null -> return null
+            JsonNull -> Answered(null)
+            else -> {
+                val days = run as? JsonObject ?: return null
+                Answered(DayKeyRange(days["startDayKey"].textOf() ?: return null, days["endDayKey"].textOf() ?: return null))
+            }
+        }
+    }
+
 /** One sheet whose booking changes could not be read (`payrunSnapshotBookingChanges(...).unread`). */
 data class PayrunUnreadSheet(val documentId: String, val message: String)
 

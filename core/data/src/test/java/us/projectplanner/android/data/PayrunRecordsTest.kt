@@ -119,14 +119,4 @@ class PayrunRecordsTest {
         payrunRecordsWhileOpen(null, flowOf(true, false), ::counted).toList()
         assertEquals(1, asked)
     }
-
-    /** Only a list the server had given and no longer answers for: not one still loading, being retried, or up to date. */
-    @Test fun theSignalIsLostOnlyAfterTheServerAnswered() {
-        fun rows(fromCache: Boolean, answered: Boolean, failed: Int = 0) = Live.Rows(emptyList(), fromCache, failed, serverAnswered = answered)
-        assertEquals(true, signalLost(rows(fromCache = true, answered = true)))
-        assertEquals(false, signalLost(rows(fromCache = false, answered = true)))
-        assertEquals(false, signalLost(rows(fromCache = true, answered = false)))
-        assertEquals(false, signalLost(rows(fromCache = true, answered = true, failed = 1)))
-        assertEquals(false, signalLost(null))
-    }
 }

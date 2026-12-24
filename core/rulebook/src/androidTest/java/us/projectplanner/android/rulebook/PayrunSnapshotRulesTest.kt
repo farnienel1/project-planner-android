@@ -143,6 +143,25 @@ class PayrunSnapshotRulesTest {
         assertEquals("Signed", label(moved, "2026-11-03"))
     }
 
+    /** Every contract case of `payrunSnapshotSheetRun`: a stored end, today's run, one day, and days that cannot be read. */
+    @Test fun theRunASheetCoversIsTheContracts() = runTest {
+        val calls = ruleCalls("payrunSnapshotSheetRun")
+        assertTrue(calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val answer = engine.payrunSnapshotSheetRuns(
+                listOf(input.getValue("sheet").jsonObject), input.getValue("invoicing").jsonObject,
+                input.getValue("todayKey").jsonPrimitive.content, input.getValue("timeZone").jsonPrimitive.content,
+            )!!.single().value
+            val expected = (c.getValue("expected") as? JsonObject)?.let { DayKeyRange(it.getValue("startDayKey").jsonPrimitive.content, it.getValue("endDayKey").jsonPrimitive.content) }
+            assertEquals(c.getValue("name").jsonPrimitive.content, expected, answer)
+        }
+        assertEquals(
+            "The snapshot could not be worked out for this period.",
+            engine.textConstant("PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE")!!.substringBefore(" Nothing"),
+        )
+    }
+
     @Test fun aRowIsMarkedWhenItsPersonsSheetCouldNotBeRead() = runTest {
         for (c in ruleCalls("payrunSnapshotRowHasUnreadSheet")) {
             val input = c.getValue("input").jsonObject

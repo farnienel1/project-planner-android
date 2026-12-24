@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.payRunsOverlapping
 import us.projectplanner.android.rulebook.payrunSnapshotBookingChanges
 import us.projectplanner.android.rulebook.payrunSnapshotRows
 import us.projectplanner.android.rulebook.payrunSnapshotRowsWithUnreadSheet
+import us.projectplanner.android.rulebook.payrunSnapshotSheetRuns
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -50,11 +51,16 @@ data class PayrunSnapshot(
     val unreadPersonIds: List<String> = emptyList(),
     /**
      * The first organisation day the booking download holds: `""` for every day, null while there is none. A period that
-     * needs earlier bookings asks for them ([PayrunSnapshotData.need]) and its rows wait ([PayrunSnapshotBuilder.waitsForBookings]).
+     * needs earlier bookings asks for them ([PayrunSnapshotData.need]) and its rows wait ([PayrunSnapshotBuilder.bookings]).
      */
     val bookingsFrom: String? = null,
-    /** The rulebook gave no answer for moving the booking download ([OrganizationData.downloadStartUnanswered]): nothing to wait for. */
+    /** The rulebook gave no answer for moving the booking download ([OrganizationData.downloadStartUnanswered]). */
     val downloadUnanswered: Boolean = false,
+    /**
+     * The server has answered for this download's bookings (or refused them). False while they are only the ones saved on
+     * this phone, which cannot say that a signed sheet changed.
+     */
+    val bookingsAnswered: Boolean = true,
 )
 
 /**
@@ -277,20 +283,31 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
 
     /**
      * The first day whose bookings [period]'s rows need: the first pay run that touches it may start before it
-     * (`payRunsOverlapping`), and that whole run is what a signed sheet is checked against. Null without an answer.
+     * (`payRunsOverlapping`), and so may a sheet made under older pay run settings (`payrunSnapshotSheetRun`). A signed
+     * sheet is checked against its whole run. Null without an answer.
      */
-    suspend fun bookingsNeededFrom(input: JsonObject, period: PayrunPeriod): String? {
+    suspend fun bookingsNeededFrom(input: JsonObject, period: PayrunPeriod, todayKey: String): String? {
         val invoicing = (input["organization"] as? JsonObject)?.get("invoicing") as? JsonObject ?: JsonObject(emptyMap())
         val runs = engine.payRunsOverlapping(DayKeyRange(period.start, period.end), invoicing, timeZone) ?: return null
-        return minOf(period.start, runs.firstOrNull()?.startDayKey ?: period.start)
+        val first = minOf(period.start, runs.firstOrNull()?.startDayKey ?: period.start)
+        val earlier = (input["sheets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.filter { sheet -> sheet.text("startDayKey")?.let { it < first } == true }
+        val covered = engine.payrunSnapshotSheetRuns(earlier, invoicing, todayKey, timeZone) ?: return null
+        return covered.mapNotNull { it.value }.filter { it.endDayKey >= period.start }.minOfOrNull { it.startDayKey } ?: first
     }
 
+    /** What the rows of a period can be worked out from now. */
+    enum class Bookings { Here, Coming, RulesUnavailable }
+
     /**
-     * [snapshot]'s bookings do not reach back to [neededFrom] yet, so a signed sheet cannot be checked: its row would say
-     * Signed and then change. False when the download cannot move: the rows then show what is stored.
+     * Whether [snapshot] holds the bookings from [neededFrom] on, as the server gave them. Until then a signed sheet cannot
+     * be checked: its row would say Signed and then change. When the rulebook cannot say where the download starts they
+     * will not come, and the page says the rules could not be loaded.
      */
-    fun waitsForBookings(snapshot: PayrunSnapshot, neededFrom: String): Boolean =
-        !snapshot.downloadUnanswered && snapshot.bookingsFrom?.let { it > neededFrom } == true
+    fun bookings(snapshot: PayrunSnapshot, neededFrom: String): Bookings = when {
+        snapshot.bookingsFrom == null || snapshot.bookingsFrom > neededFrom -> if (snapshot.downloadUnanswered) Bookings.RulesUnavailable else Bookings.Coming
+        !snapshot.bookingsAnswered -> Bookings.Coming
+        else -> Bookings.Here
+    }
 
     /**
      * `payrunSnapshotRows` for [period], and for each Timesheet cell that links, the sheet it opens: the stored sheet the

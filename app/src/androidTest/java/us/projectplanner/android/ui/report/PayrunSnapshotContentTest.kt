@@ -115,6 +115,21 @@ class PayrunSnapshotContentTest {
         rule.onNodeWithTag("payrunSnapshot.empty").assertDoesNotExist()
     }
 
+    /** The rows could not be worked out: why, with Try again, and the periods stay to be chosen. */
+    @Test fun rowsThatCannotBeWorkedOutSaySoUnderEachCondition() {
+        val message = "The snapshot could not be worked out for this period. Nothing has been changed. Try another period, or reload the page."
+        rule.showUnderEachCondition(content = {
+            PayrunSnapshotContent(PayrunSnapshotUiState.Ready(ui(rows = emptyList()).copy(rowsFailedMessage = message), offline = false), onClose = {}, onRetry = { retries++ }, onPick = {}, onCustom = { _, _ -> }, onOpen = {})
+        }) {
+            rule.onNodeWithTag("payrunSnapshot.periods").assertExists()
+            rule.onNodeWithTag("payrunSnapshot.page").performScrollToNode(hasTestTag("payrunSnapshot.rowsFailed"))
+            rule.onNodeWithTag("payrunSnapshot.rowsFailed").assertTextEquals(message).assertTextNotCut()
+            rule.onNodeWithTag("payrunSnapshot.empty").assertDoesNotExist()
+            rule.onNodeWithTag("payrunSnapshot.rowsRetry").performScrollTo().assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, retries)
+    }
+
     @Test fun nobodyToShowSaysSo() {
         show(PayrunSnapshotUiState.Ready(ui(rows = emptyList()), offline = true))
         rule.onNodeWithTag("payrunSnapshot.lastUpdated").assertIsDisplayed()

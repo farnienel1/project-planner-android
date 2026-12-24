@@ -100,7 +100,7 @@ class PayrunSnapshotDataTest {
                 }
             }.distinctBy { it.id }
             val saved = fromCache || queries.any { it.collection in cached }
-            return phone.map { lost -> PlannedRows(rows, saved || lost, 0, serverAnswered = !saved) }
+            return phone.map { lost -> PlannedRows(rows, saved || lost, 0, serverAnswered = !saved, signalLost = lost && !saved) }
         }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
@@ -140,6 +140,7 @@ class PayrunSnapshotDataTest {
         server: Server = Server(listener.stored),
         neededDays: Flow<List<String>> = flowOf(emptyList()),
         needDays: (List<String>) -> Unit = {},
+        online: Flow<Boolean> = flowOf(true),
     ): PayrunSnapshotData {
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -150,7 +151,7 @@ class PayrunSnapshotDataTest {
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), neededDays, scope, nowMs = now)
         val pay = PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
         // [config] null: no platform switch stored, so privatePay is off.
-        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, needDays, waitMs = 200)
+        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, needDays, online, waitMs = 200)
     }
 
     private suspend fun ready(data: PayrunSnapshotData): PayrunSnapshotLoad.Ready {
@@ -279,7 +280,8 @@ class PayrunSnapshotDataTest {
     /**
      * RULEBOOK §7 (P84, known issue #70 (1)): Ollie signed last week, then his Tuesday moved to Wednesday.
      * The page first holds bookings from today only, so his row waits and the page asks for the week's; once they are
-     * here the cell says he must sign again. Bookings from this phone's copy never say so: the stored sign-off stays.
+     * here the cell says he must sign again. This phone's copy of them cannot say whether the sheet changed, so the row
+     * still waits for the server and never reads as submitted first.
      */
     @Test fun aSignedSheetWhoseBookingsChangedSaysAwaitingReSign() = runTest(timeout = 120.seconds) {
         fun booking(id: String, day: String) = doc(id, "operativeId" to s("ollie"), "projectId" to s("job-1"), "date" to at("${day}T00:00:00Z"), "status" to s("Confirmed"), "timeSlot" to s("FULL DAY"))
@@ -295,21 +297,23 @@ class PayrunSnapshotDataTest {
             "projects" to listOf(doc("job-1", "jobNumber" to s("C1"), "siteName" to s("One"))),
         )
         val period = PayrunPeriod("custom", "2026-11-30", "2026-12-06", "")
-        suspend fun cell(listener: Listener): List<Any?> {
+        /** The Timesheet cell's state and label, null while the row waits. */
+        suspend fun cell(listener: Listener): List<Any?>? {
             val days = MutableStateFlow(emptyList<String>())
             val data = snapshot("ada", listener, neededDays = days, needDays = { days.value = it })
             val first = ready(data).snapshot
-            val needed = data.builder.bookingsNeededFrom(first.input, period)!!
+            val needed = data.builder.bookingsNeededFrom(first.input, period, first.todayKey)!!
             assertEquals("2026-11-30", needed)
-            assertTrue(data.builder.waitsForBookings(first, needed))
+            assertEquals(PayrunSnapshotBuilder.Bookings.Coming, data.builder.bookings(first, needed))
             data.need(needed)
             assertEquals(listOf("2026-11-30"), days.value)
-            val loaded = data.load.first { it is PayrunSnapshotLoad.Ready && !data.builder.waitsForBookings(it.snapshot, needed) } as PayrunSnapshotLoad.Ready
+            val loaded = data.load.first { it is PayrunSnapshotLoad.Ready && it.snapshot.bookingsFrom?.let { from -> from <= needed } == true } as PayrunSnapshotLoad.Ready
+            if (data.builder.bookings(loaded.snapshot, needed) != PayrunSnapshotBuilder.Bookings.Here) return null
             return cells(data.builder.rows(loaded.snapshot.input, period, loaded.snapshot.unreadPersonIds)!!.first { it.row.personId == "ollie" })[0].take(2)
         }
         assertEquals(listOf("submitted", "Submitted"), cell(Listener(docs("2026-12-01"))))
         assertEquals(listOf("notStarted", "Awaiting re-sign"), cell(Listener(docs("2026-12-02"))))
-        assertEquals(listOf("submitted", "Submitted"), cell(Listener(docs("2026-12-02"), cached = setOf("bookings"))))
+        assertEquals(null, cell(Listener(docs("2026-12-02"), cached = setOf("bookings"))))
     }
 
     @Test fun anOperativeIsTurnedAway() = runTest(timeout = 120.seconds) {
@@ -384,8 +388,10 @@ class PayrunSnapshotDataTest {
         assertEquals(listOf("reportOutOfDate", "Report generated: No (out of date)", "warn", "users:pip"), overtime(withBooking = true))
     }
 
-    /** Bookings, jobs or the people served from the phone's cache show "Last updated", as the other pages' `fromCache`. */
+    /** Jobs or the people from the phone's cache show "Last updated", as the other pages; with its bookings the rows wait. */
     @Test fun aCachedReadShowsLastUpdated() = runTest(timeout = 120.seconds) {
+        assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("projects")))).let { it.offline && it.snapshot.bookingsAnswered })
+        assertEquals(false, ready(snapshot("ada", Listener(stored, cached = setOf("bookings")))).snapshot.bookingsAnswered)
         assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("bookings")))).offline)
         assertEquals(true, ready(snapshot("ada", Listener(stored, fromCache = true))).offline)
     }
@@ -404,31 +410,37 @@ class PayrunSnapshotDataTest {
 
     /**
      * The signal goes while the page is open: the figures read before it went are taken down, the server is asked again
-     * and `reportReadsCheck` stops the page. "Try again" with a signal (a new page) shows them again.
+     * and `reportReadsCheck` stops the page. A list says so when its listener does; the phone's connection says so also
+     * while the bookings of an earlier period have not been answered yet. "Try again" with a signal shows them again.
      */
     @Test fun theSignalGoingWhileThePageIsOpenStopsIt() = runTest(timeout = 120.seconds) {
         val phone = MutableStateFlow(false)
+        val online = MutableStateFlow(true)
         val server = Server(stored)
-        val listener = Listener(stored, phone = phone)
-        val data = snapshot("ada", listener, server = server)
-        val seen = Collections.synchronizedList(mutableListOf<PayrunSnapshotLoad>())
-        val watching = CoroutineScope(Dispatchers.Default).launch { data.load.collect { seen += it } }
-        suspend fun until(what: String, found: (List<PayrunSnapshotLoad>) -> Boolean) = withContext(Dispatchers.Default) {
-            withTimeoutOrNull(30_000) { while (!found(seen.toList())) delay(20) } ?: throw AssertionError("$what: got ${seen.toList().map { it::class.simpleName }}")
+        suspend fun stops(listener: Listener, lose: () -> Unit) {
+            server.failing.clear()
+            val data = snapshot("ada", listener, server = server, online = online)
+            val seen = Collections.synchronizedList(mutableListOf<PayrunSnapshotLoad>())
+            val watching = CoroutineScope(Dispatchers.Default).launch { data.load.collect { seen += it } }
+            suspend fun until(what: String, found: (PayrunSnapshotLoad?) -> Boolean) = withContext(Dispatchers.Default) {
+                withTimeoutOrNull(30_000) { while (!found(seen.toList().lastOrNull())) delay(20) } ?: throw AssertionError("$what: got ${seen.toList()}")
+            }
+            until("the page opens") { it is PayrunSnapshotLoad.Ready }
+            server.failing += listOf(
+                "settings/ada", "settings/mia", "settings/ollie", "settings/pat", "overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWorkItems", "expenseItems",
+            )
+            lose()
+            until("the page stops") { it is PayrunSnapshotLoad.Stopped }
+            assertTrue((seen.last() as PayrunSnapshotLoad.Stopped).message.startsWith("Could not load "))
+            watching.cancel()
         }
-        until("the page opens") { it.lastOrNull() is PayrunSnapshotLoad.Ready }
-
-        server.failing += listOf(
-            "settings/ada", "settings/mia", "settings/ollie", "settings/pat", "overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWorkItems", "expenseItems",
-        )
-        phone.value = true
-        until("the page stops") { it.lastOrNull() is PayrunSnapshotLoad.Stopped }
-        assertTrue((seen.last() as PayrunSnapshotLoad.Stopped).message.startsWith("Could not load "))
-        watching.cancel()
+        stops(Listener(stored, phone = phone)) { phone.value = true }
+        stops(Listener(stored, cached = setOf("bookings", "managerSiteBookings"))) { online.value = false }
 
         server.failing.clear()
         phone.value = false
-        ready(snapshot("ada", listener, server = server))
+        online.value = true
+        ready(snapshot("ada", Listener(stored, phone = phone), server = server, online = online))
     }
 
     /** iOS passes `displayUser`: a signed-in admin the roster does not list is the viewer from their own document. */
