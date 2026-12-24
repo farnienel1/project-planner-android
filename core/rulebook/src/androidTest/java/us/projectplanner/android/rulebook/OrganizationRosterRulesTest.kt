@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -86,5 +87,18 @@ class OrganizationRosterRulesTest {
         assertEquals(obj("id" to "Sam-1", "firstName" to "Sammy", "surname" to "Stone", "displayName" to "Sammy Stone", "email" to "s@x"), named[0])
         assertEquals("a blank entry names nobody", people[1], named[1])
         assertEquals(people, engine.withMemberNames(people, emptyList()))
+    }
+
+    /** RULEBOOK §8, §11 (1.88.0): a visitor's line manager is this company's record, none without one; at home nothing changes. */
+    @Test fun aVisitorsLineManagerIsThisCompanysOwn() = runTest {
+        assertEquals("memberLineManagers", engine.memberLineManagersCollection())
+        fun person(id: String, home: String) = StoredDocument(id, JsonObject(obj("id" to id, "organizationId" to home, "assignedManagerUserId" to "BOSS") +
+            ("assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive("BOSS"))))))
+        val record = StoredDocument("v-1", JsonObject(mapOf("assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive("LM"))))))
+        val people = listOf(person("V-1", "OTHER"), person("V-2", "OTHER"), person("H", "ORG"))
+        val here = engine.withOrganizationLineManagers(people, "ORG", listOf(record))!!
+        assertEquals(JsonArray(listOf(JsonPrimitive("LM"))), here[0].data["assignedManagerUserIds"])
+        assertEquals(JsonArray(emptyList()), here[1].data["assignedManagerUserIds"])
+        assertEquals(people[2], here[2])
     }
 }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -34,6 +36,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.jobQueryPlan
 import us.projectplanner.android.rulebook.leaveQueryPlan
+import us.projectplanner.android.rulebook.memberLineManagersCollection
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
@@ -48,10 +51,12 @@ import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.parseSubcontractors
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.withMemberNames
+import us.projectplanner.android.rulebook.withOrganizationLineManagers
 
 /** A live list read through a rulebook reader. */
 sealed interface Live {
@@ -234,28 +239,90 @@ class OrganizationData(
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.ifEmpty { null } })
     }.distinctUntilChanged()
 
-    /** One reading of the roster: the users documents, the leave defaults and the company's own names. */
-    private data class RosterInput(val rows: PlannedRows, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+    /**
+     * This company's line managers for its visiting members (`organizations/{orgId}/memberLineManagers`, RULEBOOK §8, §11), as
+     * stored; none until they are read, or while the read is refused, as iOS `UserStore.listenToMemberLineManagers`.
+     */
+    private val memberLineManagers: Flow<List<StoredDocument>> = flow {
+        val collection = engine.memberLineManagersCollection() ?: return@flow
+        emitAll(listener.listen(org, all(collection)).map { it.documents })
+    }.distinctUntilChanged()
+
+    /** The people on the roster whom the users list does not give, with their `members` entry and the company's creator. */
+    private data class Visitors(val roles: Map<String, String?>, val creatorUserId: String?)
 
     /**
-     * Top-level `users` where `organizationId == org` (iOS `UserStore` roster), each read by `parseUserDocument` with the
-     * organisation's leave defaults ([leaveDefaults]) and named as this company names them ([memberNames],
-     * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read again, as iOS reads
-     * its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People documents that arrived
-     * but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster
-     * document (no placeholder rule for people).
+     * `rosterMembersForOrganization`'s `unreadIds`: everyone the company's `members` lists and its creator, less those
+     * [listed]. Null: no answer. Nobody is asked about while the organisation's document names no one.
      */
-    val users: Flow<Live> = combine(
-        parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged(),
-        leaveDefaults,
-        memberNames,
-    ) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
+    private suspend fun visitors(listed: PlannedRows, organization: JsonObject): Visitors? {
+        val members = organization["members"] as? JsonObject
+        val creator = organization.text("creatorUserId")
+        if (members.isNullOrEmpty() && creator.isNullOrBlank()) return Visitors(emptyMap(), null)
+        val people = listed.documents.map { rosterFields(JsonObject(it.data + ("id" to JsonPrimitive(it.id)))) }
+        val anchors = engine.rosterAnchors(org, people, members, creator, session.uid, emptyList()) ?: return null
+        return Visitors(anchors.unreadIds.associateWith { members?.text(it) }, creator)
+    }
+
+    /**
+     * Everyone on the company's roster as stored: the users documents that name it, and, each read by its id, the people
+     * who are on it though theirs names another company (somebody in two companies who opened the other one last; RULEBOOK
+     * §1 "Anchored people", known issue #594), at their level and with their line manager here ([personAtLevelHere],
+     * `withOrganizationLineManager`). The roster never waits for them, and one the server refuses or whose document is gone
+     * is left out, as on web. Null: the rulebook had no answer, so who is on the roster is not known.
+     */
+    val rosterDocuments: Flow<PlannedRows?> = channelFlow {
+        val listed = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
+            .distinctUntilChanged()
+            .shareIn(this, SharingStarted.Lazily, 1)
+        val lineManagers = memberLineManagers.stateIn(this, SharingStarted.Eagerly, emptyList())
+        val organization = listener.listenOrganization(org).map { it.documents.firstOrNull()?.data }.filterNotNull().distinctUntilChanged()
+        val visiting = combine(listed, organization, ::visitors)
+            .distinctUntilChanged()
+            .flatMapLatest { wanted ->
+                when {
+                    wanted == null -> flowOf(null)
+                    wanted.roles.isEmpty() -> flowOf(emptyList())
+                    else -> combine(wanted.roles.keys.map { id -> listener.listenDocument("users/$id").map { it.documents.firstOrNull() } }) { it.filterNotNull() }
+                        .combine(lineManagers) { people, records ->
+                            val here = people.map { engine.personAtLevelHere(org, it, wanted.roles[it.id], wanted.creatorUserId) }
+                            if (null in here) null else engine.withOrganizationLineManagers(here.filterNotNull(), org, records)
+                        }
+                }
+            }
+            .onStart { emit(emptyList()) }
+            .distinctUntilChanged()
+        combine(listed, visiting) { rows, people ->
+            if (people.isNullOrEmpty()) return@combine rows.takeIf { people != null }
+            val ids = rows.documents.mapTo(HashSet()) { it.id.lowercase() }
+            rows.copy(documents = rows.documents + people.filterNot { it.id.lowercase() in ids })
+        }.distinctUntilChanged().collect { send(it) }
+    }.shareIn(scope, sharing, 1)
+
+    /**
+     * [rosterDocuments] for a page that reads [users] or [viewer] as well: nobody while the rulebook had no answer, which
+     * those two say ([Live.RulesUnavailable]), so the page never waits for a list that is not coming.
+     */
+    val storedRoster: Flow<PlannedRows> = rosterDocuments.map { it ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) }.distinctUntilChanged()
+
+    /** One reading of the roster: the documents, the leave defaults and the company's own names. */
+    private data class RosterInput(val rows: PlannedRows?, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+
+    /**
+     * The company's roster ([rosterDocuments]; iOS `UserStore`), each person read by `parseUserDocument` with the
+     * organisation's leave defaults ([leaveDefaults]) and named as this company names them ([memberNames],
+     * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read
+     * again, as iOS reads its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People
+     * documents that arrived but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount`
+     * is every roster document (no placeholder rule for people).
+     */
+    val users: Flow<Live> = combine(rosterDocuments, leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
         .readLiveOf(
-            rowsOf = { it.rows },
+            rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
             refuseUnread = true,
             rowCount = { it.size },
             parse = { input ->
-                val people = engine.parseUsers(input.rows.documents, input.leaveDefaults, zone)
+                val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
                 if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
             },
         ) { rows, items ->
