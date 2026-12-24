@@ -356,43 +356,47 @@ class JobMaterialHistoryViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<Pair<JobMaterialHistoryData, String>?>(null)
 
     val ui: StateFlow<PageState<MaterialHistoryUi>> = data
-        .flatMapLatest { pair -> pair?.first?.state?.map { present(it, pair.second) } ?: flowOf(PageState.Loading) }
+        .flatMapLatest { pair -> pair?.first?.state?.map { materialHistoryUi(it, pair.second) } ?: flowOf(PageState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
         if (data.value != null) return
         data.value = JobMaterialHistoryData(shared.engine, shared.organization(session).viewer, shared.listener, session, jobId) to session.timeZone
     }
+}
 
-    private fun present(state: ReadState<MaterialHistory>, zone: String): PageState<MaterialHistoryUi> = when (state) {
-        ReadState.Loading -> PageState.Loading
-        ReadState.RulesUnavailable -> PageState.RulesUnavailable
-        is ReadState.Ready -> when (val history = state.value) {
-            MaterialHistory.NotAllowed -> PageState.Ready(MaterialHistoryUi(allowed = false, sends = emptyList()))
-            is MaterialHistory.Sends -> PageState.Ready(
-                MaterialHistoryUi(allowed = true, sends = history.sends.map { send -> send(send, zone) }),
-                offline = state.failedSources > 0,
-            )
-        }
-    }
-
-    private fun send(send: MaterialSend, zone: String): MaterialSendUi {
-        val r = send.record
-        val lines = (r["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-        return MaterialSendUi(
-            id = r.text("id").orEmpty(),
-            // The reader's `requestType` is `quote` or `order`.
-            isQuote = r.text("requestType") == "quote",
-            sentAt = MaterialsFormat.number(r, "sentAtMs")?.let { MaterialsFormat.moment(it, zone) }.orEmpty(),
-            itemCount = lines.size,
-            sentBy = r.text("sentBy").orEmpty(),
-            recipients = (r["recipients"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().map {
-                RecipientUi(it.text("name").orEmpty(), it.text("email").orEmpty(), it.text("wholesalerName")?.takeIf(String::isNotBlank))
-            },
-            lines = lines.zip(send.lineTexts) { line, text -> SendLineUi(line.text("name").orEmpty(), text) },
-            delivery = send.delivery,
+/**
+ * The page of a read: `offline` with no sends when the server never answered (no signal and nothing stored, or refused), so
+ * the page doesn't say that nothing was sent (iOS asks the server only: `getDocuments(source: .server)`).
+ */
+internal fun materialHistoryUi(state: ReadState<MaterialHistory>, zone: String): PageState<MaterialHistoryUi> = when (state) {
+    ReadState.Loading -> PageState.Loading
+    ReadState.RulesUnavailable -> PageState.RulesUnavailable
+    is ReadState.Ready -> when (val history = state.value) {
+        MaterialHistory.NotAllowed -> PageState.Ready(MaterialHistoryUi(allowed = false, sends = emptyList()))
+        is MaterialHistory.Sends -> PageState.Ready(
+            MaterialHistoryUi(allowed = true, sends = history.sends.map { materialSendUi(it, zone) }),
+            offline = state.failedSources > 0 || state.fromCache && history.sends.isEmpty(),
         )
     }
+}
+
+private fun materialSendUi(send: MaterialSend, zone: String): MaterialSendUi {
+    val r = send.record
+    val lines = (r["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    return MaterialSendUi(
+        id = r.text("id").orEmpty(),
+        // The reader's `requestType` is `quote` or `order`.
+        isQuote = r.text("requestType") == "quote",
+        sentAt = MaterialsFormat.number(r, "sentAtMs")?.let { MaterialsFormat.moment(it, zone) }.orEmpty(),
+        itemCount = lines.size,
+        sentBy = r.text("sentBy").orEmpty(),
+        recipients = (r["recipients"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().map {
+            RecipientUi(it.text("name").orEmpty(), it.text("email").orEmpty(), it.text("wholesalerName")?.takeIf(String::isNotBlank))
+        },
+        lines = lines.zip(send.lineTexts) { line, text -> SendLineUi(line.text("name").orEmpty(), text) },
+        delivery = send.delivery,
+    )
 }
 
 // MARK: - Material catalogue
