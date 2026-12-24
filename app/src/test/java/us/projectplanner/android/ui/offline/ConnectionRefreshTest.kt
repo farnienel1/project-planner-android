@@ -65,4 +65,30 @@ class ConnectionRefreshTest {
         assertEquals(1, steps)
         assertFalse(refresh.refreshing.value)
     }
+
+    /** Retry, Try again and a pull: the reads that failed are asked at once, beside the sync, and waited for. */
+    @Test fun theSpinnerShowsUntilTheReadsAskedAgainHaveAnswered() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        val refresh = ConnectionRefresh(backgroundScope, askReads = { order += "ask"; answer.await(); order += "answer" }) { order += "sync" }
+        refresh.refresh { order += "then" }
+        testScheduler.runCurrent()
+        assertEquals(setOf("ask", "sync"), order.take(2).toSet())
+        assertEquals("then", order.last())
+        assertTrue(refresh.refreshing.value)
+        answer.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals("answer", order.last())
+        assertFalse(refresh.refreshing.value)
+    }
+
+    /** A queue file that cannot be read stops the sending, never the reading. */
+    @Test fun aFailedSyncStillAsksTheReads() = runTest {
+        var asked = 0
+        val refresh = ConnectionRefresh(backgroundScope, askReads = { asked++ }) { error("queue file") }
+        refresh.refresh()
+        testScheduler.runCurrent()
+        assertEquals(1, asked)
+        assertFalse(refresh.refreshing.value)
+    }
 }

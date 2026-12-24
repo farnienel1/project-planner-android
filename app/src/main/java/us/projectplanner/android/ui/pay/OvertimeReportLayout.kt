@@ -117,7 +117,4 @@ object OvertimeReportLayout {
         if (y + gap + totals > bottom) pages.add(mutableListOf())
         return OvertimeReportPagination(pages, pages.size - 1)
     }
-
-    /** The page number at the foot: "2 / 3" (iOS writes "Page 2 of 3" in Swift: known issue #72, P97). */
-    fun pageLabel(page: Int, count: Int): String = "${page + 1} / ${maxOf(count, 1)}"
 }

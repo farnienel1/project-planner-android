@@ -18,9 +18,14 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserSections
+import us.projectplanner.android.rulebook.EmploymentTerms
 import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PayAmount
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.memberNamePath
 import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.payEditorStartingValues
+import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.permissionsWriteMap
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.text
@@ -34,6 +39,8 @@ import us.projectplanner.android.rulebook.userProfileWriteFields
  *   holds few or no toggles (known issue #717). `firestore.rules` lets that manager change a fixed list of keys and
  *   refuses the save for one key more, so only the toggles that changed may be sent (`permissionsWriteMap`,
  *   `userProfileWriteFields`; iOS `FirebaseBackend.patchChangedUserPermissions`);
+ * - the same manager saving an operative's pay, employment type and name in one batch (`managerMayChangePayOf`,
+ *   `canWriteRateRow`, `memberNames`), and one without the permission refused;
  * - an admin saving someone else's VAT and UTR: the private document, then the old copies off THAT person's
  *   `users/{uid}` (known issue #718; iOS `FirebaseBackend.saveSensitiveProfile`).
  *
@@ -210,6 +217,45 @@ class UserEditorRulesEmulatorTest {
         val out = editor(plain).save(rig().session(plain), UserEdit(opened(older), leave = LeaveEntitlementChange(daysText = "30")))
         assertTrue("$out", out is UserEditSave.Failed)
         assertNull(stored(older.text("id")!!)["annualLeaveDaysPerYear"])
+    }
+
+    // MARK: - Pay, employment type and name (parity A56)
+
+    /** Edit user opened on [stored] with its pay as the page starts from it while `privatePay` is on. */
+    private suspend fun openedWithPay(stored: JsonObject): EditUserState.Ready {
+        val start = engine.payEditorStartingValues(stored, null, true)!!
+        val pay = EditPay(
+            terms = EmploymentTerms("self_employed"), employmentDate = "", amount = PayAmount(null, "day"), canChange = true, privatePay = true,
+            record = start["record"] as JsonObject, currencySymbol = "£", saveNote = "", history = emptyList(),
+        )
+        return opened(stored).copy(pay = pay)
+    }
+
+    private val payChange = EditPayChange(employmentType = "paye", employmentStartDay = "2099-01-05", rate = Answered(220.0))
+
+    /** `managerMayChangePayOf` and `canWriteRateRow`: a manager who looks after operatives saves all of it in one batch. */
+    @Test fun aManagerWithOperativesSavesPayTypeAndName() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("pay")
+        val id = older.text("id")!!
+        val edit = UserEdit(openedWithPay(older), pay = payChange, name = NameEdit("Oliver", "Older"), checksRate = true)
+        assertEquals(UserEditSave.Saved(), editor(manager).save(r.session(manager), edit))
+        val person = stored(id)
+        assertEquals("Oliver", person.text("firstName"))
+        for (key in listOf("payBasis", "dayRate")) assertNull("$key stays off the shared document (§8)", person[key])
+        val profile = r.stored(admin.db, engine.payProfilePath(r.org, id)!!)!!
+        assertEquals("220", profile["dayRate"].toString().removeSuffix(".0"))
+        assertEquals("day", profile.text("payBasis"))
+        assertEquals("paye", profile.text("employmentType"))
+        assertEquals("self_employed", profile.text("employmentTypeTransitionFrom"))
+        assertEquals("Oliver", r.stored(admin.db, engine.memberNamePath(r.org, id)!!)!!.text("firstName"))
+    }
+
+    @Test fun aManagerWithoutOperativesMayNotChangePay() = runBlocking<Unit> {
+        val older = olderOperative("payplain")
+        val out = editor(plain).save(rig().session(plain), UserEdit(openedWithPay(older), pay = payChange, checksRate = true))
+        assertTrue("$out", out is UserEditSave.Failed)
+        assertNull(rig().stored(admin.db, engine.payProfilePath(rig().org, older.text("id")!!)!!))
     }
 
     // MARK: - Someone else's VAT and UTR (#718)

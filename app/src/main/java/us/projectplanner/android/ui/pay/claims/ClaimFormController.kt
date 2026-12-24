@@ -125,7 +125,7 @@ data class ClaimFormUi(
      * Saved closes the form with the draft that was sent.
      */
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
-    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
+    val canSave: Boolean get() = !done && draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
     val evidenceCount: Int get() = kept.size + pending.size
     /**
      * Also while saving or waiting for the server, as iOS's Add evidence buttons, never disabled (`ClaimEvidenceEditor.swift:63–96`;

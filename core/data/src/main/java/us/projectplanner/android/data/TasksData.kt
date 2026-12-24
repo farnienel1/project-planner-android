@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -52,10 +51,9 @@ import us.projectplanner.android.rulebook.visibleTasksForViewer
  * a shape this app doesn't know: read nothing, "Couldn't load the rules".
  */
 fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session: Session, parity: DataParityLedger? = null): Flow<Live> = flow {
-    val register = engine.liveCollection("tasks")
-    if (register?.text("path") != "organizations/{orgId}/tasks") {
+    while (engine.liveCollection("tasks")?.text("path") != "organizations/{orgId}/tasks") {
         emit(Live.RulesUnavailable)
-        return@flow
+        if (!listener.awaitAsk()) return@flow
     }
     val queries = listOf<PlannedQuery>(PlannedQuery.All("tasks"))
     val source = listener.listen(session.organizationId, queries)
@@ -64,11 +62,13 @@ fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session
         (parity?.track("tasks", ParityQuery.Plan(session.organizationId, queries, null)) { source } ?: source)
             .distinctUntilChanged()
             // Task documents that arrived but none could be read keep the tasks held (iOS ProjectTaskStore.swift:51).
-            .readLive(
-                refuseUnread = true,
-                rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
-                parse = { engine.parseTasks(it, session.timeZone) },
-            ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) },
+            .readAgain(listener.retryAsks) { snapshots ->
+                snapshots.readLive(
+                    refuseUnread = true,
+                    rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
+                    parse = { engine.parseTasks(it, session.timeZone) },
+                ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) }
+            },
     )
 }.distinctUntilChanged()
 
@@ -98,13 +98,14 @@ fun operativeDeadlineJobIds(
             need == null -> flowOf(null)
             !need.first -> flowOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0))
             else -> flow<Live?> {
-                val id = engine.deadlineAssignmentsDocumentId()
-                if (id.isNullOrBlank()) {
+                var id = engine.deadlineAssignmentsDocumentId()
+                while (id.isNullOrBlank()) {
                     emit(Live.RulesUnavailable)
-                    return@flow
+                    if (!listener.awaitAsk()) return@flow
+                    id = engine.deadlineAssignmentsDocumentId()
                 }
                 val ids = need.second
-                emitAll(combine(listener.listenDocument("organizations/${session.organizationId}/settings/$id"), jobs) { doc, jobRows ->
+                emitAll(combine(listener.listenDocument("organizations/${session.organizationId}/settings/$id"), jobs, listener.askRounds()) { doc, jobRows, _ ->
                     deadlineIdsOf(engine, doc, jobRows, ids)
                 })
             }
@@ -180,6 +181,8 @@ sealed interface TaskBoardState {
         val operativeRows: List<JsonObject> = emptyList(),
         /** Every task of the organisation as the listener read it: New task's limit (`jobTaskLimitError`, P209). */
         val allTasks: List<JsonObject> = emptyList(),
+        /** The tasks could not be read and the phone holds none, so "no tasks" is not known (iOS `TaskVisibilityState.failed`). */
+        val tasksFailed: Boolean = false,
     ) : TaskBoardState
 }
 
@@ -267,7 +270,7 @@ class TasksData(
     val board: Flow<TaskBoardState> = combine(
         listOf(org.viewer, tasks, org.jobs, org.users, org.operatives, org.managers, midnight),
     ) { it.toList() }
-        .mapLatest { build(it) }
+        .mapLatestAgain(org.asked, { it == TaskBoardState.RulesUnavailable }) { build(it) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -335,6 +338,7 @@ class TasksData(
             managerRows = managers.items,
             operativeRows = operatives.items,
             allTasks = tasks.items,
+            tasksFailed = tasks.failedSources > 0 && tasks.items.isEmpty(),
         )
     }
 
@@ -419,7 +423,7 @@ class TasksData(
 
     /** The hub for the scope the person picked ([choice]; null: the rulebook's default), through `taskScopeFor`. */
     fun hub(choice: Flow<String?>): Flow<TaskHubState> = combine(board, choice) { b, c -> b to c }
-        .mapLatest { (b, c) ->
+        .mapLatestAgain(org.asked, { it == TaskHubState.RulesUnavailable }) { (b, c) ->
             when (b) {
                 TaskBoardState.Loading -> TaskHubState.Loading
                 TaskBoardState.RulesUnavailable -> TaskHubState.RulesUnavailable
@@ -439,7 +443,7 @@ class TasksData(
 
     /** A job's Tasks page. */
     fun job(jobId: String): Flow<JobTasksState> = board
-        .mapLatest { b ->
+        .mapLatestAgain(org.asked, { it == JobTasksState.RulesUnavailable }) { b ->
             when (b) {
                 TaskBoardState.Loading -> JobTasksState.Loading
                 TaskBoardState.RulesUnavailable -> JobTasksState.RulesUnavailable
@@ -456,7 +460,7 @@ class TasksData(
 
     /** One task's page. */
     fun task(taskId: String): Flow<TaskDetailState> = board
-        .mapLatest { b ->
+        .mapLatestAgain(org.asked, { it == TaskDetailState.RulesUnavailable }) { b ->
             when (b) {
                 TaskBoardState.Loading -> TaskDetailState.Loading
                 TaskBoardState.RulesUnavailable -> TaskDetailState.RulesUnavailable

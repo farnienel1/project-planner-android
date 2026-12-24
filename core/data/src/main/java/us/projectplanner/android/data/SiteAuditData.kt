@@ -290,6 +290,7 @@ class SiteAuditJobsData(
                         allowed = true,
                         jobs = state.visible.map(::job),
                         tabs = state.tabs.mapValues { (_, jobs) -> jobs.mapNotNull { it.text("id") }.toSet() },
+                        reportJobs = state.visible.mapNotNull { row -> siteAuditReportJob(row)?.let { row.text("id").orEmpty() to it } }.toMap(),
                     ),
                     offline = state.failedSources > 0,
                 )
@@ -343,9 +344,15 @@ class SiteAuditJobsData(
 
 /**
  * The jobs a new audit may be made on. Not [allowed]: this person may not add site audits. [tabs] is the job list's
- * `worksInTab` for `active`, `upcoming` and `completed` (the picker's chips; All is [jobs]).
+ * `worksInTab` for `active`, `upcoming` and `completed` (the picker's chips; All is [jobs]). [reportJobs] is each job as
+ * `siteAuditReportInput` reads it ([siteAuditReportJob]), by its id: the client and address on the audit's PDF.
  */
-data class SiteAuditJobChoice(val allowed: Boolean = false, val jobs: List<SiteAuditJob> = emptyList(), val tabs: Map<String, Set<String>> = emptyMap())
+data class SiteAuditJobChoice(
+    val allowed: Boolean = false,
+    val jobs: List<SiteAuditJob> = emptyList(),
+    val tabs: Map<String, Set<String>> = emptyMap(),
+    val reportJobs: Map<String, JsonObject> = emptyMap(),
+)
 
 /** The job with [id] among those an audit may be made on, whichever case the id is written in; null when it is not one of them. */
 suspend fun RulebookEngine.siteAuditJob(choice: SiteAuditJobChoice, id: String): SiteAuditJob? {

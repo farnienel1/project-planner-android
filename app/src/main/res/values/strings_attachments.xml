@@ -3,6 +3,8 @@
      (`DLEditDeadlineScreen.attachSection`, `DLSiteAuditAttachSheet`). A task's are the rulebook's `TASK_COPY`. -->
 <resources>
     <string name="attach_camera_name" translatable="false">Photo.jpg</string>
+    <!-- Android only: no app on the phone opens a photo or file picker (as pay_claims_no_camera). -->
+    <string name="attach_no_picker">No app on this phone can choose photos or files.</string>
 
     <string name="deadline_form_attach">Attach</string>
     <string name="deadline_form_no_file">None — tap to upload</string>

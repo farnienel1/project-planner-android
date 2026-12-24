@@ -54,7 +54,7 @@ class OrgHubPeopleContentTest {
         name = "Acme Build", countryTitle = "United Kingdom", logoUrl = null,
         company = CompanyDetailsView("Acme Build", "ACM", "United Kingdom", null, emptyList()),
         currency = CurrencyView("GBP", "British pound", "£", "£1,250.00"),
-        hours = WorkingHoursView("08:00", "17:00", 8.0, "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "", "", null),
+        hours = WorkingHoursView("08:00", "17:00", "8", "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "", "", null),
         leave = LeaveDefaultsView(28.0, 1, 12, false, null, null),
         scheduleLocations = listOf("Office", "Yard"),
         warnings = WarningsView("numberOfDays", 7, true, false, WeekendCoverView(false, null, null), WeekendCoverView(false, null, null), 0, null),

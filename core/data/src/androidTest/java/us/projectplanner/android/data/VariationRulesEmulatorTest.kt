@@ -206,6 +206,40 @@ class VariationRulesEmulatorTest {
         }
     }
 
+    /** One saved before `variations/{id}` existed (known issue #511): the rules refuse the read, and take the document whole. */
+    @Test fun aVariationOnlyInItsCopiesIsEditedAndGetsItsOwnDocument() = eachWriter { site ->
+        val by = site.who.key
+        val id = newId()
+        val org = "organizations/${rig().org}"
+        assertEquals(by, VariationSave.Saved(id), site.add(id, form()))
+        val before = site.variation(id)!!
+        rig().remove("$org/variations", id)
+        val opened = (site.editor.open(site.session, id, site.job.id) as VariationOpened.Ready).row
+        assertEquals(by, VariationSave.Saved(id), site.editor.edit(site.session, opened, form().copy(heading = "Extra double socket")))
+        val now = site.variation(id)!!
+        assertEquals(by, "Extra double socket", now.text("heading"))
+        assertEquals("$by: all of it", emptySet<String>(), before.keys - now.keys)
+        for (document in listOf(now, site.copy(id)!!, site.log().single())) {
+            assertEquals(by, listOf("Extra double socket", before.text("voNumber"), before.text("createdByUid")), listOf("heading", "voNumber", "createdByUid").map { document.text(it) })
+        }
+
+        // Only in the job's log now: a status gives it its document and its own copy back.
+        rig().remove("$org/variations", id)
+        rig().remove("$org/settings", "variationItem_$id")
+        assertEquals(by, VariationSave.Saved(id), site.editor.setStatus(site.session, id, "submitted", site.job.id))
+        for (document in listOf(site.variation(id)!!, site.copy(id)!!, site.log().single())) {
+            assertEquals(by, listOf("submitted", "Extra double socket", site.job.id), listOf("status", "heading", "parentId").map { document.text(it) })
+        }
+
+        // In none of them: nothing is made.
+        rig().remove("$org/variations", id)
+        rig().remove("$org/settings", "variationItem_$id")
+        rig().remove("$org/settings", "variations_${site.job.id}")
+        assertTrue(by, site.editor.setStatus(site.session, id, "closed", site.job.id) is VariationSave.Failed)
+        assertNull(by, site.copy(id))
+        assertTrue(by, site.log().isEmpty())
+    }
+
     // MARK: - The Tracker
 
     /** The page's changes for [site], as `VariationTrackerViewModel` makes them; [managesJob] is what the page worked out. */

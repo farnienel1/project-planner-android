@@ -80,10 +80,10 @@ class SiteAuditCreateContentTest {
         ),
     )
 
-    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers()): Recorder {
+    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers(), report: SiteAuditReportUi = SiteAuditReportUi()): Recorder {
         val r = Recorder(ui)
         rule.setContent {
-            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send)
+            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send, report = report)
         }
         return r
     }
@@ -220,10 +220,39 @@ class SiteAuditCreateContentTest {
         val r = show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, SiteAuditSendActions(open = { opened++ }))
         rule.onNodeWithText("Saved").assertIsDisplayed()
         rule.onNodeWithTag("siteAuditSubmitted.discard").assertDoesNotExist()
+        // Its photos have left the phone and no PDF was made here: the audit's own page shares one.
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertDoesNotExist()
         rule.onNodeWithTag("siteAuditSubmitted.open").performClick()
         rule.onNodeWithTag("siteAuditSubmitted.done").performClick()
         assertEquals(1, opened)
         assertEquals(listOf("closed"), r.asked)
+    }
+
+    /** Known issue #696 (1): the PDF is there while the audit still waits to upload, as on the iPhone. */
+    @Test fun aWaitingAuditsPdfIsSharedBeforeItIsUploaded() {
+        val pdf = File.createTempFile("SiteAudit_J-1_", ".pdf").apply { deleteOnExit(); writeBytes(ByteArray(240 * 1024)) }
+        var shared = 0
+        show(
+            base.copy(step = SiteAuditStep.Submitted, draft = draft.copy(items = listOf(item))), SiteAuditSendState.Waiting,
+            SiteAuditSendActions(sharePdf = { shared++ }), report = SiteAuditReportUi(made = pdf),
+        )
+        rule.onNodeWithText("Waiting to upload — will upload when online").assertIsDisplayed()
+        rule.onNodeWithText(pdf.name).assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditSubmitted.pdf.size", useUnmergedTree = true).assertTextEquals("1 item · 240KB")
+        rule.onNodeWithTag("siteAuditSubmitted.share").performClick()
+        assertEquals(1, shared)
+    }
+
+    @Test fun thePdfBeingMadeAndNotMade() {
+        var report by mutableStateOf(SiteAuditReportUi(preparing = true))
+        rule.setContent { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Submitted), Recorder(base), onClose = {}, sending = SiteAuditSendState.Waiting, report = report) }
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertIsNotEnabled()
+        rule.onNodeWithText("Preparing…", useUnmergedTree = true).assertIsDisplayed()
+        rule.runOnIdle { report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed) }
+        rule.onNodeWithTag("siteAuditSubmitted.share.failed").assertExists()
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertIsEnabled()
+        rule.runOnIdle { report = SiteAuditReportUi(notice = SiteAuditReportNotice.RulesUnavailable {}) }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
     }
 
     @Test fun withoutTheRulebookThePageSaysSo() {

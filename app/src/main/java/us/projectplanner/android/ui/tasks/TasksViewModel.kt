@@ -105,6 +105,8 @@ sealed interface TasksHubUi {
         val offline: Boolean,
         /** Filters (n), the sort menu, the chips and the sheet; null only in tests that leave them out. */
         val filter: TaskFilterUi? = null,
+        /** The tasks could not be read and none are held ([TaskBoardState.Ready.tasksFailed]): iOS `errorState` with Retry. */
+        val failed: Boolean = false,
     ) : TasksHubUi
 }
 
@@ -180,6 +182,7 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
                     tasks = TaskCardUi.list(board, slice.tabs[tab].orEmpty()),
                     offline = board.failedSources > 0,
                     filter = filter,
+                    failed = board.tasksFailed,
                 )
             }
         }
@@ -204,6 +207,8 @@ sealed interface JobTasksUi {
         val filter: TaskFilterUi? = null,
         /** `taskAccess(role).canCreate`: "New task" shows in the bar. */
         val canCreate: Boolean = false,
+        /** As [TasksHubUi.Ready.failed]. */
+        val failed: Boolean = false,
     ) : JobTasksUi
 }
 
@@ -312,6 +317,7 @@ class JobTasksViewModel @Inject constructor(
                     offline = state.board.failedSources > 0,
                     filter = filter,
                     canCreate = state.board.access["canCreate"] == true,
+                    failed = state.board.tasksFailed,
                 )
             }
         }

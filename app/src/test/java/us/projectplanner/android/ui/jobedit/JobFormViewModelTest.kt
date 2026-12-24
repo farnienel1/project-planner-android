@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.jobedit
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,8 +15,11 @@ import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormContext
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
+import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
 
 /**
  * The form's presentation (iOS `applyMutualExclusion`, `pickerRows`, `applyingPicks`). The required count, its message
@@ -119,5 +126,48 @@ class JobFormViewModelTest {
     /** The job document and the form's checks are the rulebook's since 1.128.0 (web P222–P224): the ways in are on. */
     @Test fun theWaysInAreOnNowTheRulebookBuildsTheJob() {
         assertTrue(JobEditFlags.ENABLED)
+    }
+
+    /** A new job's id is made in the save: a second tap, while it saves or while the page closes, makes no second job. */
+    @Test fun aSecondTapOnSaveMakesOneJob() = runTest {
+        val saving = JobFormSaving()
+        var saves = 0
+        val first = async { saving.once { saves++; delay(100); JobSaveOutcome.Saved } }
+        runCurrent()
+        assertTrue(saving.busy.value)
+        assertNull("while it saves", saving.once { saves++; JobSaveOutcome.Saved })
+        assertEquals(JobSaveOutcome.Saved, first.await())
+        assertTrue(saving.closed.value)
+        assertNull("while the page closes", saving.once { saves++; JobSaveOutcome.Saved })
+        assertEquals(1, saves)
+    }
+
+    @Test fun aSaveThatFailedCanBePressedAgain() = runTest {
+        val saving = JobFormSaving()
+        assertEquals(JobSaveOutcome.Failed("no answer"), saving.once { JobSaveOutcome.Failed("no answer") })
+        assertFalse(saving.closed.value)
+        assertFalse(saving.busy.value)
+        assertEquals(JobSaveOutcome.PendingSync(null), saving.once { JobSaveOutcome.PendingSync(null) })
+        assertTrue(saving.closed.value)
+    }
+
+    @Test fun aSaveThatBreaksOffCanBePressedAgain() = runTest {
+        val saving = JobFormSaving()
+        assertTrue(runCatching { saving.once { error("broken off") } }.isFailure)
+        assertFalse(saving.busy.value)
+        assertFalse(saving.closed.value)
+        assertEquals(JobSaveOutcome.Saved, saving.once { JobSaveOutcome.Saved })
+    }
+
+    /** Known issue #817: after one saved job, "New project" and Edit closed at once for the rest of the session. */
+    @Test fun openedAgainAfterASaveTheFormStaysOpen() = runTest {
+        for (route in listOf(Routes.JOB_CREATE, Routes.JOB_EDIT)) {
+            val pages = SessionModels(::JobFormSaving)
+            val first = pages.open(route, "id" to "p1", "kind" to "projects")
+            first.once { JobSaveOutcome.Saved }
+            assertTrue(first.closed.value)
+            pages.nav.back()
+            assertFalse("$route would close at once", pages.open(route, "id" to "p1", "kind" to "projects").closed.value)
+        }
     }
 }

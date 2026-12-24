@@ -1,0 +1,166 @@
+package us.projectplanner.android.ui.people
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.PreviousRate
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/** The name, employment type and day rate on Edit user (parity A56): what shows, what a tap hands over, the phone conditions. */
+@RunWith(AndroidJUnit4::class)
+class EditUserPayContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val required = "Set a day rate or hourly rate — self-employed people are paid from it."
+    private val pay = EditPayUi(
+        employmentType = "self_employed", employmentDate = "Effective immediately", hourly = false, rateText = "200.00", currencySymbol = "£",
+        canChange = true, saveNote = "Pay is a day rate or an hourly rate, not both.", rateError = null,
+        previousRates = listOf(PreviousRate("1 Dec 2026", null), PreviousRate("11 May 2026", "£180.00")),
+    )
+    private val calls = mutableListOf<String>()
+    private val actions = object : EditUserActions by NoEditUserActions {
+        override fun setFirstName(text: String) { calls += "first $text" }
+        override fun setSurname(text: String) { calls += "surname $text" }
+        override fun setEmploymentType(type: String) { calls += "type $type" }
+        override fun setRate(text: String) { calls += "rate $text" }
+        override fun closeQuestion() { calls += "close" }
+        override fun confirmEmployment() { calls += "confirm" }
+        override fun startPayChange(dayKey: String) { calls += "start $dayKey" }
+    }
+
+    @Composable
+    private fun Rows(pay: EditPayUi) = Surface(color = PPInk.Card) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            NameRows(NameEdit("Olly", "Op"), EditUserDraft(), "Acme Build", enabled = true, actions, "editUser")
+            EmploymentRows(pay, enabled = true, actions, "editUser")
+            RateField(pay, enabled = true, actions, "editUser")
+            PreviousRates(pay.previousRates, "editUser")
+        }
+    }
+
+    @Test fun whatIsTypedAndPickedIsHandedOver() {
+        rule.setContent { Rows(pay) }
+        rule.onNodeWithTag("editUser.firstName").assertTextContains("Olly").performTextReplacement("Ollie")
+        rule.onNodeWithTag("editUser.surname").assertTextContains("Op").performTextReplacement("Opp")
+        rule.onNodeWithTag("editUser.nameNote").assertTextEquals("The name Acme Build uses for them. Their other companies keep their own.")
+        rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertTextContains("Self-Employed").performClick()
+        rule.onNodeWithTag("editUser.employment.paye").performClick()
+        rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertTextContains("200.00").performTextReplacement("220")
+        // Not a rate: refused at the field, so nothing is handed over.
+        rule.onNodeWithTag("editUser.dayRate.field").performTextReplacement("abc")
+        rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("220")
+        assertEquals(listOf("first Ollie", "surname Opp", "type paye", "rate 220"), calls)
+    }
+
+    @Test fun thePreviousRatesAreNewestFirstAndAClearedOneIsNotSet() {
+        rule.setContent { Rows(pay) }
+        rule.onNodeWithText("1 Dec 2026").performScrollTo()
+        rule.onNodeWithText("Not set").assertExists()
+        rule.onNodeWithText("£180.00").assertExists()
+        rule.onNodeWithText("Day rate").assertExists()
+    }
+
+    @Test fun anHourlyPersonsRateIsNamedSoAndATypeNotTheirsToChangeIsReadOnly() {
+        rule.setContent { Rows(pay.copy(hourly = true, canChange = false)) }
+        rule.onNodeWithText("Hourly rate").assertExists()
+        rule.onNodeWithTag("editUser.detail.employment").assertHasNoClickAction()
+    }
+
+    /** A draft that comes back a key late never takes a digit off; after a save the field follows the stored rate. */
+    @Test fun theFieldFollowsTheStoredRate() {
+        var shown by mutableStateOf(pay)
+        rule.setContent { Rows(shown) }
+        rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().performTextReplacement("2200")
+        shown = pay.copy(rateText = "220", rateEdited = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("2200")
+        shown = pay.copy(rateText = "240.00")
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("240.00")
+    }
+
+    // MARK: The questions Save asks
+
+    @Test fun aTypeChangeIsConfirmedFirst() {
+        rule.setContent { PayQuestionDialog(PayQuestion.ConfirmEmployment("paye"), actions, "editUser") }
+        rule.onNodeWithText("Change Employment Type?").assertExists()
+        rule.onNodeWithTag("editUser.employmentConfirm").assertTextEquals("You are changing employment type to PAYE. This affects timesheet access and day-rate handling.")
+        rule.onNodeWithTag("editUser.employmentConfirm.yes").performClick()
+        rule.onNodeWithTag("editUser.payQuestion.cancel").performClick()
+        assertEquals(listOf("confirm", "close"), calls)
+    }
+
+    @Test fun itsDayIsTodayTomorrowOrPicked() {
+        rule.setContent { PayQuestionDialog(PayQuestion.EmploymentStart("paye", StartDays("2026-12-31", "2027-01-01")), actions, "editUser") }
+        rule.onNodeWithTag("editUser.employmentStart.today").performScrollTo().performClick()
+        rule.onNodeWithTag("editUser.employmentStart.tomorrow").performScrollTo().performClick()
+        rule.onNodeWithTag("editUser.employmentStart.pick").performScrollTo().performClick()
+        rule.onNodeWithTag("editUser.employmentStart.useDate").performClick()
+        assertEquals(listOf("start 2026-12-31", "start 2027-01-01", "start 2026-12-31"), calls)
+    }
+
+    @Test fun aRateStartsTodayOrTomorrowOnly() {
+        rule.setContent { PayQuestionDialog(PayQuestion.RateStart(StartDays("2026-12-24", "2026-12-25")), actions, "editUser") }
+        rule.onNodeWithText("Day rate change").assertExists()
+        rule.onAllNodesWithTag("editUser.employmentStart.pick").assertCountEquals(0)
+        rule.onNodeWithTag("editUser.rateStart.tomorrow").performScrollTo().performClick()
+        assertEquals(listOf("start 2026-12-25"), calls)
+    }
+
+    @Test fun aRateForAPayePersonSaysWhatItDoes() {
+        rule.setContent { PayQuestionDialog(PayQuestion.PayeRate, actions, "editUser") }
+        rule.onNodeWithTag("editUser.payeRate").assertTextContains("This user is currently set as PAYE.", substring = true)
+        rule.onNodeWithTag("editUser.payeRate.ok").performClick()
+        assertEquals(listOf("close"), calls)
+    }
+
+    // MARK: Phone conditions
+
+    @Test fun theRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { Rows(pay.copy(rateError = required)) }) { condition ->
+            rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertUsable()
+            for (tag in listOf("editUser.firstName", "editUser.surname", "editUser.dayRate.field")) rule.onNodeWithTag(tag).performScrollTo()
+            for (tag in listOf("editUser.nameNote", "editUser.payRateRequired", "editUser.payBasisNote")) {
+                rule.onNodeWithTag(tag).performScrollTo()
+                rule.textOf(tag).assertTextNotCut()
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+        }
+    }
+
+    @Test fun theLongestQuestionStaysUsable() {
+        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.EmploymentStart("self_employed", StartDays("2026-12-24", "2026-12-25")), actions, "editUser") }) { _ ->
+            for (tag in listOf("today", "tomorrow", "pick")) rule.onNodeWithTag("editUser.employmentStart.$tag").performScrollTo().assertUsable()
+            rule.onNodeWithTag("editUser.payQuestion.cancel").assertUsable()
+        }
+    }
+}

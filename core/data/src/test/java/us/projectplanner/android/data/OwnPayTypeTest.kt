@@ -142,6 +142,8 @@ class OwnPayTypeTest {
         "parseOvertimeReportDocument" to { a -> JsonObject(mapOf("id" to a[0], "start" to JsonPrimitive("2026-10-26"), "end" to JsonPrimitive("2026-11-25"))) },
         "overtimeReportRows" to { json("""{"rows":[],"totalValue":"2.5h","generated":"8 Dec 2026, 10:00 by Pia"}""") },
         "overtimeReportsNewestFirst" to { a -> JsonArray(a[0].jsonArray.reversed()) },
+        "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "overtimeRequestTitle" to { a -> a[0].jsonObject.let { JsonPrimitive("Request ${it.getValue("start").jsonPrimitive.content}") } },
         "hasActiveLineManager" to { JsonPrimitive(true) },
         // Asked for on somebody else's page only.
         "canDecideOvertimeRequest" to { JsonPrimitive(true) },
@@ -160,6 +162,8 @@ class OwnPayTypeTest {
         val asked = mutableListOf<String>()
         val organization = MutableStateFlow(json("{}"))
         var reports = listOf("r1")
+        var requests = emptyList<StoredDocument>()
+        var requestsRefused = false
 
         /** Each list of rows comes from the server half a second after the phone's own empty copy. */
         var slowServer = false
@@ -174,6 +178,7 @@ class OwnPayTypeTest {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             val ids = queries.filterIsInstance<PlannedQuery.Documents>().filter { it.collection == "payProfiles" }.flatMap { it.ids }
             if (ids.isNotEmpty()) return profile(ids, single = false)
+            if (queries.any { it.collection == "overtimeRequests" }) return flowOf(PlannedRows(if (requestsRefused) emptyList() else requests, false, failedSources = if (requestsRefused) 1 else 0))
             val reports = if (queries.any { it.collection in setOf("payeClaimReports", "overtimeReports") }) reports.map { StoredDocument(it, json("{}")) } else emptyList()
             // A phone with no copy first says "nothing", then the server answers (known issue #632).
             val answer = PlannedRows(reports, false, 0)
@@ -306,6 +311,46 @@ class OwnPayTypeTest {
         assertFalse(ready(claims(sam, "pia")).visible)
         assertTrue(ready(sam.pay.claimReports("pia", "priceWork")).items.isEmpty())
         assertTrue("${store.asked}", store.asked.isEmpty())
+    }
+
+    // MARK: - Users' overtime, the requests that wait, and a notice's payrun
+
+    private suspend fun Pages.people(done: (List<PersonRow>) -> Boolean = { rows -> rows.all { it.paye != null } }) =
+        ready(pay.overtimePeople.filter { (it as? PayLoad.Ready)?.value?.let(done) != false })
+
+    @Test fun usersOvertimeListsThePeopleByNameWithTheirPayType() = bothWays { on ->
+        val given = rules + ("overtimeUserSubjects" to { _: JsonArray -> list("sam", "pia") })
+        assertEquals(listOf(PersonRow("pia", "pia@example.test", true), PersonRow("sam", "sam@example.test", false)), pages("mia", on, rules = given).people())
+    }
+
+    /** Pia's is refused: the list says nothing of her pay type, as her own page does not. She is still listed. */
+    @Test fun aPayTypeThatIsNotKnownIsNotGuessed() = runTest(UnconfinedTestDispatcher()) {
+        val known = { rows: List<PersonRow> -> rows.last().paye != null }
+        assertEquals(listOf(null, false), pages("mia", store = Store(true, refused = setOf("pia"))).people(known).map { it.paye })
+        val copy = pages("mia", store = Store(true, cached = setOf("pia"), gone = setOf("pia")))
+        assertEquals("the phone holds Sam's only", listOf(null, false), copy.people(known).map { it.paye })
+        val unread = mutableListOf<PayLoad<List<PersonRow>>>()
+        val config = PlatformConfigSnapshot(null, fromCache = true, failed = true)
+        backgroundScope.launch { pages("mia", config = config).pay.overtimePeople.collect { unread += it } }
+        advanceTimeBy(60_000)
+        assertEquals(listOf("pia" to null, "sam" to null), (unread.last() as PayLoad.Ready).value.map { it.id to it.paye })
+    }
+
+    private fun request(id: String, status: String, atMs: Long, start: String, lines: Int) = StoredDocument(
+        id, json("""{"status":"$status","createdAtMs":$atMs,"rangeStart":"$start","rangeEnd":"2026-11-25","lines":[${List(lines) { "{}" }.joinToString(",")}]}"""),
+    )
+    private val requests = listOf(
+        request("R1", "pending", 1, "2026-10-26", 2), request("R2", "approved", 9, "2026-10-26", 1), request("R3", "pending", 5, "2026-11-01", 1),
+    )
+
+    @Test fun theRequestsThatWaitAreListedNewestFirst() = bothWays { on ->
+        val store = Store(on).apply { requests = this@OwnPayTypeTest.requests }
+        val waiting = listOf(OvertimeWaiting("R3", "Request 2026-11-01", 1, "2026-11-01", "2026-11-25"), OvertimeWaiting("R1", "Request 2026-10-26", 2, "2026-10-26", "2026-11-25"))
+        assertEquals(waiting, ready(pages("pia", on, store).pay.overtimeWaiting("pia")))
+        assertEquals("her manager sees them", waiting, ready(pages("mia", on, store).pay.overtimeWaiting("pia")))
+        assertTrue("nobody else does", ready(pages("sam", on, store).pay.overtimeWaiting("pia")).isEmpty())
+        store.requestsRefused = true
+        assertTrue(ready(pages("pia", on, store).pay.overtimeWaiting("pia")).isEmpty())
     }
 
     // MARK: - The pay type is not known

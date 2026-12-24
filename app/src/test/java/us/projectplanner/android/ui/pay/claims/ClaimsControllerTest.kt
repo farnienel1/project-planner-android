@@ -791,4 +791,26 @@ class ClaimsControllerTest {
         assertNotNull(again.filled())
         assertTrue("what an older app kept is not guessed at", !ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED).reopen("{}"))
     }
+
+    /** A claim's id is made in the save: a tap on Add while the form is closing would add the same claim again. */
+    @Test
+    fun aTapAfterTheClaimIsSavedAddsNothingMore() = runTest {
+        val canned = HashMap(answers()).apply {
+            put("PRICE_WORK_ITEMS_COLLECTION") { _ -> s("priceWorkItems") }
+            put("priceWorkWriteFields") { _ -> obj("userId" to s("u2"), "title" to s("Tiling")) }
+        }
+        val engine = Engine(canned)
+        val sink = Sink()
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        form.edit { it.copy(title = "Tiling") }
+        advanceUntilIdle()
+        form.save()
+        advanceUntilIdle()
+        assertTrue("saved", form.ui.value!!.done)
+        form.save()
+        advanceUntilIdle()
+        assertEquals(1, sink.sets.size)
+    }
 }

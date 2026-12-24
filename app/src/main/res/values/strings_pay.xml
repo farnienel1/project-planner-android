@@ -12,6 +12,11 @@
     <string name="pay_own_details_failed">Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.</string>
     <string name="pay_own_details_offline">Connect to the internet to load your pay details.</string>
     <string name="pay_person_details_failed">Pay details for %1$s could not be loaded, so their pay cannot be worked out. Check your connection and try again.</string>
+    <!-- iPhone `PayInputsLoad.historyFailedMessage`, `SignedTimesheetCheckAvailability.unavailableMessage`, `TimesheetDraftStore.periodReadFailedMessage`. -->
+    <string name="pay_history_failed">Pay history could not be loaded, so pay cannot be worked out. Check your connection and tap Retry.</string>
+    <string name="pay_sheet_check_unavailable">Can\'t check the bookings on this timesheet right now — you may be offline. Check your connection and tap Retry.</string>
+    <string name="pay_sheet_unread">Couldn\'t check older timesheets — try again.</string>
+    <string name="pay_retry">Retry</string>
     <string name="pay_disabled_title">Timesheets follow employment type</string>
     <string name="pay_disabled_body">My Timesheets is for self-employed pay. PAYE accounts keep the current pay run until it is paid, then schedule hours no longer fill the next timesheet. Switch the person back to self-employed if they need timesheets again.</string>
     <string name="pay_my_timesheets">My Timesheets</string>
@@ -183,6 +188,11 @@
     <string name="pay_claims_keep_it">Keep it</string>
     <string name="pay_claims_deleting">Deleting…</string>
     <string name="pay_claims_save">Save</string>
+    <!-- AddPayeClaimSheet: the bar's button on a new one, and the grey words in its empty fields. -->
+    <string name="pay_claims_add">Add</string>
+    <string name="pay_claims_optional">Optional</string>
+    <string name="pay_claims_required">Required</string>
+    <string name="pay_claims_amount_hint">0.00</string>
     <string name="pay_claims_adding">Adding…</string>
     <string name="pay_claims_saving">Saving…</string>
     <string name="pay_claims_uploading">Uploading evidence %1$d of %2$d…</string>

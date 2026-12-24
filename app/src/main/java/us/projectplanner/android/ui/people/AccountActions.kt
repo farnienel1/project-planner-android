@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.canUpgradeGhost
 import us.projectplanner.android.rulebook.ghostUpgradeWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.feedback.Feedback
 
 /** The "Give app access" box: the email as typed and why it was refused. */
 data class AppAccessForm(val email: String, val error: String? = null)
@@ -151,7 +152,9 @@ class AccountActionsController(
         val email = loaded.value?.person?.text("email")?.trim()?.ifEmpty { null } ?: return
         if (!ui.value.passwordReset) return
         once {
-            val said = when (val result = reset(email)) {
+            val result = reset(email)
+            Feedback.saved(result == AuthResult.Done)
+            val said = when (result) {
                 AuthResult.Done -> words.resetSent(email)
                 AuthResult.Offline -> offlineWords
                 is AuthResult.Failed -> words.resetNotSent(result.message)
@@ -174,7 +177,10 @@ class AccountActionsController(
         val ghost = loaded.value?.stored ?: return
         val form = chrome.value.form ?: return
         once {
-            when (val result = giving.giveAppAccess(session, ghost, form.email.trim())) {
+            val result = giving.giveAppAccess(session, ghost, form.email.trim())
+            // iOS `Feedback.saved(refusal:)`: an email that did not go is not a success, though the invitation exists.
+            Feedback.saved(result is AppAccessResult.Given && result.emailProblem == null)
+            when (result) {
                 // The invitation exists even when its email did not go: the box closes and the note says to send it again.
                 is AppAccessResult.Given -> it.copy(
                     form = null, unsent = result.invite.takeIf { result.emailProblem != null },

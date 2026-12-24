@@ -57,6 +57,8 @@ import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.session.ClearSessionViewModels
+import us.projectplanner.android.ui.session.ReopenPages
+import us.projectplanner.android.ui.session.rememberOpenPlace
 import us.projectplanner.android.ui.session.SessionViewModelScope
 import us.projectplanner.android.ui.session.sessionScopeKey
 import us.projectplanner.android.ui.session.SessionViewModel
@@ -75,6 +77,7 @@ import us.projectplanner.android.ui.push.NotificationPermissionPrompt
 import us.projectplanner.android.ui.push.PushTapRouting
 import us.projectplanner.android.ui.reminders.LocalRemindersHost
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.offline.NotSyncedHost
@@ -311,10 +314,12 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
     // Every day picker under here draws the organisation's calendar in its zone (known issue #135), never the phone's.
     val context = LocalContext.current
     val orgCalendar = remember(session.timeZone) { organizationCalendar(context, session.timeZone) }
+    // The tab and the open pages outlive a change of access (iOS `ContentView.selectedTab`, `isValidTabTag`).
+    val place = rememberOpenPlace(session)
     CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
-            var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
+            var tab by place::tab
             val menuModel: MenuViewModel = hiltViewModel(key = "menu")
             LaunchedEffect(session) { menuModel.open(session) }
             val menu by menuModel.state.collectAsStateWithLifecycle()
@@ -331,6 +336,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
             LaunchedEffect(session) { quickCreateModel.open(session, sessionData) }
             // The More rows' details (`mainMenuRowDetails`) from the session's own lists.
             LaunchedEffect(session) { menuModel.openDetails(session, sessionData) }
+            val menuRefresher: ConnectionRefreshViewModel = hiltViewModel(key = "menu.refresh")
             val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
@@ -350,6 +356,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
                     // iOS keeps the bar under a page pushed inside the open tab (Settings' pages); any other page covers it.
                     insideTab = { pages -> pages.all(tab::pushes) },
+                    onPages = { place.at(session, it) },
                     tabs = { insidePage ->
                         val nav = LocalNavigator.current
                         val home = { tab = MainTab.Home }
@@ -373,7 +380,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                             onSignOut = onSignOut,
                             quickCreate = quickCreate,
                             details = menuModel.details,
-                            onDetailsRetry = menuModel::retryDetails,
+                            onDetailsRetry = { menuRefresher.refresh(menuModel::retryDetails) },
                             insidePage = insidePage,
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
@@ -406,6 +413,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     },
                     page = { page -> PageRegistry(page, session, onSignOut) },
                     always = {
+                        ReopenPages(place, session, sessionData.engine)
                         DataCheckHost(session)
                         PushTapRouting(session)
                         AppIconNumberHost(session)

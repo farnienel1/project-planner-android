@@ -25,12 +25,14 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.HomeTaskLimitBanner
 import us.projectplanner.android.rulebook.HomeTaskLimitRow
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.PPFamily
 
 /**
  * Home's Quick actions (RULEBOOK §38, P207), the "+" sheet and the admins' task-limit banner (P209), from plain state:
@@ -92,6 +94,13 @@ class HomeQuickActionsContentTest {
         // Not customising: no remove badge, no "+".
         rule.onNodeWithTag("home.removeFromQuickActions.staff-tasks", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("home.addQuickAction").assertDoesNotExist()
+    }
+
+    /** iOS `PPQuickActionTile`: the 58-point tile stands on a soft shadow of its own colour (`lifted: true`). */
+    @Test fun theTilesAreLiftedOffThePage() {
+        show(ready)
+        rule.onNodeWithTag("home.row.staff-daily").assertUsable()
+        rule.assertLiftedTile("home.row.staff-daily", PPFamily.Plan)
     }
 
     @Test fun mainMenuAndCustomiseAreAboveTheGrid() {

@@ -151,7 +151,7 @@ class VariationTrackerViewModel @Inject constructor(
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope, withTracker = true)
         val changes = VariationTrackerActions(
             shared.engine, writer, offlineGate, connectivity.isOnline, session,
-            VariationRenumbering(shared.engine, writer, reads, notices, session), editor,
+            VariationRenumbering(shared.engine, writer, reads, notices, session), editor, jobId,
         )
         actions.value = changes
         val controller = VariationTrackerController(viewModelScope, jobId, changes)

@@ -37,6 +37,14 @@ class SiteAuditReportImages(private val engine: RulebookEngine, private val fetc
         else -> PictureLoad.Missing
     }
 
+    /** As [load], for a picture that is already a file of the report's own on this phone (a photo not uploaded yet). */
+    suspend fun load(file: File): PictureLoad = try {
+        if (file.exists()) measure(file) else PictureLoad.Missing
+    } catch (e: CancellationException) {
+        file.delete()
+        throw e
+    }
+
     private suspend fun measure(file: File): PictureLoad {
         val shown = withContext(Dispatchers.IO) { shownSize(file) }
         if (shown != null) return PictureLoad.Loaded(ReportPicture(file, shown.first, shown.second, drawable = true))

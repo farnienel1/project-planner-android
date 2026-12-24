@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -234,7 +235,7 @@ internal fun JobMaterialsContent(
                     } else {
                         PPCard(tag = "materials.empty") {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
+                                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
                                 Spacer(Modifier.height(14.dp))
                                 // iOS: `.title3` rounded bold (AdminManagerMaterialsView.swift:201–203).
                                 Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
@@ -500,6 +501,8 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
                 item {
                     PPCard(tag = "materialsHistory.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconTile(Icons.Rounded.History, PPFamily.Plan, size = 58.dp, lifted = true)
+                            Spacer(Modifier.height(8.dp))
                             // iOS: `.headline` rounded bold (MaterialsProjectListUI.swift:453–455).
                             Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
@@ -669,7 +672,7 @@ internal fun MaterialCatalogueContent(
                 c.total == 0 -> item {
                     PPCard(tag = "catalogue.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
+                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
                             Spacer(Modifier.height(12.dp))
                             // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
                             Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)

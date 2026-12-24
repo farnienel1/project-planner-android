@@ -71,6 +71,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.site.SignaturePadState
@@ -120,7 +121,9 @@ internal const val REVISION_KEY = "revision"
  * InvoicingView.swift:7359–7860): the notes, the Breakdown card, the price work and expenses, what was added after
  * sign-off, the signatures and the sign-off. Every line, figure and what may be pressed is [ManagerSheet]'s.
  */
-internal fun LazyListScope.managerReviewItems(sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
+internal fun LazyListScope.managerReviewItems(
+    sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions, refresh: PageRefresh? = null,
+) {
     managed.cards?.let { cards -> item { OwnStatusCard(cards.status) } }
     managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
     if (managed.correction != null || managed.cancelChanges != null) item { CorrectionCard(managed, review.ui, actions) }
@@ -128,7 +131,7 @@ internal fun LazyListScope.managerReviewItems(sheet: SheetDetail, managed: Manag
     if (managed.notices.isNotEmpty()) item { SheetNoticesCard(managed.notices) }
     managed.cards?.takeIf { it.earlier.isNotEmpty() }?.let { cards -> item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) } }
     item { GroupTitle(stringResource(R.string.pay_manager_breakdown)) }
-    item { BreakdownCard(sheet, managed, review.ui, actions) }
+    item { BreakdownCard(sheet, managed, review.ui, actions, refresh) }
     reviewEntries(sheet, review)
     if (managed.lateExtras.isNotEmpty()) {
         item { GroupTitle(stringResource(R.string.pay_manager_late_title)) }
@@ -225,7 +228,7 @@ private fun CorrectionButton(label: String, enabled: Boolean, tag: String, destr
 
 /** iOS `reviewBreakdownCard`: the labour lines, then the figures, then the note to the manager. */
 @Composable
-private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions, refresh: PageRefresh?) {
     PPCard(tag = "pay.manager.breakdown") {
         if (managed.canReview) {
             Text(
@@ -235,8 +238,10 @@ private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetRe
             RowDivider()
         }
         val wait = managed.wait
-        if (wait != null) Text(
-            wait.message, color = if (wait.failed) PPInk.RedText else PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.waiting"),
+        val failure = sheetFailure(sheet)
+        if (failure != null) SheetFailureBanner(failure.words(sheet), "pay.manager.waiting", refresh)
+        else if (wait != null) Text(
+            wait.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.waiting"),
         ) else if (managed.lines.isEmpty()) Text(
             stringResource(R.string.pay_no_bookings_period), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
             modifier = Modifier.padding(14.dp).testTag("pay.manager.noBookings"),

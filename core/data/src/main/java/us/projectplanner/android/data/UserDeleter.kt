@@ -89,7 +89,8 @@ interface ManagedJobsRemoval {
  *    rules refuse its batch, the batch runs again without it and a dropped record is told
  *    (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). The plan's writes carry no write metadata on web or iOS (deletes, the
  *    `members.{uid}` field delete, tombstones and records with their own server times), so none is added here.
- * 4. The jobs the person managed lose them (`changeRemovesJobManager`, `jobManagerRemovalWrites`), best effort, as iOS.
+ * 4. The jobs the person managed lose them (`changeRemovesJobManager`, `jobManagerRemovalWrites`), best effort, as iOS,
+ *    and the admins are told of it ([ManagerRemovedNotices]).
  *
  * Runs in [NonCancellable]: leaving the page mid-delete never stops it between steps.
  */

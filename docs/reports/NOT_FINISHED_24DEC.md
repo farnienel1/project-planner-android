@@ -26,10 +26,8 @@ The app lets you carry on here and doesn't warn you.
     earlier ones stay (384, 460). A staff record kept under another email stays on the Operatives or Managers list (380).
 
 ## Timesheets and pay
-- Signing a timesheet that was corrected after it was exported, and making your own timesheet document: use the iPhone or web app; the
-  page says so (699).
+- Making your own timesheet document: use the iPhone or web app; the page says so (699).
 - Your own timesheet without a signal: its hours and pay show once there is one; the iPhone shows the last ones it had (401).
-- Writing the note to your line manager: use the iPhone or web app (642).
 - Approving, declining or signing off somebody's timesheet without a signal: wait for one; the iPhone keeps it and sends it later (152).
 - The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - A new amount typed as "£12" or "1,250" is refused: type 12 or 1250 (408).

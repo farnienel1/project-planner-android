@@ -1,8 +1,11 @@
 package us.projectplanner.android.ui.pay
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -14,6 +17,7 @@ import us.projectplanner.android.data.OvertimeChoices
 import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -29,11 +33,14 @@ class OvertimeViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val cancelled: BookingCancelledNotifier,
+    private val fetcher: StoredFileFetcher,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private var opened: String? = null
     private var made: OvertimeController? = null
     /** The current controller's own scope: a new person or range cancels the old page's listeners and work. */
     private var pageScope: CoroutineScope? = null
+    private var reports: OvertimeReportMaker? = null
 
     /** The controller for [person]'s [start]–[end] page, made once per session, person and range. */
     fun open(session: Session, shared: SessionDataViewModel, person: String, start: String, end: String): OvertimeController {
@@ -44,6 +51,11 @@ class OvertimeViewModel @Inject constructor(
         pageScope = scope
         val engine = shared.engine
         val org = shared.organization(session)
+        reports = OvertimeReportMaker(
+            engine,
+            brand = PayReportBrands.overtime(engine, fetcher, shared.listener, session.organizationId),
+            folder = { OvertimeReportPdf.folder(context) },
+        )
         val pay = PayData(engine, org, shared.listener, session, scope, platformConfig = shared.platformConfigSnapshots)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
         val actions = OvertimeActions(engine, session, writer, offlineGate, connectivity.isOnline, cancelled = cancelled)
@@ -53,4 +65,7 @@ class OvertimeViewModel @Inject constructor(
                 made = it
             }
     }
+
+    /** The PDF of a report of the open page; null when it could not be made ([OvertimeReportMaker.make]). */
+    suspend fun reportPdf(report: OvertimeReportShare): File? = reports?.make(report)
 }

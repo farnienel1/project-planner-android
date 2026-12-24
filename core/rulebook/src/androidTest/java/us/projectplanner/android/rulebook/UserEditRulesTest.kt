@@ -71,6 +71,15 @@ class UserEditRulesTest {
         assertEquals(false, engine.changeRemovesJobManager(operative, personAccessChange("level", "manager")))
     }
 
+    /** Known issue #150 (4): the admins' notice when a person comes off their jobs. */
+    @Test fun aManagerOffTheirJobsHasTheRulebooksNotice() = runTest {
+        assertEquals("job_manager_removed", engine.jobManagerRemovedNoticeType())
+        val two = answered(engine.jobManagerRemovedNoticeText("Mia Manager", 2))
+        assertEquals("Manager removed from jobs", two.title)
+        assertEquals("Mia Manager is no longer a manager and was removed from 2 jobs. Those jobs may have no manager now.", two.message)
+        assertTrue(answered(engine.jobManagerRemovedNoticeText("", 1)).message.startsWith("A manager is no longer a manager and was removed from 1 job."))
+    }
+
     @Test fun activeAndTypeChangesAreTheBuildersWrites() = runTest {
         val roster = stored.map { JsonObject(it.filterKeys { k -> k in setOf("id", "email", "organizationId") }) }
         val active = answered(engine.userActiveWrites("org1", roster[2], false, roster))

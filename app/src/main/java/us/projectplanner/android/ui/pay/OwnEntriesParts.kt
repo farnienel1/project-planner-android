@@ -246,7 +246,7 @@ internal fun EvidenceLinks(files: List<JsonObject>, legacyReceipt: String?, tag:
         val path = file.text("path") ?: return@forEachIndexed
         val name = file.text("name").orEmpty()
         Row(
-            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onOpen(FileViewerRequest(path, name, noun = "evidence")) }.testTag("$tag.file.$i"),
+            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onOpen(evidenceRequest(path)) }.testTag("$tag.file.$i"),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.AttachFile, contentDescription = if (name.isBlank()) stringResource(R.string.task_file) else null, tint = PPInk.BlueText)

@@ -439,6 +439,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
             onBack = nav::back,
             onReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) },
+            // This visit's too, so a decline half typed on the last one is not shown again.
+            decisionsViewModel = hiltViewModel(key = "${page.encode()}.decisions"),
         )
         Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->

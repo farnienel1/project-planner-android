@@ -86,6 +86,8 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.site.BarPill
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -240,7 +242,6 @@ internal fun PayeClaimsContent(
                 !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
                 payFailed != null -> item { ClaimNote(payFailedText(payFailed, claims.personName), "pay.claims.payFailed") }
                 !claims.paye -> {
-                    item { ClaimNote(stringResource(R.string.pay_self_employed_claims, claims.personName), "pay.claims.selfEmployed") }
                     claims.timesheets?.let { timesheetClaimItems(it, { stringResource(emptyClaims(kind)) }, ready?.legacyReceiptNote, actions.onViewFile) }
                     // Only the note on an old receipt needs the words.
                     if (words == PageState.RulesUnavailable && claims.timesheets?.rows?.any { it.receiptOnlyNoted } == true) {
@@ -415,7 +416,7 @@ private fun ClaimDetailDialog(
             evidence.forEachIndexed { i, entry ->
                 item {
                     EvidenceLine(evidenceName(entry), "pay.claims.detail.evidence.$i", icon = evidenceIcon(entry.text("kind"))) {
-                        entry.text("path")?.let { viewing = FileViewerRequest(it, entry.text("name").orEmpty()) }
+                        entry.text("path")?.let { viewing = evidenceRequest(it) }
                     }
                 }
             }
@@ -602,8 +603,8 @@ internal fun ClaimFormDialog(
             }
         }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it, photo = true) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(it, photo = false) }
+    val photos = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it, photo = true) }
+    val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { adopt(it, photo = false) }
 
     val title = when {
         timesheet != null -> timesheet.title
@@ -616,7 +617,15 @@ internal fun ClaimFormDialog(
     val mayLeave = timesheet == null || ui.saving == null
     Dialog(onDismissRequest = { if (mayLeave) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
-            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose.takeIf { mayLeave }) {
+            // iOS `AddPayeClaimSheet`'s toolbar: Cancel, the title, and Add / Save, on exactly when the button at the bottom is.
+            val bar = timesheet == null
+            PPPage(
+                plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose.takeIf { mayLeave && !bar }, inlineTitle = bar,
+                leading = if (bar) ({ BarPill(stringResource(R.string.pay_claims_cancel), "pay.claims.form.cancel", onClick = onClose) }) else null,
+                actions = {
+                    if (bar) BarPill(stringResource(if (ui.editing != null) R.string.pay_claims_save else R.string.pay_claims_add), "pay.claims.form.saveTop", ui.canSave, onClick = form::save)
+                },
+            ) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
                     item { RulesUnavailableRow("pay.claims.form", onClose) }
                     return@PPPage
@@ -633,7 +642,7 @@ internal fun ClaimFormDialog(
                             icon = evidenceIcon(entry.text("kind")),
                             // Always, as iOS's `ClaimEvidenceEditor` rows (`ClaimEvidenceEditor.swift:51–54`; owner 14 Dec).
                             onRemove = { form.removeKept(entry) },
-                            onOpen = { entry.text("path")?.let { onOpen(FileViewerRequest(it, entry.text("name").orEmpty())) } },
+                            onOpen = { entry.text("path")?.let { onOpen(evidenceRequest(it)) } },
                         )
                     }
                 }
@@ -689,7 +698,7 @@ internal fun ClaimFormDialog(
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onClose, enabled = mayLeave, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
+                        if (!bar) OutlinedButton(onClick = onClose, enabled = mayLeave, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
                             Text(stringResource(R.string.pay_claims_cancel))
                         }
                         Button(onClick = form::save, enabled = ui.canSave, modifier = Modifier.weight(1f).testTag("pay.claims.form.save")) {
@@ -716,8 +725,8 @@ private fun LazyListScope.claimFields(ui: ClaimFormUi, approvers: List<Approver>
     item { FormCardTitle(stringResource(R.string.pay_claims_details)) }
     item {
         FormField(stringResource(if (priceWork) R.string.pay_claims_price_work_name else R.string.pay_claims_expense_name), ui.fields.title, "pay.claims.form.title") { v -> form.edit { it.copy(title = v) } }
-        FormField(stringResource(R.string.pay_claims_description), ui.fields.details, "pay.claims.form.details", singleLine = false) { v -> form.edit { it.copy(details = v) } }
-        FormField(if (priceWork) stringResource(R.string.pay_entry_job_number_required) else words.jobNumberLabel, ui.fields.jobNumber, "pay.claims.form.jobNumber") { v ->
+        FormField(stringResource(R.string.pay_claims_description), ui.fields.details, "pay.claims.form.details", singleLine = false, hint = stringResource(R.string.pay_claims_optional)) { v -> form.edit { it.copy(details = v) } }
+        FormField(if (priceWork) stringResource(R.string.pay_entry_job_number_required) else words.jobNumberLabel, ui.fields.jobNumber, "pay.claims.form.jobNumber", hint = stringResource(if (priceWork) R.string.pay_claims_required else R.string.pay_claims_optional)) { v ->
             form.edit { it.copy(jobNumber = ui.jobNumberMax?.let(v::take) ?: v) }
         }
         CardError(ui, words, ClaimCard.DETAILS)
@@ -756,7 +765,7 @@ private fun LazyListScope.claimFields(ui: ClaimFormUi, approvers: List<Approver>
     item { FormCardTitle(words.amountLabel) }
     item {
         val label = if (ui.currency.isEmpty()) words.amountLabel else stringResource(R.string.pay_claims_amount_in, words.amountLabel, ui.currency)
-        FormField(label, ui.fields.amount, "pay.claims.form.amount", number = true, symbol = ui.currencySymbol) { v -> form.edit { it.copy(amount = v) } }
+        FormField(label, ui.fields.amount, "pay.claims.form.amount", number = true, symbol = ui.currencySymbol, hint = stringResource(R.string.pay_claims_amount_hint)) { v -> form.edit { it.copy(amount = v) } }
         CardError(ui, words, ClaimCard.AMOUNT)
     }
 }
@@ -774,11 +783,13 @@ internal fun FormCardTitle(text: String) {
 }
 
 @Composable
-internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, symbol: String = "", onChange: (String) -> Unit) {
+internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, symbol: String = "", hint: String = "", onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        // iOS's grey words in an empty field; Material shows them once the field is tapped and its label has moved up.
+        placeholder = if (hint.isEmpty()) null else ({ Text(hint) }),
         // Always there, as iOS's currency sign beside the amount; the label already says the currency to TalkBack.
         leadingIcon = if (symbol.isEmpty()) null else ({ Text(symbol, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.clearAndSetSemantics {}) }),
         singleLine = singleLine,
