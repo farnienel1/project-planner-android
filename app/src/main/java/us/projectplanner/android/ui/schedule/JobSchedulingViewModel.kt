@@ -82,7 +82,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
-import us.projectplanner.android.ui.booking.pendingChange
 
 /** One tile, as `scheduleDayCell` / `subcontractorScheduleCell` / `jobScheduleLeaveMarks` word it. */
 data class GridTileUi(
@@ -211,7 +210,7 @@ class JobSchedulingViewModel @Inject constructor(
     private val signedTimesheets: SignedTimesheetSheets,
     private val personPay: BookingPersonPay,
     private val saver: BookingSaver,
-    outbox: OutboxStore,
+    private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
 ) : ViewModel() {
     /** Which bookings still have a change on this phone the server has not confirmed (the day list's "Pending sync"). */
@@ -284,7 +283,7 @@ class JobSchedulingViewModel @Inject constructor(
                 gate.value = Gate.Locked
                 return@launch
             }
-            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
+            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries)
             data.value = Sources(
                 grid = JobScheduleData(engine, sources, shared.bankHolidays),
                 quick = ScheduleQuickAddData(engine, sources, ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)),
@@ -331,7 +330,7 @@ class JobSchedulingViewModel @Inject constructor(
             // Firestore still holds. No organisation yet: no mark.
             val days = JobDayList.days(state.dayList, state.people + state.subcontractors, editable) { collection, id ->
                 organizationId != null && marks.isPending(organizationId, collection, id)
-            }.map { day -> day.copy(rows = day.rows.map { row -> if (row.pending) row.copy(change = engine.pendingChange(marks.change(row.key.substringAfterLast('/')))) else row }) }
+            }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
             val labourAnswer = bookingAnswer(state, BookingCollection.LABOUR)
             val mayBookLabour = GridEditRouting.mayBookPeople(labourAnswer)

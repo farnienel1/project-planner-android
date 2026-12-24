@@ -334,3 +334,28 @@ suspend fun RulebookEngine.offlineReplaceOrganizationReadDecision(code: String?,
     if (exists != null) input["exists"] = JsonPrimitive(exists)
     return call("offlineReplaceOrganizationReadDecision", args(JsonObject(input)), memo = true).valueOrNull().asText()
 }
+
+/**
+ * `offlinePendingBookingOverlay({ stored, queue, collection, organizationId, userId })` (1.170.0, P152 / P689; RULEBOOK §2
+ * "Who is free, on the phone that made the change"): [stored], the server's rows of [collection], with this phone's
+ * waiting changes laid over them. [queue] is oldest first, each `{ operation: save | delete | replace, organizationId,
+ * userId, collection, bookingId, booking?, replaced?: [{ collection, bookingId }] }`. The rows no waiting change touches
+ * come back as they went in, then the waiting bookings, each under the server's spelling of its id. Null without an answer.
+ * iOS: `BookingStore.overlayingPendingOutbox` and `ManagerScheduleStore.withoutQueuedDeletes` (Swift, until it calls this).
+ */
+suspend fun RulebookEngine.offlinePendingBookingOverlay(
+    stored: List<JsonObject>,
+    queue: List<JsonObject>,
+    collection: String,
+    organizationId: String,
+    userId: String?,
+): List<JsonObject>? {
+    val rows = answer(
+        "offlinePendingBookingOverlay",
+        JsonObject(mapOf(
+            "stored" to JsonArray(stored), "queue" to JsonArray(queue), "collection" to str(collection),
+            "organizationId" to str(organizationId), "userId" to str(userId),
+        )),
+    ) as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
+}

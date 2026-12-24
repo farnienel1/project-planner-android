@@ -6,8 +6,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.instant
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.offlinePendingBookingOverlay
+import us.projectplanner.android.rulebook.text
 
 /*
  * This phone's waiting booking changes, as `offlinePendingBookingOverlay` takes them (RULEBOOK §2 "Who is free, on the
@@ -55,6 +59,35 @@ internal fun pendingBookingItems(entries: List<OutboxEntry>, stored: List<Stored
             }
         }
     }
+}
+
+/**
+ * [server], the rows of [collection] as the server has them, with this phone's waiting [entries] laid over them
+ * (`offlinePendingBookingOverlay`), for the pages that decide who is free or whether a booking may be saved. [parse] is the
+ * collection's reader, for the waiting bookings. What says how far the list may be trusted (its download, cache and failed
+ * reads) stays the server's. Nothing waiting: [server], and nothing is asked. Null: no answer.
+ */
+internal suspend fun RulebookEngine.withPendingBookings(
+    server: Live.Rows,
+    entries: List<OutboxEntry>,
+    collection: String,
+    organizationId: String,
+    userId: String,
+    parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
+): Live.Rows? {
+    if (entries.bookingChanges().isEmpty()) return server
+    val queue = pendingBookingItems(entries, server.stored, collection) ?: return null
+    // The server's rows go in by id alone: the ones that come back that way are untouched, the others are the waiting ones.
+    val rows = offlinePendingBookingOverlay(
+        server.stored.map { JsonObject(mapOf("id" to JsonPrimitive(it.id))) }, queue, collection, organizationId, userId,
+    ) ?: return null
+    val (untouched, waiting) = rows.partition { it.size == 1 }
+    val kept = untouched.mapTo(HashSet()) { it.text("id") }
+    val documents = waiting.map { row -> StoredDocument(row.text("id") ?: return null, row) }
+    val left = server.stored.filter { it.id in kept }
+    // The reader's rows carry the id trimmed; one it left out of the server's list stays left out.
+    val gone = server.stored.filter { it.id !in kept }.mapTo(HashSet()) { it.id.trim() }
+    return server.copy(items = server.items.filter { it.text("id") !in gone } + (parse(documents) ?: return null), stored = left + documents)
 }
 
 /** The booking as it will be stored: a create's whole document, or [copy] (else the copy it was made on) with the edit in it. Null: an edit of a booking not at hand. */

@@ -167,8 +167,8 @@ class JobScheduleData(
     /** [collection]: the page's job's, `projects` or `smallWorks` (a job stored in both under one id); null when not known. */
     fun week(jobId: String, dayKey: String, collection: String? = null): Flow<JobScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
-            sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.bookings,
-            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer, org.formerPeople,
+            sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, sources.bookings,
+            sources.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer, org.formerPeople,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, dayKey, collection, values) }

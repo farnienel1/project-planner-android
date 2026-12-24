@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.BookingCollection
-import us.projectplanner.android.ui.booking.PendingSyncMark
+import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 
@@ -138,7 +138,7 @@ private fun JobDayRow(row: JobDayRowUi, pendingLabel: String?, tag: String, onTa
                 color = PPInk.Ink2,
             )
             // RULEBOOK §2: a change still on this phone (iOS `PendingSyncIndicator`); the words are the rulebook's.
-            if (row.pending) pendingLabel?.let { PendingSyncMark(it, row.change, tag = "$tag.pendingSync") }
+            if (row.pending) pendingLabel?.let { PendingSyncBadge(it, tag = "$tag.pendingSync") }
             if (stacked) {
                 Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { TimesAndHours(row, tag, stacked = true) }
             }

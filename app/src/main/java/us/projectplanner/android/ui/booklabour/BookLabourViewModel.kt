@@ -14,6 +14,7 @@ import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.ui.schedule.PageVisit
@@ -24,13 +25,15 @@ import javax.inject.Inject
 /**
  * Book labour's view model (slice S7): one [BookLabourModel] per page visit over [BookLabourData] and the app's
  * [BookingSaver]. While shown it asks the session for the bookings of the day and the day either side
- * (`SessionDataViewModel.need`), so the list and the save plan see every booking that could overlap.
+ * (`SessionDataViewModel.need`), so the list and the save plan see every booking that could overlap. The changes still
+ * waiting on this phone are laid over them ([ScheduleSources.bookings]), so nobody is offered or booked twice.
  */
 @HiltViewModel
 class BookLabourViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val saver: BookingSaver,
     private val connectivity: Connectivity,
+    private val outbox: OutboxStore,
 ) : ViewModel() {
     private val visits = PageVisit(viewModelScope)
     private val _model = MutableStateFlow<BookLabourModel?>(null)
@@ -69,7 +72,7 @@ class BookLabourViewModel @Inject constructor(
         if (!started) return
         val scope = visits.scope
         val org = shared.organization(session)
-        val sources = ScheduleSources(engine, org, shared.listener, session, scope)
+        val sources = ScheduleSources(engine, org, shared.listener, session, scope, queue = outbox.entries)
         val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope)
         val days = if (selfBooking) (dayKeys + dayKey).distinct().sorted() else listOf(dayKey)
         val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days, focusedUserIds = focusedUserIds)

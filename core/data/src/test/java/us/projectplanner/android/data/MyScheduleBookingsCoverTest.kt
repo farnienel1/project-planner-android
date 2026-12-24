@@ -172,7 +172,7 @@ class MyScheduleBookingsCoverTest {
         val listener = Listener()
         val needed = MutableStateFlow<List<String>>(emptyList())
         private val org = OrganizationData(engine, listener, session, flowOf(null), needed, test.backgroundScope, nowMs = { now })
-        val schedule = MyScheduleData(engine, ScheduleSources(engine, org, listener, session, test.backgroundScope) { now }, BankHolidays(engine, NoHolidays))
+        val schedule = MyScheduleData(engine, ScheduleSources(engine, org, listener, session, test.backgroundScope, nowMs = { now }), BankHolidays(engine, NoHolidays))
         var shown: MyScheduleState = MyScheduleState.Loading
 
         val online = MutableStateFlow(true)

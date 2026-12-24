@@ -67,7 +67,7 @@ data class BookingPendingSync(
         private fun changes(entries: List<OutboxEntry>): Map<String, QueuedBookingChange> {
             val out = HashMap<String, QueuedBookingChange>()
             for (entry in entries) when (entry.operation) {
-                // A create's booking is on no schedule yet; its row in the sync list tells of it.
+                // A create changes no booking a page shows as last synced; its row in the sync list tells of it.
                 OutboxOperation.BOOKING_SAVE -> payload<BookingSavePayload>(entry)?.takeUnless { it.isCreate }?.let {
                     out[key(it.documentId)] = QueuedBookingChange(QueuedBookingChange.Kind.EDIT, it.summary)
                 }

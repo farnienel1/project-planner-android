@@ -17,6 +17,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.cannedPendingBookingOverlay
+import us.projectplanner.android.data.offline.deleteEntry
+import us.projectplanner.android.data.offline.saveEntry
+import us.projectplanner.android.data.offline.savePayload
+import us.projectplanner.android.data.offline.withPendingBookings
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingSavePlan
@@ -39,6 +45,7 @@ class BookingPlanContextTest {
         "organizationDayStartMs" to { a -> JsonPrimitive(LocalDate.parse(a[0].jsonPrimitive.content).toEpochDay() * 86_400_000) },
         "normalizeDocumentId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) },
         "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: a[0].jsonObject["locationId"] ?: JsonNull },
+        "offlinePendingBookingOverlay" to cannedPendingBookingOverlay,
         // The job's managers, as for a manager; no job: no.
         "canDeleteBooking" to { a -> JsonPrimitive((a[2] as? JsonObject)?.getValue("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] }) },
     )
@@ -71,13 +78,19 @@ class BookingPlanContextTest {
     }
 
     /** Who may be offered Replace, by booking id, for the manager m1. */
-    private suspend fun TestScope.offered(project: String, small: String, twinId: String = "J1", silent: Set<String> = emptySet()): Map<String, Boolean>? {
+    private suspend fun TestScope.offered(
+        project: String, small: String, twinId: String = "J1", silent: Set<String> = emptySet(), waiting: List<OutboxEntry> = emptyList(),
+    ): Map<String, Boolean>? {
         val engine = CannedEngine(rules - silent)
         val org = OrganizationData(engine, None, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 0L })
-        val sources = ScheduleSources(engine, org, None, session, backgroundScope) { 0L }
+        val sources = ScheduleSources(engine, org, None, session, backgroundScope, nowMs = { 0L })
+        // The labour list as the pages have it: this phone's waiting changes over the server's ([ScheduleSources.bookings]).
+        val labour = engine.withPendingBookings(
+            live("bookings", "small" to "smallWorks", "project" to "projects", "old" to null), waiting, "bookings", session.organizationId, session.uid,
+        ) { documents -> documents.map { JsonObject(it.data + mapOf("id" to JsonPrimitive(it.id), "dayKey" to JsonPrimitive(MONDAY))) } } ?: return null
         return bookingPlanContext(
             engine, sources, Reader, session, listOf(MONDAY), listOf("OP-1"),
-            labour = live("bookings", "small" to "smallWorks", "project" to "projects", "old" to null),
+            labour = labour,
             schedule = live("managerSiteBookings", "mgr-small" to "smallWorks", "mgr-old" to null),
             viewer = json("""{"uid":"m1"}"""),
             jobs = listOf(json("""{"id":"J1","collection":"projects","managerIds":["$project"]}""")),
@@ -96,6 +109,22 @@ class BookingPlanContextTest {
                 twinId, mapOf("small" to false, "project" to true, "old" to true, "mgr-small" to false, "mgr-old" to true), offered(project = "m1", small = "other", twinId = twinId),
             )
         }
+    }
+
+    /** Known issue #144 (12): somebody booked on this phone with no signal is asked about before they are booked again. */
+    @Test fun aWaitingBookingIsAskedAbout() = runTest {
+        val create = saveEntry(savePayload("n1", isCreate = true, set = mapOf("operativeId" to "OP-1", "projectId" to "J1", "jobCollection" to "projects")))
+            .copy(organizationId = "org-1", userId = "m1")
+        assertEquals(
+            mapOf("small" to false, "project" to true, "old" to true, "n1" to true, "mgr-small" to false, "mgr-old" to true),
+            offered(project = "m1", small = "other", waiting = listOf(create)),
+        )
+    }
+
+    @Test fun aBookingWaitingToBeDeletedIsNot() = runTest {
+        val delete = deleteEntry("project").copy(organizationId = "org-1", userId = "m1")
+        assertEquals(setOf("small", "old", "mgr-small", "mgr-old"), offered(project = "m1", small = "other", waiting = listOf(delete))!!.keys)
+        assertNull("no answer: no plan", offered(project = "m1", small = "other", waiting = listOf(delete), silent = setOf("offlinePendingBookingOverlay")))
     }
 
     @Test fun withoutARulebookAnswerThereIsNoPlan() = runTest {
