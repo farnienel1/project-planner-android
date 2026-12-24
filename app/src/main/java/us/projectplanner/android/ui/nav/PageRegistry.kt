@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
 import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
+import us.projectplanner.android.ui.qualifications.PersonQualificationsScreen
 import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
 import us.projectplanner.android.ui.report.PayrunSnapshotScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
@@ -168,8 +169,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
-            EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
+            val id = page.arg("id").orEmpty()
+            EditUserScreen(session, shared, vm, id, onBack = nav::back, onQualifications = { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to id) })
         }
+        Routes.PERSON_QUALIFICATIONS -> PersonQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         // Who may open these three is the rulebook's (`canOpenClients`, `canOpenJobTypes`): ClientsScreens.kt asks before it
         // reads anything, and closes a page it refuses.
         Routes.CLIENTS -> ClientsScreen(

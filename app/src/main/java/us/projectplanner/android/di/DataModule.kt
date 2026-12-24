@@ -141,6 +141,7 @@ import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.QualificationsEditor
 import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
@@ -1205,6 +1206,21 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
     ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /** A person's qualifications, expiry dates and certificates, and deleting from the company's library (parity A59): online only. */
+    @Provides @Singleton
+    fun provideQualificationsEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): QualificationsEditor = QualificationsEditor(
+        engine, writer, reader, uploader, links, gate, connectivity.isOnline,
+        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A held qualifications save failed", it) },
+    )
 
     /**
      * My Profile's photo Change (parity A18, RULEBOOK §12 P58; iOS `UserStore.updateUserProfilePhoto`): the shared upload

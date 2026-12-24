@@ -108,6 +108,15 @@ class EditUserContentTest {
     }
 
     /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
+    /** Parity A59: "Qualifications" under the trade opens the person's qualifications, for whoever may edit them. */
+    @Test fun qualificationsOpenFromTheSetupCard() {
+        var opened = 0
+        rule.setContent { EditUserContent(PageState.Ready(ui()), Recorder(), onCancel = {}, onQualifications = { opened++ }) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.qualifications"))
+        rule.onNodeWithTag("editUser.qualifications").performClick()
+        assertEquals(1, opened)
+    }
+
     @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
         val actions = Recorder()
         val notice = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
