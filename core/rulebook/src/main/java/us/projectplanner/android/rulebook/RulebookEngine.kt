@@ -97,9 +97,16 @@ sealed interface RuleAnswer {
     /** The function's result, as JSON. A function that returned `undefined` gives JSON `null`, as on iOS. */
     data class Value(val json: JsonElement) : RuleAnswer
 
-    /** No answer: the engine isn't ready, the function is missing, it threw, or it timed out. Never guess. */
-    data class NoAnswer(val reason: String) : RuleAnswer
+    /**
+     * No answer: the engine isn't ready, the function is missing, it threw, or it timed out. Never guess. [threw]: the
+     * engine is well and the function itself failed on what this call gave it, so asking again changes nothing and the
+     * other calls of the list still have their answers (known issue #824).
+     */
+    data class NoAnswer(val reason: String, val threw: Boolean = false) : RuleAnswer
 }
+
+/** Whether the function itself failed on what this call gave it ([RuleAnswer.NoAnswer.threw]). */
+val RuleAnswer.threw: Boolean get() = (this as? RuleAnswer.NoAnswer)?.threw == true
 
 /** The answer's JSON, or null when there was no answer. */
 fun RuleAnswer.valueOrNull(): JsonElement? = (this as? RuleAnswer.Value)?.json

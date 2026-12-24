@@ -259,15 +259,48 @@ fun tripSizeCarrying(sharedChars: Int): Int =
 fun tripSizeCarrying(vararg shared: JsonElement): Int = tripSizeCarrying(shared.sumOf { it.toString().length })
 
 /**
- * Asks [calls] in trips of at most [perTrip] (default [READ_EACH_PER_TRIP]): the one way a list wrapper sends many calls,
- * so no list goes to the engine in one unbounded trip. Each call is sent exactly as given, shared arguments included, and
+ * The most JSON one trip carries when it holds more than one call, counted in characters: a page of old records can carry
+ * a signature or a long note in each, and 250 of those in one trip can pass the engine's time limit or heap, which loses the
+ * whole list. Above [SHARED_ARGUMENT_CHARS_PER_TRIP], which already sizes the trips of a shared argument. Plumbing, not a rule.
+ */
+const val CHARS_PER_TRIP = 2_000_000
+
+/** About how many characters of JSON [this] is, without writing it out. */
+private fun JsonElement.chars(): Int = when (this) {
+    is JsonPrimitive -> content.length + 3
+    is JsonArray -> sumOf { it.chars() } + 2
+    is JsonObject -> entries.sumOf { (key, value) -> key.length + 4 + value.chars() } + 2
+}
+
+/** [calls] in order, in trips of at most [perTrip] calls and, with more than one call in it, [CHARS_PER_TRIP] characters. */
+private fun trips(calls: List<RuleCall>, perTrip: Int): List<List<RuleCall>> {
+    val trips = ArrayList<List<RuleCall>>()
+    var trip = ArrayList<RuleCall>()
+    var chars = 0L
+    for (call in calls) {
+        val size = call.args.chars()
+        if (trip.isNotEmpty() && (trip.size == perTrip || chars + size > CHARS_PER_TRIP)) {
+            trips += trip
+            trip = ArrayList()
+            chars = 0
+        }
+        trip += call
+        chars += size
+    }
+    if (trip.isNotEmpty()) trips += trip
+    return trips
+}
+
+/**
+ * Asks [calls] in trips of at most [perTrip] (default [READ_EACH_PER_TRIP]) and [CHARS_PER_TRIP]: the one way a list wrapper
+ * sends many calls, so no list goes to the engine in one unbounded trip. Each call is sent exactly as given, shared arguments included, and
  * the answers come back in the same order, one per call. A trip that gives back a different number of answers than it
  * was asked counts as no answer for each of its calls, so the wrapper's all-or-nothing check fails instead of reading an
  * answer against the wrong call. No calls, no trip.
  */
 suspend fun RulebookEngine.batchInTrips(calls: List<RuleCall>, perTrip: Int = READ_EACH_PER_TRIP): List<RuleAnswer> {
     require(perTrip > 0) { "perTrip must be at least 1" }
-    return calls.chunked(perTrip).flatMap { part ->
+    return trips(calls, perTrip).flatMap { part ->
         val answers = batch(part)
         if (answers.size == part.size) answers
         else part.map { RuleAnswer.NoAnswer("${it.function}: the engine gave ${answers.size} answers to ${part.size} calls") }
@@ -279,8 +312,9 @@ data class StoredDocument(val id: String, val data: JsonObject)
 
 /**
  * Runs one rulebook reader over many documents, in trips of [READ_EACH_PER_TRIP]: `reader(id, data, ...trailing)` per document.
- * Null when the engine had no answer for any of them (the list would be incomplete). A document the reader
- * rejects (returns null) is left out, as on iOS and web.
+ * A document the reader rejects (returns null) or fails on ([RuleAnswer.NoAnswer.threw]: a stored date no calendar has,
+ * say) is left out, as on iOS and web, and every other one stays. Null when the engine itself gave no answer for any of
+ * them: the list would be incomplete for no reason of the document's own.
  */
 suspend fun RulebookEngine.readEach(
     reader: String,
@@ -291,9 +325,34 @@ suspend fun RulebookEngine.readEach(
     // In trips of READ_EACH_PER_TRIP, so one trip stays well inside the engine's per-call time limit.
     val answers = batchInTrips(documents.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
     return answers.mapNotNull { answer ->
+        if (answer.threw) return@mapNotNull null
         val value = (answer as? RuleAnswer.Value ?: return null).json
         value as? JsonObject
     }
+}
+
+/**
+ * A rulebook reader that takes the whole list, `reader([{ id, data }], ...trailing)`. When it fails on the list, each
+ * document is tried alone with [one] (`one(id, data, ...trailing)`) and the list is read again without those it fails on,
+ * as iOS reads them one at a time then (`FirebaseBackend.holidayBookings(fromDocuments:)`,
+ * `operativeDayRateHistory(fromDocuments:)`): one odd record never hides the rest. Null: no answer.
+ */
+internal suspend fun RulebookEngine.readTogether(
+    reader: String,
+    one: String,
+    documents: List<StoredDocument>,
+    trailing: List<JsonElement>,
+): List<JsonObject>? {
+    suspend fun read(rows: List<StoredDocument>): RuleAnswer {
+        val docs = JsonArray(rows.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+        return call(reader, JsonArray(listOf(docs) + trailing))
+    }
+    var answer = read(documents)
+    if (answer.threw) {
+        val alone = batchInTrips(documents.map { RuleCall(one, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
+        answer = read(documents.filterIndexed { i, _ -> !alone[i].threw })
+    }
+    return (answer.valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
 }
 
 private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
@@ -337,11 +396,8 @@ suspend fun RulebookEngine.parseManagers(documents: List<StoredDocument>): List<
     readEach("parseManagerDocument", documents)
 
 /**
- * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call (the reader looks across documents).
- * iOS: `CanonicalBusinessEngine.parseHolidayDocuments`.
+ * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call, without a record the reader fails on
+ * ([readTogether]). iOS: `CanonicalBusinessEngine.parseHolidayDocuments`, then `parseHolidayDocument` one at a time.
  */
-suspend fun RulebookEngine.parseHolidays(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? {
-    val docs = JsonArray(documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
-    val rows = call("parseHolidayDocuments", args(docs, JsonPrimitive(timeZone))).valueOrNull() as? JsonArray ?: return null
-    return rows.map { it as? JsonObject ?: return null }
-}
+suspend fun RulebookEngine.parseHolidays(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readTogether("parseHolidayDocuments", "parseHolidayDocument", documents, listOf(JsonPrimitive(timeZone)))

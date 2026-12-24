@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -199,7 +199,7 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
             list.groups.forEach { group ->
                 val hidden = closed && group.canCollapse
                 item(key = "group.${group.id}") { DeadlineGroupHeader(group, hidden, shown.words) { closed = !closed } }
-                if (!hidden) items(group.cards, key = { "${group.id}.${it.id}" }) { card -> DeadlineListCard(card, group.showFloors, shown.words, shown.canManage) { onOpen(card.id) } }
+                if (!hidden) itemsIndexed(group.cards, key = { index, card -> "${group.id}.$index.${card.id}" }) { _, card -> DeadlineListCard(card, group.showFloors, shown.words, shown.canManage) { onOpen(card.id) } }
             }
         }
     }

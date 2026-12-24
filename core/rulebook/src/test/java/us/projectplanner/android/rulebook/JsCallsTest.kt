@@ -113,6 +113,8 @@ class JsCallsTest {
         assertEquals(RuleAnswer.Value(JsonPrimitive("2026-12-09")), answers[0])
         assertTrue(answers[1] is RuleAnswer.NoAnswer)
         assertTrue((answers[2] as RuleAnswer.NoAnswer).reason.contains("bad input"))
+        // Only the call that failed says so: a missing function is the pack's fault, not what the call was given.
+        assertEquals(listOf(false, false, true, false), answers.map { it.threw })
         assertEquals(RuleAnswer.Value(JsonNull), answers[3])
         assertNull(answers[1].valueOrNull())
     }
@@ -120,6 +122,7 @@ class JsCallsTest {
     @Test fun aShortOrBrokenAnswerIsNoAnswerForEveryCall() {
         assertTrue(JsCalls.parseBatch("""["1"]""", calls).all { it is RuleAnswer.NoAnswer })
         assertTrue(JsCalls.parseBatch("garbage", calls).all { it is RuleAnswer.NoAnswer })
+        assertTrue(JsCalls.parseBatch("garbage", calls).none { it.threw })
     }
 
     @Test fun theMemoKeepsOnlyTheMostRecentAnswers() {

@@ -267,4 +267,18 @@ class ReadPlanReadersTest {
         )
         assertEquals(emptyList<JsonObject>(), engine.parseHolidays(emptyList(), zone))
     }
+
+    /**
+     * Known issue #824: a start date stored in nanoseconds is one no calendar has, so the packed readers fail on that
+     * record ("Invalid time value"; web proposal P786). The rest of the list stays, as on the iPhone. Once the readers
+     * read it as no date, the record is listed too and this test says so.
+     */
+    @Test fun aRecordTheReaderFailsOnLeavesTheRestOfTheList() = runTest {
+        val good = """{"userId":"sam","startDate":{"seconds":1796601600,"nanoseconds":0},"endDate":{"seconds":1796774400,"nanoseconds":0},"status":"approved"}"""
+        val odd = """{"userId":"sam","startDate":1796601600000000000,"endDate":1796601600000000000,"status":"approved"}"""
+        val leave = listOf(StoredDocument("h1", objOf(good)), StoredDocument("h2", objOf(odd)), StoredDocument("h3", objOf(good)))
+        assertEquals(listOf("h1", "h3"), answered(engine.parseHolidays(leave, zone)).map { (it["id"] as JsonPrimitive).content })
+        val jobs = listOf("j1" to "1796601600000", "j2" to "1796601600000000000").map { (id, start) -> StoredDocument(id, objOf("""{"siteName":"Site","startDate":$start}""")) }
+        assertEquals(listOf("j1"), answered(engine.parseJobs(jobs, "projects", zone)).map { (it["id"] as JsonPrimitive).content })
+    }
 }

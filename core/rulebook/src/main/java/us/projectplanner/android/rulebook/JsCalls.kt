@@ -76,7 +76,7 @@ internal object JsCalls {
                 is JsonObject if item.containsKey(MISSING) ->
                     RuleAnswer.NoAnswer("${calls[i].function} is not in the packed rulebook")
                 is JsonObject if item.containsKey(THREW) ->
-                    RuleAnswer.NoAnswer("${calls[i].function} threw: ${item[THREW]?.jsonPrimitive?.content}")
+                    RuleAnswer.NoAnswer("${calls[i].function} threw: ${item[THREW]?.jsonPrimitive?.content}", threw = true)
                 else -> RuleAnswer.NoAnswer("${calls[i].function} returned an unreadable answer")
             }
         }
