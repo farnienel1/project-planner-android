@@ -32,13 +32,17 @@ import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayInputFailed
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetLabour
+import us.projectplanner.android.data.SheetNoSignal
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 
 /** Which words say why a timesheet's figures are missing once a read behind them failed ([sheetFailure]). */
 internal sealed interface SheetFailure {
-    /** A signed sheet whose bookings could not be read (iOS `SignedTimesheetCheckAvailability.unavailableMessage`). */
+    /**
+     * A signed sheet whose bookings could not be read, or any sheet whose bookings never came for want of a signal: the
+     * iPhone's words for it, "you may be offline" (iOS `SignedTimesheetCheckAvailability.unavailableMessage`).
+     */
     data object BookingCheck : SheetFailure
 
     data class Pay(val input: PayInputFailed) : SheetFailure
@@ -49,10 +53,10 @@ internal sealed interface SheetFailure {
 
 /**
  * What the failure banner of [sheet] says, in the iPhone's order (`MyTimesheetView`, `OperativeTimesheetReviewView`), or
- * null while nothing failed. Words only: that nothing is signed meanwhile is the rulebook's (`timesheetSnapshotReady`).
+ * null while nothing failed and the signal may still bring it ([SheetDetail.noSignal]). Words only: that nothing is signed meanwhile is the rulebook's (`timesheetSnapshotReady`).
  */
 internal fun sheetFailure(sheet: SheetDetail): SheetFailure? {
-    val own = sheet.labour as? SheetLabour.Waiting
+    val own = sheet.waitingLabour()
     val wait = sheet.manager?.wait
     val inputs = sheet.manager?.request?.inputs
     val message = own?.message ?: wait?.message ?: return null
@@ -62,9 +66,14 @@ internal fun sheetFailure(sheet: SheetDetail): SheetFailure? {
         bookingsFailed && (sheet.operativeSigned || sheet.managerSigned) -> SheetFailure.BookingCheck
         payFailed != null -> SheetFailure.Pay(payFailed)
         bookingsFailed || wait?.failed == true -> SheetFailure.Said(message)
+        sheet.noSignal == SheetNoSignal.BOOKINGS -> SheetFailure.BookingCheck
+        sheet.noSignal == SheetNoSignal.PAY -> SheetFailure.Said(message)
         else -> null
     }
 }
+
+/** What the person's own labour still waits for, with or without the phone's last bookings under it. */
+internal fun SheetDetail.waitingLabour(): SheetLabour.Waiting? = labour as? SheetLabour.Waiting ?: (labour as? SheetLabour.Ready)?.held
 
 @Composable
 internal fun SheetFailure.words(sheet: SheetDetail): String = when (this) {

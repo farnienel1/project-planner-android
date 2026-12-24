@@ -6,6 +6,8 @@ import org.junit.Test
 import us.projectplanner.android.data.PayInputFailed
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetLabour
+import us.projectplanner.android.data.SheetLabourTotals
+import us.projectplanner.android.data.SheetNoSignal
 
 /** Which words stand over a timesheet's Retry, in the iPhone's order (`MyTimesheetView`'s two `PayInputsFailureBanner`s). */
 class SheetFailureTest {
@@ -22,6 +24,20 @@ class SheetFailureTest {
         assertNull(waiting(failed = false))
         assertNull("signed, and still loading", waiting(failed = false, signed = true))
         assertNull(sheetFailure(sheet(labour = null)))
+    }
+
+    /** Known issue #793. Fails without the fix: "Loading bookings…" for ever and nothing to tap. */
+    @Test fun withNoSignalThereIsARetryAndNeverLoadingForEver() {
+        fun offline(what: SheetNoSignal, labour: SheetLabour = SheetLabour.Waiting("Words", failed = false), signed: Boolean = false) =
+            sheetFailure(sheet(labour, signed).copy(noSignal = what))
+        assertEquals("the iPhone's words: you may be offline", SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS))
+        assertEquals(SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS, signed = true))
+        assertEquals("the bookings are here, the pay is not", SheetFailure.Said("Words"), offline(SheetNoSignal.PAY))
+        val shown = SheetLabour.Ready(
+            emptyList(), SheetLabourTotals("£255.00", null, "£255.00", extrasLabel = "Extras", priceWork = "£0.00", expenses = "£0.00"), emptyList(), mustSignAgain = false,
+        )
+        assertEquals("over the last bookings the phone has", SheetFailure.BookingCheck, offline(SheetNoSignal.BOOKINGS, shown.copy(held = SheetLabour.Waiting("Words", failed = false))))
+        assertNull("nothing is waited for", offline(SheetNoSignal.BOOKINGS, shown))
     }
 
     @Test fun aSignedSheetsBookingCheckComesFirstThenThePayThenTheBookings() {

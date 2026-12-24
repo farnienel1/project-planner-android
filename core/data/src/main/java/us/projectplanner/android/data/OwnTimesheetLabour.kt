@@ -128,6 +128,12 @@ sealed interface SheetLabour {
         val change: JsonObject? = null,
         /** `timesheetPayrollLines`' lines, as they came ([OwnSheetCards]). */
         val payrollLines: List<JsonObject> = emptyList(),
+        /**
+         * Worked out from the last bookings the phone has, because no signal brought the server's (RULEBOOK §2 "Read-only
+         * offline"; the iPhone draws them too): what is still waited for. They are only shown: nothing is signed, saved,
+         * corrected or judged "changed since signed" from them (`timesheetSnapshotReady`, §8). Null: the server's own.
+         */
+        val held: Waiting? = null,
         /** The signed copy was frozen with no labour lines ([signedCopyNeedsRebuild]): the totals are the live bookings'. */
         val copyBeingRebuilt: Boolean = false,
     ) : SheetLabour
@@ -226,6 +232,8 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
      * [sheet] is the stored sheet with its entries as `parseTimesheetEntries` reads them; [start] / [end] the pay run.
      * [managerSigned], [selfSigned] and [decisions] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`,
      * `timesheetDecisionsApply`). [documentId] is the sheet's; null on a reviewer's page, which works out its own totals.
+     * [lastKnown]: there is no signal, so the lines of the bookings the phone has are shown, [SheetLabour.Ready.held]. Not
+     * when it has none for this pay run (never "no bookings" from a phone that cannot know), nor without the person's pay.
      */
     suspend fun build(
         inputs: OwnLabourInputs,
@@ -238,6 +246,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         selfSigned: Boolean,
         decisions: TimesheetDecisionsApply,
         documentId: String?,
+        lastKnown: Boolean = false,
     ): SheetLabour? {
         val ready = engine.timesheetSnapshotReady(
             bookingsLoaded = inputs.bookingsLoaded,
@@ -245,24 +254,25 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             payProfileLoaded = inputs.payProfileLoaded,
             rateHistoryLoaded = inputs.rateHistoryLoaded,
         ) ?: return null
-        if (ready.flag("ready") != true) {
-            val message = ready.text("message") ?: return null
-            return SheetLabour.Waiting(message, failed = ready.flag("failed") == true, payFailed = inputs.payFailed)
+        val held = if (ready.flag("ready") == true) null else {
+            SheetLabour.Waiting(ready.text("message") ?: return null, failed = ready.flag("failed") == true, payFailed = inputs.payFailed)
         }
+        if (held != null && !(lastKnown && inputs.payProfileLoaded && inputs.payFailed == null)) return held
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, timeZone) ?: return null
         val linesInput = linesInput(inputs, policyState, start, end)
         val result = engine.timesheetPayrollLines(linesInput) ?: return null
         if (result.flag("calculationFailed") == true) {
-            return SheetLabour.Failed(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null)
+            return held ?: SheetLabour.Failed(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null)
         }
         val lines = (result["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
+        if (held != null && lines.isEmpty()) return held
 
         // Changed since signed (1.47.0 / 1.136.0): only once the person or the line manager has signed.
         val change: JsonObject? = if (operativeSigned || managerSigned || sheet["weeklyReportOverride"] is JsonObject) {
             val input = JsonObject(linesInput + mapOf(
                 "sheet" to sheet,
                 "liveLoaded" to JsonPrimitive(inputs.bookingsFromServer),
-                "payLoaded" to JsonPrimitive(true),
+                "payLoaded" to JsonPrimitive(held == null),
                 "selfSigned" to JsonPrimitive(selfSigned),
             ))
             when (val answer = engine.signedTimesheetChangeForPeriod(input) ?: return null) {
@@ -421,7 +431,9 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             reopened = reopened,
             change = change,
             payrollLines = lines,
-            copyBeingRebuilt = figures.beingRebuilt,
+            // Never saved from what the phone has.
+            copyBeingRebuilt = figures.beingRebuilt && held == null,
+            held = held,
         )
     }
 

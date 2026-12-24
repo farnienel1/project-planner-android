@@ -971,7 +971,9 @@ internal fun SheetContent(
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item {
                     SheetLabourCard(
-                        labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true,
+                        labour, sheet.cards?.leave.orEmpty(),
+                        // Without the server's bookings no leave was worked out either: it is said, never left out silently.
+                        leaveNotLoaded = sheet.cards?.leaveNotLoaded == true || (labour as? SheetLabour.Ready)?.held != null,
                         failure = sheetFailure(sheet)?.words(sheet), refresh = refresh,
                     )
                 }
@@ -1086,6 +1088,8 @@ internal fun SheetLabourCard(
             else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
+                // The last bookings the phone has: the iPhone's banner over them, with Retry.
+                if (labour.held != null) SheetFailureBanner(failure ?: labour.held?.message.orEmpty(), "pay.sheet.labour.waiting", refresh)
                 if (labour.lines.isEmpty() && leave.isEmpty()) {
                     Text(
                         stringResource(R.string.pay_no_bookings_period),

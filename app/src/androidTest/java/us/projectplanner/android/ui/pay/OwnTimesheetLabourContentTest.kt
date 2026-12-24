@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -31,9 +32,11 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourLine
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetNoSignal
 import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -153,6 +156,28 @@ class OwnTimesheetLabourContentTest {
         labour = SheetLabour.Failed("The timesheet lines could not be worked out.")
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.failed"))
         rule.onNodeWithTag("pay.sheet.labour.failed").assertTextEquals("The timesheet lines could not be worked out.")
+        rule.onNodeWithTag("pay.sheet.grandTotal").assertDoesNotExist()
+    }
+
+    /** Known issues #401 and #793: no signal. The iPhone's banner with Retry, over the last bookings the phone has. */
+    @Test fun withNoSignalTheLastLinesShowUnderABannerWithRetry() {
+        var asked = 0
+        val words = "Can't check the bookings on this timesheet right now — you may be offline. Check your connection and tap Retry."
+        val held = SheetLabour.Waiting("Loading bookings…", failed = false)
+        var shown by mutableStateOf(sheet(ready.copy(mustSignAgain = false, notices = emptyList(), held = held)).copy(noSignal = SheetNoSignal.BOOKINGS))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}, refresh = PageRefresh(false) { asked++ }) }
+        fun onSheet(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+        onSheet("pay.sheet.labour.waiting").assertTextEquals(words)
+        onSheet("pay.sheet.retry").performClick()
+        assertEquals(1, asked)
+        onSheet("pay.sheet.line.a").assertExists()
+        onSheet("pay.sheet.leave.notLoaded").assertExists()
+        onSheet("pay.sheet.grandTotal").assertExists()
+        rule.onNodeWithTag("pay.sheet.sign").assertDoesNotExist()
+        // None on the phone: the banner alone, never "no bookings".
+        shown = sheet(held).copy(noSignal = SheetNoSignal.BOOKINGS)
+        onSheet("pay.sheet.labour.waiting").assertTextEquals(words)
+        rule.onNodeWithTag("pay.sheet.labour.empty").assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.grandTotal").assertDoesNotExist()
     }
 
