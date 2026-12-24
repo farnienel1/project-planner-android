@@ -9,7 +9,7 @@ With none saved, each works the letters out in its own code and they differ:
 |---|---|---|---|
 | Sarah James Electrical | SJE | SJ | SJ |
 | Planner | PLA | PL | P |
-| No name | PP | OR | nothing |
+| No name | PP | OR | O (it is called "Organisation") |
 
 Sources: iPhone `OrganizationDocumentAbbreviation.display` (`Organization.swift`); website `orgInitials` and `orgBadgeText` (`lib/settings/orgHubUtils.ts`);
 Android `OrgSettingsScreens.kt`, in Kotlin.
