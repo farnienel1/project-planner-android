@@ -15,8 +15,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.BeachAccess
+import androidx.compose.material.icons.rounded.CurrencyPound
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -273,7 +273,7 @@ internal fun OrgSettingsHubContent(
                 SettingsCard {
                     FamilyMenuRow(stringResource(R.string.org_company_details), Icons.Rounded.Apartment, PPFamily.Plan, "organisationSettingsHub.companyDetails", { page(OrgSection.Company) }, stringResource(R.string.org_company_details_subtitle))
                     CardDivider(60.dp)
-                    FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.AttachMoney, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
+                    FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.CurrencyPound, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
                 }
             }
             compliance?.let { c ->

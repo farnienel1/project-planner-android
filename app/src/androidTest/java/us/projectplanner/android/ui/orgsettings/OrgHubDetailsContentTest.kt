@@ -1,16 +1,26 @@
 package us.projectplanner.android.ui.orgsettings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CurrencyPound
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +36,9 @@ import us.projectplanner.android.data.PayRunsView
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
+import us.projectplanner.android.ui.familyTileIn
+import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 
 /** The Organisation settings hub read line by line against iOS `OrganisationSettingsHubView` (parity A70). */
 @RunWith(AndroidJUnit4::class)
@@ -61,5 +74,23 @@ class OrgHubDetailsContentTest {
         rule.onNodeWithTag(row).assertTextEquals("Payment runs & timesheets", "1-15")
         days = listOf(0 to 0, 0 to 0)
         rule.onNodeWithTag(row).assertTextEquals("Payment runs & timesheets")
+    }
+
+    /** iOS `sterlingsign.circle.fill`, whatever the company's currency; it was a dollar sign. */
+    @Test fun theCurrencyRowHasThePoundSign() {
+        val row = "organisationSettingsHub.sterlingsignCircleFill"
+        rule.setContent {
+            Column {
+                Box(Modifier.testTag("pound")) { FamilyTile(Icons.Rounded.CurrencyPound, PPFamily.Trade) }
+                Hub()
+            }
+        }
+        scrollTo(row)
+        val shown = rule.familyTileIn(row).captureToImage().toPixelMap()
+        val pound = rule.familyTileIn("pound").captureToImage().toPixelMap()
+        fun white(p: PixelMap) = (0 until p.height).flatMap { y -> (0 until p.width).filter { x -> p[x, y].red > 0.9f && p[x, y].blue > 0.9f }.map { it to y } }.toSet()
+        val (a, b) = white(shown) to white(pound)
+        assertTrue("the pound sign is drawn", b.size > 20)
+        assertTrue("not the pound sign: ${(a intersect b).size} of ${b.size} white points are the same", (a intersect b).size > b.size * 0.9 && a.size < b.size * 1.1)
     }
 }
