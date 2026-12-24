@@ -181,6 +181,8 @@ class DailyOverviewViewModel @Inject constructor(
     private val _canOpen = MutableStateFlow<Boolean?>(null)
     val canOpen: StateFlow<Boolean?> = _canOpen
 
+    /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Edit booking sheet. */
+    private var retryAsks: Flow<Unit>? = null
     private var opened = false
 
     /**
@@ -189,6 +191,7 @@ class DailyOverviewViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (opened) return
         opened = true
+        retryAsks = shared.listener.retryAsks
         viewModelScope.launch {
             // The engine may be restarting: ask again (1 s, 2 s … 30 s) rather than hide the card for the session.
             var wait = 1_000L
@@ -485,7 +488,7 @@ class DailyOverviewViewModel @Inject constructor(
         } else {
             null
         }
-        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace) { request -> finishEdit(controller, session, target, request, historic) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks) { request -> finishEdit(controller, session, target, request, historic) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {

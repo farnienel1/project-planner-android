@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.warnings
 
+import androidx.compose.runtime.CompositionLocalProvider
 import us.projectplanner.android.data.WarningsScanDays
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
@@ -63,6 +64,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -1136,5 +1138,23 @@ class WarningsContentTest {
             rule.assertTextsNotCut("warnings.empty")
         }
         assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, refreshed to opened)
+    }
+
+    /** Known issue #792: the words under a held Approve and Un-approve have a Try again. */
+    @Test fun heldButtonsWithNoRulesAnswerHaveATryAgain() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                WarningsContent(
+                    WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = ActionGate.RulesUnavailable),
+                    onClose = {}, onSort = {}, actions = actions, message = null,
+                )
+            }
+        }
+        for (tag in listOf("warnings.clash.b1|b2.approve.retry", "warnings.approved.old.retry")) {
+            scrollTo(tag)
+            rule.onNodeWithTag(tag).performClick()
+        }
+        assertEquals(2, asks)
     }
 }

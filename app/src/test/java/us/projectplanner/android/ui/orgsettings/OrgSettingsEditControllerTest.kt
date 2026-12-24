@@ -1328,6 +1328,20 @@ class OrgSettingsEditControllerTest {
         assertEquals(before, c.currentPayRuns())
         assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.PayRuns])
     }
+
+    /** Known issue #792: Try again asks what the hours come to again, and nothing when it has its answer. */
+    @Test fun tryAgainAsksForTheHoursPreviewAgain() = scope {
+        val (c, saves) = controller()
+        saves.hoursAnswer = false
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
+        assertTrue(c.state.value.hoursUnanswered)
+        c.askAgain()
+        assertTrue("still no answer", c.state.value.hoursUnanswered)
+        saves.hoursAnswer = true
+        c.askAgain()
+        assertFalse(c.state.value.hoursUnanswered)
+        assertEquals(JsonPrimitive("07:15"), c.currentHours()!!["standardDayStart"])
+    }
 }
 
 /** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */

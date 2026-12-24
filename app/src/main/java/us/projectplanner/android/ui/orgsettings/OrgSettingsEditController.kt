@@ -512,6 +512,11 @@ class OrgSettingsEditController(
 
     fun hoursFrom(text: String) = mutable.update { it.copy(hoursFrom = text, notes = it.notes - OrgSettingsSave.Hours) }
 
+    /** Try again: the working hours' preview, while it had no answer ([OrgEditState.hoursUnanswered]). */
+    fun askAgain() {
+        if (mutable.value.hoursUnanswered) refreshHoursPreview()
+    }
+
     private fun refreshHoursPreview() {
         val s = session ?: return
         val policy = currentHours() ?: return

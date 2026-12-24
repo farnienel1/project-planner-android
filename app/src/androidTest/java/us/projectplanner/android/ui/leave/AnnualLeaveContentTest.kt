@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.theme.PPFont
@@ -606,5 +608,21 @@ class AnnualLeaveContentTest {
                 rule.onNodeWithTag(tag).assertUsable()
             }
         }
+    }
+
+    /** Known issue #792: the team's list and its balances each have a Try again. */
+    @Test fun theTeamsListAndBalancesHaveATryAgain() {
+        var asks = 0
+        val ui = ready(page = LeavePage.Team)
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                AnnualLeaveContent(ui.copy(team = ui.team.copy(people = emptyList(), rulesUnavailable = true, balancesUnavailable = true)), onPage = {}, onMonth = {}, teamList = listActions)
+            }
+        }
+        for (tag in listOf("leave.people.balances.retry", "leave.people.retry")) {
+            scrollTo(tag)
+            rule.onNodeWithTag(tag).performClick()
+        }
+        assertEquals(2, asks)
     }
 }

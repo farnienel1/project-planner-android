@@ -60,6 +60,7 @@ import us.projectplanner.android.data.OrganisationHubData
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -191,6 +192,8 @@ class OrgSettingsViewModel @Inject constructor(
         )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
+        // Try again under the working hours: what they come to is asked again while it had no answer.
+        viewModelScope.launch { shared.listener.retryAsks?.collect { editor.askAgain() } }
         // Logo picks left by a page closed mid-way, or a crash (as Insurance & accreditations): anything older than a
         // day, never the pick this page holds.
         viewModelScope.launch(Dispatchers.IO) {
@@ -783,10 +786,7 @@ private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
             Text(stringResource(R.string.org_hours_history), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             when (card) {
                 HistoryCard.Hidden -> Unit
-                HistoryCard.RulesUnavailable -> Text(
-                    stringResource(R.string.engine_failed),
-                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"),
-                )
+                HistoryCard.RulesUnavailable -> RulesUnavailableRow(tag, modifier = Modifier, style = MaterialTheme.typography.bodySmall)
                 is HistoryCard.Rows -> card.rows.forEach { row -> HistoryRow(row, "$tag.${row.effectiveFrom}") }
             }
         }

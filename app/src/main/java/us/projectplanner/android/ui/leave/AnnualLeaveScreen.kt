@@ -404,7 +404,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
     if (ui.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_loaded), "leave.holidaysMissing") }
     item { LeaveCalendar(ui.leadingBlanks, ui.days, onDay = if (book != null) actions.onDay else null) }
     if (book != null) item { BookTimeOffSubmit(book, actions) }
-    if (ui.bookUnavailable) item { Notice(stringResource(R.string.engine_failed), "leave.book.unavailable") }
+    if (ui.bookUnavailable) item { NoticeWithRetry("leave.book", "leave.book.unavailable") }
     // iOS `upcomingLeaveSection`, then `ownRequestsSection` (no buttons on its rows): `leaveRowsForPerson`'s lists.
     item { SectionTitle(stringResource(R.string.leave_upcoming_title)) }
     if (ui.upcoming.isEmpty()) {
@@ -471,6 +471,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(
 internal fun Notice(text: String, tag: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
 }
+
+/** [Notice] of "Couldn't load the rules — try again", with the page's Try again under it ([RulesUnavailableRow]). */
+@Composable
+internal fun NoticeWithRetry(tag: String, wordsTag: String = "$tag.rulesUnavailable") = RulesUnavailableRow(
+    tag, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = PPInk.RedText,
+    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), wordsTag = wordsTag,
+)
 
 /**
  * The words around a balance: whose it is. My leave (iOS `HolidayView`: "Yours awaiting", "your balance") or a Team
@@ -1126,7 +1133,7 @@ private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
                         )
                     }
                 }
-                BookPreviewUi.Unavailable -> Notice(stringResource(R.string.engine_failed), "leave.book.rulesUnavailable")
+                BookPreviewUi.Unavailable -> NoticeWithRetry("leave.book")
                 BookPreviewUi.None -> Unit
             }
         }

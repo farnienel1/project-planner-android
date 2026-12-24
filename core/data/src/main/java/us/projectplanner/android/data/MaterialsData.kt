@@ -423,7 +423,7 @@ data class MaterialCatalogue(
 @OptIn(ExperimentalCoroutinesApi::class)
 class MaterialCatalogueData(
     private val engine: RulebookEngine,
-    listener: PlannedListener,
+    private val listener: PlannedListener,
     private val session: Session,
     scope: CoroutineScope,
     withCounts: Boolean = false,
@@ -459,6 +459,7 @@ class MaterialCatalogueData(
                     }
                 }
             }
+            .startedAgain(listener.retryAsks) { it is ReadState.Ready && it.value.counts?.value == null }
             .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
     }
 
@@ -504,7 +505,7 @@ class MaterialCatalogueData(
                 ReadState.Ready(MaterialCatalogue(all, groups, matches, state.value.counts), state.fromCache, state.failedSources)
             }
         }
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }.distinctUntilChanged()
 
     /** One item by id: Ready with null when it is not (or no longer) in the catalogue. */
     fun item(id: String): Flow<ReadState<CatalogueItem?>> = loaded.map { state ->

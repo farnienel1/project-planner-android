@@ -98,6 +98,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StepTracker
 import us.projectplanner.android.ui.components.TrackerStep
@@ -410,7 +411,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
     PPCard(radius = BookingCardRadius, tag = "scheduleOperative.calendar") {
         val month = r.month
         if (month == null) {
-            Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp), color = PPInk.Ink2)
+            RulesUnavailableRow("scheduleOperative.calendar", modifier = Modifier.padding(16.dp))
             return@PPCard
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {

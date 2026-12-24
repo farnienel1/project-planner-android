@@ -61,6 +61,7 @@ class ScheduleSubcontractorViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             gate = gate,
+            asked = shared.listener.retryAsks,
             onClose = { days -> _closed.value = days },
         )
         model.start()

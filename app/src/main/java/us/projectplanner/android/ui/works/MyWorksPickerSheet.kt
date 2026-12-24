@@ -54,6 +54,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 
 /** One job in the ⚙ My list picker: its id, and what the row shows (iOS: the site name, else the job number). */
 data class PickerRow(val id: String, val title: String, val jobNumber: String, val job: JsonObject) {
@@ -222,7 +223,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             val shown = sheet.shown
             when {
                 shown == null -> item(key = "rules") {
-                    Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp).testTag("myWorksPicker.rulesUnavailable"))
+                    RulesUnavailableRow("myWorksPicker", modifier = Modifier.padding(16.dp))
                 }
                 shown.isEmpty() -> item(key = "empty") {
                     Text(

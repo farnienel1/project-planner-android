@@ -243,7 +243,7 @@ class OrganisationSettingsData(
         organizationMidnights(engine, session.timeZone, nowMs),
     ) { doc, now -> doc to now }
         .mapLatest { (doc, now) -> if (doc is Live.Rows) build(doc, now) else AccountLoad.RulesUnavailable }
-        .startedAgain(asked) { it == AccountLoad.RulesUnavailable }
+        .startedAgain(asked) { it == AccountLoad.RulesUnavailable || (it is AccountLoad.Ready && it.value.hours.history == null) }
         .distinctUntilChanged()
 
     private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject

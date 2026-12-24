@@ -186,6 +186,8 @@ class MyScheduleViewModel @Inject constructor(
     private val selected = MutableStateFlow<String?>(null)
     private var session: Session? = null
     private var need: ((List<String>) -> Unit)? = null
+    /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Edit booking sheet. */
+    private var retryAsks: Flow<Unit>? = null
     private val neededDays = MutableStateFlow<List<String>>(emptyList())
     private val visits = PageVisit(viewModelScope)
 
@@ -246,6 +248,7 @@ class MyScheduleViewModel @Inject constructor(
         }
         if (!started) return
         this.session = session
+        retryAsks = asked
         val scope = visits.scope
         if (multiDayPicker.value == null) {
             multiDayPicker.value = MultiDayPicker(engine, session.timeZone, viewModelScope) {
@@ -539,7 +542,7 @@ class MyScheduleViewModel @Inject constructor(
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         lateinit var controller: BookingEditorController
-        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, asked = retryAsks) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {

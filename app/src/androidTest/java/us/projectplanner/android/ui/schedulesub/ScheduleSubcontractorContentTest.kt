@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.schedulesub
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -309,5 +311,13 @@ class ScheduleSubcontractorContentTest {
             rule.assertTextsNotCut("scheduleSubcontractor.footer")
             if (condition.dark) rule.textOf("scheduleSubcontractor.summary").assertStandsOutInDark()
         }
+    }
+
+    /** Known issue #792: a month with no answer has a Try again. */
+    @Test fun aMonthWithNoAnswerHasATryAgain() {
+        var asks = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { ScheduleSubcontractorContent(ready().copy(month = null), ScheduleSubcontractorActions()) } }
+        on("scheduleSubcontractor.calendar.retry").performClick()
+        assertEquals(1, asks)
     }
 }

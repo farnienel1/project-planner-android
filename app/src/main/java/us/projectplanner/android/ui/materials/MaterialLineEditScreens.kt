@@ -63,6 +63,7 @@ import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -120,7 +121,7 @@ internal fun MaterialLineEditorContent(
         }
         if (form.showsSuggestions) {
             if (ui.suggestionsUnavailable) {
-                item { Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("materialLine.suggestions.rulesUnavailable")) }
+                item { RulesUnavailableRow("materialLine.suggestions", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
             } else {
                 item { Suggestions(form.query, ui.suggestions, onPick, onUseCustom) }
             }

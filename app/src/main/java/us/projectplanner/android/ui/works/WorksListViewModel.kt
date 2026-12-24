@@ -198,17 +198,21 @@ class WorksListViewModel @Inject constructor(
             shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope,
             queuedPicks = writer.queuedMyWorksPicks(session),
         )
-        open(session, shared.engine, opened.list, kind)
+        open(session, shared.engine, opened.list, kind, asked = shared.listener.retryAsks)
     }
 
     /** [open] on a [list] already made (tests give their own). */
-    internal fun open(session: Session, engine: RulebookEngine, list: Flow<WorksListState>, kind: String) {
+    internal fun open(session: Session, engine: RulebookEngine, list: Flow<WorksListState>, kind: String, asked: Flow<Unit>? = null) {
         if (data.value != null) return
         this.session = session
         this.kind = kind
         data.value = engine to list
         viewModelScope.launch {
             list.collect { state -> pickerChanged(engine, (state as? WorksListState.Ready)?.picker) }
+        }
+        // Try again on the ⚙ sheet's list: its rows are asked for again, with the ticks as they are.
+        if (asked != null) viewModelScope.launch {
+            asked.collect { sheetState.value?.let { if (it.ready && it.shown == null) refreshShown(engine) } }
         }
         viewModelScope.launch {
             // Whether Save works offline is the rulebook's `offlineAvailability("works.my_list")` (allowed offline from

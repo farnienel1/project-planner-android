@@ -288,6 +288,9 @@ class PersonLeaveData(
         return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
     }
 
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the page itself asks the rulebook. */
+    val asked: Flow<Unit>? get() = org.asked
+
     /** The calendar years whose bank holidays the page has asked for (the months shown and the person's records). */
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
 

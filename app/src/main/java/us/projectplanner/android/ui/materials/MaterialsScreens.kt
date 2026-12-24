@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
@@ -738,10 +739,7 @@ internal fun MaterialCatalogueContent(
 @Composable
 private fun CatalogueFigures(counts: MaterialCatalogueCounts?) {
     if (counts == null) {
-        Text(
-            stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = Color.White,
-            modifier = Modifier.padding(top = 16.dp).testTag("catalogue.stats.rulesUnavailable"),
-        )
+        RulesUnavailableRow("catalogue.stats", modifier = Modifier.padding(top = 16.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
         return
     }
     NavyStats(

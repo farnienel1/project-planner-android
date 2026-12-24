@@ -95,6 +95,7 @@ import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -451,9 +452,12 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         if (!loaded.superAdmin) {
             ChevronRow(
                 Icons.Rounded.PersonAdd, PPInk.Violet, PPInk.VioletTint,
-                stringResource(R.string.edit_user_line_managers_row), ui.lineManagerLabel ?: stringResource(R.string.engine_failed),
+                stringResource(R.string.edit_user_line_managers_row), ui.lineManagerLabel.orEmpty(),
                 enabled = loaded.canChangeLineManager, tag = "$tag.lineManagers",
             ) { picking = true }
+            if (ui.lineManagerLabel == null) {
+                RulesUnavailableRow("$tag.lineManagers", modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), style = MaterialTheme.typography.bodySmall)
+            }
             if (!loaded.canChangeLineManager) {
                 Text(loaded.lineManagerLockedMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp).testTag("$tag.lineManagerLocked"))
             }
@@ -702,7 +706,7 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
                 }
                 val rows = sheet.rows
                 if (rows == null) {
-                    item { Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(20.dp).testTag("$tag.rulesUnavailable")) }
+                    item { RulesUnavailableRow(tag, modifier = Modifier.padding(20.dp)) }
                 } else item {
                     Card {
                         rows.forEachIndexed { index, row ->

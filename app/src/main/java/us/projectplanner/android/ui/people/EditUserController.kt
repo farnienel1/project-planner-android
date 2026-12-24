@@ -34,6 +34,7 @@ import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.payRateRequired
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveYearMonths
 import us.projectplanner.android.rulebook.LinkedRowActor
@@ -403,6 +404,8 @@ class EditUserController(
     private val deleteNotices: UserDeleteNotices? = null,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
+    asked: Flow<Unit>? = null,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -428,7 +431,7 @@ class EditUserController(
         .combine(asking) { c, pay -> c.copy(pay = pay) }
 
     val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
-        .mapLatest { (state, d, c, online, del) ->
+        .mapLatest<_, PageState<EditUserUi>?> { (state, d, c, online, del) ->
             latest.value = state
             when (state) {
                 EditUserState.Loading -> PageState.Loading
@@ -439,7 +442,18 @@ class EditUserController(
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
+        .startedAgain(asked) { it == PageState.RulesUnavailable || (it is PageState.Ready && it.value.lineManagerLabel == null) }
         .stateIn(scope, sharing, PageState.Loading)
+
+    init {
+        // The Change user type sheet's rows, while they had no answer.
+        if (asked != null) scope.launch {
+            asked.collect {
+                val loaded = latest.value as? EditUserState.Ready
+                sheet.value?.let { open -> if (loaded != null && open.rows == null) chooseKind(loaded, open.storedKind, open.kind) }
+            }
+        }
+    }
 
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
 

@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.materials
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
@@ -471,5 +473,14 @@ class MaterialsContentTest {
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1.quantity"))
             rule.assertBeside(hasText("Twin & Earth 2.5mm grey PVC cable"), "materials.line.m1.quantity")
         }
+    }
+
+    /** Known issue #792: the catalogue's figures have a Try again under their words. */
+    @Test fun figuresWithNoAnswerHaveATryAgain() {
+        var asks = 0
+        val ui = PageState.Ready(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, Answered(null)))
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) } }
+        rule.onNodeWithTag("catalogue.stats.retry").assertIsDisplayed().performClick()
+        assertEquals(1, asks)
     }
 }

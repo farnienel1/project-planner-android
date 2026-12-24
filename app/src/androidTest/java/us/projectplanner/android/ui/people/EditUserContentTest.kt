@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
@@ -602,5 +604,19 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.deleteConfirm").assertUsable()
             rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
         }
+    }
+
+    /** Known issue #792: the line managers' names, and the user type sheet's rows, have a Try again. */
+    @Test fun answersThatDidNotComeHaveATryAgain() {
+        var asks = 0
+        var shown by mutableStateOf(ui().copy(lineManagerLabel = null))
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { EditUserContent(PageState.Ready(shown), Recorder(), onCancel = {}) } }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.lineManagers.retry"))
+        rule.onNodeWithTag("editUser.lineManagers.retry").performClick()
+        assertEquals(1, asks)
+        shown = ui().copy(typeSheet = TypeSheet(storedKind = TypeSheet.OPERATIVE, kind = TypeSheet.OPERATIVE, rows = null))
+        rule.onNodeWithTag("changeUserType.page").performScrollToNode(hasTestTag("changeUserType.retry"))
+        rule.onNodeWithTag("changeUserType.retry").performClick()
+        assertEquals(2, asks)
     }
 }
