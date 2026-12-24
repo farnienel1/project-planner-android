@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.ToggleOn
@@ -97,17 +98,17 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 // picker, the allowance figures, password and invitation emails, Change Super Admin, Give app access.
 
 @Composable
-fun EditUserScreen(session: Session, shared: SessionDataViewModel, viewModel: EditUserViewModel, id: String, onBack: () -> Unit) {
+fun EditUserScreen(session: Session, shared: SessionDataViewModel, viewModel: EditUserViewModel, id: String, onBack: () -> Unit, onQualifications: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }
-    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack)
+    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications)
 }
 
 /** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
 @Composable
-internal fun EditUserContent(ui: PageState<EditUserUi>?, actions: EditUserActions, onCancel: () -> Unit) {
+internal fun EditUserContent(ui: PageState<EditUserUi>?, actions: EditUserActions, onCancel: () -> Unit, onQualifications: () -> Unit = {}) {
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -133,12 +134,12 @@ internal fun EditUserContent(ui: PageState<EditUserUi>?, actions: EditUserAction
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: EditUserUi, actions: EditUserActions, tag: String) {
+private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit) {
     val loaded = ui.loaded
     if (!ui.online) item {
         // RULEBOOK §2: every Manage Users change is online only (iOS `OfflinePolicy.onlineOnlyMessage`).
@@ -173,7 +174,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
                 else -> R.string.edit_user_setup_manager
             }))
         }
-        item { SetupCard(ui, actions, tag) }
+        item { SetupCard(ui, actions, tag, onQualifications) }
     }
     // `editUserAccess(...).sections.allowance` (1.128.0, P226).
     if (loaded.sections.allowance) {
@@ -319,7 +320,7 @@ private fun DetailsCard(ui: EditUserUi, tag: String) {
 }
 
 @Composable
-private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
+private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit) {
     val loaded = ui.loaded
     var picking by remember { mutableStateOf(false) }
     Card {
@@ -347,6 +348,11 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
         // (`STAFF_TRADE_TYPES`) and its label (`staffTradeLabel`); otherwise read only.
         if (loaded.canEdit && loaded.sections.trade) TradePicker(ui, actions, tag)
         else StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
+        RowDivider(start = 60.dp)
+        ChevronRow(
+            Icons.Rounded.School, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.qualifications_title),
+            stringResource(R.string.person_qualifications_row_subtitle), enabled = true, tag = "$tag.qualifications", onClick = onQualifications,
+        )
     }
     if (picking) {
         LineManagersSheet(
