@@ -234,7 +234,7 @@ class QualificationsContentTest {
         val typed = mutableListOf<String>()
         var shown by mutableStateOf(form(gold))
         rule.setContent {
-            MyQualificationsContent(listed(shown), onBack = {}, actions = object : QualificationsFormActions {
+            MyQualificationsContent(listed(shown), onBack = {}, filter = shown.filter, actions = object : QualificationsFormActions {
                 override fun filter(text: String) { typed += text; shown = form().copy(filter = text) }
             })
         }

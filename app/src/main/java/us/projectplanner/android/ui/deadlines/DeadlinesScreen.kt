@@ -383,7 +383,7 @@ private fun DeadlineHero(card: DeadlineCardUi, criticalPath: String) {
         }
     }
     val box = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp).clip(RoundedCornerShape(20.dp))
-        .background(Brush.linearGradient(deadlineHeroColours(card.tone))).padding(18.dp).testTag("deadline.hero")
+        .background(Brush.linearGradient(deadlineHeroColours(card.tone))).testTag("deadline.hero").padding(18.dp)
     if (LocalDensity.current.fontScale > 1.3f) Column(box, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         words(Modifier)
         DeadlineRing(card)

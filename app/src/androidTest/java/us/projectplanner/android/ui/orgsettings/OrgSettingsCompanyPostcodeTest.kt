@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
@@ -106,7 +107,8 @@ class OrgSettingsCompanyPostcodeTest {
         rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = {}) }
         rule.onNodeWithTag("orgSettings.company.abbreviationLimit").assertDoesNotExist()
         rule.mainClock.autoAdvance = false
-        edit = edit.copy(abbreviationLimits = 1)
+        // With the clock held still, the change is handed over at once instead of on the next idle.
+        rule.runOnIdle { edit = edit.copy(abbreviationLimits = 1); Snapshot.sendApplyNotifications() }
         rule.mainClock.advanceTimeBy(200)
         rule.onNodeWithTag("orgSettings.company.abbreviationLimit").assertTextEquals("Only 3 characters for the abbreviation")
         rule.mainClock.advanceTimeBy(1_500)
