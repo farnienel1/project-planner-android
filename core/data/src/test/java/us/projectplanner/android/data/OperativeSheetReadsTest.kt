@@ -367,6 +367,7 @@ class OperativeSheetReadsTest {
     /** The reviewer's page stops at its own "not yet" here ([ManagerSheetBuilder]): what it read is in its request. */
     private val reviewing: Map<String, (JsonArray) -> JsonElement> = rules + mapOf(
         "timesheetWriterIsReviewer" to { JsonPrimitive(true) },
+        "seesEveryUserTimesheet" to { JsonPrimitive(false) },
         "isTimesheetExported" to { JsonPrimitive(false) },
         "currencySymbol" to { JsonPrimitive("£") },
         "isTimesheetFullySigned" to { JsonPrimitive(false) },
@@ -416,6 +417,27 @@ class OperativeSheetReadsTest {
         advanceTimeBy(60_000)
         assertEquals(PayLoad.RulesUnavailable, seen.last())
         assertTrue("$seen", seen.none { (it as? PayLoad.Ready)?.value?.manager != null })
+    }
+
+    /**
+     * The ⚙ box opens on what the person asks now for an item they changed after it was declined (RULEBOOK §8, 1.167.0:
+     * `pending` with a revised amount of 0), never on that £0. Fails without the fix. The others keep the reviewer's own
+     * revised amount, or the item's.
+     */
+    @Test fun theAmountBoxOpensOnWhatADeclinedItemsOwnerAsksNow() = runTest(UnconfinedTestDispatcher()) {
+        fun row(id: String, decision: String, revised: String) =
+            """{"id":"$id","title":"Tolls","dayKey":"2026-12-08","amount":20,"managerDecision":"$decision","managerRevisedAmount":$revised}"""
+        val rows = listOf(row("changed", "pending", "0"), row("edited", "edited", "12.5"), row("declined", "declined", "null"), row("new", "pending", "null"))
+        val answers = reviewing + cannedMakeChangesRules + mapOf(
+            "parseTimesheetEntries" to { _: JsonArray -> json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
+            "timesheetEntryEffectiveAmount" to { a: JsonArray -> if (a[0] == JsonPrimitive("declined")) JsonPrimitive(0) else if (a[1] == JsonNull) a[2] else a[1] },
+            "formatMoney" to { a: JsonArray -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
+        )
+        val sheet = settled(pages("mia", Rules("mia", enforced = true), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        assertEquals(listOf("changed" to 20.0, "edited" to 12.5, "declined" to 20.0, "new" to 20.0), sheet.expenses.map { it.id to it.editAmount })
+        assertEquals(listOf("£20.0", "£12.5", "£20.0", "£20.0"), sheet.expenses.map { it.editAmountText })
+        assertEquals("it counts £0 until it is reviewed again", listOf("£0.0", "£12.5", "£0.0", "£20.0"), sheet.expenses.map { it.decidedAmount })
+        assertEquals(listOf("changed"), sheet.expenses.filter { it.declinedWaiting != null }.map { it.id })
     }
 
     /** An old copy of the lists may lack an id of the person's, or have their old pay. */
