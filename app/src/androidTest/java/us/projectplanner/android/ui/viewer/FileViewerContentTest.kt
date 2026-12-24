@@ -10,6 +10,7 @@ import android.graphics.pdf.PdfDocument
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,9 +41,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
+import us.projectplanner.android.data.FileReportForm
+import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.FileReports
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -368,6 +376,86 @@ class FileViewerContentTest {
         rule.onNodeWithTag("host").performClick()
         tester.emulateSavedInstanceStateRestore()
         rule.onNodeWithText("Photo 1|document|Attachment").assertIsDisplayed()
+    }
+
+    // MARK: the "…" of iOS's enlarged site audit photo (SiteAuditView.swift:2310)
+
+    private val auditPhoto = photo.copy(title = "", report = FileReportTarget("site_audit", "a1", "gs://bucket/crack.jpg", ""))
+
+    /** The rulebook's label for the link (null: it offers none); the sheet itself is `FileReportContentTest`'s. */
+    private class Label(private val label: String?) : FileReports {
+        override val online = MutableStateFlow(true)
+        override suspend fun linkLabel(target: FileReportTarget): String? = label
+        override suspend fun form(): FileReportForm? = null
+        override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
+        override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = error("not sent here")
+    }
+
+    private val reportLabel = "Report a problem with this file"
+
+    @Test fun anAuditPhotosMenuReportsItWhateverTheFileDoes() {
+        val file = png()
+        var phase by mutableStateOf<ViewerPhase>(ViewerPhase.Loading)
+        val reported = mutableListOf<FileReportTarget>()
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides Label(reportLabel)) {
+                FileViewerContent(auditPhoto, phase, onClose = {}, onRetry = {}, onShare = { _, _ -> }, onReport = { reported += it })
+            }
+        }
+        val phases = listOf(ViewerPhase.Loading, ViewerPhase.Image(file, "image/png"), ViewerPhase.Failed(ViewerProblem.AttachmentFailed), ViewerPhase.RulesUnavailable)
+        for (next in phases) {
+            rule.runOnIdle { phase = next }
+            rule.onNodeWithTag("fileViewer.more").performClick()
+            rule.onNodeWithText(reportLabel).assertIsDisplayed()
+            rule.onNodeWithTag("fileViewer.more.report").performClick()
+            rule.onNodeWithText(reportLabel).assertDoesNotExist()
+        }
+        assertEquals(List(phases.size) { auditPhoto.report }, reported)
+    }
+
+    @Test fun thereIsNoMenuWithoutTheRulebooksLabelOrOnOtherFiles() {
+        var request by mutableStateOf(auditPhoto)
+        var label by mutableStateOf<String?>(null)
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides remember(label) { Label(label) }) {
+                FileViewerContent(request, ViewerPhase.Loading, onClose = {}, onRetry = {}, onShare = { _, _ -> })
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fileViewer.more").assertDoesNotExist()
+        rule.runOnIdle { label = reportLabel }
+        rule.onNodeWithTag("fileViewer.more").assertIsDisplayed()
+        rule.runOnIdle { request = photo }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fileViewer.more").assertDoesNotExist()
+    }
+
+    @Test fun anAuditPhotosButtonsStayUsableUnderEachCondition() {
+        val file = png()
+        rule.showUnderEachCondition(content = {
+            CompositionLocalProvider(LocalFileReports provides remember { Label(reportLabel) }) {
+                FileViewerContent(auditPhoto, ViewerPhase.Image(file, "image/png"), onClose = {}, onRetry = {}, onShare = { _, _ -> })
+            }
+        }) {
+            rule.onNodeWithTag("fileViewer.close").assertUsable()
+            rule.onNodeWithTag("fileViewer.share").assertUsable()
+            rule.onNodeWithTag("fileViewer.more").assertUsable().performClick()
+            rule.onNodeWithTag("fileViewer.more.report").assertIsDisplayed().performClick()
+        }
+    }
+
+    @Test fun anOpenAuditPhotoKeepsItsMenuAfterARotation() {
+        val tester = StateRestorationTester(rule)
+        val seen = mutableListOf<FileViewerRequest?>()
+        tester.setContent {
+            var viewing by rememberFileViewerRequest()
+            Text("host", modifier = Modifier.testTag("host").clickable { if (viewing == null) viewing = auditPhoto else seen += viewing })
+        }
+        rule.onNodeWithTag("host").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("host").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf<FileViewerRequest?>(auditPhoto), seen)
     }
 
     private fun hasTag(tag: String) = androidx.compose.ui.test.hasTestTag(tag)

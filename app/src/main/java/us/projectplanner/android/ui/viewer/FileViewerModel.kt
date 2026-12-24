@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
+import us.projectplanner.android.data.FileReportTarget
 import java.io.File
 
 /** Which iPhone viewer a file opens in. */
@@ -27,9 +28,16 @@ enum class ViewerStyle {
 /**
  * One file to show. [ref] is the stored reference as the record holds it (a link, a `gs://` URL or a Storage path); the
  * rulebook decides whether it may open. [title] and [noun] are the iPhone's words for the screen that opens it
- * ("Certificate" / "certificate", the RAMS title / "RAMS", "Evidence" / "document").
+ * ("Certificate" / "certificate", the RAMS title / "RAMS", "Evidence" / "document"). [report] is what "Report a problem
+ * with this file" reports, on the screens whose iPhone viewer has the "…" menu; null: no menu.
  */
-data class FileViewerRequest(val ref: String, val title: String, val noun: String = "document", val style: ViewerStyle = ViewerStyle.Document)
+data class FileViewerRequest(
+    val ref: String,
+    val title: String,
+    val noun: String = "document",
+    val style: ViewerStyle = ViewerStyle.Document,
+    val report: FileReportTarget? = null,
+)
 
 /** Why a file could not be shown. The words are the iPhone's (see [FileViewerScreen]). */
 sealed interface ViewerProblem {

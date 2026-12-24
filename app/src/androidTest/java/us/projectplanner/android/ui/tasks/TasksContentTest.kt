@@ -181,8 +181,8 @@ class TasksContentTest {
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
         rule.onNodeWithTag("task.attachment.file", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("task.attachment.image.1", useUnmergedTree = true).performClick()
-        // iOS `TaskAttachmentViewerItem(url:, title:)`; the viewer itself asks `safeExternalUrl` (parity A24).
-        assertEquals(listOf("https://files.test/spec.pdf|spec.pdf", "https://files.test/p1.jpg|Photo 1"), opened)
+        // iOS `TaskAttachmentViewerItem(url:, title: "Image 1")`; the viewer itself asks `safeExternalUrl` (parity A24).
+        assertEquals(listOf("https://files.test/spec.pdf|spec.pdf", "https://files.test/p1.jpg|Image 1"), opened)
     }
 
     @Test fun aTaskThatIsGone() {
@@ -210,8 +210,8 @@ class TasksContentTest {
             )
         }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
-        // iOS `TaskCompletionImageView`: a thumbnail, named "Photo 1" for TalkBack.
-        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed().assert(hasContentDescription("Photo 1"))
+        // iOS `TaskCompletionImageView`: a thumbnail, named "Image 1" for TalkBack.
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed().assert(hasContentDescription("Image 1"))
         rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).performClick()
         // iOS `TaskAttachmentViewerItem(url:, title: "Proof photo")`; a file is titled with the app's generic "File".
@@ -285,7 +285,7 @@ class TasksContentTest {
         rule.onNodeWithTag("task.completedDay").assertDoesNotExist()
     }
 
-    /** Proof and attachment rows carry the name only: no "—" value placeholder ("Photo 1 —"). */
+    /** Proof and attachment rows carry the name only: no "—" value placeholder ("Image 1 —"). */
     @Test fun proofAndAttachmentRowsShowNoDash() {
         rule.setContent {
             TaskDetailContent(
@@ -297,11 +297,11 @@ class TasksContentTest {
             )
         }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
-        rule.onNodeWithTag("task.attachment.image.1.value", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("task.attachment.image.1.value", useUnmergedTree = true).assertTextEquals("Image 1")
         rule.onNodeWithTag("task.attachment.file.value", useUnmergedTree = true).assertTextEquals("File")
         rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.attachments")), useUnmergedTree = true).assertCountEquals(0)
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
-        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assert(hasContentDescription("Photo 1"))
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assert(hasContentDescription("Image 1"))
         rule.onNodeWithTag("task.completion.file.1.value", useUnmergedTree = true).assertTextEquals("File")
         rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.completion")), useUnmergedTree = true).assertCountEquals(0)
     }

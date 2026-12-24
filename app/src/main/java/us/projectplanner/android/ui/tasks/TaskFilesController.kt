@@ -56,7 +56,7 @@ import javax.inject.Inject
 /** One file of the task form or the complete step: stored on the task already, or picked now. */
 data class TaskFileUi(
     val key: String,
-    /** Its name; empty for a stored photo, which has none ([number]: "Photo 2"). */
+    /** Its name; empty for a stored photo, which has none ([number]: "Image 2"). */
     val name: String,
     val image: Boolean,
     val state: State,
