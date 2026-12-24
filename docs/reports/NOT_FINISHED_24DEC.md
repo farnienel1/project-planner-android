@@ -40,9 +40,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
-- An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
-- Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
-- The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 
 ## Health & Safety
 - The Library tab, where talks are read outside of issuing one: use the iPhone or web app (372).
@@ -93,7 +90,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding, changing or removing qualifications, expiry dates and certificates: use the iPhone or web app (252).
 - Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
-- Sending a failed set-up email again: use the iPhone or web app (151).
+- Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
 
 ## Company settings
 - The time of the material cut-off: use the iPhone or web app (73).
@@ -109,12 +106,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## Still visible but not working
 **On the screen, and nothing explains it**
 1. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
-2. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
-3. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
 
 **Works, but somebody is not told, and the screen doesn't say so**
-4. A new or finished task: the people on it get no notice (154).
-5. A material added to a job: its managers get no notice (240).
-6. A decision on leave: the person is told, their other line managers are not (203).
-7. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-8. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
+2. A new or finished task: the people on it get no notice (154).
+3. A material added to a job: its managers get no notice (240).
+4. A decision on leave: the person is told, their other line managers are not (203).
+5. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+6. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
