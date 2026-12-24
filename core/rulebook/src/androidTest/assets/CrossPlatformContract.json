@@ -53060,6 +53060,10 @@
               "reviewedByUserId": "m1",
               "reviewedAtMs": 1796061600000
             },
+            "beforeEntry": {
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            },
             "editedBy": "m1",
             "forSignedAtMs": 1796058000250,
             "forManagerSignedAtMs": 1796061600000
@@ -53068,6 +53072,10 @@
             "kind": "extraReview",
             "entryId": "EXP-1",
             "before": null,
+            "beforeEntry": {
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            },
             "editedBy": "m1",
             "forSignedAtMs": 1796058000250,
             "forManagerSignedAtMs": 1796061600000
@@ -57868,6 +57876,10 @@
             "kind": "extraReview",
             "entryId": "EXP-1",
             "before": null,
+            "beforeEntry": {
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            },
             "editedBy": "m1",
             "forSignedAtMs": 0,
             "forManagerSignedAtMs": 0,
@@ -139290,6 +139302,756 @@
       ]
     },
     {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "approved, declined while making changes: both go back",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E0",
+              "title": "Fuel E0",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E0.jpg",
+                  "name": "E0.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": {
+                "decision": "approved",
+                "revisedAmount": null,
+                "reviewedAmount": 12.5,
+                "reviewedByUserId": "BOSS",
+                "reviewedAtMs": 1797076800000
+              },
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000,
+              "beforeEntry": {
+                "managerDecision": "approved",
+                "managerRevisedAmount": null
+              }
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {
+            "extraEntryReviews.E1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "remove": []
+        },
+        "entries": [
+          {
+            "list": "expenseEntries",
+            "index": 1,
+            "id": "E1",
+            "set": {
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "recorded before 1.173.0: the entry gets the decision of the review it replaced",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E0",
+              "title": "Fuel E0",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E0.jpg",
+                  "name": "E0.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": {
+                "decision": "edited",
+                "revisedAmount": 9,
+                "reviewedAmount": 12.5,
+                "reviewedByUserId": "BOSS",
+                "reviewedAtMs": 1797076800000
+              },
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {
+            "extraEntryReviews.E1": {
+              "decision": "edited",
+              "revisedAmount": 9,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "remove": []
+        },
+        "entries": [
+          {
+            "list": "expenseEntries",
+            "index": 1,
+            "id": "E1",
+            "set": {
+              "managerDecision": "edited",
+              "managerRevisedAmount": 9
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "price work cut to 5, no review before: the entry alone",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "priceWorkEntries": [
+            {
+              "id": "P1",
+              "title": "Work P1",
+              "details": "",
+              "jobNumber": "J100",
+              "agreedManagerName": "Al",
+              "startDate": {
+                "seconds": 1796299200,
+                "nanoseconds": 0
+              },
+              "endDate": null,
+              "amount": 100,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/P1.jpg",
+                  "name": "P1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 5
+            }
+          ],
+          "extraEntryReviews": {
+            "P1": {
+              "decision": "edited",
+              "revisedAmount": 5,
+              "reviewedAmount": 100,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__p1": {
+              "kind": "extraReview",
+              "entryId": "P1",
+              "before": null,
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000,
+              "beforeEntry": {
+                "managerDecision": "approved",
+                "managerRevisedAmount": null
+              }
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {},
+          "remove": [
+            "extraEntryReviews.P1"
+          ]
+        },
+        "entries": [
+          {
+            "list": "priceWorkEntries",
+            "index": 0,
+            "id": "P1",
+            "set": {
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__p1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "no review and no entry decision known: the entry stays",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E0",
+              "title": "Fuel E0",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 7,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E0.jpg",
+                  "name": "E0.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": null,
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": null,
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {},
+          "remove": [
+            "extraEntryReviews.E1"
+          ]
+        },
+        "entries": [],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "the sheet had no reviews before: it has none after",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": null,
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000,
+              "beforeReviews": false,
+              "beforeEntry": {
+                "managerDecision": "edited",
+                "managerRevisedAmount": 20
+              }
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {},
+          "remove": [
+            "extraEntryReviews"
+          ]
+        },
+        "entries": [
+          {
+            "list": "expenseEntries",
+            "index": 0,
+            "id": "E1",
+            "set": {
+              "managerDecision": "edited",
+              "managerRevisedAmount": 20
+            }
+          }
+        ],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerUndoPlan",
+      "name": "the entry is no longer on the sheet: only its review",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "extraEntryReviews": {
+            "E1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "reviewerBookingEdits": {
+            "review__extra__e1": {
+              "kind": "extraReview",
+              "entryId": "E1",
+              "before": {
+                "decision": "approved",
+                "revisedAmount": null,
+                "reviewedAmount": 12.5,
+                "reviewedByUserId": "BOSS",
+                "reviewedAtMs": 1797076800000
+              },
+              "editedBy": "BOSS",
+              "forSignedAtMs": 1796990400000,
+              "forManagerSignedAtMs": 1797076800000
+            }
+          }
+        },
+        "bookings": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "actions": [],
+        "reviews": {
+          "set": {
+            "extraEntryReviews.E1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 12.5,
+              "reviewedByUserId": "BOSS",
+              "reviewedAtMs": 1797076800000
+            }
+          },
+          "remove": []
+        },
+        "entries": [],
+        "removeRecordKeys": [
+          "review__extra__e1"
+        ],
+        "changeCount": 1,
+        "refusedCount": 0
+      }
+    },
+    {
+      "function": "timesheetReviewerReviewRecord",
+      "name": "a decision changed while making changes: the review and the entry’s own decision are kept",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "id": "E1",
+              "title": "Fuel E1",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/E1.jpg",
+                  "name": "E1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 9
+            }
+          ]
+        },
+        "entryId": "E1",
+        "before": {
+          "decision": "edited",
+          "revisedAmount": 9,
+          "reviewedAmount": 12.5,
+          "reviewedByUserId": "BOSS",
+          "reviewedAtMs": 1797076800000
+        },
+        "editedBy": "BOSS",
+        "makingChanges": true,
+        "after": {
+          "decision": "declined",
+          "revisedAmount": null,
+          "reviewedAmount": 12.5,
+          "reviewedByUserId": "BOSS",
+          "reviewedAtMs": 1797076800000
+        }
+      },
+      "expected": {
+        "key": "review__extra__e1",
+        "value": {
+          "kind": "extraReview",
+          "entryId": "E1",
+          "before": {
+            "decision": "edited",
+            "revisedAmount": 9,
+            "reviewedAmount": 12.5,
+            "reviewedByUserId": "BOSS",
+            "reviewedAtMs": 1797076800000
+          },
+          "beforeEntry": {
+            "managerDecision": "edited",
+            "managerRevisedAmount": 9
+          },
+          "beforeReviews": false,
+          "editedBy": "BOSS",
+          "forSignedAtMs": 1796990400000,
+          "forManagerSignedAtMs": 1797076800000
+        }
+      }
+    },
+    {
+      "function": "timesheetReviewerReviewRecord",
+      "name": "an entry stored without an id, on a sheet without reviews",
+      "input": {
+        "sheet": {
+          "operativeSignedAt": {
+            "seconds": 1796990400,
+            "nanoseconds": 0
+          },
+          "operativeSignedByName": "Sam",
+          "operativeSignatureImageBase64": "b2xk",
+          "managerSignedAt": {
+            "seconds": 1797076800,
+            "nanoseconds": 0
+          },
+          "expenseEntries": [
+            {
+              "title": "Fuel ",
+              "details": "",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1796385600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/SAM/.jpg",
+                  "name": ".jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ]
+        },
+        "sheetDocId": "timesheet_SAM_1796083200",
+        "entryId": "9EF45D01-570A-8343-9600-CAFB9454FCF1",
+        "before": null,
+        "editedBy": "BOSS",
+        "makingChanges": true,
+        "after": {
+          "decision": "declined",
+          "revisedAmount": null,
+          "reviewedAmount": 12.5,
+          "reviewedByUserId": "BOSS",
+          "reviewedAtMs": 1797076800000
+        }
+      },
+      "expected": {
+        "key": "review__extra__9ef45d01-570a-8343-9600-cafb9454fcf1",
+        "value": {
+          "kind": "extraReview",
+          "entryId": "9EF45D01-570A-8343-9600-CAFB9454FCF1",
+          "before": null,
+          "beforeEntry": {
+            "managerDecision": "approved",
+            "managerRevisedAmount": null
+          },
+          "beforeReviews": false,
+          "editedBy": "BOSS",
+          "forSignedAtMs": 1796990400000,
+          "forManagerSignedAtMs": 1797076800000
+        }
+      }
+    },
+    {
       "function": "timesheetEmptyFields",
       "name": "every kind of empty, and what is not",
       "input": {
@@ -141033,6 +141795,1991 @@
         "onLines": true,
         "inTotals": true
       }
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "one booking",
+      "input": [
+        {
+          "totalPaidHours": 6,
+          "standardHours": 0,
+          "outsideHours": 4,
+          "outsideMultiplier": 1.5,
+          "workedHours": 4,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "outsideWindow",
+              "clockStart": "16:00",
+              "clockEnd": "20:00",
+              "baseHours": 4,
+              "multiplier": 1.5,
+              "paidHours": 6,
+              "workedHours": 4
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        }
+      ],
+      "expected": "incl. 4h OT × 1.5 = 6h"
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "two at one rate, one without overtime",
+      "input": [
+        {
+          "totalPaidHours": 3,
+          "standardHours": 0,
+          "outsideHours": 2,
+          "outsideMultiplier": 1.5,
+          "workedHours": 2,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "outsideWindow",
+              "clockStart": "05:00",
+              "clockEnd": "07:00",
+              "baseHours": 2,
+              "multiplier": 1.5,
+              "paidHours": 3,
+              "workedHours": 2
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        },
+        {
+          "totalPaidHours": 2,
+          "standardHours": 2,
+          "outsideHours": 0,
+          "outsideMultiplier": 1.5,
+          "workedHours": 2,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "standardWindow",
+              "clockStart": "08:00",
+              "clockEnd": "10:00",
+              "baseHours": 2,
+              "multiplier": 1,
+              "paidHours": 2,
+              "workedHours": 2
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        },
+        {
+          "totalPaidHours": 3.75,
+          "standardHours": 0,
+          "outsideHours": 2.5,
+          "outsideMultiplier": 1.5,
+          "workedHours": 2.5,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "outsideWindow",
+              "clockStart": "16:00",
+              "clockEnd": "18:30",
+              "baseHours": 2.5,
+              "multiplier": 1.5,
+              "paidHours": 3.75,
+              "workedHours": 2.5
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        }
+      ],
+      "expected": "incl. 4.5h OT × 1.5 = 6.75h"
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "a break worked in it",
+      "input": [
+        {
+          "totalPaidHours": 12.5,
+          "standardHours": 0,
+          "outsideHours": 6.25,
+          "outsideMultiplier": 2,
+          "workedHours": 6,
+          "unpaidBreakHours": 0.5,
+          "segments": [
+            {
+              "kind": "allHoursMultiplier",
+              "clockStart": "08:00",
+              "clockEnd": "14:30",
+              "baseHours": 6.25,
+              "multiplier": 2,
+              "paidHours": 12.5,
+              "workedHours": 6,
+              "unpaidBreakHours": 0.5
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        },
+        {
+          "totalPaidHours": 2,
+          "standardHours": 0,
+          "outsideHours": 1,
+          "outsideMultiplier": 2,
+          "workedHours": 1,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "allHoursMultiplier",
+              "clockStart": "15:00",
+              "clockEnd": "16:00",
+              "baseHours": 1,
+              "multiplier": 2,
+              "paidHours": 2,
+              "workedHours": 1
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        }
+      ],
+      "expected": "incl. 7.5h OT × 2 − 0.5h break = 14.5h"
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "two rates",
+      "input": [
+        {
+          "totalPaidHours": 3,
+          "standardHours": 0,
+          "outsideHours": 2,
+          "outsideMultiplier": 1.5,
+          "workedHours": 2,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "outsideWindow",
+              "clockStart": "05:00",
+              "clockEnd": "07:00",
+              "baseHours": 2,
+              "multiplier": 1.5,
+              "paidHours": 3,
+              "workedHours": 2
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        },
+        {
+          "totalPaidHours": 4,
+          "standardHours": 0,
+          "outsideHours": 2,
+          "outsideMultiplier": 2,
+          "workedHours": 2,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "outsideWindow",
+              "clockStart": "16:00",
+              "clockEnd": "18:00",
+              "baseHours": 2,
+              "multiplier": 2,
+              "paidHours": 4,
+              "workedHours": 2
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        }
+      ],
+      "expected": "incl. 4h OT"
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "none",
+      "input": [
+        {
+          "totalPaidHours": 2,
+          "standardHours": 2,
+          "outsideHours": 0,
+          "outsideMultiplier": 1.5,
+          "workedHours": 2,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "standardWindow",
+              "clockStart": "08:00",
+              "clockEnd": "10:00",
+              "baseHours": 2,
+              "multiplier": 1,
+              "paidHours": 2,
+              "workedHours": 2
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        },
+        null
+      ],
+      "expected": ""
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "three minutes",
+      "input": [
+        {
+          "totalPaidHours": 0.07500000000000001,
+          "standardHours": 0,
+          "outsideHours": 0.05,
+          "outsideMultiplier": 1.5,
+          "workedHours": 0.05,
+          "unpaidBreakHours": 0,
+          "segments": [
+            {
+              "kind": "outsideWindow",
+              "clockStart": "16:00",
+              "clockEnd": "16:03",
+              "baseHours": 0.05,
+              "multiplier": 1.5,
+              "paidHours": 0.07500000000000001,
+              "workedHours": 0.05
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        }
+      ],
+      "expected": ""
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "only the unpaid break",
+      "input": [
+        {
+          "totalPaidHours": 0.5,
+          "standardHours": 0,
+          "outsideHours": 0.25,
+          "outsideMultiplier": 2,
+          "workedHours": 0,
+          "unpaidBreakHours": 0.5,
+          "segments": [
+            {
+              "kind": "allHoursMultiplier",
+              "clockStart": "11:30",
+              "clockEnd": "12:00",
+              "baseHours": 0.25,
+              "multiplier": 2,
+              "paidHours": 0.5,
+              "workedHours": 0,
+              "unpaidBreakHours": 0.5
+            }
+          ],
+          "standardPartDayHours": 8.5,
+          "overtimePartDayHours": 8.5
+        }
+      ],
+      "expected": ""
+    },
+    {
+      "function": "dayOvertimeIncludedText",
+      "name": "no bookings",
+      "input": [],
+      "expected": ""
+    },
+    {
+      "function": "organisationRoleCounts",
+      "name": "every kind of person",
+      "input": [
+        {
+          "id": "s",
+          "isSuperAdmin": true
+        },
+        {
+          "id": "a",
+          "permissions": {
+            "adminAccess": true
+          }
+        },
+        {
+          "id": "a2",
+          "adminAccess": true,
+          "operativeMode": true
+        },
+        {
+          "id": "m",
+          "role": "manager",
+          "manager": true
+        },
+        {
+          "id": "m2",
+          "permissions": {
+            "manager": true
+          }
+        },
+        {
+          "id": "none",
+          "manager": false,
+          "role": ""
+        },
+        {
+          "id": "o",
+          "operativeMode": true,
+          "manager": true
+        },
+        {
+          "id": "o2",
+          "role": "operative"
+        },
+        {
+          "id": "off",
+          "adminAccess": true,
+          "isActive": false
+        }
+      ],
+      "expected": {
+        "admins": 3,
+        "managers": 2,
+        "operatives": 2,
+        "text": "3 admin · 2 managers · 2 ops"
+      }
+    },
+    {
+      "function": "organisationRoleCounts",
+      "name": "one manager, no plural change",
+      "input": [
+        {
+          "id": "m",
+          "manager": true
+        }
+      ],
+      "expected": {
+        "admins": 0,
+        "managers": 1,
+        "operatives": 0,
+        "text": "0 admin · 1 managers · 0 ops"
+      }
+    },
+    {
+      "function": "organisationRoleCounts",
+      "name": "nobody",
+      "input": [],
+      "expected": {
+        "admins": 0,
+        "managers": 0,
+        "operatives": 0,
+        "text": "0 admin · 0 managers · 0 ops"
+      }
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "two people, one of them by two ids",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "6f1c2a34-9b7d-4e21-8c55-0a1b2c3d4e5f",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "inProgress",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": 1,
+          "assigneeUserIds": [
+            "u-Jo",
+            "OP-JO",
+            "AbC123xyz",
+            "nobody"
+          ]
+        },
+        "jobName": "Station Rd · C123",
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "B0C6DB5E-A040-401E-8D3C-06EC2002D4CD",
+          "path": "organizations/ORG-1/notifications/B0C6DB5E-A040-401E-8D3C-06EC2002D4CD",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_reminder",
+            "title": "Deadline reminder",
+            "message": "Station Rd · C123 · Level 2: First fix is due 18 Dec",
+            "userId": "u-Jo",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797494400000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "2C7393AB-B0A0-4FC6-A14B-E9DF1C06413B",
+          "path": "organizations/ORG-1/notifications/2C7393AB-B0A0-4FC6-A14B-E9DF1C06413B",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Station Rd · C123 · Level 2: First fix",
+            "userId": "u-Jo",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797580800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "01B27E50-67D8-4464-B848-1920139F4178",
+          "path": "organizations/ORG-1/notifications/01B27E50-67D8-4464-B848-1920139F4178",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_reminder",
+            "title": "Deadline reminder",
+            "message": "Station Rd · C123 · Level 2: First fix is due 18 Dec",
+            "userId": "AbC123xyz",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797494400000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "5D25DD69-7956-49EA-A8AC-008DD7168C25",
+          "path": "organizations/ORG-1/notifications/5D25DD69-7956-49EA-A8AC-008DD7168C25",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Station Rd · C123 · Level 2: First fix",
+            "userId": "AbC123xyz",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797580800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        }
+      ]
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "a deadline id that is no UUID",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "DL-1 é",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "inProgress",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": 1,
+          "assigneeUserIds": [
+            "u-Jo",
+            "OP-JO",
+            "AbC123xyz",
+            "nobody"
+          ]
+        },
+        "jobName": "Station Rd · C123",
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "384ECA0F-F02C-4C9B-A31E-7146B37A4CB5",
+          "path": "organizations/ORG-1/notifications/384ECA0F-F02C-4C9B-A31E-7146B37A4CB5",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_reminder",
+            "title": "Deadline reminder",
+            "message": "Station Rd · C123 · Level 2: First fix is due 18 Dec",
+            "userId": "u-Jo",
+            "relatedId": "055F90A7-4892-5F64-91E6-DF11C690186D",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797494400000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "53834FFB-6CDA-44F5-8C2C-954B360ECDAF",
+          "path": "organizations/ORG-1/notifications/53834FFB-6CDA-44F5-8C2C-954B360ECDAF",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Station Rd · C123 · Level 2: First fix",
+            "userId": "u-Jo",
+            "relatedId": "055F90A7-4892-5F64-91E6-DF11C690186D",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797580800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "D96C72FC-964D-4202-9F13-376890CC3D77",
+          "path": "organizations/ORG-1/notifications/D96C72FC-964D-4202-9F13-376890CC3D77",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_reminder",
+            "title": "Deadline reminder",
+            "message": "Station Rd · C123 · Level 2: First fix is due 18 Dec",
+            "userId": "AbC123xyz",
+            "relatedId": "055F90A7-4892-5F64-91E6-DF11C690186D",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797494400000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "B6BFB390-A21F-41C5-9D79-78630C7DD212",
+          "path": "organizations/ORG-1/notifications/B6BFB390-A21F-41C5-9D79-78630C7DD212",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Station Rd · C123 · Level 2: First fix",
+            "userId": "AbC123xyz",
+            "relatedId": "055F90A7-4892-5F64-91E6-DF11C690186D",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797580800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        }
+      ]
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "no reminder set",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "6f1c2a34-9b7d-4e21-8c55-0a1b2c3d4e5f",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "inProgress",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": null,
+          "assigneeUserIds": [
+            "u-Jo",
+            "OP-JO",
+            "AbC123xyz",
+            "nobody"
+          ]
+        },
+        "jobName": "Station Rd · C123",
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "2C7393AB-B0A0-4FC6-A14B-E9DF1C06413B",
+          "path": "organizations/ORG-1/notifications/2C7393AB-B0A0-4FC6-A14B-E9DF1C06413B",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Station Rd · C123 · Level 2: First fix",
+            "userId": "u-Jo",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797580800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "5D25DD69-7956-49EA-A8AC-008DD7168C25",
+          "path": "organizations/ORG-1/notifications/5D25DD69-7956-49EA-A8AC-008DD7168C25",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Station Rd · C123 · Level 2: First fix",
+            "userId": "AbC123xyz",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797580800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        }
+      ]
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "completed",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "6f1c2a34-9b7d-4e21-8c55-0a1b2c3d4e5f",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "complete",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": 1,
+          "assigneeUserIds": [
+            "u-Jo",
+            "OP-JO",
+            "AbC123xyz",
+            "nobody"
+          ]
+        },
+        "jobName": "Station Rd · C123",
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "nobody assigned",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "6f1c2a34-9b7d-4e21-8c55-0a1b2c3d4e5f",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "inProgress",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": 1,
+          "assigneeUserIds": []
+        },
+        "jobName": "Station Rd · C123",
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "only somebody who has left",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "6f1c2a34-9b7d-4e21-8c55-0a1b2c3d4e5f",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "inProgress",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": 1,
+          "assigneeUserIds": [
+            "u-gone"
+          ]
+        },
+        "jobName": "Station Rd · C123",
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "deadlineReminderRowPlan",
+      "name": "no job name, another zone",
+      "input": {
+        "organizationId": "ORG-1",
+        "deadline": {
+          "id": "6f1c2a34-9b7d-4e21-8c55-0a1b2c3d4e5f",
+          "title": "First fix",
+          "location": "Level 2",
+          "status": "inProgress",
+          "dueDayKey": "2026-12-18",
+          "reminderDaysBefore": 1,
+          "assigneeUserIds": [
+            "u-Jo",
+            "OP-JO",
+            "AbC123xyz",
+            "nobody"
+          ]
+        },
+        "jobName": "",
+        "timeZone": "America/New_York",
+        "roster": [
+          {
+            "id": "u-Jo",
+            "email": "jo@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "AbC123xyz",
+            "email": "al@x.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "u-gone",
+            "email": "gone@x.test",
+            "isActive": false,
+            "passwordSet": true
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "OP-JO",
+            "email": "jo@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "B0C6DB5E-A040-401E-8D3C-06EC2002D4CD",
+          "path": "organizations/ORG-1/notifications/B0C6DB5E-A040-401E-8D3C-06EC2002D4CD",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_reminder",
+            "title": "Deadline reminder",
+            "message": "Level 2: First fix is due 18 Dec",
+            "userId": "u-Jo",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797512400000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "2C7393AB-B0A0-4FC6-A14B-E9DF1C06413B",
+          "path": "organizations/ORG-1/notifications/2C7393AB-B0A0-4FC6-A14B-E9DF1C06413B",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Level 2: First fix",
+            "userId": "u-Jo",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797598800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "01B27E50-67D8-4464-B848-1920139F4178",
+          "path": "organizations/ORG-1/notifications/01B27E50-67D8-4464-B848-1920139F4178",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_reminder",
+            "title": "Deadline reminder",
+            "message": "Level 2: First fix is due 18 Dec",
+            "userId": "AbC123xyz",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797512400000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        },
+        {
+          "id": "5D25DD69-7956-49EA-A8AC-008DD7168C25",
+          "path": "organizations/ORG-1/notifications/5D25DD69-7956-49EA-A8AC-008DD7168C25",
+          "set": {
+            "organizationId": "ORG-1",
+            "type": "deadline_due",
+            "title": "Deadline due today",
+            "message": "Level 2: First fix",
+            "userId": "AbC123xyz",
+            "relatedId": "6F1C2A34-9B7D-4E21-8C55-0A1B2C3D4E5F",
+            "requiresPermission": null,
+            "deepLinkUserId": null,
+            "isRead": false,
+            "createdAt": 1797598800000
+          },
+          "timestampFields": [
+            "createdAt"
+          ],
+          "createOnly": true
+        }
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"\"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": ""
+      },
+      "expected": [
+        "R-1",
+        "R-2"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"  \"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": "  "
+      },
+      "expected": [
+        "R-1",
+        "R-2"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \" HOT \"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": " HOT "
+      },
+      "expected": [
+        "R-1"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"plumb\"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": "plumb"
+      },
+      "expected": [
+        "R-1"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"SUPERSEDED\"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": "SUPERSEDED"
+      },
+      "expected": [
+        "R-2"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"weld\"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": "weld"
+      },
+      "expected": [
+        "R-1"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"site wide\"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": "site wide"
+      },
+      "expected": []
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "RAMS: \"zzz\"",
+      "input": {
+        "kind": "rams",
+        "documents": [
+          {
+            "id": "R-1",
+            "title": "Hot works",
+            "trade": "Plumbing",
+            "version": 1,
+            "status": "active",
+            "fileName": "weld.pdf"
+          },
+          {
+            "id": "R-2",
+            "title": "Working at height",
+            "trade": "General",
+            "version": 2,
+            "status": "superseded",
+            "fileName": null
+          }
+        ],
+        "search": "zzz"
+      },
+      "expected": []
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \"\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": ""
+      },
+      "expected": [
+        "O-1",
+        "O-2"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \"coshh\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": "coshh"
+      },
+      "expected": [
+        "O-1"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \"electrical\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": "electrical"
+      },
+      "expected": [
+        "O-2"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \"site_wide\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": "site_wide"
+      },
+      "expected": [
+        "O-1"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \" Site Wide\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": " Site Wide"
+      },
+      "expected": []
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \"glue.pdf\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": "glue.pdf"
+      },
+      "expected": [
+        "O-1"
+      ]
+    },
+    {
+      "function": "healthSafetyDocumentSearch",
+      "name": "other: \"zzz\"",
+      "input": {
+        "kind": "other",
+        "documents": [
+          {
+            "id": "O-1",
+            "title": "COSHH sheet",
+            "trade": null,
+            "category": "site_wide",
+            "fileName": "Glue.PDF"
+          },
+          {
+            "id": "O-2",
+            "title": "Permit",
+            "trade": "Electrical",
+            "category": "trade",
+            "fileName": null
+          }
+        ],
+        "search": "zzz"
+      },
+      "expected": []
+    },
+    {
+      "function": "parseUserEmailClaim",
+      "name": "a claim",
+      "input": {
+        "userId": " u-Jo "
+      },
+      "expected": "u-Jo"
+    },
+    {
+      "function": "parseUserEmailClaim",
+      "name": "no id",
+      "input": {},
+      "expected": null
+    },
+    {
+      "function": "parseUserEmailClaim",
+      "name": "a blank id",
+      "input": {
+        "userId": " "
+      },
+      "expected": null
+    },
+    {
+      "function": "parseUserEmailClaim",
+      "name": "no document",
+      "input": null,
+      "expected": null
+    },
+    {
+      "function": "userEmailClaimPath",
+      "name": "ORG-1, \" Jo@X.test \"",
+      "input": null,
+      "args": [
+        "ORG-1",
+        " Jo@X.test "
+      ],
+      "expected": "organizations/ORG-1/userEmails/jo@x.test"
+    },
+    {
+      "function": "userEmailClaimPath",
+      "name": "ORG-1, \"\"",
+      "input": null,
+      "args": [
+        "ORG-1",
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "function": "userEmailClaimPath",
+      "name": "no company, \"jo@x.test\"",
+      "input": null,
+      "args": [
+        "",
+        "jo@x.test"
+      ],
+      "expected": null
+    },
+    {
+      "function": "userEmailClaimPath",
+      "name": "ORG-1, \"a/b@x.test\"",
+      "input": null,
+      "args": [
+        "ORG-1",
+        "a/b@x.test"
+      ],
+      "expected": null
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 1",
+      "input": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG-1%2Fx%20y.pdf?alt=media&token=abc",
+      "expected": {
+        "kind": "url",
+        "url": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG-1%2Fx%20y.pdf?alt=media&token=abc"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 2",
+      "input": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG-1%2Fx%20y.pdf?alt=media",
+      "expected": {
+        "kind": "storage",
+        "path": "organizations/ORG-1/x y.pdf"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 3",
+      "input": " https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG-1%2Fx%20y.pdf?alt=media ",
+      "expected": {
+        "kind": "storage",
+        "path": "organizations/ORG-1/x y.pdf"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 4",
+      "input": "gs://demo.appspot.com/organizations/ORG-1/a.pdf",
+      "expected": {
+        "kind": "storage",
+        "path": "organizations/ORG-1/a.pdf"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 5",
+      "input": "organizations/ORG-1/a.pdf",
+      "expected": {
+        "kind": "storage",
+        "path": "organizations/ORG-1/a.pdf"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 6",
+      "input": "https://example.test/a.pdf",
+      "expected": {
+        "kind": "url",
+        "url": "https://example.test/a.pdf"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 7",
+      "input": "file:///var/mobile/a.pdf",
+      "expected": null
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 8",
+      "input": "javascript:alert(1)",
+      "expected": {
+        "kind": "storage",
+        "path": "javascript:alert(1)"
+      }
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 9",
+      "input": "/private/a.pdf",
+      "expected": null
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 10",
+      "input": "",
+      "expected": null
+    },
+    {
+      "function": "storedFileTarget",
+      "name": "link 11",
+      "input": null,
+      "expected": null
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "site_audit, the viewer's own",
+      "input": {
+        "surface": "site_audit",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-1",
+        "ownerUserId": "u-1"
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "task_attachment, the viewer's own",
+      "input": {
+        "surface": "task_attachment",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-1",
+        "ownerUserId": "u-1"
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "health_safety, the viewer's own",
+      "input": {
+        "surface": "health_safety",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-1",
+        "ownerUserId": "u-1"
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "deadline, the viewer's own",
+      "input": {
+        "surface": "deadline",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-1",
+        "ownerUserId": "u-1"
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "nowhere, the viewer's own",
+      "input": {
+        "surface": "nowhere",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-1",
+        "ownerUserId": "u-1"
+      },
+      "expected": false
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "evidence uploaded by u-1",
+      "input": {
+        "surface": "variation_evidence",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-1"
+      },
+      "expected": false
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "evidence uploaded by u-2",
+      "input": {
+        "surface": "variation_evidence",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-2"
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "evidence uploaded by null",
+      "input": {
+        "surface": "variation_evidence",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": null
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "certificate of u-1",
+      "input": {
+        "surface": "qualification_certificate",
+        "viewerUserId": "u-1",
+        "ownerUserId": "u-1"
+      },
+      "expected": false
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "certificate of u-2",
+      "input": {
+        "surface": "qualification_certificate",
+        "viewerUserId": "u-1",
+        "ownerUserId": "u-2"
+      },
+      "expected": true
+    },
+    {
+      "function": "fileReportAllowed",
+      "name": "certificate of null",
+      "input": {
+        "surface": "qualification_certificate",
+        "viewerUserId": "u-1",
+        "ownerUserId": null
+      },
+      "expected": false
+    },
+    {
+      "function": "staffAccountRoleOf",
+      "name": "the super admin",
+      "input": {
+        "id": "u-1",
+        "isSuperAdmin": true,
+        "role": "admin"
+      },
+      "expected": {
+        "isSuperAdmin": true,
+        "isAdmin": true,
+        "isManager": true,
+        "isOperativeMode": false
+      }
+    },
+    {
+      "function": "staffAccountRoleOf",
+      "name": "an admin",
+      "input": {
+        "id": "u-2",
+        "permissions": {
+          "adminAccess": true
+        }
+      },
+      "expected": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": true,
+        "isOperativeMode": false
+      }
+    },
+    {
+      "function": "staffAccountRoleOf",
+      "name": "a manager by permission",
+      "input": {
+        "id": "u-3",
+        "permissions": {
+          "manager": true
+        }
+      },
+      "expected": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+      }
+    },
+    {
+      "function": "staffAccountRoleOf",
+      "name": "a manager by role only",
+      "input": {
+        "id": "u-4",
+        "role": "Manager",
+        "manager": false
+      },
+      "expected": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+      }
+    },
+    {
+      "function": "staffAccountRoleOf",
+      "name": "operative mode",
+      "input": {
+        "id": "u-5",
+        "operativeMode": true,
+        "manager": true
+      },
+      "expected": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+      }
+    },
+    {
+      "function": "staffAccountRoleOf",
+      "name": "a row with no role",
+      "input": {
+        "id": "u-6"
+      },
+      "expected": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": false
+      }
+    },
+    {
+      "function": "overtimeRequestLineText",
+      "name": "as booked",
+      "input": {
+        "action": "keep",
+        "cancel": false,
+        "proposedStart": null,
+        "proposedEnd": null,
+        "proposedMultiplier": null,
+        "overtimeHoursBefore": 1.5,
+        "overtimeHoursAfter": 1.5
+      },
+      "expected": "Confirmed as booked: 1.5h"
+    },
+    {
+      "function": "overtimeRequestLineText",
+      "name": "new times, no rate asked for",
+      "input": {
+        "action": "edit",
+        "cancel": false,
+        "proposedStart": "07:30",
+        "proposedEnd": "17:00",
+        "proposedMultiplier": null,
+        "overtimeHoursBefore": 2,
+        "overtimeHoursAfter": 0.5
+      },
+      "expected": "Changed to 07:30–17:00: 2h → 0.5h"
+    },
+    {
+      "function": "overtimeRequestLineText",
+      "name": "new times and a rate",
+      "input": {
+        "action": "edit",
+        "cancel": false,
+        "proposedStart": "07:30",
+        "proposedEnd": "18:00",
+        "proposedMultiplier": 1.75,
+        "overtimeHoursBefore": 2.25,
+        "overtimeHoursAfter": 2
+      },
+      "expected": "Changed to 07:30–18:00 at ×1.75: 2.25h → 2h"
+    },
+    {
+      "function": "overtimeRequestLineText",
+      "name": "trimmed",
+      "input": {
+        "action": "strike",
+        "cancel": false,
+        "proposedStart": "07:30",
+        "proposedEnd": "16:00",
+        "proposedMultiplier": null,
+        "overtimeHoursBefore": 2,
+        "overtimeHoursAfter": 0
+      },
+      "expected": "Not worked — trim to 07:30–16:00: 2h → 0h"
+    },
+    {
+      "function": "overtimeRequestLineText",
+      "name": "the booking removed",
+      "input": {
+        "action": "strike",
+        "cancel": true,
+        "proposedStart": null,
+        "proposedEnd": null,
+        "proposedMultiplier": null,
+        "overtimeHoursBefore": 2,
+        "overtimeHoursAfter": 0
+      },
+      "expected": "Not worked — asks to remove the booking"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "its times and the working day",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "07:30",
+          "end": "18:00",
+          "figures": {
+            "dayWindow": "07:30–16:00"
+          },
+          "requestLine": null
+        },
+        "Custom hours"
+      ],
+      "expected": "Tue 4 Nov · 07:30–18:00 · day 07:30–16:00"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "a change waiting",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "07:30",
+          "end": "18:00",
+          "figures": {
+            "dayWindow": "07:30–16:00"
+          },
+          "requestLine": {
+            "action": "edit",
+            "cancel": false,
+            "proposedStart": "07:30",
+            "proposedEnd": "17:00",
+            "proposedMultiplier": null,
+            "overtimeHoursBefore": 2,
+            "overtimeHoursAfter": 0.5
+          }
+        },
+        "Custom hours"
+      ],
+      "expected": "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "a trim waiting",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "07:30",
+          "end": "18:00",
+          "figures": {
+            "dayWindow": "07:30–16:00"
+          },
+          "requestLine": {
+            "action": "strike",
+            "cancel": false,
+            "proposedStart": "07:30",
+            "proposedEnd": "16:00",
+            "proposedMultiplier": null,
+            "overtimeHoursBefore": 2,
+            "overtimeHoursAfter": 0
+          }
+        },
+        "Custom hours"
+      ],
+      "expected": "Tue 4 Nov · 07:30–18:00 · day 07:30–16:00"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "cancelled, no figures",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "07:30",
+          "end": "18:00",
+          "figures": null,
+          "requestLine": null
+        },
+        "Custom hours"
+      ],
+      "expected": "Tue 4 Nov · 07:30–18:00"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "no working day",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "07:30",
+          "end": "18:00",
+          "figures": {
+            "dayWindow": null
+          },
+          "requestLine": null
+        },
+        "Custom hours"
+      ],
+      "expected": "Tue 4 Nov · 07:30–18:00"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "no times, the slot in the website’s words",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "",
+          "end": "",
+          "figures": {
+            "dayWindow": "07:30–16:00"
+          },
+          "requestLine": null
+        },
+        "Full day"
+      ],
+      "expected": "Tue 4 Nov · Full day · day 07:30–16:00"
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "no times, the slot as stored",
+      "input": null,
+      "args": [
+        {
+          "dayLabel": "Tue 4 Nov",
+          "start": "",
+          "end": "",
+          "figures": {
+            "dayWindow": "07:30–16:00"
+          },
+          "requestLine": null
+        },
+        "FULL DAY"
+      ],
+      "expected": "Tue 4 Nov · FULL DAY · day 07:30–16:00"
     },
     {
       "function": "overtimeReopenedNotifications",
