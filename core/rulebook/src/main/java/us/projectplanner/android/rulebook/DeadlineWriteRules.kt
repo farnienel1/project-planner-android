@@ -1,0 +1,164 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+/*
+ * Changing a job's deadlines (RULEBOOK §23, 1.157.0: P241, P242; web lib/canonical/deadlineWrites.ts and taskNotices.ts).
+ * Each change takes the deadline as `parseDeadlineItem` read it and gives it changed, with its history lines, or the
+ * words of a refusal; `deadlineListSavePlan` then lays it on the job's stored list. The iPhone builds these in Swift at
+ * iOS main cd9b924 (`DLModels`, `DLScreens`, `ProjectDeadlinesView`); the 1.157.0 hand-off moves it to these exports.
+ * Kotlin passes inputs and returns answers; null means no answer ("Couldn't load the rules — try again").
+ */
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+/**
+ * Who makes a change, when, and the ids of the history lines it may add (`DeadlineChangeBy`; a form save uses up to
+ * three). [author] is `personSignatureName` of the person signed in.
+ */
+data class DeadlineChangeBy(val author: String, val atMs: Long, val newIds: List<String>) {
+    internal fun json() = JsonObject(mapOf(
+        "author" to JsonPrimitive(author),
+        "atMs" to JsonPrimitive(atMs),
+        "newIds" to JsonArray(newIds.map(::JsonPrimitive)),
+    ))
+}
+
+/** A change the rulebook made, or the words of its refusal (`DeadlineChangeResult`). */
+sealed interface DeadlineChange {
+    /** The deadline changed, as `parseDeadlineItem` gives one. */
+    data class Changed(val item: JsonObject) : DeadlineChange
+    data class Refused(val message: String) : DeadlineChange
+}
+
+private fun RuleAnswer.deadlineChange(): DeadlineChange? {
+    val row = valueOrNull() as? JsonObject ?: return null
+    return when ((row["ok"] as? JsonPrimitive)?.booleanOrNull) {
+        true -> (row["item"] as? JsonObject)?.let(DeadlineChange::Changed)
+        false -> row["message"].asText()?.let(DeadlineChange::Refused)
+        null -> null
+    }
+}
+
+/** A deadline as this phone holds it: [item] is `parseDeadlineItem` of the stored row [raw]. */
+data class DeadlineCopy(val item: JsonObject, val raw: JsonElement)
+
+/**
+ * `parseDeadlineItem(raw, { projectId, timeZone })` for each row of a stored `items` list, in stored order (never
+ * sorted), in trips, each beside the row it was read from. A row the rulebook reads as no deadline (no id) is left out.
+ * Null when any answer is missing. iOS: `FirebaseBackend.deadlines(fromDocument:)`.
+ */
+suspend fun RulebookEngine.parseDeadlineItems(raws: List<JsonElement>, projectId: String, timeZone: String): List<DeadlineCopy>? {
+    if (raws.isEmpty()) return emptyList()
+    val options = JsonObject(mapOf("projectId" to JsonPrimitive(projectId), "timeZone" to JsonPrimitive(timeZone)))
+    return batchInTrips(raws.map { RuleCall("parseDeadlineItem", args(it, options)) }).zip(raws).mapNotNull { (answer, raw) ->
+        when (val value = (answer as? RuleAnswer.Value)?.json) {
+            null -> return null
+            JsonNull -> null
+            is JsonObject -> DeadlineCopy(value, raw)
+            else -> return null
+        }
+    }
+}
+
+/**
+ * `deadlineFormSave({ existing, form, context, by, timeZone })`: the New / Edit deadline form as a deadline with its
+ * history, or why it can't be saved. [existing] is the deadline as the form was opened on it, null for a new one;
+ * [form] is `{ title, locations, trade, detail, dueDayKey, startDayKey, isCritical, reminder, assignees, siteAudit }`;
+ * [context] `{ id, projectId, contextKind, userId }`. A due day before the start day is refused (the rulebook's default).
+ */
+suspend fun RulebookEngine.deadlineFormSave(existing: JsonObject?, form: JsonObject, context: JsonObject, by: DeadlineChangeBy, timeZone: String): DeadlineChange? =
+    call("deadlineFormSave", args(JsonObject(mapOf(
+        "existing" to (existing ?: JsonNull),
+        "form" to form,
+        "context" to context,
+        "by" to by.json(),
+        "timeZone" to JsonPrimitive(timeZone),
+    )))).deadlineChange()
+
+/** `deadlineRescheduled(item, { dueDayKey, reason, note }, by, timeZone)`: moved to another day, with its reason kept. */
+suspend fun RulebookEngine.deadlineRescheduled(item: JsonObject, dueDayKey: String?, reason: String?, note: String?, by: DeadlineChangeBy, timeZone: String): DeadlineChange? =
+    call("deadlineRescheduled", args(
+        item,
+        JsonObject(mapOf("dueDayKey" to str(dueDayKey), "reason" to str(reason), "note" to str(note))),
+        by.json(),
+        JsonPrimitive(timeZone),
+    )).deadlineChange()
+
+/** `deadlineProgressed(item, percent, by)`: the progress set, 0–100. */
+suspend fun RulebookEngine.deadlineProgressed(item: JsonObject, percent: Int, by: DeadlineChangeBy): JsonObject? =
+    call("deadlineProgressed", args(item, JsonPrimitive(percent), by.json())).valueOrNull() as? JsonObject
+
+/** `deadlineCompleted(item, by)`: marked complete now. */
+suspend fun RulebookEngine.deadlineCompleted(item: JsonObject, by: DeadlineChangeBy): JsonObject? =
+    call("deadlineCompleted", args(item, by.json())).valueOrNull() as? JsonObject
+
+/** `deadlineReopened(item, by)`: a completed deadline open again, at the progress it had. */
+suspend fun RulebookEngine.deadlineReopened(item: JsonObject, by: DeadlineChangeBy): JsonObject? =
+    call("deadlineReopened", args(item, by.json())).valueOrNull() as? JsonObject
+
+/**
+ * `deadlineListSavePlan(input)`: what one save writes: `{ changed, rows, notApplied, message, set, serverTimeFields,
+ * assignments }`. [stored] is the document's `items` as stored now, [base] the changed deadlines as they were opened
+ * (empty for a new one), [next] as they are now, both as `parseDeadlineItem` gives them, and [loaded] the stored rows
+ * they were read from, when this phone kept them. A deadline somebody else changed or deleted meanwhile is not written
+ * over: `message` says which.
+ */
+suspend fun RulebookEngine.deadlineListSavePlan(
+    projectId: String,
+    stored: JsonArray,
+    base: List<JsonObject>,
+    next: List<JsonObject>,
+    loaded: List<JsonElement>? = null,
+): JsonObject? =
+    call("deadlineListSavePlan", args(JsonObject(mapOf(
+        "projectId" to JsonPrimitive(projectId),
+        "stored" to stored,
+        "base" to JsonArray(base),
+        "next" to JsonArray(next),
+    ) + (loaded?.let { mapOf("loaded" to JsonArray(it)) } ?: emptyMap())))).valueOrNull() as? JsonObject
+
+/**
+ * `deadlineAssignedNotices(input)`: "Deadline assigned" for each person newly put on a deadline: `{ id, title, message,
+ * dayKey, relatedId, recipientUserId }`. [previousAssigneeIds] are the people as the form was opened, [actor] and
+ * [roster] `users` rows. Who is told is `deadlineAssignedRecipients` (never the person themselves, nor a ghost).
+ */
+suspend fun RulebookEngine.deadlineAssignedNotices(
+    deadline: JsonObject,
+    previousAssigneeIds: List<String>,
+    projectName: String,
+    createdBy: String,
+    actor: JsonObject,
+    roster: List<JsonObject>,
+): List<JsonObject>? =
+    (call("deadlineAssignedNotices", args(JsonObject(mapOf(
+        "deadline" to deadline,
+        "previousAssigneeIds" to JsonArray(previousAssigneeIds.map(::JsonPrimitive)),
+        "projectName" to JsonPrimitive(projectName),
+        "createdBy" to JsonPrimitive(createdBy),
+        "actor" to actor,
+        "roster" to JsonArray(roster),
+    )))).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/** `DEADLINE_RESCHEDULE_REASONS`: the reasons a due date can be moved for, in order. */
+suspend fun RulebookEngine.deadlineRescheduleReasons(): List<String>? = constantStrings("DEADLINE_RESCHEDULE_REASONS")
+
+/** `deadlineRescheduleReasonError(reason, note)`: what is missing from the reason (`Maybe(null)`: nothing). */
+suspend fun RulebookEngine.deadlineRescheduleReasonError(reason: String?, note: String?): Maybe<String>? =
+    when (val value = (call("deadlineRescheduleReasonError", args(str(reason), str(note))) as? RuleAnswer.Value)?.json) {
+        null -> null
+        JsonNull -> Maybe(null)
+        else -> value.asText()?.let { Maybe(it) }
+    }
+
+/** `DEADLINE_REOPEN_LABEL`: "Reopen". */
+suspend fun RulebookEngine.deadlineReopenLabel(): String? = textConstant("DEADLINE_REOPEN_LABEL")
