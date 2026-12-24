@@ -141,4 +141,25 @@ class QualificationsRulesEmulatorTest {
             }
         }
     }
+
+    @Test fun adminsAndManagersAddAndRenameALibraryEntryAndNobodyElseDoes() = runBlocking {
+        rig()
+        for (who in listOf(admin, manager, operative)) {
+            val session = rig().session(who)
+            val folder = "organizations/${rig().org}/qualifications"
+            val id = UUID.randomUUID().toString().uppercase()
+            rig().seed(folder, id, rigObj("name" to "Asbestos", "code" to "AS", "hasEndDate" to false, "createdAt" to at, "updatedAt" to at))
+            val library = listOf(QualificationRecord(id, rigObj("name" to "Asbestos")))
+            val outcomes = listOf(editor(who).saveLibraryEntry(session, id, "Asbestos awareness", library), editor(who).saveLibraryEntry(session, null, "Ladders ${who.key}", library))
+            val stored = rig().stored(admin.db, "$folder/$id")!!
+            assertEquals(who.key, "AS", stored.text("code"))
+            if (who === operative) {
+                assertTrue(who.key, outcomes.all { it is QualificationOutcome.Failed })
+                assertEquals("Asbestos", stored.text("name"))
+            } else {
+                assertEquals(who.key, listOf(QualificationOutcome.Saved, QualificationOutcome.Saved), outcomes)
+                assertEquals(who.key, "Asbestos awareness", stored.text("name"))
+            }
+        }
+    }
 }

@@ -16,11 +16,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.School
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,11 +45,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
@@ -73,18 +71,18 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.stateItems
-import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPFamily
 import javax.inject.Inject
 
 // MARK: - Organisation library
 
-/** One library row: the name and iOS `librarySubtitle` (awarding body · code). */
-data class LibraryRowUi(val key: String, val name: String, val subtitle: String?)
+/** One library row: the name, iOS `librarySubtitle` (awarding body · code), and the edit form's line (section · awarding body · code). */
+data class LibraryRowUi(val key: String, val name: String, val subtitle: String?, val detail: String? = null)
 
 data class LibraryUi(
     val total: Int,
@@ -95,14 +93,12 @@ data class LibraryUi(
     val rows: List<LibraryRowUi>,
 )
 
-/** Deleting from the library ([QualificationsEditor.deleteLibraryEntry]), for whom `canManageOrganisationQualifications` allows. */
-data class LibraryDeleteUi(
+/** Adding to and changing the library, for whom `canManageOrganisationQualifications` allows. */
+data class LibraryKeeperUi(
     val allowed: Boolean = false,
-    /** Off while one is being deleted and when the rulebook says not now. */
+    /** Off when the rulebook says not now. */
     val enabled: Boolean = false,
-    /** The entry the question is about. */
-    val asking: LibraryRowUi? = null,
-    /** Why it can't be done now, or why the last one was not. */
+    /** Why it can't be done now. */
     val message: String? = null,
 )
 
@@ -128,8 +124,8 @@ internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String):
 /** A library row keyed by its document id (list keys and test tags), never its position. */
 internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
     val r = row.record
-    val subtitle = listOfNotNull(r.text("awardingBody"), r.text("code")).map(String::trim).filter(String::isNotEmpty)
-    return LibraryRowUi(row.id, r.text("name").orEmpty(), subtitle.joinToString(" · ").ifEmpty { null })
+    fun line(vararg fields: String) = fields.mapNotNull { r.text(it)?.trim()?.ifEmpty { null } }.joinToString(" · ").ifEmpty { null }
+    return LibraryRowUi(row.id, r.text("name").orEmpty(), line("awardingBody", "code"), line("section", "awardingBody", "code"))
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -156,7 +152,7 @@ class QualificationLibraryViewModel @Inject constructor(
             if (allowed != true) return@launch
             editor.online.collect {
                 val gate = editor.gate(QUALIFICATIONS_LIBRARY_ACTION)
-                delete.update { now -> now.copy(allowed = gate != ActionGate.RulesUnavailable, enabled = gate == ActionGate.Enabled, message = (gate as? ActionGate.Disabled)?.message) }
+                keeping.value = LibraryKeeperUi(allowed = gate != ActionGate.RulesUnavailable, enabled = gate == ActionGate.Enabled, message = (gate as? ActionGate.Disabled)?.message)
             }
         }
     }
@@ -166,29 +162,21 @@ class QualificationLibraryViewModel @Inject constructor(
     val hub: StateFlow<PageState<Boolean>> = keeper.asStateFlow()
 
     private var session: Session? = null
-    private val delete = MutableStateFlow(LibraryDeleteUi())
-    val deleting: StateFlow<LibraryDeleteUi> = delete.asStateFlow()
+    private val keeping = MutableStateFlow(LibraryKeeperUi())
+    internal val library: StateFlow<LibraryKeeperUi> = keeping.asStateFlow()
 
-    /** The bin on a row, and (null) Cancel on its question. */
-    fun askDelete(row: LibraryRowUi?) = delete.update { it.copy(asking = row) }
+    /** "Add Qualification" and "Edit Qualification". A name is checked against the whole library as this phone holds it (iOS too). */
+    internal val entry = LibraryEntryController(
+        viewModelScope, LibraryEntryWords(context.getString(R.string.engine_failed), context.getString(R.string.qualifications_edit_try_again)),
+        nameCheck = { name, id -> entries()?.let { editor.libraryNameCheck(name, it, id) } },
+        saveEntry = { id, name ->
+            val (session, all) = session to entries()
+            if (session == null || all == null) QualificationOutcome.RulesUnavailable else editor.saveLibraryEntry(session, id, name, all)
+        },
+        deleteEntry = { id -> session?.let { editor.deleteLibraryEntry(it, id) } ?: QualificationOutcome.RulesUnavailable },
+    )
 
-    fun confirmDelete() {
-        val session = session ?: return
-        val row = delete.value.asking ?: return
-        delete.update { it.copy(asking = null, enabled = false, message = null) }
-        viewModelScope.launch {
-            val message = when (val outcome = editor.deleteLibraryEntry(session, row.key)) {
-                QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
-                is QualificationOutcome.Offline -> outcome.message
-                is QualificationOutcome.Refused -> outcome.message
-                QualificationOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
-                is QualificationOutcome.Failed -> outcome.message ?: context.getString(R.string.qualifications_edit_try_again)
-            }
-            Feedback.saved(message == null)
-            val gate = editor.gate(QUALIFICATIONS_LIBRARY_ACTION)
-            delete.update { it.copy(enabled = gate == ActionGate.Enabled, message = message) }
-        }
-    }
+    private suspend fun entries() = data.value?.entries?.first()
 
     fun search(text: String) {
         query.value = text
@@ -198,11 +186,11 @@ class QualificationLibraryViewModel @Inject constructor(
         section.value = key
     }
 
-    /** iOS `QualificationLibraryBrowser`: `query` and `section` (All) are the view's own, as is the delete question. */
+    /** iOS `QualificationLibraryBrowser`: `query` and `section` (All) are the view's own, as is the add or edit form. */
     override fun startAgain() {
         query.value = ""
         section.value = null
-        askDelete(null)
+        entry.close()
     }
 }
 
@@ -211,14 +199,15 @@ class QualificationLibraryViewModel @Inject constructor(
 internal fun QualificationLibraryScreen(viewModel: QualificationLibraryViewModel, onBack: () -> Unit, switcher: @Composable () -> Unit) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    val delete by viewModel.deleting.collectAsStateWithLifecycle()
-    QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose, delete, viewModel::askDelete, viewModel::confirmDelete, switcher)
+    val keeper by viewModel.library.collectAsStateWithLifecycle()
+    val entry by viewModel.entry.ui.collectAsStateWithLifecycle()
+    QualificationLibraryContent(ui, query, onBack, viewModel::search, viewModel::choose, keeper, viewModel.entry::add, viewModel.entry::edit, switcher)
+    LibraryEntryDialog(entry, viewModel.entry)
 }
 
 /**
- * iOS `QualificationsManagementView` organisation mode with `QualificationLibraryBrowser`. Whoever keeps the library can
- * delete an entry (iOS: in its edit form). Add, "Create New Qualification" and rename are left out: the rulebook has no
- * function for what they store (known issue #657, web proposal P673).
+ * iOS `QualificationsManagementView` organisation mode with `QualificationLibraryBrowser`. Whoever keeps the library adds an
+ * entry ("Add", and "Create New Qualification" while it is empty) and taps a row to rename or delete it ([LibraryEntryDialog]).
  */
 @Composable
 internal fun QualificationLibraryContent(
@@ -227,9 +216,9 @@ internal fun QualificationLibraryContent(
     onBack: () -> Unit,
     onSearch: (String) -> Unit,
     onChip: (String) -> Unit,
-    delete: LibraryDeleteUi = LibraryDeleteUi(),
-    onAskDelete: (LibraryRowUi?) -> Unit = {},
-    onDelete: () -> Unit = {},
+    keeper: LibraryKeeperUi = LibraryKeeperUi(),
+    onAdd: () -> Unit = {},
+    onEdit: (LibraryRowUi) -> Unit = {},
     switcher: @Composable () -> Unit = {},
 ) {
     val ready = (ui as? PageState.Ready)?.value
@@ -237,6 +226,13 @@ internal fun QualificationLibraryContent(
         title = stringResource(R.string.qualifications_title),
         tag = "qualifications",
         onBack = onBack,
+        actions = {
+            if (keeper.allowed) {
+                TextButton(onClick = onAdd, enabled = keeper.enabled && ready != null, modifier = Modifier.testTag("qualifications.add")) {
+                    Text(stringResource(R.string.qualifications_add), color = if (keeper.enabled && ready != null) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
         header = {
             if (ready != null) {
                 OverviewTitle(
@@ -258,39 +254,31 @@ internal fun QualificationLibraryContent(
                             Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(R.string.qualifications_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-                return@stateItems
-            }
-            delete.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
-            libraryBrowser(lib, query, "qualifications", onSearch, onChip) { row ->
-                PPCard(tag = "qualifications.row.${row.key}") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LibraryRowText(row, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp))
-                        if (delete.allowed) {
-                            IconButton(onClick = { onAskDelete(row) }, enabled = delete.enabled, modifier = Modifier.testTag("qualifications.row.${row.key}.delete")) {
-                                Icon(Icons.Rounded.Delete, stringResource(R.string.qualifications_edit_remove_named, row.name), tint = if (delete.enabled) PPInk.RedText else PPInk.Ink3)
+                            if (keeper.allowed) {
+                                Spacer(Modifier.height(18.dp))
+                                Button(
+                                    onClick = onAdd, enabled = keeper.enabled, shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
+                                    modifier = Modifier.testTag("qualifications.createNew"),
+                                ) { Text(stringResource(R.string.qualifications_create_new), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
                             }
                         }
                     }
                 }
+                keeper.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+                return@stateItems
+            }
+            keeper.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+            libraryBrowser(lib, query, "qualifications", onSearch, onChip) { row ->
+                PPCard(tag = "qualifications.card.${row.key}") {
+                    LibraryRowText(
+                        row,
+                        Modifier.fillMaxWidth().then(if (keeper.allowed) Modifier.clickable(enabled = keeper.enabled, role = Role.Button) { onEdit(row) } else Modifier)
+                            .testTag("qualifications.row.${row.key}").padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
             }
         }
-    }
-    delete.asking?.let { row ->
-        AlertDialog(
-            onDismissRequest = { onAskDelete(null) },
-            modifier = Modifier.testTag("qualifications.delete"),
-            title = { Text(stringResource(R.string.qualifications_delete_title, row.name)) },
-            text = { Text(stringResource(R.string.qualifications_delete_note) + "\n\n" + stringResource(R.string.qualifications_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = onDelete, modifier = Modifier.testTag("qualifications.delete.confirm")) { Text(stringResource(R.string.qualifications_delete_confirm), color = PPInk.RedText) }
-            },
-            dismissButton = {
-                TextButton(onClick = { onAskDelete(null) }, modifier = Modifier.testTag("qualifications.delete.cancel")) { Text(stringResource(R.string.qualifications_edit_cancel)) }
-            },
-        )
     }
 }
 

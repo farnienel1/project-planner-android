@@ -220,3 +220,43 @@ suspend fun RulebookEngine.preferredOperativeRow(rows: List<JsonObject>): JsonOb
  */
 suspend fun RulebookEngine.canManageOrganisationQualifications(user: JsonObject): Boolean? =
     (call("canManageOrganisationQualifications", args(user)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+
+// MARK: Adding and renaming a library entry (1.169.0, P673; §11 "The qualification library")
+
+/** [canSave]: Save can be pressed. [message]: said instead of saving, another entry has the name. */
+data class QualificationNameCheck(val canSave: Boolean, val message: String?)
+
+/**
+ * `qualificationNameCheck({ name, library, renamingId })`: [library] is every entry's id and name, [renamingId] the entry being
+ * renamed (null: a new one). iOS decides it in Swift (`AddQualificationView`, `EditOrganisationQualificationView`). Null: no answer.
+ */
+suspend fun RulebookEngine.qualificationNameCheck(name: String, library: List<Pair<String, String>>, renamingId: String?): QualificationNameCheck? {
+    val input = JsonObject(mapOf(
+        "name" to JsonPrimitive(name),
+        "library" to JsonArray(library.map { (id, entry) -> JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive(entry))) }),
+        "renamingId" to (renamingId?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    val answer = call("qualificationNameCheck", args(input)).valueOrNull() as? JsonObject ?: return null
+    val canSave = (answer["canSave"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull() ?: return null
+    return QualificationNameCheck(canSave, answer["message"].textOrNull())
+}
+
+/** What adding or renaming a library entry stores: a merge write of [set], its [timestampFields] (epoch milliseconds) as Timestamps. */
+class QualificationLibraryWrite(val documentId: String, val set: JsonObject, val timestampFields: List<String>)
+
+/**
+ * `qualificationLibraryWrite({ documentId, name, stored, nowMs })`: [stored] is the entry as `parseQualificationDocument` reads it
+ * (null: a new one), so a rename keeps its code, section and the rest. iOS: `OperativeStore.addQualification` /
+ * `updateQualification`. Null: refused (no id, name or moment) or no answer, so nothing is written.
+ */
+suspend fun RulebookEngine.qualificationLibraryWrite(documentId: String, name: String, stored: JsonObject?, nowMs: Long): QualificationLibraryWrite? {
+    val input = JsonObject(mapOf(
+        "documentId" to JsonPrimitive(documentId), "name" to JsonPrimitive(name), "stored" to (stored ?: JsonNull), "nowMs" to JsonPrimitive(nowMs),
+    ))
+    val answer = call("qualificationLibraryWrite", args(input)).valueOrNull() as? JsonObject ?: return null
+    return QualificationLibraryWrite(
+        documentId = answer["documentId"].textOrNull() ?: return null,
+        set = answer["set"] as? JsonObject ?: return null,
+        timestampFields = (answer["timestampFields"] as? JsonArray)?.map { it.textOrNull() ?: return null } ?: return null,
+    )
+}

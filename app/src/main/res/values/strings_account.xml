@@ -335,12 +335,12 @@
         <item>Use the \'Active\' and \'Inactive\' toggle at the top to filter operatives by their status.</item>
         <item>Tap the + button in the top right, then fill in first name, last name, email, phone, start date, and trade type.</item>
         <item>Tap on an operative card, then tap the settings cog icon to edit their information and day rate.</item>
-        <item>See the organisation\'s list under Qualifications in the main menu. To change what someone holds, open them from Manage Users, tap Edit, then Qualifications. New templates are added on the iPhone or web app.</item>
+        <item>See the organisation\'s list under Qualifications in the main menu, where admins, and managers with Manage Qualifications on, tap Add for a new template. To change what someone holds, open them from Manage Users, tap Edit, then Qualifications.</item>
         <item>Tap Add qualifications, pick from the organisation\'s list, then set an expiry date and upload the certificate. The app tracks which qualifications are expired.</item>
         <item>From the edit view, tap the delete button to remove an operative. This action cannot be undone.</item>
     </string-array>
     <string-array name="help_topic_operatives_tips">
-        <item>Keep qualification templates up to date on the iPhone or web app, so staff can assign them</item>
+        <item>Keep qualification templates up to date so staff can assign them on My Qualifications</item>
         <item>Track qualification expiry dates to ensure compliance</item>
         <item>Set hourly rates for accurate cost tracking</item>
         <item>Deactivate operatives instead of deleting them to preserve history</item>
@@ -439,7 +439,7 @@
         <item>Projects and Small Works are separate collections. Small Works are typically smaller jobs that you want to track separately. Both function similarly but are stored in different Firebase collections for better organization.</item>
         <item>Open the project details page, tap \'Schedule Operative\' (located below the week navigation), select one or more operatives, choose dates, and select time slots (AM, PM, or Full Day).</item>
         <item>First, check that you\'re logged in and online. Then close the app and open it again. If something is still missing, ask your admin whether you should see it, or contact support.</item>
-        <item>For your own, open My Qualifications and tap Add qualifications. For someone else, open them from Manage Users, tap Edit, then Qualifications. Set the expiry date and upload the certificate there, then tap Save. The organisation\'s templates are added on the iPhone or web app.</item>
+        <item>For your own, open My Qualifications and tap Add qualifications. For someone else, open them from Manage Users, tap Edit, then Qualifications. Set the expiry date and upload the certificate there, then tap Save. Organisation templates are managed under Qualifications → Organisation Qualifications (admins, or managers with Manage Qualifications on).</item>
         <item>Projects and small works can\'t be deleted on Android. For operatives, use the delete button in the edit view, but be careful as deletion is permanent. Consider deactivating instead of deleting to preserve history.</item>
         <item>Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show \'N/A\'. Changing job type does not move the item between Projects and Small Works - those are determined by which collection it was created in.</item>
         <item>This usually means the manager ID wasn\'t properly linked. Edit the project and select a manager from the dropdown. The manager\'s name should then appear correctly on the card.</item>
