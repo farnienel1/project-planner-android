@@ -216,8 +216,8 @@ fun PageHost(
     page: @Composable (Page) -> Unit,
     /** The open pages, first to last, are all pushed inside the open tab, so its bar stays. */
     insideTab: (List<Page>) -> Boolean = { false },
-    /** Told the open pages, first to last, each time they change. */
-    onPages: (List<Page>) -> Unit = {},
+    /** Given a way to read the open pages, first to last, as they are at that moment (never a copy one frame old). */
+    onPages: (() -> List<Page>) -> Unit = {},
     /** Always composed under the navigator, whatever page is open (push taps route from here). */
     always: @Composable () -> Unit = {},
 ) {
@@ -231,10 +231,9 @@ fun PageHost(
     // Saved too, so a rotation keeps "Discard unsaved changes?" and the tab behind it (Q134).
     val asking = rememberSaveable(stateSaver = Navigator.TabRequest.Saver) { mutableStateOf<Navigator.TabRequest?>(null) }
     val navigator = remember(stack, holder, drafts, asking) { Navigator(stack, selectTab, holder::removeState, drafts, asking) }
-    val open = stack.toList()
     CompositionLocalProvider(LocalNavigator provides navigator) {
         always()
-        SideEffect { onPages(open) }
+        SideEffect { onPages { stack.toList() } }
         val top = stack.lastOrNull()
         val topPage: (@Composable () -> Unit)? = top?.let { shown ->
             {

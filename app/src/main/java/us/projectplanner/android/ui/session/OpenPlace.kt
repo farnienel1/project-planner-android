@@ -34,13 +34,16 @@ class OpenPlace(tab: MainTab = MainTab.Home) {
     /** Null when there is nowhere to go back to. */
     private var left: Left? = null
 
-    // The session, its access count ([AccessCount]) and the open pages as last shown; no session until the first page host told.
+    // The session last shown, its access count ([AccessCount]) and its page stack; no session until the first page host told.
     private var session: Session? = null
     private var access = 0
-    private var pages: List<Page> = emptyList()
+    private var pages: () -> List<Page> = { emptyList() }
 
-    /** The [pages] open now, first to last, in [session]. */
-    fun at(session: Session, access: Int, pages: List<Page>) {
+    /**
+     * [session] is shown, and [pages] reads its open pages, first to last. Read only when the access changes ([enter]): a
+     * page opened or closed in that same frame was never drawn, and still counts.
+     */
+    fun at(session: Session, access: Int, pages: () -> List<Page>) {
         this.session = session
         this.access = access
         this.pages = pages
@@ -53,7 +56,8 @@ class OpenPlace(tab: MainTab = MainTab.Home) {
     fun enter(access: Int) {
         val before = session ?: return
         if (access == this.access) return
-        if (left == null || tab != MainTab.Home || pages.isNotEmpty()) left = Left(before, tab, pages)
+        val open = pages()
+        if (left == null || tab != MainTab.Home || open.isNotEmpty()) left = Left(before, tab, open)
         tab = MainTab.Home
     }
 
