@@ -134,6 +134,5 @@ The app lets you carry on here and doesn't warn you.
 | My Timesheets | Somebody moved from manager to operative during a pay run signs without the site bookings they had before (733) | Have them sign before you change their level | Web, P721 |
 | My Timesheets | An operative whose sign-in was replaced (a new invite) doesn't see a timesheet kept under the old one (575), and with private pay on can't open it (760). It can also be missing from their line manager's lists and export (697) | An admin checks before anybody signs that pay run again | Web, P750 |
 | My Schedule, My leave | Somebody with an old login who works in a second company will see no bookings or leave there once the website's new security switches are on (730) | Settle this before those switches are turned on | Android: being built (P727). The iPhone too |
-| Job types | A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633) | Leave it | Web, P655 |
 | Edit user | A manager can't set a person's start date (740) | An admin does it, or the web app | Web, P734 |
 | Review Timesheet | An expense or price work approved, then declined after "Make changes", stays at £0 after "Cancel changes", on the web app too (840) | Set the full amount again and sign the timesheet off again | Android: being built (P785). The iPhone still does it |
