@@ -184,8 +184,10 @@ internal fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, 
                     Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approvedLike, enabled = !busy,
                     label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.${entry.id}.decline",
                 ) { actions.onDecide(entry, TimesheetEntryDecisions.DECLINED) }
-                // ⚙ opens the amount box (iOS: blue on a light blue square). While pay is hidden there is no amount to
-                // change, so there is no ⚙ (iOS `canEdit`).
+                // ⚙ opens the amount box (iOS: blue on a light blue square; always there, `canEdit: true`). A line stored
+                // without an amount reads as 0 and opens at 0.00, as on iOS. Only while the rulebook hides this person's
+                // pay from the reviewer (`canViewPersonPay`, which iOS doesn't ask here) is there no ⚙: its box would
+                // show the hidden amount (known issue #797).
                 if (entry.editAmount != null) ActionButton(
                     Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = !busy,
                     label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.${entry.id}.edit",

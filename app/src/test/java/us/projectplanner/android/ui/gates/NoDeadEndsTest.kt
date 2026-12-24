@@ -22,10 +22,10 @@ class NoDeadEndsTest {
     private val promises = listOf("coming soon", "later update", "future update", "on android yet", "android can't", "not built", "under construction")
 
     /**
-     * The two left on purpose: Home's Maintenance card is the iPhone's own (`HomeView.swift`), word for word and not
-     * pressable there either; the site map's line goes when the map itself is on the page (known issue #25).
+     * The one left on purpose: Home's Maintenance card is the iPhone's own (`HomeView.swift`), word for word and not
+     * pressable there either (known issue #798).
      */
-    private val allowed = setOf("home_maintenance_subtitle", "site_map_list_note")
+    private val allowed = setOf("home_maintenance_subtitle")
 
     @Test fun noSentencePromisesSomethingForLater() {
         assertTrue("no strings were read", shown.size > 500)
