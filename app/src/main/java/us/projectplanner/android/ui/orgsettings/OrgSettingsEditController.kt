@@ -141,6 +141,8 @@ data class OrgEditState(
     val reminderSummary: String? = null,
     /** "At a glance" for the payment runs draft (or the server's value while it is clean); null until it comes. */
     val payRunGlance: PayRunGlance? = null,
+    /** What stops the unsaved payment runs from being saved; null when nothing does, or only the PAYE payday was changed. */
+    val payRunCheck: PayRunCheck? = null,
     /** The payment runs draft's "Timesheet reminders" rows; null until they come, `Answered(null)` when the rules gave none. */
     val deadlines: Answered<List<SheetDeadlineRow>>? = null,
     val warnings: WarningsDraft? = null,
@@ -637,7 +639,7 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The payment runs page's answers for the draft: the reminder line, and "At a glance". */
+    /** The payment runs page's answers for the draft: the reminder line, "At a glance" and what stops a save. */
     private fun refreshReminder() {
         val draft = currentPayRuns() ?: return
         val days = draft.reminderDays
@@ -648,6 +650,16 @@ class OrgSettingsEditController(
         scope.launch {
             val rows = Answered(saves.deadlineRows(draft))
             if (currentPayRuns() == draft) mutable.update { it.copy(deadlines = rows) }
+        }
+        // iOS `inlineValidationError`: only once the payment runs differ from the saved ones (its PAYE pick is kept apart).
+        val saved = base?.payRuns
+        if (saved == null || draft.copy(payePayday = saved.payePayday) == saved) mutable.update { it.copy(payRunCheck = null) }
+        else scope.launch {
+            val check = when (val answer = saves.payRunCheck(draft)) {
+                null -> PayRunCheck.RulesUnavailable
+                else -> answer.value?.let { PayRunCheck.Refused(it) }
+            }
+            if (currentPayRuns() == draft) mutable.update { it.copy(payRunCheck = check) }
         }
         val zone = session?.timeZone ?: return
         scope.launch {
@@ -931,4 +943,12 @@ sealed interface PayRunGlance {
     data object NotConfigured : PayRunGlance
     /** No answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : PayRunGlance
+}
+
+/** What stops the unsaved payment runs from being saved (iOS `inlineValidationError`). */
+sealed interface PayRunCheck {
+    /** `validateInvoicingSettings`' sentence. */
+    data class Refused(val message: String) : PayRunCheck
+    /** No answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : PayRunCheck
 }

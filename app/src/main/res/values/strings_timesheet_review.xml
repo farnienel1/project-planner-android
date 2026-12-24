@@ -3,6 +3,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="pay_manager_breakdown">Breakdown</string>
     <string name="pay_manager_hours" tools:ignore="PluralsCandidate">Hours · %1$d shifts (%2$sh)</string>
+    <string name="pay_manager_no_bookings">No bookings found for this period.</string>
     <string name="pay_manager_overtime">Overtime</string>
     <string name="pay_manager_price_work">Price work · %1$d</string>
     <string name="pay_manager_expenses">Expenses · %1$d</string>

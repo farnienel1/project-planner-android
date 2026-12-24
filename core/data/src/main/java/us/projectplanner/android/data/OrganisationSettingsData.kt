@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.payePayday
+import us.projectplanner.android.rulebook.payePaydayBanner
 import us.projectplanner.android.rulebook.payePaydayHelp
 import us.projectplanner.android.rulebook.payePayrunLabel
 import us.projectplanner.android.rulebook.payePayrunPeriod
@@ -144,6 +145,8 @@ data class PayRunsView(
     val paye: String?,
     /** `PAYE_PAYDAY_HELP`. */
     val payeHelp: String,
+    /** `payePaydayBanner` as an admin sees it while no PAYE payday is set, else null (the page's editor is an admin's). */
+    val payeBanner: String? = null,
 )
 
 /**
@@ -345,6 +348,7 @@ class OrganisationSettingsData(
             noteToUsers = invoicing.text("noteToUsers").orEmpty(),
             paye = payePeriod.value?.let { engine.payePayrunLabel(it) ?: return unavailable },
             payeHelp = engine.payePaydayHelp() ?: return unavailable,
+            payeBanner = (engine.payePaydayBanner(org, loaded = true, viewerIsAdmin = true) ?: return unavailable).value,
         )
 
         // The editors' starting values. One with no rulebook answer holds back only its editor (null), never the

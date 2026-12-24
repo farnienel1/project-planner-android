@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.LineManagerReminderWords
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -93,7 +94,19 @@ class OrgSettingsEditControllerTest {
             scheduleHold?.await()
             return draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
         }
-        override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
+        override suspend fun payRunChoices() = PayRunChoices(
+            weekdays = listOf(OrgChoice("friday", "Friday")), reminderDays = listOf(1, 2, 3), monthDays = listOf(OrgChoice("1", "1st")),
+            reminder = LineManagerReminderWords("label", "days", "help", "note"), payeLabel = "Set PAYE payday", payeDays = (1..31).toList(),
+        )
+        /** As `validateInvoicingSettings` refuses a run 2 that does not end on day 31; null: no answer. */
+        var checkAnswers = true
+        val checkAsks = mutableListOf<PayRunsDraft>()
+        var checkHold: CompletableDeferred<Unit>? = null
+        override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? {
+            checkAsks += draft
+            checkHold?.await()
+            return if (!checkAnswers) null else Answered(REFUSED.takeIf { draft.ranges.lastOrNull()?.second !in listOf(null, "31") })
+        }
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
         var glanceAnswers = true
@@ -586,6 +599,49 @@ class OrgSettingsEditControllerTest {
         assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
     }
 
+    private val twoRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), payePayday = "25")
+
+    /** iOS `inlineValidationError`: the check of the unsaved payment runs, never of the saved ones or of a PAYE pick alone. */
+    @Test fun thePageSaysWhatStopsASaveWhileItIsChanged() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        assertNull(c.state.value.payRunCheck)
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "28"))
+        assertEquals("the saved payment runs are not checked", emptyList<PayRunsDraft>(), saves.checkAsks)
+        c.payRuns(c.currentPayRuns()!!.copy(ranges = listOf("1" to "15", "16" to "30")))
+        assertEquals(PayRunCheck.Refused(REFUSED), c.state.value.payRunCheck)
+        c.payRuns(c.currentPayRuns()!!.copy(ranges = listOf("1" to "14", "15" to "31")))
+        assertNull("the rule has nothing against it", c.state.value.payRunCheck)
+        saves.checkAnswers = false
+        c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        assertEquals("no answer is never taken as nothing wrong", PayRunCheck.RulesUnavailable, c.state.value.payRunCheck)
+        c.payRuns(twoRuns)
+        assertNull("back to what is saved", c.state.value.payRunCheck)
+    }
+
+    @Test fun aCheckOfAnEarlierDraftIsDropped() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        val hold = CompletableDeferred<Unit>().also { saves.checkHold = it }
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "15", "16" to "30")))
+        c.payRuns(twoRuns)
+        hold.complete(Unit)
+        assertNull(c.state.value.payRunCheck)
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "15", "16" to "30")))
+        assertEquals(PayRunCheck.Refused(REFUSED), c.state.value.payRunCheck)
+        c.discard()
+        assertNull(c.state.value.payRunCheck)
+    }
+
+    /** iOS "Keep Day 25": the pick goes back to the saved payday, and there is nothing left to save. */
+    @Test fun aPickedPaydayCanBeDropped() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "28"))
+        assertTrue(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = twoRuns)))
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "25"))
+        assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = twoRuns)))
+        c.save(OrgSettingsSave.PayRuns)
+        assertNull(saves.payRunsCall)
+    }
+
     @Test fun switchingBackBeforeSaveIsWhateverTheRulebookGives() = scope {
         val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"))))
         c.payRunMode("recurring_timeframe")
@@ -1037,3 +1093,6 @@ class OrgSettingsEditControllerTest {
         assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.PayRuns])
     }
 }
+
+/** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */
+private const val REFUSED = "Payment run 2 must end on day 31 so all days of the month are covered."

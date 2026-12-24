@@ -34,6 +34,12 @@ data class ManagerCards(
     val earlier: List<EarlierVersion>,
 )
 
+/** The person whose sheet is reviewed, as `bookingIdsForAccount` and `leaveRecordsForAccount` take an account. */
+internal fun reviewedAccount(request: ManagerSheetRequest): JsonObject = JsonObject(mapOf(
+    "id" to JsonPrimitive(request.personId), "email" to (request.inputs.person["email"] ?: JsonNull),
+    "formerIds" to (request.inputs.person["formerUserIds"] as? JsonArray ?: JsonArray(emptyList())), "aliasIds" to JsonArray(request.ownerUserIds.map(::JsonPrimitive)),
+))
+
 /** Works [ManagerCards] out with the rulebook. Null: no rulebook answer. */
 internal class ManagerSheetCards(private val engine: RulebookEngine, private val timeZone: String, private val currency: String) {
 
@@ -58,10 +64,7 @@ internal class ManagerSheetCards(private val engine: RulebookEngine, private val
         fun rows(field: String) = (loaded[field] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val entries = engine.timesheetEntryFingerprintMap(rows("priceWorkEntries") + rows("expenseEntries")) ?: return null
         val late = engine.timesheetLateExtraFingerprintMap(rows("lateExtras")) ?: return null
-        val account = JsonObject(mapOf(
-            "id" to JsonPrimitive(request.personId), "email" to (inputs.person["email"] ?: JsonNull),
-            "formerIds" to (inputs.person["formerUserIds"] as? JsonArray ?: JsonArray(emptyList())), "aliasIds" to JsonArray(request.ownerUserIds.map(::JsonPrimitive)),
-        ))
+        val account = reviewedAccount(request)
         return engine.signedTimesheetChangeDetails(JsonObject(mapOf(
             "sheet" to loaded,
             "liveLines" to (engine.timesheetSignedLiveLines(JsonArray(payroll)) ?: return null),
