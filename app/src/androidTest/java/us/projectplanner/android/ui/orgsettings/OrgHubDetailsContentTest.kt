@@ -47,9 +47,12 @@ import us.projectplanner.android.data.PayRunsView
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.familyTileIn
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.recentPhotos
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.theme.PPFamily
 
 /** The Organisation settings hub read line by line against iOS `OrganisationSettingsHubView` (parity A70). */
@@ -132,5 +135,18 @@ class OrgHubDetailsContentTest {
         assertTrue("its left and right ends", red(at(0.04f, 0.5f)) && red(at(0.96f, 0.5f)))
         assertTrue("nothing above and below a wide logo", !red(at(0.5f, 0.1f)) && !red(at(0.5f, 0.9f)))
         rule.onNodeWithTag("organisationSettingsHub.initials").assertDoesNotExist()
+    }
+
+    /** iOS `orgInitialsBadge`: said as what they are, on one line; three letters `.headline`, fewer `.title2`. */
+    @Test fun theCompanyLettersAreNamedAndFitTheirBadge() {
+        var letters by mutableStateOf("ACM")
+        rule.showUnderEachCondition(content = { Hub(settings.copy(company = settings.company.copy(abbreviation = letters))) }) {
+            for (saved in listOf("AB", "WMW")) {
+                letters = saved
+                rule.waitForIdle()
+                rule.onNodeWithTag("organisationSettingsHub.initials").assertTextEquals(saved).assertContentDescriptionEquals("Company initials, $saved")
+                rule.textOf("organisationSettingsHub.initials").assertTextNotCut()
+            }
+        }
     }
 }

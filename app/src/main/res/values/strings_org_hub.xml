@@ -3,6 +3,8 @@
     <!-- The Organisation settings hub's people lines (parity A70), words as iOS OrganisationSettingsHubView. -->
     <string name="org_owner_label">OWNER &amp; SUPER ADMIN</string>
     <string name="org_owner_you">%1$s · you</string>
+    <!-- Spoken for the letters where the logo would be. -->
+    <string name="org_initials">Company initials, %1$s</string>
     <string name="org_since">Since %1$s</string>
     <!-- Spoken for the orange count on Insurance & accreditations. -->
     <string name="org_compliance_attention">%1$d need attention</string>

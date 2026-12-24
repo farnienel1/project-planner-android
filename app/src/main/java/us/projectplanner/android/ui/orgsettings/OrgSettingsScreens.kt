@@ -59,6 +59,7 @@ import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.OrganisationHubData
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import java.io.File
@@ -392,7 +393,14 @@ private fun OrgHero(s: OrganisationSettings) {
         ) {
             Box(Modifier.size(60.dp).clip(shape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
                 // iOS `orgInitialsBadge` and `PPNavyPageTitle` (OrganisationSettingsHubView.swift:355, :438): rounded bold.
-                Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
+                val style = if (initials.length >= 3) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall
+                val spoken = stringResource(R.string.org_initials, initials)
+                Text(
+                    initials, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1,
+                    // iOS stops at 0.7, where three wide letters are cut at the largest text; here they shrink until they are whole.
+                    autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.5f),
+                    modifier = Modifier.testTag("organisationSettingsHub.initials").semantics { contentDescription = spoken },
+                )
             }
         }
         Spacer(Modifier.width(14.dp))
