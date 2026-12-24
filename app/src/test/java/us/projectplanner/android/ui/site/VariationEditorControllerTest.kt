@@ -23,9 +23,20 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import us.projectplanner.android.data.AttachmentOutcome
+import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.StoredFileRemover
+import us.projectplanner.android.data.StoredUpload
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.VariationEvidenceFile
+import us.projectplanner.android.data.VariationEvidenceLink
+import us.projectplanner.android.data.VariationEvidenceSaving
 import us.projectplanner.android.data.VariationFormInput
 import us.projectplanner.android.data.VariationJob
 import us.projectplanner.android.data.VariationOpened
@@ -39,6 +50,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.pay.claims.LocationStrip
 
 /**
  * The variation form and the status control (parity A52, iOS `VariationEditorSheet`). [Rules] stands in for the rulebook
@@ -71,8 +84,11 @@ class VariationEditorControllerTest {
             val first = args.firstOrNull()
             val o = first as? JsonObject ?: JsonObject(emptyMap())
             val value: JsonElement = when (function) {
+                "VARIATION_EVIDENCE_MAX_FILES" -> JsonPrimitive(3)
+                "FILE_KEPT_ON_REMOVE_COPY" -> text("The file is kept.")
                 "VARIATION_MATERIAL_UNITS" -> JsonArray(listOf("no", "m", "box", "kg").map(::text))
                 "currencySymbol" -> text("£")
+                "personSignatureName" -> text(o.text("firstName") ?: o.text("email").orEmpty())
                 "nextVariationNumber" -> text("VO-00${(first as JsonArray).size + 1}")
                 "variationLabourLineFields" -> JsonObject(o + ("hours" to JsonPrimitive(num(o["operatives"]) * num(o["hoursEach"]))))
                 "variationLabourText" -> text("crew of ${num(o["operatives"]).toInt()}")
@@ -132,7 +148,7 @@ class VariationEditorControllerTest {
 
     private val session = Session(
         uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
-        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(mapOf("displayName" to JsonPrimitive("Sam Lee"))), userDocument = JsonObject(emptyMap()),
+        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(mapOf("firstName" to JsonPrimitive("Sam Lee"))), userDocument = JsonObject(emptyMap()),
     )
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
     private val stored = json("""{"id":"v1","voNumber":"VO-001"}""")
@@ -146,8 +162,41 @@ class VariationEditorControllerTest {
 
     private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page, scope: CoroutineScope = backgroundScope, session: Session = this@VariationEditorControllerTest.session): VariationEditorController {
         var id = 0
-        return VariationEditorController(rules, saving, MaterialSuggestions(rules), scope, session, newId = { "N${++id}" }).apply { setPage(page) }
+        val intake = AttachmentIntake(files, "variation_evidence", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler))
+        return VariationEditorController(rules, saving, MaterialSuggestions(rules), scope, session, VariationEvidenceTools(files, files, files, intake), newId = { "N${++id}" }).apply { setPage(page) }
     }
+
+    /** Uploads and evidence saves that answer as told: a file goes up at "up/{name}" and onto the variation. */
+    private class Files : AttachmentUploads, StoredFileRemover, VariationEvidenceSaving {
+        val sent = mutableListOf<Pair<AttachmentPlace, String>>()
+        val back = mutableListOf<String>()
+        val linked = mutableListOf<Pair<String, List<String>>>()
+        val removed = mutableListOf<Pair<String, String>>()
+        val deleted = mutableListOf<Pair<String, Long?>>()
+        var refuse: String? = null
+        var goesUp: (String) -> AttachmentOutcome = { AttachmentOutcome.Stored(StoredUpload("up/$it", "https://files.test/$it")) }
+        var hold: CompletableDeferred<Unit>? = null
+        var link: (List<String>) -> VariationEvidenceLink = { VariationEvidenceLink(linked = it.toSet()) }
+        var removal: VariationSave = VariationSave.Saved("v1")
+        var mayDelete = true
+        override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? = null
+        override suspend fun check(kind: String, source: UploadSource): UploadCheckResult = refuse?.let { UploadCheckResult.Refused(it) } ?: UploadCheckResult.Allowed("image/jpeg")
+        override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
+            assertEquals(60_000L, stallMs)
+            hold?.await()
+            sent += place to source.fileName
+            return goesUp(source.fileName)
+        }
+        override fun takeBack(session: Session, files: List<StoredUpload>) { back += files.map { it.path } }
+        override suspend fun remove(session: Session, path: String, uploadedAtMs: Long?): Boolean { deleted += path to uploadedAtMs; return mayDelete }
+        override suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>): VariationEvidenceLink {
+            linked += variationId to files.map { it.storagePath }
+            return link(files.map { it.storagePath })
+        }
+        override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String): VariationSave { removed += variationId to evidenceId; return removal }
+    }
+    private val files = Files()
+    private fun photo(name: String) = UploadSource(File.createTempFile("evidence", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(1, 2, 3)) }, name, "image/jpeg", photo = true)
 
     private val VariationEditorController.ui get() = editor.value!!
     private fun test(work: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { work() }
@@ -357,12 +406,13 @@ class VariationEditorControllerTest {
         assertEquals("only the line that was removed", listOf(3.0), c.ui.labour.map { it.number("hours") })
     }
 
-    /** A new variation stores who added it, and no rule says what to store for a person with no name (P596). */
+    /** A new variation stores who added it, and no rule says what to store for a person with no name and no email (P596). */
     @Test fun withoutANameSaveIsOffOnANewVariationOnly() = test {
         saving.opens = VariationOpened.Ready(json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"","parentName":"J-1"}"""))
         val c = controller(session = session.copy(email = "s@x.test", user = JsonObject(emptyMap())))
         c.openNew()
         c.setHeading("Extra lighting")
+        runCurrent()
         assertTrue(c.ui.noName)
         assertFalse(c.ui.canSave)
         c.save()
@@ -580,7 +630,7 @@ class VariationEditorControllerTest {
         assertEquals("VO-001" to VariationNumberNote.FIXED, c.ui.number to c.ui.numberNote)
         c.setNumber("VO-009")
         assertEquals("an edit never changes the number", "VO-001", c.ui.number)
-        assertEquals(listOf("photo.jpg"), c.ui.evidence)
+        assertEquals(listOf(VariationEvidenceRow("e1", "photo.jpg")), c.ui.evidence)
         c.save()
         assertNull(c.editor.value)
         assertEquals(row to "Wall", saving.edited.single().let { it.first to it.second.heading })
@@ -599,6 +649,174 @@ class VariationEditorControllerTest {
         assertEquals(VariationAlert(VariationAlert.About.EDIT, VariationEditorError.NotRead), c.alert.value)
         c.dismissAlert()
         assertNull(c.alert.value)
+    }
+
+    // MARK: - Evidence
+
+    private val VariationEditorController.names get() = ui.evidence.map { it.name to it.queued }
+
+    @Test fun pickedFilesWaitForSaveThenGoOnTheNewVariation() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        val (wall, roof) = photo("wall.jpg") to photo("roof.jpg")
+        c.pickEvidence(wall)
+        c.pickEvidence(roof)
+        assertEquals(listOf("wall.jpg" to true, "roof.jpg" to true), c.names)
+        assertTrue("nothing goes up before Save", files.sent.isEmpty())
+        saving.answer = VariationSave.Saved("NEW-1")
+        c.save()
+        assertNull(c.editor.value)
+        assertEquals(listOf("wall.jpg", "roof.jpg").map { AttachmentPlace.Variation("j1") to it }, files.sent)
+        assertEquals(listOf("NEW-1" to listOf("up/wall.jpg", "up/roof.jpg")), files.linked)
+        assertFalse("this phone's copies are deleted", wall.file.exists() || roof.file.exists())
+        assertTrue(files.back.isEmpty())
+    }
+
+    @Test fun aVariationThatIsNotSavedSendsNoFiles() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        val wall = photo("wall.jpg")
+        c.pickEvidence(wall)
+        saving.answer = VariationSave.Failed("No permission.")
+        c.save()
+        assertEquals(VariationEditorError.Words("No permission."), c.ui.error)
+        assertTrue(files.sent.isEmpty())
+        assertTrue("kept to try again with", wall.file.exists())
+        c.cancel()
+        assertFalse(wall.file.exists())
+    }
+
+    /** iOS: "The variation was saved. One file did not upload.", and the form stays open on the saved variation. */
+    @Test fun aFileThatDoesNotGoUpKeepsTheFormOpenOnTheSavedVariation() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        listOf("wall.jpg", "roof.jpg").forEach { c.pickEvidence(photo(it)) }
+        saving.answer = VariationSave.Saved("NEW-1")
+        saving.opens = VariationOpened.Ready(json("""{"id":"NEW-1","voNumber":"VO-002","heading":"Extra lighting"}"""))
+        files.goesUp = { if (it == "roof.jpg") AttachmentOutcome.Failed() else AttachmentOutcome.Stored(StoredUpload("up/$it", "u")) }
+        c.save()
+        assertEquals(VariationEditorError.SavedWithoutFiles(1, null), c.ui.error)
+        assertEquals("NEW-1" to VariationNumberNote.FIXED, c.ui.editingId to c.ui.numberNote)
+        assertEquals(listOf("wall.jpg" to false, "roof.jpg" to true), c.names)
+        assertTrue(c.ui.canSave)
+        // Save again: an edit of the same variation, and only the file that is missing.
+        files.goesUp = { AttachmentOutcome.Stored(StoredUpload("up/$it", "u")) }
+        saving.answer = VariationSave.Unchanged
+        c.save()
+        assertNull(c.editor.value)
+        assertEquals(1 to 1, saving.added.size to saving.edited.size)
+        assertEquals("NEW-1" to listOf("up/roof.jpg"), files.linked.last())
+    }
+
+    @Test fun whyAFileIsNotOnTheSavedVariation() = test {
+        val c = controller()
+        saving.answer = VariationSave.Saved("NEW-1")
+        fun saveOne(): VariationEditorError? {
+            c.openNew()
+            c.setHeading("Extra lighting")
+            c.pickEvidence(photo("wall.jpg"))
+            c.save()
+            return c.ui.error
+        }
+        files.goesUp = { AttachmentOutcome.Refused("Photos and PDFs only.") }
+        assertEquals(VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("Photos and PDFs only.")), saveOne())
+        files.goesUp = { AttachmentOutcome.Stored(StoredUpload("up/$it", "u")) }
+        // Over the limit: deleted again and off the form.
+        files.link = { VariationEvidenceLink(notLinked = it.toSet(), overLimit = 1) }
+        assertEquals(VariationEditorError.SavedWithoutFiles(1, VariationEditorError.EvidenceOverLimit(3, 1)), saveOne())
+        assertEquals(listOf("up/wall.jpg"), files.back)
+        assertTrue(c.ui.evidence.isEmpty())
+        // Not known: nothing is deleted, and Save again only puts it on.
+        files.link = { VariationEvidenceLink(problem = VariationSave.Failed("Offline.")) }
+        assertEquals(VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("Offline.")), saveOne())
+        assertEquals(1, files.back.size)
+        val sent = files.sent.size
+        files.link = { VariationEvidenceLink(linked = it.toSet()) }
+        c.save()
+        assertNull(c.editor.value)
+        assertEquals(sent, files.sent.size)
+    }
+
+    @Test fun noMoreThanTheRulebooksLimit() = test {
+        val c = controller()
+        c.openNew()
+        assertEquals(3, c.ui.evidenceLimit)
+        c.pickEvidence(photo("1.jpg"))
+        assertEquals("two more fit", 2, c.evidenceRoom(5))
+        assertEquals(VariationToast.EvidenceRoom(2), c.ui.toast)
+        c.pickEvidence(photo("2.jpg"))
+        c.pickEvidence(photo("3.jpg"))
+        val extra = photo("4.jpg")
+        c.pickEvidence(extra)
+        assertEquals(3, c.ui.evidence.size)
+        assertEquals(VariationToast.EvidenceFull(3), c.ui.toast)
+        assertFalse(extra.file.exists())
+        assertEquals(0, c.evidenceRoom(1))
+    }
+
+    @Test fun aRefusedFileSaysTheRulebooksWords() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        files.refuse = "Files must be 10 MB or smaller."
+        c.pickEvidence(photo("big.jpg"))
+        assertEquals(VariationEditorError.Words("Files must be 10 MB or smaller."), c.ui.error)
+        assertTrue(c.ui.evidence.isEmpty())
+        assertTrue(c.ui.canSave)
+        c.copyingEvidence(true)
+        assertFalse("Save waits for a file being copied", c.ui.canSave)
+        c.copyingEvidence(false)
+        assertTrue(c.ui.canSave)
+    }
+
+    @Test fun aStoredFileIsTakenOffAtOnceAndPutBackWhenThatFails() = test {
+        saving.opens = VariationOpened.Ready(json("""{"id":"v1","heading":"Wall","evidence":[{"id":"e1","fileName":"a.jpg","storagePath":"s/a","uploadedAtMs":5},{"id":"e2","fileName":"b.jpg","storagePath":"s/b"}]}"""))
+        val c = controller()
+        c.openEdit("v1")
+        files.removal = VariationSave.Failed("No permission.")
+        c.removeEvidence("e1")
+        assertEquals(listOf("e1", "e2"), c.ui.evidence.map { it.id })
+        assertEquals(VariationEditorError.FileNotRemoved(VariationEditorError.Words("No permission.")), c.ui.error)
+        assertTrue("its file is not touched", files.deleted.isEmpty())
+        files.removal = VariationSave.Saved("v1")
+        c.removeEvidence("e1")
+        assertEquals(listOf("e2"), c.ui.evidence.map { it.id })
+        assertEquals(listOf("v1" to "e1", "v1" to "e1"), files.removed)
+        assertEquals(listOf<Pair<String, Long?>>("s/a" to 5L), files.deleted)
+        assertNull(c.ui.evidenceNotice)
+        files.mayDelete = false
+        c.removeEvidence("e2")
+        assertEquals("The file is kept.", c.ui.evidenceNotice)
+        // A file picked here only leaves the form.
+        val wall = photo("wall.jpg")
+        c.pickEvidence(wall)
+        c.removeEvidence(c.ui.evidence.single().id)
+        assertEquals(3, files.removed.size)
+        assertFalse(wall.file.exists())
+    }
+
+    /** As the save itself: closing the form does not stop files on their way, and what went wrong is said over the page. */
+    @Test fun closingTheFormWhileFilesGoUpLetsThemFinish() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        val wall = photo("wall.jpg")
+        c.pickEvidence(wall)
+        saving.answer = VariationSave.Saved("NEW-1")
+        files.hold = CompletableDeferred()
+        files.link = { VariationEvidenceLink(notLinked = it.toSet(), problem = VariationSave.Failed("No permission.")) }
+        c.save()
+        assertTrue(c.ui.busy)
+        c.cancel()
+        assertTrue("still being sent", wall.file.exists())
+        files.hold!!.complete(Unit)
+        assertEquals(1, files.linked.size)
+        assertEquals(listOf("up/wall.jpg"), files.back)
+        assertFalse(wall.file.exists())
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission."))), c.alert.value)
     }
 
     // MARK: - Status

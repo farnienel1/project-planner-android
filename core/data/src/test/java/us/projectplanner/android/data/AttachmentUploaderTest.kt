@@ -94,6 +94,22 @@ class AttachmentUploaderTest {
         assertEquals(listOf("org1/t-1/image/u-mia_1000", "org1/t-1/file/u-mia_1001", "org1/t-1/image/u-mia_1002"), store.puts)
     }
 
+    @Test fun evidenceGoesWithTheJobsVariations() = runTest {
+        uploader().upload(session, AttachmentPlace.Variation("job-1"), source)
+        assertEquals(listOf("org1/job-1/variations/u-mia_1000"), store.puts)
+        assertEquals("variation_evidence", AttachmentPlace.Variation("job-1").kind)
+    }
+
+    /** A file taken off a list: false says it is still there. */
+    @Test fun aRemovedFileIsDeletedOnlyWhereTheRulebookAllows() = runTest {
+        kept += "theirs"
+        assertEquals(listOf(true, false), listOf("mine", "theirs").map { uploader().remove(session, it, 900) })
+        assertEquals(false, uploader(CannedEngine(answers - "fileDeletePermission")).remove(session, "mine", 900))
+        signedIn = "u-other"
+        assertEquals(false, uploader().remove(session, "mine", 900))
+        assertEquals(listOf("mine"), store.deletes)
+    }
+
     /** iOS asks for the link three times and then takes the file back: a path is never kept as a link. */
     @Test fun aFileWithoutALinkIsTakenBack() = runTest {
         var asked = 0
