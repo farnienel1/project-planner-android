@@ -73,6 +73,9 @@ class OperativeSheetReadsTest {
     private fun ids(person: JsonObject, rows: JsonArray) = listOf(person.id()) + person.getValue("formerUserIds").jsonArray.map { it.jsonPrimitive.content } +
         rows.filter { it.jsonObject["email"] == person["email"] }.map { it.id() }
 
+    /** Everybody here is at home, where both rules give the same ids. */
+    private fun accountIds(a: JsonArray): JsonElement = list((a[0].jsonObject.getValue("aliasIds").jsonArray + a[1].jsonArray.filter { it.jsonObject["email"] == a[0].jsonObject["email"] }.map { JsonPrimitive(it.id()) }).map { it.jsonPrimitive.content }.distinct())
+
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseOperativeDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
@@ -87,7 +90,8 @@ class OperativeSheetReadsTest {
         "taskViewerRole" to { json("{}") },
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { a -> list(ids(a[0].jsonObject, empty)) },
-        "bookingIdsForAccount" to { a -> list((a[0].jsonObject.getValue("aliasIds").jsonArray + a[1].jsonArray.filter { it.jsonObject["email"] == a[0].jsonObject["email"] }.map { JsonPrimitive(it.id()) }).map { it.jsonPrimitive.content }.distinct()) },
+        "bookingIdsForAccount" to { a -> accountIds(a) },
+        "ownReadIdsForAccount" to { a -> accountIds(a) },
         "overtimePersonIds" to { a -> a[0].jsonObject.let { o -> list(ids(o.getValue("person").jsonObject, o.getValue("operatives").jsonArray)) } },
         "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
         "bookingQueryPlan" to { a ->

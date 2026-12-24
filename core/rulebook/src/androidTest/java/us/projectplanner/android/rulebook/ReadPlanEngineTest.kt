@@ -3,6 +3,9 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +30,29 @@ class ReadPlanEngineTest {
                 arrOf("""[{"id":"op7","email":"SAM@example.test"},{"id":"op8","email":"lee@example.test"}]"""),
             ),
         )
+    }
+
+    /**
+     * Known issue #730 (P727), the contract's samples through the wrapper: in a company that is not her home one, with the
+     * read's switch on, an old or linked login is left out and the Operatives rows on her email stay.
+     */
+    @Test fun theIdsAnOwnReadAsksForInTheOpenCompany() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.text("function") == "ownReadIdsForAccount" }
+        assertEquals("samples in the contract", 8, samples.size)
+        for (sample in samples) {
+            val (account, operatives, read) = sample.getValue("args").jsonArray
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content }
+            val asked = engine.ownReadIdsForAccount(
+                account.jsonObject, operatives.jsonArray, read.jsonObject.text("organizationId")!!, read.jsonObject.flag("ownReadsOnly")!!,
+            )
+            assertEquals(sample.text("name"), expected, asked)
+        }
+        val account = objOf("""{"id":"u1","email":"sam@example.test","formerIds":["old1"],"aliasIds":["alias"],"homeOrganizationId":"org1"}""")
+        val operatives = arrOf("""[{"id":"op7","email":"SAM@example.test"}]""")
+        assertEquals(listOf("u1", "op7"), engine.ownReadIdsForAccount(account, operatives, "org2", ownReadsOnly = true))
+        assertEquals(listOf("u1", "old1", "alias", "op7"), engine.ownReadIdsForAccount(account, operatives, "org2", ownReadsOnly = false))
+        assertEquals(listOf("u1", "old1", "alias", "op7"), engine.ownReadIdsForAccount(account, operatives, "org1", ownReadsOnly = true))
     }
 
     /** Several accounts in one trip: the ids of each, in order. */

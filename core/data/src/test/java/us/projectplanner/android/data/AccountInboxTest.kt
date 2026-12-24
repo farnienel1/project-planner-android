@@ -54,6 +54,7 @@ class AccountInboxTest {
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { JsonArray(emptyList()) },
+        "ownReadIdsForAccount" to { JsonArray(emptyList()) },
         "parseNotificationDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         // A reminder is hidden until its own moment; anything else shows at once.
         "inboxNotificationVisibleToUser" to { a -> JsonPrimitive(a[0].shown(a[2].jsonPrimitive.long)) },

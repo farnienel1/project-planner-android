@@ -171,6 +171,47 @@ class OwnReadsRulesEmulatorTest {
     }
 
     /**
+     * The same person through the app (known issue #730, P727): it asks for what is theirs in the second company, so their
+     * bookings and leave there load. What is filed under the old login stays out: the rules give it at home only.
+     */
+    @Test fun inASecondCompanyTheirBookingsAndLeaveCanBeRead() = runBlocking {
+        val r = rig()
+        val old = "gil-old-${r.run}"
+        val row = "gil-row-${r.run}"
+        val who = r.person("gil", "operative", extra = rigObj("formerUserIds" to listOf(old)))
+        val stored = JsonObject(who.document + ("organizationId" to JsonPrimitive("home-${r.org}")))
+        r.seed("users", who.uid, stored)
+        r.seed("organizations/${r.org}/operatives", row, rigObj("name" to "Gil", "email" to who.email))
+        for ((key, id) in listOf("own" to who.uid, "old" to old, "row" to row)) {
+            booking(r, "gil-$key", id)
+            leave(r, "gil-$key", id)
+        }
+        // The session as the app opens it there: the rulebook's `organizationSessionUser` over the stored document.
+        val here = r.session(who).copy(otherCompany = OrganizationSessionInputs(rigObj("role" to "operative", "operativeMode" to true), "operative", null, null))
+        val session = here.copy(userDocument = TestEngine.engine.sessionUserDocument(here, stored)!!)
+        assertEquals("home-${r.org}", session.userDocument.text("homeOrganizationId"))
+
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        try {
+            val org = OrganizationData(
+                TestEngine.engine, FirestorePlannedListener(who.db), session, flowOf(config), flowOf(listOf("2026-12-24")), scope,
+                nowMs = { Instant.parse(NOON).toEpochMilli() },
+            )
+            withTimeout(60_000) {
+                org.viewer.first { it is ViewerState.Ready && it.viewer.allOwnBookingIds.containsAll(listOf(who.uid, old, row)) }
+                val bookings = org.bookings.first { it is Live.Rows && it.serverAnswered } as Live.Rows
+                assertEquals("bookings refused", 0, bookings.failedSources)
+                assertEquals(setOf("b-gil-own-${r.run}", "b-gil-row-${r.run}"), bookings.items.mapNotNull { it.text("id") }.toSet())
+                val leave = org.leave.first { it is Live.Rows && it.serverAnswered } as Live.Rows
+                assertEquals("leave refused", 0, leave.failedSources)
+                assertEquals(setOf("l-gil-own-${r.run}", "l-gil-row-${r.run}"), leave.items.mapNotNull { it.text("id") }.toSet())
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /**
      * The person's pay profile and one under a login they had before, which the rules refuse whether or not one is stored:
      * that is "none", answered once. Refused under the id asked for as current, it is not known.
      */

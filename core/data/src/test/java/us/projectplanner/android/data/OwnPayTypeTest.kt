@@ -70,6 +70,7 @@ class OwnPayTypeTest {
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { empty },
+        "ownReadIdsForAccount" to { empty },
         "parseInvoicing" to { json("""{"paymentDateMode":"recurring","recurringPaymentDay":"friday"}""") },
         "capitalizeTimesheetWeekday" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.replaceFirstChar(Char::uppercase)) },
         "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
