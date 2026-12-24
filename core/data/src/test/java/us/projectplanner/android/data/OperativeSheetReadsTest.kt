@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -48,11 +49,14 @@ class OperativeSheetReadsTest {
     private val stored = mapOf(
         "operatives" to operatives,
         "bookings" to users.flatMap { u -> listOf(booking(u.id), booking("${u.id}-row")) },
-        "managerSiteBookings" to listOf(StoredDocument("office", json("""{"userId":"mia"}"""))),
+        "managerSiteBookings" to listOf(StoredDocument("office", json("""{"userId":"mia","locationId":"job-mia","dateMs":$TUESDAY}"""))),
+        "projects" to listOf("sam", "sam-row", "pia", "pia-row", "mia").map { job("job-$it") },
         "overtimeRequests" to listOf(StoredDocument("r1", json("""{"userId":"pia"}"""))),
         "priceWorkItems" to listOf(StoredDocument("pw1", json("""{"userId":"pia"}"""))),
     )
-    private fun booking(person: String) = StoredDocument("b-$person", json("""{"operativeId":"$person"}"""))
+    private fun booking(person: String, id: String = "b-$person", at: Long = TUESDAY) =
+        StoredDocument(id, json("""{"operativeId":"$person","projectId":"job-${id.removePrefix("b-")}","dateMs":$at}"""))
+    private fun job(id: String) = StoredDocument(id, json("""{"jobNumber":"No. $id"}"""))
 
     /** The person's own id, their older login and their Operatives rows, in the rulebook's order. */
     private fun ids(person: JsonObject, rows: JsonArray) = listOf(person.id()) + person.getValue("formerUserIds").jsonArray.map { it.jsonPrimitive.content } +
@@ -66,8 +70,7 @@ class OperativeSheetReadsTest {
         "parsePayRateHistoryDocuments" to { a -> a[0] },
         "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
         "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
-        "dayKeyInOrganizationZone" to { JsonPrimitive("2026-12-08") },
-        "dayKeysInOrganizationZone" to { a -> JsonArray(a[0].jsonArray.map { JsonPrimitive("2026-12-07") }) },
+        "dayKeyInOrganizationZone" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) },
         "addCalendarDayKeys" to { JsonPrimitive("2026-12-09") },
         "organizationDayStartMs" to { JsonPrimitive(1796774400000) },
         "taskViewerRole" to { json("{}") },
@@ -81,7 +84,14 @@ class OperativeSheetReadsTest {
             else """{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":${a[2].jsonObject.getValue("ownBookingIds")}}"""
             json("""{"queries":[$queries]}""")
         },
-        "jobQueryPlan" to { json("""{"queries":[]}""") },
+        // Staff list every job, an operative the jobs whose ids they give.
+        "jobQueryPlan" to { a ->
+            val ids = a[1].jsonObject.getValue("documentIds")
+            val staff = a[0].jsonObject["uid"] == JsonPrimitive("mia")
+            val queries = if (!staff && ids.jsonArray.isEmpty()) "" else listOf("projects", "smallWorks").joinToString(",") { if (staff) """{"kind":"all","collection":"$it"}""" else """{"kind":"documents","collection":"$it","ids":$ids}""" }
+            json("""{"queries":[$queries]}""")
+        },
+        "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
         "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
         "resolveOrganizationCurrency" to { JsonPrimitive("GBP") },
@@ -123,7 +133,7 @@ class OperativeSheetReadsTest {
         "timesheetReviewerChangesForPerson" to { json("""{"heading":"","summary":"","rows":[],"collapsedCount":0,"showAllLabel":null}""") },
         // The PAYE pages.
         "overtimeHubAccess" to { a -> obj("mine" to JsonPrimitive(a[0].jsonObject.getValue("viewer").jsonObject["employmentType"] == JsonPrimitive("paye"))) },
-        "overtimeUserSubjects" to { a -> list(if (a[0].id() in setOf("mia", "lee")) listOf("sam", "pia") else emptyList()) },
+        "overtimeUserSubjects" to { a -> list(if (a[0].id() == "mia") listOf("sam", "pia") else emptyList()) },
         "isPayeAccount" to { a -> JsonPrimitive(a[0].jsonObject["employmentType"] == JsonPrimitive("paye")) },
         "formatPayePayrunDay" to { a -> a[0] },
         "OVERTIME_REPORT_TOTAL_LABEL" to { JsonPrimitive("Total overtime") },
@@ -153,9 +163,16 @@ class OperativeSheetReadsTest {
 
     /**
      * Answers [uid] as Firestore does under web's security rules: every query on its own, a refused one with nothing and
-     * counted as failed. [refused] and [unanswered] (only the phone's empty copy) name collections.
+     * counted as failed. [refused] and [unanswered] (only the phone's empty copy) name collections. A job document that
+     * is not in [data] is gone, which is an answer; one in [jobsToCome] has not answered. The Schedule (the plan's own
+     * `in` query) has downloaded only the bookings under the Operatives row, so the rest of the jobs are not in its list.
      */
-    private inner class Rules(private val uid: String, private val enforced: Boolean, private val refused: Set<String> = emptySet(), private val unanswered: Set<String> = emptySet()) : PlannedListener {
+    private inner class Rules(
+        private val uid: String, private val enforced: Boolean, private val refused: Set<String> = emptySet(), private val unanswered: Set<String> = emptySet(),
+        private val data: Map<String, List<StoredDocument>> = stored,
+    ) : PlannedListener {
+        val jobsToCome = MutableStateFlow(emptySet<String>())
+
         /** "collection field value", one for each value asked for. */
         val asked = mutableSetOf<String>()
         fun askedFor(collection: String) = asked.filter { it.startsWith("$collection ") }.map { it.substringAfterLast(' ') }
@@ -170,19 +187,29 @@ class OperativeSheetReadsTest {
                 "bookings" -> manager || !enforced || values?.all { it in setOf(uid, "$uid-old", "$uid-row") } == true
                 "settings" -> manager || values == listOf(uid)
                 "overtimeRequests", "overtimeReviews", "overtimeReports", "priceWorkItems", "payeClaimReviews" ->
-                    values?.all { it == uid || (uid in setOf("mia", "lee") && it in setOf("sam", "pia")) } == true && (field == "userId" || uid != values.single())
+                    values?.all { it == uid || (uid == "mia" && it in setOf("sam", "pia")) } == true && (field == "userId" || uid != values.single())
                 else -> true
             }
         }
 
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
-            for (q in queries) if (q is PlannedQuery.Where) q.values.forEach { asked += "${q.collection} ${q.field} $it" } else asked += "${q.collection} all"
+            for (q in queries) when (q) {
+                is PlannedQuery.Where -> q.values.forEach { asked += "${q.collection} ${q.field} $it" }
+                is PlannedQuery.Documents -> return jobs(q)
+                else -> asked += "${q.collection} all"
+            }
             val waits = queries.any { it.collection in unanswered }
             val rows = queries.filter { allows(it) && it.collection !in unanswered }.flatMap { q ->
-                stored[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || (d.data[q.field] as? JsonPrimitive)?.content in q.values }
+                data[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || ((d.data[q.field] as? JsonPrimitive)?.content in q.values && (q.op != "in" || d.id.endsWith("-row"))) }
             }
             val failed = queries.count { !allows(it) }
             return flowOf(PlannedRows(rows.distinctBy { it.id }, fromCache = waits || failed > 0, failedSources = failed))
+        }
+        private fun jobs(q: PlannedQuery.Documents): Flow<PlannedRows> {
+            q.ids.forEach { asked += "${q.collection} id $it" }
+            return jobsToCome.map { toCome ->
+                PlannedRows(data[q.collection].orEmpty().filter { it.id in q.ids && it.id !in toCome }, fromCache = q.ids.any { it in toCome }, failedSources = 0)
+            }
         }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(users, false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(listOf(StoredDocument("orgA", json("{}"))), false, 0))
@@ -228,6 +255,46 @@ class OperativeSheetReadsTest {
         assertEquals("loaded, from the server, nothing failed", listOf(true, true, false), listOf(inputs.bookingsLoaded, inputs.bookingsFromServer, inputs.bookingsFailed))
         assertFalse("nothing is marked as last updated", load.offline)
         assertEquals("their plan never reads it", emptyList<String>(), reads.askedFor("managerSiteBookings"))
+    }
+
+    /** Fails without the fix: the Schedule had not downloaded the earlier day, and its job was signed as "Unknown Project". */
+    @Test fun signingWaitsForTheJobOfEachBookingInThePayRun() = switchOffAndOn { on ->
+        // An older booking's job is not waited for, nor asked for.
+        val older = stored + ("bookings" to stored.getValue("bookings") + booking("sam", "b-older", at = TUESDAY - 30L * 86_400_000))
+        val reads = Rules("sam", on, data = older).apply { jobsToCome.value = setOf("job-sam", "job-older") }
+        val sam = pages("sam", reads, on)
+        val early = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { load -> (load as? PayLoad.Ready)?.value?.labour != null && "projects id job-sam" in reads.asked } as PayLoad.Ready
+        assertEquals("the page's own words while it loads", SignOffer.Held(LOADING, failed = false), early.value.signing!!.offer)
+        reads.jobsToCome.value = setOf("job-older")
+        val offer = ownSheet(sam, "sam").value.signing!!.offer as SignOffer.Open
+        assertEquals(setOf("No. job-sam", "No. job-sam-row"), offer.page.request.inputs.jobs.map { it.text("jobNumber") }.toSet())
+        assertFalse("projects id job-older" in reads.asked)
+    }
+
+    /** A job that was deleted, or that the rules refuse, has answered: it must not keep the person from signing. */
+    @Test fun aJobThatIsGoneDoesNotHoldTheSignature() = switchOffAndOn { on ->
+        val gone = stored + ("projects" to stored.getValue("projects").filter { it.id != "job-sam" })
+        val offer = ownSheet(pages("sam", Rules("sam", on, data = gone), on), "sam").value.signing!!.offer as SignOffer.Open
+        assertEquals(listOf("No. job-sam-row"), offer.page.request.inputs.jobs.map { it.text("jobNumber") })
+        assertEquals(listOf("b-sam", "b-sam-row"), offer.page.request.inputs.bookings.map { it.text("id") })
+    }
+
+    @Test fun aManagersSignatureWaitsForTheListOfJobs() = runTest(UnconfinedTestDispatcher()) {
+        val load = pages("mia", Rules("mia", true, unanswered = setOf("projects")), true).pay
+            .sheet("timesheet_mia_1", "mia", "2026-12-07", "2026-12-13").first { (it as? PayLoad.Ready)?.value?.labour != null } as PayLoad.Ready
+        assertEquals(SignOffer.Held(LOADING, failed = false), load.value.signing!!.offer)
+    }
+
+    /**
+     * What happens today, as on the iPhone, and not what should (known issue #733, P721): Sam was a manager earlier in the
+     * pay run. An operative's plan has no manager site bookings, so his from then are neither shown nor signed for.
+     */
+    @Test fun someoneMovedFromManagerToOperativeSignsWithoutTheirSiteBookings() = switchOffAndOn { on ->
+        val moved = stored + ("managerSiteBookings" to listOf(StoredDocument("before", json("""{"userId":"sam","dateMs":$TUESDAY}"""))))
+        val reads = Rules("sam", on, data = moved)
+        val offer = ownSheet(pages("sam", reads, on), "sam").value.signing!!.offer as SignOffer.Open
+        assertEquals(emptyList<JsonObject>(), offer.page.request.inputs.managerSiteBookings)
+        assertEquals(emptyList<String>(), reads.askedFor("managerSiteBookings"))
     }
 
     @Test fun aManagersOwnSheetHasTheirSiteBookings() = switchOffAndOn { on ->
@@ -301,17 +368,19 @@ class OperativeSheetReadsTest {
     private fun bookingsGiven() = linesAskedWith!!.getValue("bookings").jsonArray.map { it.jsonObject.text("id") }
 
     /** The plan is the viewer's, the ids are the person's on the page. */
-    @Test fun aManagerReadsTheOperativesSiteBookingsAndSomeoneWithoutThePlanDoesNot() = switchOffAndOn { on ->
+    @Test fun aManagerReadsTheOperativesSiteBookingsAndAColleagueReadsNothing() = switchOffAndOn { on ->
         val reads = Rules("mia", on)
         val mia = pages("mia", reads, on)
         assertEquals(listOf(true, false), settled(mia.work.page("pia", FROM, TO)).let { listOf(it.value.visible, it.offline) })
         assertFalse(settled(mia.pay.overtimeLines("pia", FROM, TO)).offline)
         assertTrue("${reads.asked}", reads.askedFor("managerSiteBookings").containsAll(listOf("pia", "pia-old", "pia-row")))
         assertEquals(listOf("pia"), reads.askedFor("overtimeRequests"))
-        // Lee is Pia's line manager and not a manager: his plan has no manager site bookings, hers would not matter.
-        val lee = Rules("lee", on)
-        assertTrue(settled(pages("lee", lee, on).work.page("pia", FROM, TO)).value.visible)
-        assertEquals(emptyList<String>(), lee.askedFor("managerSiteBookings"))
+        // Sam is an operative beside her: nobody at that level manages anyone (`lineManagerIds`), so the page is empty.
+        val sam = Rules("sam", on)
+        val colleague = pages("sam", sam, on)
+        assertFalse(settled(colleague.work.page("pia", FROM, TO)).value.visible)
+        assertFalse(settled(colleague.pay.overtimeLines("pia", FROM, TO)).value.visible)
+        assertTrue("${sam.asked}", sam.asked.none { it.endsWith(" pia") })
     }
 
     // MARK: - Price work and expenses
@@ -337,6 +406,8 @@ class OperativeSheetReadsTest {
     }
 
     private companion object {
+        /** 8 December 2026, 10:00: in the pay run, and the clock's today. */
+        const val TUESDAY = 1796724000000L
         const val FROM = "2026-11-26"
         const val TO = "2026-12-25"
         const val FAILED = "Could not load the bookings for this timesheet."

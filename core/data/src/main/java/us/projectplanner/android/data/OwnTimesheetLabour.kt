@@ -127,7 +127,7 @@ data class OwnLabourInputs(
     val jobs: List<JsonObject>,
     val payRateHistory: List<JsonObject>,
     val organization: JsonObject,
-    /** The bookings arrived (from the server, or the phone's copy after the offline wait). */
+    /** The bookings arrived from the server, and so did an answer about the job of each one in the pay run. */
     val bookingsLoaded: Boolean,
     val bookingsFailed: Boolean,
     /** The bookings came from the server ([signedTimesheetChangeForPeriod]'s `liveLoaded`). */
