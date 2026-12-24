@@ -251,6 +251,7 @@ class HealthSafetyData(
                 delay((built.nextPublishAtMs ?: break).minus(nowMs()).coerceAtLeast(1_000))
             }
         }
+        .startedAgain(org.asked) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

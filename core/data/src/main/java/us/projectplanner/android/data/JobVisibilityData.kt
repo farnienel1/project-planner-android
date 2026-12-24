@@ -92,6 +92,7 @@ class JobVisibilityData(
 
     val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, thisJob, org.users, claimedEmails.distinctUntilChanged(), ::Inputs)
         .mapLatest { build(it.viewer, it.job, it.users, it.claimedEmails) }
+        .startedAgain(org.asked) { it == SiteState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

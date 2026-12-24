@@ -61,6 +61,7 @@ import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.HoursBreakdownCard
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.schedulewizard.conflictRowUi
 import us.projectplanner.android.ui.theme.PPSystem
@@ -150,12 +151,7 @@ fun QuickAddContent(ui: QuickAddUi, actions: QuickAddActions) {
                 QuickAddUi.Loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.testTag("scheduleQuickAdd.loading"))
                 }
-                QuickAddUi.RulesUnavailable -> Text(
-                    stringResource(R.string.engine_failed),
-                    color = RevampColors.Ink,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("scheduleQuickAdd.rulesUnavailable"),
-                )
+                QuickAddUi.RulesUnavailable -> RulesUnavailableRow("scheduleQuickAdd", modifier = Modifier)
                 // iOS `commitQuickAdd`: "This person cannot be booked from here."
                 QuickAddUi.NotBookable -> Text(
                     stringResource(R.string.quick_add_not_bookable),

@@ -82,6 +82,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
@@ -266,9 +267,7 @@ internal fun AnnualLeaveContent(
                             Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    LeaveUi.RulesUnavailable -> item {
-                        Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
-                    }
+                    LeaveUi.RulesUnavailable -> item { RulesUnavailableRow("leave", modifier = Modifier.padding(24.dp)) }
                     is LeaveUi.Ready -> {
                         if (ui.leaveFailed) item { LeaveNotRead(onRetry) }
                         else if (ui.offline) item {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest

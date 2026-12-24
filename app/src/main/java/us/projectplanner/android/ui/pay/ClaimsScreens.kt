@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
@@ -356,15 +357,6 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
 @Composable
 internal fun ClaimNote(text: String, tag: String, colour: Color = PPInk.Ink2) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
-}
-
-@Composable
-internal fun RulesUnavailableRow(tag: String, onRetry: (() -> Unit)?) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"))
-        // No Try again while it can't be used (a claim's evidence while the save is under way or waiting).
-        onRetry?.let { TextButton(onClick = it, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) } }
-    }
 }
 
 @Composable
@@ -874,7 +866,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
                 SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }
-                SiteState.RulesUnavailable -> item { ClaimNote(stringResource(R.string.engine_failed), "pay.claims.audits.rulesUnavailable", PPInk.Ink2) }
+                SiteState.RulesUnavailable -> item { RulesUnavailableRow("pay.claims.audits") }
                 is SiteState.Ready -> {
                     // Wave 7 slice 1 (Q36): "Create Personal Site Audit" here too; once saved it is in this list to pick.
                     if (s.value.createLabel.isNotBlank() && vm.auditCreateContext() != null) item {

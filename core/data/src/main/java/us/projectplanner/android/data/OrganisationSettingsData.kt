@@ -235,12 +235,15 @@ class OrganisationSettingsData(
     organizationDocument: Flow<Live>,
     private val session: Session,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]). */
+    asked: Flow<Unit>? = null,
 ) {
     val state: Flow<AccountLoad<OrganisationSettings>> = combine(
         organizationDocument,
         organizationMidnights(engine, session.timeZone, nowMs),
     ) { doc, now -> doc to now }
         .mapLatest { (doc, now) -> if (doc is Live.Rows) build(doc, now) else AccountLoad.RulesUnavailable }
+        .startedAgain(asked) { it == AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
     private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject

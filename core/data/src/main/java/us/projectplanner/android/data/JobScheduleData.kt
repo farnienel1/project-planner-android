@@ -172,6 +172,7 @@ class JobScheduleData(
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, dayKey, collection, values) }
+            .startedAgain(org.asked) { it == JobScheduleState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

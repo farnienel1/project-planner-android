@@ -134,6 +134,7 @@ class AddUserData(
             Inputs(users, emails, config, orgDoc)
         }
             .mapLatest { build(it) }
+            .startedAgain(org.asked) { it == AddUserContextState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

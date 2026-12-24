@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -92,9 +93,7 @@ fun SwitchOrganisationContent(
         val rows = ui.rows
         val text = ui.text
         when {
-            ui.rulesUnavailable -> item {
-                Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("switchOrganisation.rulesUnavailable"))
-            }
+            ui.rulesUnavailable -> item { RulesUnavailableRow("switchOrganisation", onRefresh, Modifier.padding(24.dp)) }
             rows == null || text == null -> item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("switchOrganisation.loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

@@ -83,6 +83,7 @@ class DataHealthData(
             Inputs(c, r, w, e, k)
         }
             .mapLatest { build(it.cfg, it.rows, it.waited, it.entry, it.checking) }
+            .startedAgain(listener.retryAsks) { it == AccountLoad.RulesUnavailable }
             .distinctUntilChanged()
 
     private suspend fun build(cfg: ConfigRead?, rows: PlannedRows?, waited: Boolean, entry: JsonObject?, checking: Boolean): AccountLoad<DataHealth> {

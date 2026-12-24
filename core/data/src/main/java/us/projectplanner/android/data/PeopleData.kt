@@ -398,6 +398,7 @@ class PeopleData(
         val sources: List<Flow<Any?>> = listOf(org.users, org.operatives, organizationDocument, privatePay, profile, waited())
         return combine(sources) { it.toList() }
             .mapLatest { values -> buildPerson(id, values) }
+            .startedAgain(org.asked) { it == PersonState.RulesUnavailable }
             .distinctUntilChanged()
     }
 

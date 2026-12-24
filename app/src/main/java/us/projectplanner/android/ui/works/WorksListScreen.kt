@@ -16,6 +16,7 @@ import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
 import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.feedback.AndroidHaptics
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
@@ -295,9 +296,7 @@ internal fun WorksListContent(
                         Text(stringResource(if (operativeMode) R.string.works_loading_assigned else kind.loading), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
-                WorksUi.RulesUnavailable -> item {
-                    Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("${kind.tag}.rulesUnavailable"))
-                }
+                WorksUi.RulesUnavailable -> item { RulesUnavailableRow(kind.tag, modifier = Modifier.padding(24.dp)) }
                 is WorksUi.Ready -> {
                     // iOS `myListSaveNote`: only while My list is shown.
                     ui.pickerNote?.takeIf { ui.tab == "mine" }?.let { said ->

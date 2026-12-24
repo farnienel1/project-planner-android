@@ -2,10 +2,12 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -19,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -107,6 +110,53 @@ class ReadRetriesTest {
         repeat(3) { retries.askAndWait(); runCurrent() }
         assertEquals(listOf(null, null, "yes"), seen)
         assertEquals("answered: not asked a fourth time", 3, questions)
+    }
+
+    /** Known issue #792: Try again on a page starts its whole read again, its own documents included, until it has its answer. */
+    @Test fun aPageWithNoAnswerIsReadAgainFromTheStartAndOneWithItsAnswerIsLeftAlone() = runTest {
+        val retries = ReadRetries()
+        var reads = 0
+        val page = flow<String?> {
+            reads++
+            emit("Loading")
+            emit(if (reads < 3) null else "The page")
+            awaitCancellation()
+        }
+        val seen = mutableListOf<String?>()
+        backgroundScope.launch { page.startedAgain(retries.asked) { it == null }.collect { seen += it } }
+        runCurrent()
+        assertEquals("nobody has asked yet", listOf("Loading", null), seen)
+        repeat(3) { retries.askAndWait(); runCurrent() }
+        assertEquals(listOf("Loading", null, "Loading", null, "Loading", "The page"), seen)
+        assertEquals("it has its answer: not read a fourth time", 3, reads)
+    }
+
+    /** Nobody ever asks through this listener: the page is the read as it was. */
+    @Test fun aPageNobodyAsksAgainIsReadOnce() = runTest {
+        val page = flowOf<String?>(null)
+        assertSame(page, page.startedAgain(null) { it == null })
+    }
+
+    /** One collection of a page (materials, wholesalers, sent orders): its documents came, but the rulebook could not read them. */
+    @Test fun aCollectionTheRulebookCouldNotReadIsReadAgainOnTryAgain() = runTest {
+        val retries = ReadRetries()
+        val listener = object : PlannedListener by Listener(retries, this) {
+            override val retryAsks: Flow<Unit> get() = retries.asked
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+                flowOf(PlannedRows(listOf(StoredDocument("w1", JsonObject(mapOf("firstName" to JsonPrimitive("Ann"))))), fromCache = false, failedSources = 0))
+        }
+        var answers = false
+        val seen = mutableListOf<Live>()
+        backgroundScope.launch {
+            listener.readRows("O1", flowOf(listOf(PlannedQuery.All("wholesalers")))) { rows -> if (answers) rows.map { it.data } else null }.collect { seen += it }
+        }
+        runCurrent()
+        assertEquals(listOf<Live>(Live.RulesUnavailable), seen)
+        answers = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(2, seen.size)
+        assertEquals("Ann", (seen.last() as Live.Rows).items.single().text("firstName"))
     }
 
     // MARK: A list

@@ -101,7 +101,7 @@ class MaterialSendListData(
         delivery = {
             deliveryAt ?: engine.defaultMaterialDeliveryRequiredAt(DailyOverviewInput.iso(nowMs()), session.timeZone)?.also { deliveryAt = it }
         },
-    ) { sources, delivery -> assemble(engine, sources, jobId, dayKey, delivery, kind) }
+    ) { sources, delivery -> assemble(engine, sources, jobId, dayKey, delivery, kind) }.startedAgain(org.asked) { it == ReadState.RulesUnavailable }
 
     /** "Try again" after "Couldn't load the rules — try again". */
     fun retry() {

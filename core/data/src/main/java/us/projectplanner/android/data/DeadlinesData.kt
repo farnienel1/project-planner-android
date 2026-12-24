@@ -150,10 +150,11 @@ class DeadlinesData(
             return@flow
         }
         emitAll(listener.listenDocument("organizations/${session.organizationId}/settings/$id").distinctUntilChanged().mapLatest { id to it })
-    }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+    }.startedAgain(listener.retryAsks) { it == null }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     override val state: Flow<DeadlinesState> = combine(org.viewer, org.users, org.jobs, document, midnight) { viewer, users, jobs, doc, now -> Inputs(viewer, users, jobs, doc, now) }
         .mapLatest { build(it) }
+        .startedAgain(org.asked) { it == DeadlinesState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

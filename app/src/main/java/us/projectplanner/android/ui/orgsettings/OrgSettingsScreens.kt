@@ -182,7 +182,7 @@ class OrgSettingsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val account = accountData(session, shared, config, viewModelScope)
-        data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
+        data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session, asked = shared.listener.retryAsks)
         users.value = shared.organization(session).users
         hubData.value = OrganisationHubData(
             shared.engine, account.organizationDocument, shared.organization(session).users, session,

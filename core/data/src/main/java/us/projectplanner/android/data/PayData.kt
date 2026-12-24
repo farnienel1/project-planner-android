@@ -644,6 +644,9 @@ class PayData(
     private val needDays: (List<String>) -> Unit = {},
 ) {
     private val zone = session.timeZone
+    /** Somebody pressed Try again, or pulled to refresh ([PlannedListener.retryAsks]): a page with no rulebook answer reads itself again. */
+    val asked: Flow<Unit>? = listener.retryAsks
+
     private val orgId = session.organizationId
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -700,7 +703,7 @@ class PayData(
         } else {
             emit(buildBase(input, orgTimedOut = false))
         }
-    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.startedAgain(listener.retryAsks) { it == PayLoad.RulesUnavailable }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     private data class Inputs(val viewer: ViewerState, val users: Live, val operatives: Live, val orgDoc: Live, val now: Long)
 
@@ -1283,7 +1286,7 @@ class PayData(
      * could read leave every row as it is stored. Shared: the landing's triangle and the list are one read and one answer.
      * While the people, the organisation or the day change, the page stands as it was until its rows are read again ([KeptMine]).
      */
-    val myTimesheets: SharedFlow<PayLoad<MyTimesheets>> = mineKept().shareIn(scope, sharing, 1)
+    val myTimesheets: SharedFlow<PayLoad<MyTimesheets>> = mineKept().startedAgain(listener.retryAsks) { it == PayLoad.RulesUnavailable }.shareIn(scope, sharing, 1)
 
     /**
      * What My Timesheets last showed and the bookings it was worked out from, for this session's person and organisation

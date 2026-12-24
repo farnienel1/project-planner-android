@@ -92,6 +92,7 @@ import java.util.UUID
 import javax.inject.Inject
 import us.projectplanner.android.data.RevisionOutcome
 import us.projectplanner.android.data.TimesheetRevisions
+import us.projectplanner.android.data.startedAgain
 
 /**
  * The pay pages' data for the session: one [PayData] (its listeners shared by every pay page) and one state per open
@@ -664,7 +665,7 @@ class PayViewModel @Inject constructor(
     fun <T> state(key: String, make: (PayData) -> Flow<PayLoad<T>>): StateFlow<PageState<T>> =
         states.getOrPut(key) {
             val source = data ?: error("PayViewModel.open first")
-            make(source).map { it.page() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+            make(source).startedAgain(source.asked) { it == PayLoad.RulesUnavailable }.map { it.page() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
         } as StateFlow<PageState<T>>
 }
 
