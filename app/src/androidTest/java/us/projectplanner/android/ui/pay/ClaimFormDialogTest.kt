@@ -336,7 +336,11 @@ class ClaimFormDialogTest {
                 ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = { closes++ }, onPickAudit = {}, onOpen = {})
             },
         ) { condition ->
-            rule.onNodeWithTag("pay.claims.form.back").assertUsable()
+            // iOS's toolbar: Cancel and Add on the bar, the title between them.
+            for (tag in listOf("pay.claims.form.cancel", "pay.claims.form.saveTop")) {
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
             listOf("pay.claims.form.jobNumber", "pay.claims.form.from", "pay.claims.form.to", "pay.claims.form.approver.mia", "pay.claims.form.approver.ada").forEach { tag ->
                 scrollTo(tag)
                 rule.onNodeWithTag(tag).assertUsable()
@@ -353,9 +357,33 @@ class ClaimFormDialogTest {
             scrollTo("pay.claims.form.save")
             rule.onNodeWithTag("pay.claims.form.save").assertUsable()
             rule.assertTextsNotCut("pay.claims.form.save")
-            rule.onNodeWithTag("pay.claims.form.cancel").assertUsable().performClick()
-            rule.assertTextsNotCut("pay.claims.form.cancel")
+            scrollTo("pay.claims.form.cancel")
+            rule.onNodeWithTag("pay.claims.form.cancel").performClick()
         }
         assertEquals(3, closes)
+    }
+
+    /** iOS `AddPayeClaimSheet`'s toolbar: Cancel, and an Add / Save that is on exactly when the button at the bottom is. */
+    @Test fun theBarHasCancelAndAdd() {
+        val fake = FakeForm(form().copy(addingEvidence = 1))
+        show(fake)
+        rule.onNodeWithTag("pay.claims.form.back").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.cancel").assertTextEquals("Cancel")
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertTextEquals("Add").assertIsNotEnabled()
+        fake.ui = fake.ui.copy(addingEvidence = 0)
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsEnabled().performClick()
+        assertEquals(1, fake.saves)
+        fake.ui = fake.ui.copy(editing = keptReceipt)
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertTextEquals("Save")
+    }
+
+    /** iOS's grey words in the empty fields ("Optional", "0.00"). */
+    @Test fun anEmptyFieldSaysWhatItTakes() {
+        show(FakeForm(money.copy(fields = money.fields.copy(details = "", jobNumber = "", amount = ""))))
+        for ((tag, hint) in listOf("details" to "Optional", "jobNumber" to "Required", "amount" to "0.00")) {
+            scrollTo("pay.claims.form.$tag")
+            rule.onNodeWithTag("pay.claims.form.$tag").performClick()
+            rule.onNodeWithText(hint, useUnmergedTree = true).assertExists()
+        }
     }
 }

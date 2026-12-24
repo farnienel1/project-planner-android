@@ -1312,9 +1312,9 @@ private fun kindTitle(kind: String): String = stringResource(when (kind) {
 /**
  * Nothing but a note when the viewer may not see the person, or the person is self-employed and this is overtime (iOS
  * `OvertimeRangesView`). A self-employed person's price work and expenses are the entries on their timesheets: the note says
- * so and the page goes on (iOS `PayeClaimsSectionView`). True when the page goes on.
+ * so on the ranges page ([claimsNote]) and the page goes on (iOS `PayeClaimsSectionView`). True when the page goes on.
  */
-private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String): Boolean {
+private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String, claimsNote: Boolean = false): Boolean {
     if (!ranges.visible) {
         item { Note(stringResource(R.string.pay_person_not_visible), "$tag.notVisible") }
         return false
@@ -1324,7 +1324,7 @@ private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: Stri
         return false
     }
     if (!ranges.paye) {
-        item {
+        if (kind == "overtime" || claimsNote) item {
             Note(
                 stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
                 "$tag.selfEmployed",
@@ -1355,7 +1355,7 @@ internal fun PayRangesContent(
 ) {
     PPPage(plainBar = true, title = kindTitle(kind), tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
-            if (!rangesShown(ranges, kind, "pay.ranges")) return@stateItems
+            if (!rangesShown(ranges, kind, "pay.ranges", claimsNote = true)) return@stateItems
             item { Note(ranges.current?.label ?: ranges.notSetMessage, "pay.ranges.current.label") }
             val add = ranges.addLabels[kind]?.takeIf { ranges.mine && ranges.paye }
             item {
