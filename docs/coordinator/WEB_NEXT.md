@@ -4,7 +4,7 @@ For planning only. Never call or build on a function until its version is in And
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.167.0** (c6b7e82c, checked there 24 Dec). Android has it from branch `sync-rulebook-1.167`. Next on web, not merged at 18:00 UTC on 24 Dec:
+**Merged on web `main`:** up to **1.167.0** (c6b7e82c, checked there 24 Dec). Android has had it on `main` since #415. Next on web, not merged at 18:00 UTC on 24 Dec:
 
 - **1.168.0:** Replace with no signal, a variation's number and its copy in one save.
 - **1.169.0 and 1.170.0:** leave notices to the other line managers (`leaveDecisionPeerNotices`: A62, A63), payment run lines
@@ -98,5 +98,6 @@ Names below are in web's manifest at efde2c3b. The rest is what the web chat sai
 
 - **P602** (`docs/reports/WEB_PROMPT_P602.md`, found with #399): `timesheetTimestampMs` drops the nanoseconds of a stored time, so Android reads a signature's time to the whole second.
 - **`docs/RULEBOOK.md:2271`**, an old changelog entry, says "Rules 1.148.0" where it said "Rules x.y.z": a find-and-replace changed it by mistake.
-- **P601 is not agreed.** Do not build it on any app until the owner has.
+- **P601 is agreed** (owner, 24 Dec) and in rulebook 1.167.0: a signature is for the figures the person saw. Android has it on branch
+  `use-rulebook-1167`, not joined yet (known issue #574 (1)).
 - The other new files are listed under "New since 23 Dec" in `docs/reports/WEB_ASKS_FOR_LAUNCH.md`.

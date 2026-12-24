@@ -20,6 +20,7 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 | #394 to #407 | The seven core flows: Dismiss on Warnings, signing your own timesheet, issuing toolbox talks, Weekly report files, timesheet export, changing deadlines, the phone's calendar; then the closing batch |
 | #408, #413, #415 | Rulebooks 1.165.0, 1.166.0 and 1.167.0 |
 | #409, #412 | Clients and Job types, variations, uploads, reminders, qualifications, sub contractors, files on tasks and deadlines, materials |
+| #411, #414 | Home, account, offline and booking fixes; site audits, leave entitlement and organisation settings |
 | #410 | Operatives can load and sign their own timesheet with the server's stricter reading rules on |
 | #416, #417 | Schedule, timesheet review, people, leave, company settings and ten more pages, compared line by line with the iPhone |
 | #421 (with #418, #419 and #420 inside it) | A line manager's Make changes and Cancel changes, every past pay run, one unreadable record no longer blanks a page, every page makes room for the keyboard, the shrunk release build started on a phone emulator, corrected Data safety answers, the store pictures, the owner's phone walkthrough |
@@ -31,6 +32,8 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 - **The site map** (A44, and parts of A1, A11, A39 and A40) is built on branch `site-map` and not joined: it waits for the owner's yes to the
   app sending its name to OpenStreetMap and postcodes.io (known issue #692). When it goes in, take the map lines out of
   `NOT_FINISHED_24DEC.md` (#25, #148, #171, #630).
+- **Branch `use-rulebook-1167`** holds finished work on rulebook 1.167.0. What needs no missing rule is being moved to `ready-1167`; the rest
+  waits for P764 (1.171.0): a declined item stays at £0 on the person's own sheet until it is reviewed. Do not build any of it again.
 - **P785 (known issue #840):** an expense or price work declined during "Make changes" stays at £0 after "Cancel changes", on all three
   apps. Web confirmed it and fixes it before launch, in the first version after 1.172.0. Do not write a second version here.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
@@ -87,8 +90,8 @@ android app done by COP tomorrow", 23 Dec), and he wants the new chat to do the 
 3. Where the iPhone and web disagree, tell him first. Where the rulebook answers, the rulebook wins.
 4. Clients and Job types: name order; a client's page lists projects and small works; `updatedAt` is saved on add and edit
    and an emptied field stays `""`; Delete client is for admins only.
-5. Crash reports use Firebase Crashlytics. He switches it on in the console himself; #379 has merged, and the steps are at the top
-   of this file.
+5. Crash reports use Firebase Crashlytics. He switches it on in the console himself; #379 has merged, and the steps are
+   O8 in `docs/release/RELEASE_GUIDE.md`.
 6. Never touch production data, Firebase rules, indexes, Cloud Functions, settings or billing.
 7. Never call something finished when it isn't, and never weaken a test to get a pass.
 8. No model name in commits or PRs. Commits end `Co-Authored-By: Claude <noreply@anthropic.com>` and the chat's own
@@ -100,7 +103,7 @@ Nothing here stops other work. Ask again only when he brings it up or when it be
 
 1. **Nothing to paste.** The web chat now reads Android's requests straight from `docs/reports/` (his instruction there, 23 Dec). It has built P561-P568 (Clients and Job types).
 2. ~~Say yes in the web chat to what it was holding~~ done: 1.158.0 and 1.159.0 are merged.
-3. Crashlytics: the steps are at the top of this file.
+3. Crashlytics: the steps are O8 in `docs/release/RELEASE_GUIDE.md`.
 4. #372 has merged, so he can deactivate people on Android again; tell him.
 5. **Small choices, one line each when he has a moment.** The web chat asks him P591, P584, P569 (c) and the clash card's hours text (P544), so don't ask those here:
    - Q141: which reset email should "Reset password" send? Q147: keep a job's day list on Android when the iPhone seems not to show it?
