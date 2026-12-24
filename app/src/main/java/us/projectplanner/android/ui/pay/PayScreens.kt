@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.MyTimesheets
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
@@ -290,6 +291,15 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, openVersion) },
                 ),
             )
+            val ready = (state as? PageState.Ready)?.value
+            val managed = ready?.manager
+            RebuildSignedCopyOnce(doc, needed = managed?.rebuildsSignedCopy == true, idle = review.busy == null && editing == null && !managerSignOpen && hoursSheet == null) {
+                managed?.let { vm.managerSave(it.request, REBUILD_KEY, ManagerAction.RebuildSignedCopy) }
+            }
+            val ownRebuild = ready?.signing?.rebuild
+            RebuildSignedCopyOnce(doc, needed = ownRebuild != null, idle = !signOpen && !signing.saving && !changing.forSheet(doc).busy) {
+                ownRebuild?.let(vm::rebuildOwnSignedCopy)
+            }
             // iOS presents Edit Hours as a full sheet over the timesheet.
             hoursSheet?.takeIf { it.documentId == doc }?.let { open ->
                 Dialog(onDismissRequest = open.sheet::cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) { WizardHoursSheetHost(open.sheet) }

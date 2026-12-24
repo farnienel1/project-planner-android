@@ -256,9 +256,10 @@ object FeedbackOutcomes {
 
     /**
      * A reviewer's save on somebody's timesheet: signing off or counter-signing again → `timesheetSigned` (iOS
-     * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing.
+     * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing,
+     * nor does a signed copy built again, which nobody pressed.
      */
-    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = when (result) {
+    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = if (action == ManagerAction.RebuildSignedCopy) null else when (result) {
         ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved -> if (action is ManagerAction.SignOff) SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED) else saved
         is ManagerSaveOutcome.BookingChanged -> saved
         ManagerSaveOutcome.Busy -> null

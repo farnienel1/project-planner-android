@@ -31,6 +31,7 @@ import us.projectplanner.android.data.NoteUi
 import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
+import us.projectplanner.android.data.OwnSignRequest
 import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnNote
@@ -559,6 +560,20 @@ class PayViewModel @Inject constructor(
             val answer = SignAnswer.of(sheetId, outcome, context::getString)
             Feedback.play(FeedbackOutcomes.timesheetSign(outcome))
             signState.value = answer.ui
+        }
+    }
+
+    /**
+     * The person's own signed copy, frozen with no labour lines, is saved built again ([OwnTimesheetSaver.rebuildSignedCopy]).
+     * Nobody pressed anything, so nothing is held back meanwhile; only a refusal's words show, as on the iPhone.
+     */
+    fun rebuildOwnSignedCopy(request: OwnSignRequest) {
+        val session = session ?: return
+        viewModelScope.launch {
+            val refused = ownSaver.rebuildSignedCopy(session, request) ?: return@launch
+            // A signature being saved, and what is already said on this sheet, stay.
+            if (signState.value.saving || signState.value.forSheet(request.documentId) != SheetSignUi()) return@launch
+            signState.value = SheetSignUi(request.documentId, message = SignAnswer.of(request.documentId, refused, context::getString).ui.message)
         }
     }
 

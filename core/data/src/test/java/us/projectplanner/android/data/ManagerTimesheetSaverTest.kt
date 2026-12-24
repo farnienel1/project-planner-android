@@ -115,6 +115,12 @@ class ManagerTimesheetSaverTest {
                 if (a[0].jsonObject["lines"]!!.jsonArray.isEmpty()) JsonNull else JsonObject(mapOf("unchanged" to JsonPrimitive(false), "signedCopy" to copy))
             },
             "timesheetSheetChangedByReviewer" to { _ -> JsonPrimitive(false) },
+            // As the rule: a copy without labour lines, of a sheet that is not exported, while a booking counted when it was signed.
+            "timesheetSignedLiveLines" to { a -> JsonArray(a[0].jsonArray.map { JsonObject(mapOf("live" to it.jsonObject.getValue("id"))) }) },
+            "timesheetSnapshotNeedsRebuild" to { a ->
+                val about = a[0].jsonObject
+                JsonPrimitive(about["exportedAt"] == JsonNull && about["weeklyReportOverride"]!!.jsonObject["lines"]!!.jsonArray.isEmpty() && a[1].jsonArray.isNotEmpty())
+            },
             "timesheetSavePlan" to { a -> if (a[0].jsonObject["next"]!!.jsonObject["managerSignatureImageBase64"] == JsonPrimitive("bmV3")) signPlan else reviewPlan },
         ) + mapOf(*changes).mapValues { (_, answer) -> { _: JsonArray -> answer } }
         return cannedWriteRules + cannedMakeChangesRules + stand.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
@@ -321,6 +327,48 @@ class ManagerTimesheetSaverTest {
         val entries = rig(answers("signedTimesheetChangeForPeriod" to json("""{"reopened":true,"waitingFor":"lineManager","bookingsChanged":false,"signedEntriesChanged":true}""")), stored = signedOff)
         entries.save(sign)
         assertEquals(listOf(told.copy(changedByReviewer = true)), entries.told.sheets)
+    }
+
+    /** Signed off before the bookings loaded: the signed copy has its money and no labour lines. */
+    private val frozen = JsonObject(signedOff + ("weeklyReportOverride" to json("""{"lines":[],"priceWork":[],"expenses":[{"id":"e1","amount":12.5}]}""")))
+    private val rebuiltPlan = plan("""{"weeklyReportOverride":$copy}""")
+    private val rebuilding = answers("timesheetSnapshotStep" to json("""{"collectLines":true,"rebuildSnapshot":false,"refreshSignedMoney":false}"""), "timesheetSavePlan" to rebuiltPlan)
+
+    /** Known issue #885 (RULEBOOK §8 1.43.0; web `TimesheetPeriodPage`, iOS `OperativeTimesheetReviewView`, once per visit). */
+    @Test fun aSignedCopyWithoutItsLabourIsBuiltAgainFromTheBookings() = runTest {
+        val r = rig(rebuilding, stored = frozen)
+        // The page is a little older than the sheet: nobody decides anything here, so the copy is of what is stored.
+        assertEquals(ManagerSaveOutcome.Saved, r.save(ManagerAction.RebuildSignedCopy, request(shown = loaded(sheet))))
+        val (about, live) = asked.getValue("timesheetSnapshotNeedsRebuild").single()
+        assertEquals(frozen["weeklyReportOverride"], about.jsonObject["weeklyReportOverride"])
+        assertEquals(list("""[{"live":"op-b9-normal"}]"""), live)
+        assertEquals("no signature", JsonPrimitive("save"), input("timesheetSnapshotStep")["action"])
+        val snapshot = input("timesheetSignedSnapshot")
+        assertEquals("the rule's own lines, whole", lines, snapshot["lines"])
+        assertEquals(loaded(frozen), snapshot["sheet"])
+        val asPlan = input("timesheetSavePlan")
+        assertEquals(listOf(frozen, loaded(frozen), JsonObject(loaded(frozen) + ("weeklyReportOverride" to copy))), listOf("stored", "loaded", "next").map(asPlan::get))
+        assertEquals(setOf("weeklyReportOverride", "updatedAt", "updatedBy", "updatedFrom"), r.sink.committedUpdates.single().second.keys)
+        assertTrue("nobody signed anything", r.told.sheets.isEmpty())
+    }
+
+    @Test fun aSignedCopyThatNeedsNothingIsLeftAlone() = runTest {
+        val exported = JsonObject(frozen + mapOf("exportedAt" to JsonPrimitive(1), "exportedAtMs" to JsonPrimitive(1)))
+        // Built by another device since the page was drawn; exported since; no signed copy at all.
+        for (stored in listOf(signedOff, exported, sheet)) {
+            val r = rig(rebuilding, stored = stored)
+            assertEquals(ManagerSaveOutcome.AlreadySaved, r.save(ManagerAction.RebuildSignedCopy))
+            assertFalse("timesheetSavePlan" in asked)
+            r.nothingHappened()
+        }
+        val notTheirs = rig(rebuilding, stored = frozen)
+        assertEquals(ManagerSaveOutcome.NotNow, notTheirs.save(ManagerAction.RebuildSignedCopy, request(who = SheetReviewer(reviewer = false, subjectSelfSigned = false))))
+        notTheirs.nothingHappened()
+        for (rule in listOf("timesheetSnapshotNeedsRebuild", "timesheetSignedLiveLines", "timesheetSnapshotStep", "timesheetSignedSnapshot", "timesheetSavePlan")) {
+            val silent = rig(rebuilding - rule, stored = frozen)
+            assertEquals(rule, ManagerSaveOutcome.RulesUnavailable, silent.save(ManagerAction.RebuildSignedCopy))
+            silent.nothingHappened()
+        }
     }
 
     /** The server saved the signature but its answer was lost, and Firestore ran the transaction again on the signed sheet. */

@@ -164,12 +164,13 @@ class ManagerTimesheetRulesEmulatorTest {
     private fun path(id: String) = "organizations/${rig().org}/settings/$id"
     private suspend fun fields(who: WriterRulesRig.Person, id: String): Map<String, Any?> = who.db.document(path(id)).get().await().data!!
 
-    /** A stored booking of [person] on [day], 07:30 to [end] (a full day without one). Its path. */
-    private fun booked(id: String, person: String, day: String, end: String? = null, job: String = "p1"): String {
-        rig().seed("organizations/${rig().org}/bookings", id, rigObj(
+    /** A stored booking of [person] on [day], 07:30 to [end] (a full day without one), made and last changed at [written]. Its path. */
+    private fun booked(id: String, person: String, day: String, end: String? = null, job: String = "p1", written: String? = null): String {
+        val times = written?.let { mapOf("__seconds" to Instant.parse(it).epochSecond) }
+        rig().seed("organizations/${rig().org}/bookings", id, JsonObject((if (times == null) JsonObject(emptyMap()) else rigObj("createdAt" to times, "updatedAt" to times)) + rigObj(
             "operativeId" to person, "projectId" to job, "date" to mapOf("__seconds" to Instant.parse("${day}T00:00:00Z").epochSecond),
             "timeSlot" to if (end == null) "FULL DAY" else "CUSTOM_HOURS", "workStartTime" to end?.let { "07:30" }, "workEndTime" to end, "status" to "Confirmed",
-        ))
+        )))
         return "organizations/${rig().org}/bookings/$id"
     }
 
@@ -294,6 +295,39 @@ class ManagerTimesheetRulesEmulatorTest {
         for (signature in listOf("managerSignedAt", "managerSignatureImageBase64", "operativeSignedAt", "operativeSignatureImageBase64")) assertEquals(signature, signedOff[signature], saved[signature])
         val expenses = rig().stored(sam.db, path(id))!!.getValue("weeklyReportOverride").jsonObject.getValue("expenses").jsonArray.map { it.jsonObject }
         assertEquals(listOf<Pair<String?, Double?>>("EXP-1" to 12.5, "EXP-2" to 4.0), expenses.map { it.text("id") to (it["amount"] as JsonPrimitive).doubleOrNull })
+    }
+
+    /**
+     * Known issue #885 (RULEBOOK §8 1.43.0): an old sheet, signed off before its bookings had loaded, so its signed copy holds no
+     * labour. Sam's page and Pat's show the live labour, and Pat's visit saves the copy built again, both signatures as they were.
+     */
+    @Test fun aSignedCopyWithoutItsLabourIsBuiltAgainByTheReviewersVisit() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-01-16", "2026-01-31", "2026-01-20")
+        val id = signedSheet(period) { booked("b-${period.day}", sam.uid, period.day, written = "2026-01-05T08:00:00Z") }
+        val request = patReviews(id, period).request
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, request, decide("EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, request, ManagerAction.SignOff("cGF0")))
+        val signedCopy = (asSeed(rig().stored(sam.db, path(id))!!) as JsonObject).getValue("weeklyReportOverride").jsonObject
+        change(id, "weeklyReportOverride" to JsonObject(signedCopy + ("lines" to JsonArray(emptyList()))))
+        val before = fields(sam, id)
+
+        val own = opens(sam, id, period) { page -> page.takeIf { (it.labour as? SheetLabour.Ready)?.copyBeingRebuilt == true } }
+        assertEquals("£255.00", (own.labour as SheetLabour.Ready).totals.labour)
+        assertNull("his line manager's visit saves it", own.signing!!.rebuild)
+        val page = opens(pat, id, period) { page -> page.manager?.takeIf { it.wait == null && it.rebuildsSignedCopy } }
+        assertEquals(listOf("£255.00", "£12.50", "£267.50"), page.totals!!.run { listOf(labour, expenses, total) })
+        assertEquals("nothing to sign again", ManagerSignOff.Done, page.signOff)
+
+        assertEquals(ManagerSaveOutcome.Saved, saveFrom(pat, page.request, ManagerAction.RebuildSignedCopy))
+        val saved = fields(sam, id)
+        val copy = rig().stored(sam.db, path(id))!!.getValue("weeklyReportOverride").jsonObject
+        assertEquals(listOf<Double?>(255.0), copy.getValue("lines").jsonArray.map { (it.jsonObject.getValue("amount") as JsonPrimitive).doubleOrNull })
+        for (kept in listOf("managerSignedAt", "managerSignatureImageBase64", "approvedAt", "operativeSignedAt", "operativeSignatureImageBase64", "operativeSignedBookings", "expenseEntries")) {
+            assertEquals(kept, before[kept], saved[kept])
+        }
+        for (kept in listOf("approvedAt", "approvedByName", "expenses")) assertEquals(kept, (before["weeklyReportOverride"] as Map<*, *>)[kept], (saved["weeklyReportOverride"] as Map<*, *>)[kept])
+        assertEquals("once is enough", ManagerSaveOutcome.AlreadySaved, saveFrom(pat, page.request, ManagerAction.RebuildSignedCopy))
     }
 
     /** The person signed again after the page was drawn: the rulebook refuses the sign-off, in its own words. */

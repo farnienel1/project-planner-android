@@ -342,6 +342,11 @@ data class ManagerSheet(
     val draft: ManagerDraftRevision? = null,
     /** Whose turn it is, what changed since the person signed, and the versions before this one ([ManagerSheetCards]). */
     val cards: ManagerCards? = null,
+    /**
+     * The signed copy was frozen with no labour lines ([signedCopyNeedsRebuild]) and this reviewer's visit saves it built
+     * again from the live bookings, the signatures as they are ([ManagerAction.RebuildSignedCopy]).
+     */
+    val rebuildsSignedCopy: Boolean = false,
 )
 
 /** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
@@ -411,6 +416,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         ) ?: return null
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
+        val figures = engine.sheetForFigures(stored, sheet, request.documentId, exportedAtStored, standing.bookingsReopened, liveLines = JsonArray(payroll)) ?: return null
         val late = lateExtras(loaded, standing.lateExtrasOpen, exportedAtStored) ?: return null
         val personName = engine.personSignatureName(inputs.person) ?: return null
         val versions = if (context?.versions == null) null else versions(request, stored, change, exportedAtStored, context, context.versions) ?: return null
@@ -418,7 +424,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             wait = null,
             lines = lines(labour.lines, payroll, stored, applied.onLines, standing) ?: return null,
             totals = totals(
-                request, stored, sheet, payroll, standing, decided = applied.inTotals, exportedAtStored,
+                request, stored, sheet, figures.sheet, payroll, standing, decided = applied.inTotals, exportedAtStored,
                 shiftCount = (worked["shiftCount"] as? JsonPrimitive)?.intOrNull ?: return null,
             ) ?: return null,
             notices = buildList {
@@ -456,6 +462,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             cards = if (versions == null || context == null) null
             else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, payroll, change, versions, context, personName) ?: return null,
             waitingForPerson = standing.waitingForPerson,
+            rebuildsSignedCopy = figures.beingRebuilt && request.who.reviewer,
         )
     }
 
@@ -585,10 +592,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
     }
 
     private suspend fun totals(
-        request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, payroll: List<JsonObject>, standing: ReviewStanding,
+        request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, figures: JsonObject, payroll: List<JsonObject>, standing: ReviewStanding,
         decided: Boolean, exportedAtStored: Boolean, shiftCount: Int,
     ): ManagerTotals? {
-        val figures = engine.sheetForFigures(stored, sheet, request.documentId, exportedAtStored, standing.bookingsReopened) ?: return null
         val entries = ENTRY_LISTS.flatMap { (sheet[it] as? JsonArray).orEmpty() }.mapNotNull { it as? JsonObject }
         val fingerprints = engine.timesheetEntryFingerprintMap(entries) ?: return null
         val days = OwnTimesheetLabour(engine, timeZone).days(request.inputs, request.startDayKey, request.endDayKey) ?: return null
