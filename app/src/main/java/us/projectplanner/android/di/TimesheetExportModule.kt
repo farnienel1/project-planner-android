@@ -16,7 +16,9 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FirebaseTimesheetExportEmailTransport
+import us.projectplanner.android.data.OwnTimesheetDocuments
 import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.TimesheetExporter
 import us.projectplanner.android.data.TimesheetPdfMaker
 import us.projectplanner.android.data.UnfinishedExports
@@ -24,6 +26,7 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.OwnTimesheetPdf
 import us.projectplanner.android.ui.pay.SharedPreferencesUnfinishedExports
 import us.projectplanner.android.ui.pay.TimesheetExportFiles
 import us.projectplanner.android.ui.pay.TimesheetPdf
@@ -65,4 +68,9 @@ object TimesheetExportModule {
         folder = { TimesheetExportFiles.uploads(context.cacheDir) },
         unfinished = unfinished,
     )
+
+    /** The person's own document after sign-off (parity A65, iOS "Generate Timesheet"): a PDF for the share sheet, nothing stored. */
+    @Provides @Singleton
+    fun provideOwnTimesheetDocuments(engine: RulebookEngine, reader: DocumentReader, fetcher: StoredFileFetcher): OwnTimesheetDocuments =
+        OwnTimesheetDocuments(engine, reader, OwnTimesheetPdf(engine, fetcher))
 }

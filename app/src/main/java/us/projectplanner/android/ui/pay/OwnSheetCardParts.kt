@@ -39,9 +39,16 @@ import us.projectplanner.android.ui.theme.PPSystem
  * changed since they signed, the notices, the earlier versions, then what their line manager changed. Every word but the
  * small headings is the rulebook's ([us.projectplanner.android.data.OwnSheetCards]).
  */
-internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail) {
+internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCorrectionActions = SheetCorrectionActions(), document: OwnDocumentActions = OwnDocumentActions(), onAddLate: (kind: String) -> Unit = {}) {
     val cards = sheet.cards
-    cards?.status?.let { status -> item { OwnStatusCard(status) } }
+    cards?.status?.let { status ->
+        item {
+            OwnStatusCard(status) {
+                if (status.generatePrompt != null) StatusGenerateButton(sheet.ownDocument, document)
+                cards.correction?.let { OwnCorrectionEntry(it, correct, onAddLate) }
+            }
+        }
+    }
     cards?.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changes") } }
     (sheet.labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
     if (cards == null) return
@@ -52,9 +59,9 @@ internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail) {
     cards.byManager?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changedByManager") } }
 }
 
-/** iOS `TimesheetNextStepCard`: a coloured dot, "Your turn" / "Waiting" / "Done", and the rulebook's one line. */
+/** iOS `TimesheetNextStepCard`: a coloured dot, "Your turn" / "Waiting" / "Done" (or the prompt to generate), the rulebook's one line, then [below]. */
 @Composable
-internal fun OwnStatusCard(status: OwnSheetStatus) {
+internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit = {}) {
     val (dot, kicker) = when (status.tone) {
         "action" -> PPSystem.Blue to R.string.own_status_action
         "done" -> PPSystem.Green to R.string.own_status_done
@@ -64,13 +71,11 @@ internal fun OwnStatusCard(status: OwnSheetStatus) {
         Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(kicker).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.kicker"))
+                Text((status.generatePrompt ?: stringResource(kicker)).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.kicker"))
                 Text(status.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.sheet.statusCard.text"))
-                if (status.elsewhere) {
-                    Text(stringResource(R.string.own_status_elsewhere), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.elsewhere"))
-                }
             }
         }
+        below()
     }
 }
 

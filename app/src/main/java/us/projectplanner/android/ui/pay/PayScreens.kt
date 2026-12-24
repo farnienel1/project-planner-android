@@ -191,6 +191,9 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
+            val correcting by vm.correcting.collectAsStateWithLifecycle()
+            // The document is the person's own: a reviewer's page has no use for it.
+            val document = if (person == session.uid) rememberOwnDocument(session, doc) else OwnDocumentActions()
             OwnEntryFormRoute(vm, doc)
             SheetContent(
                 state,
@@ -209,6 +212,16 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onEdit = { own, entry -> vm.openEntry(own, entry.kind, entry.late, entry) },
                     onDelete = vm::deleteEntry,
                 ),
+                correct = SheetCorrectionActions(correcting.forSheet(doc)) { exported ->
+                    // The update takes this page's place, as the iPhone's page becomes the new version; not once they left it.
+                    vm.startRevision(doc, exported) { made ->
+                        if (nav.top == page) {
+                            nav.back()
+                            nav.open(Page(page.route, page.args + ("doc" to made)))
+                        }
+                    }
+                },
+                document = document,
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
@@ -719,7 +732,8 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 @Composable
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
-    entries: OwnEntriesActions = OwnEntriesActions(),
+    entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
+    document: OwnDocumentActions = OwnDocumentActions(),
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
     var viewing by rememberFileViewerRequest()
@@ -727,6 +741,7 @@ internal fun SheetContent(
     val ready = (state as? PageState.Ready)?.value
     ready?.let { ReviewAmountEdit(it, review) }
     SignTimesheetSheet(state, sign)
+    OwnDocumentDialogs(ready?.ownDocument, document)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     PPPage(
         systemBar = true,
@@ -756,7 +771,7 @@ internal fun SheetContent(
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                ownSheetTopCards(sheet)
+                ownSheetTopCards(sheet, correct, document) { kind -> ask = EntryAsk.Add(kind, late = true) }
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true) }
                 sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
@@ -802,6 +817,7 @@ internal fun SheetContent(
             }
             sheet.signing?.let { signing ->
                 ownSheetSigning(sheet, signing, sign)
+                ownDocument(sheet.ownDocument, document)
                 return@stateItems
             }
             item { GroupTitle(stringResource(R.string.pay_signatures)) }

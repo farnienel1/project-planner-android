@@ -20,7 +20,9 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
@@ -72,6 +74,7 @@ class PayViewModel @Inject constructor(
     private val amountEditor: TimesheetEntryAmountEditor,
     private val ownSaver: OwnTimesheetSaver,
     private val entriesSaver: OwnTimesheetEntriesSaver,
+    private val revisions: OwnTimesheetRevisions,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -92,6 +95,11 @@ class PayViewModel @Inject constructor(
 
     /** Signing your own timesheet: the save in progress and the last refusal's words (A65). */
     val signing: StateFlow<SheetSignUi> = signState.asStateFlow()
+
+    private val correctionState = MutableStateFlow(SheetCorrectionUi())
+
+    /** Starting an update to your own exported timesheet: what is running and the last refusal's words (A65). */
+    val correcting: StateFlow<SheetCorrectionUi> = correctionState.asStateFlow()
 
     private val entriesState = MutableStateFlow(OwnEntriesUi())
 
@@ -123,6 +131,7 @@ class PayViewModel @Inject constructor(
         claimForms.clear()
         reviewState.value = SheetReviewUi()
         signState.value = SheetSignUi()
+        correctionState.value = SheetCorrectionUi()
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
@@ -279,6 +288,22 @@ class PayViewModel @Inject constructor(
             Feedback.play(FeedbackOutcomes.ownSignature(outcome))
             signState.value = answer.ui
             if (answer.closesPage) onDone()
+        }
+    }
+
+    /**
+     * "Correct this timesheet" on the exported sheet [sheetId]: makes the update to its latest version [exportedId]
+     * ([OwnTimesheetRevisions], online only) or finds it open already, then [onOpen] shows it to be signed as any sheet.
+     */
+    fun startRevision(sheetId: String, exportedId: String, onOpen: (documentId: String) -> Unit) {
+        val session = session ?: return
+        if (correctionState.value.busy) return
+        correctionState.value = SheetCorrectionUi(sheetId, busy = true)
+        viewModelScope.launch {
+            val outcome = revisions.start(session, exportedId)
+            Feedback.saved(FeedbackOutcomes.ownRevision(outcome))
+            correctionState.value = SheetCorrectionUi.of(sheetId, outcome, context::getString)
+            if (outcome is OwnRevisionOutcome.Open) onOpen(outcome.documentId)
         }
     }
 

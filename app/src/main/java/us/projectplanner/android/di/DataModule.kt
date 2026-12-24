@@ -140,6 +140,7 @@ import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
@@ -1245,6 +1246,14 @@ object DataModule {
         scope = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a timesheet entry save failed", it) },
         signedInUid = { auth.currentUid },
     )
+
+    /**
+     * The person's own update to an exported timesheet (parity A65; iOS `MyTimesheetView.createRevisionAndOpen`):
+     * `timesheetRevisionCreateFields` in one transaction, online only, finished in the app's scope.
+     */
+    @Provides @Singleton
+    fun provideOwnTimesheetRevisions(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): OwnTimesheetRevisions =
+        OwnTimesheetRevisions(engine, writer, gate, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

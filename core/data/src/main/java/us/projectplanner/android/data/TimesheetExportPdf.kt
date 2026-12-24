@@ -53,7 +53,14 @@ data class ExportPage(
     val generatedAtMs: Long,
     /** An old export with no signed copy: the page says it was rebuilt (`timesheetExportRebuiltNote`). */
     val rebuilt: Boolean = false,
+    /** The line manager's decisions count (`extrasMode` `decided`): always on an export. */
+    val decided: Boolean = true,
+    /** The notes instead of the signatures (`timesheetSignatureNotes`): the person's own document lists its rate changes. */
+    val notes: List<String>? = null,
 )
+
+/** The page and the rows it prints (`timesheetDocumentLines`, `{ kind, entryId, amount, … }`). */
+class MadeExportPage(val document: JsonObject, val rows: JsonArray)
 
 /**
  * The words and figures of an exported timesheet's PDF (RULEBOOK §8 1.142.0; iOS `TimesheetExportHelper.makeSheetPDF`, web
@@ -63,7 +70,9 @@ data class ExportPage(
  */
 class TimesheetExportPages(private val engine: RulebookEngine, private val reader: DocumentReader) {
 
-    suspend fun document(session: Session, page: ExportPage): JsonObject? {
+    suspend fun document(session: Session, page: ExportPage): JsonObject? = make(session, page)?.document
+
+    suspend fun make(session: Session, page: ExportPage): MadeExportPage? {
         val policyState = engine.parsePayrollTimePolicyState(page.organization, session.timeZone) ?: return null
         val entries = listOf("priceWorkEntries", "expenseEntries", "lateExtras").flatMap { (page.sheet[it] as? JsonArray).orEmpty() }
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
@@ -73,7 +82,7 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
             put("sheet", page.sheet)
             put("lines", page.lines)
             put("timeZone", JsonPrimitive(session.timeZone))
-            put("extrasMode", JsonPrimitive("decided"))
+            put("extrasMode", JsonPrimitive(if (page.decided) "decided" else "raw"))
             put("currency", JsonPrimitive(page.currency))
             put("policyState", policyState)
             put("timesheetDays", days?.let { JsonArray(it.map(::JsonPrimitive)) } ?: JsonNull)
@@ -87,7 +96,7 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
             "total" to JsonPrimitive(total),
             "currency" to JsonPrimitive(page.currency),
         ))) ?: return null
-        val signatures = engine.timesheetSignatureNotes(page.sheet, session.timeZone) ?: return null
+        val notes = page.notes ?: engine.timesheetSignatureNotes(page.sheet, session.timeZone) ?: return null
         val periodLabel = engine.textConstant("TIMESHEET_DOCUMENT_PAYMENT_RUN_LABEL") ?: return null
         suspend fun build(notes: List<String>): JsonObject? = engine.timesheetDocument(JsonObject(mapOf(
             "organizationName" to JsonPrimitive(session.organizationName),
@@ -106,12 +115,12 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
             "revisionNote" to (copy["note"] ?: JsonNull),
             "periodLabel" to JsonPrimitive(periodLabel),
         )))
-        val document = build(signatures) ?: return null
-        if (!page.rebuilt) return document
+        val document = build(notes) ?: return null
+        if (!page.rebuilt) return MadeExportPage(document, rows)
         // The date in the rebuilt note is the page's own "Generated" date, as the rulebook writes it.
         val generated = (((document["metaRows"] as? JsonArray)?.getOrNull(1) as? JsonArray)?.firstOrNull() as? JsonObject)?.text("value")
             ?.ifBlank { null } ?: return null
-        return build(signatures + (engine.timesheetExportRebuiltNote(generated) ?: return null))
+        return build(notes + (engine.timesheetExportRebuiltNote(generated) ?: return null))?.let { MadeExportPage(it, rows) }
     }
 
     /**
