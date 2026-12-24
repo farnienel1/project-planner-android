@@ -685,7 +685,7 @@ internal fun MaterialCatalogueContent(
         },
     ) {
         item { CatalogueActions(manage, loaded, onUploadDownload, onAdd, onRetryManage) }
-        item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onSearch) }
+        item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onChange = onSearch) }
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches
             when {
