@@ -50,7 +50,7 @@ class RemotePhotoRetryTest {
     fun comingBackToTheAppDoesNotWaitForTheTimer() = runTest {
         val state = MutableStateFlow(Lifecycle.State.RESUMED)
         var tries = 0
-        backgroundScope.launch { loadPhotoWithRetries({ state.awaitBackInFront() }) { tries += 1; if (tries == 1) null else "photo" } }
+        backgroundScope.launch { loadPhotoWithRetries<String>({ state.awaitBackInFront() }) { tries += 1; if (tries == 1) null else "photo" } }
         runCurrent()
         assertEquals(1, tries)
         state.value = Lifecycle.State.STARTED

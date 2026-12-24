@@ -108,7 +108,7 @@ class PayViewModel @Inject constructor(
     private val changesUndo: ReviewerChangesUndo,
     private val revisions: TimesheetRevisions,
     private val entriesSaver: OwnTimesheetEntriesSaver,
-    private val revisions: OwnTimesheetRevisions,
+    private val ownRevisions: OwnTimesheetRevisions,
     private val ownNotes: OwnTimesheetNotes,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
@@ -564,7 +564,7 @@ class PayViewModel @Inject constructor(
         if (correctionState.value.busy) return
         correctionState.value = SheetCorrectionUi(sheetId, busy = true)
         viewModelScope.launch {
-            val outcome = revisions.start(session, exportedId)
+            val outcome = ownRevisions.start(session, exportedId)
             Feedback.saved(FeedbackOutcomes.ownRevision(outcome))
             correctionState.value = SheetCorrectionUi.of(sheetId, outcome, context::getString)
             if (outcome is OwnRevisionOutcome.Open) onOpen(outcome.documentId)

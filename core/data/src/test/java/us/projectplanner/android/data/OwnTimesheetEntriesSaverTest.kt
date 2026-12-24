@@ -345,7 +345,7 @@ class OwnTimesheetEntriesSaverTest {
 
     private fun noteAnswers(vararg changes: Pair<String, JsonElement>) = answers(
         "TIMESHEET_EXPORTED_EXTRAS_MESSAGE" to JsonPrimitive("Exported."), "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE" to JsonPrimitive("Being changed."),
-        "timesheetPersonMaySign" to JsonPrimitive(true), *changes,
+        "timesheetRevisionDraftState" to json("""{"personMaySign":true}"""), *changes,
     )
     private suspend fun Rig.note(text: String, vararg known: String) = saver.saveNote(session, request, text, known.toSet())
 
@@ -376,11 +376,11 @@ class OwnTimesheetEntriesSaverTest {
     @Test fun aNoteIsNotSentWhereItCannotBeSaved() = runTest {
         val exported = rig(noteAnswers(), json("""{"exportedAtStored":true}"""))
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused("Exported.")), exported.note("Mine", ""))
-        val draft = rig(noteAnswers("timesheetPersonMaySign" to JsonPrimitive(false)), json("{}"))
+        val draft = rig(noteAnswers("timesheetRevisionDraftState" to json("""{"personMaySign":false}""")), json("{}"))
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused("Being changed.")), draft.note("Mine", ""))
         val offline = rig(noteAnswers(), online = false)
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Offline("Connect to the internet to change this")), offline.note("Mine", ""))
-        for (rule in listOf("TIMESHEET_EXPORTED_EXTRAS_MESSAGE", "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE", "timesheetLoadedSheet", "timesheetPersonMaySign", "timesheetOwnerEntriesNext", "timesheetSavePlan")) {
+        for (rule in listOf("TIMESHEET_EXPORTED_EXTRAS_MESSAGE", "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE", "timesheetLoadedSheet", "timesheetRevisionDraftState", "timesheetOwnerEntriesNext", "timesheetSavePlan")) {
             val r = rig(noteAnswers() - rule, json("{}"))
             assertEquals(rule, OwnNoteOutcome.NotSaved(OwnEntryOutcome.RulesUnavailable), r.note("Mine", ""))
             r.nothingWritten()
