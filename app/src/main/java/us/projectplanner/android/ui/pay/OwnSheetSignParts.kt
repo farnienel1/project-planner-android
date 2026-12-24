@@ -1,9 +1,7 @@
 package us.projectplanner.android.ui.pay
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -39,9 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -69,6 +70,7 @@ import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
@@ -88,8 +90,11 @@ internal data class SheetSignActions(
     val onSign: (SignPage, String) -> Unit = { _, _ -> },
 )
 
-/** The save in progress and the last refusal's words, for the sheet [documentId] only ([forSheet]). */
-data class SheetSignUi(val documentId: String? = null, val saving: Boolean = false, val message: String? = null) {
+/**
+ * The save in progress and the last refusal's words, for the sheet [documentId] only ([forSheet]). [untilSigned]: the
+ * words ask whether the signature was saved, so they go once the sheet shows as signed.
+ */
+data class SheetSignUi(val documentId: String? = null, val saving: Boolean = false, val message: String? = null, val untilSigned: Boolean = false) {
     fun forSheet(sheetId: String): SheetSignUi = if (documentId == sheetId) this else SheetSignUi()
 }
 
@@ -98,7 +103,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
     item {
         SignWarning(stringResource(if (signing.counterSigned) R.string.pay_sign_note_counter_signed else R.string.pay_sign_note_self_signed), "pay.sheet.signNote")
     }
-    actions.ui.message?.let { message ->
+    actions.ui.message?.takeUnless { actions.ui.untilSigned && signing.offer == SignOffer.Signed }?.let { message ->
         item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sheet.signMessage")) }
     }
     when (val offer = signing.offer) {
@@ -171,16 +176,34 @@ private fun SignWarning(text: String, tag: String) {
     }
 }
 
-/** The Sign Timesheet page over the sheet, while it is open and the sheet still offers signing. */
+/** The Sign Timesheet page as the sheet last offered it. */
+private class OfferedPage(val page: SignPage, val period: String, val counterSigned: Boolean)
+
+/**
+ * The Sign Timesheet page over the sheet, while it is open. When the sheet cannot be signed for the moment (the signal
+ * went, so its bookings or the whole sheet load again) the page stays as last offered, drawing and all, with the reason
+ * and no confirm. It goes once the sheet is signed or is no longer the person's to sign.
+ */
 @Composable
-internal fun SignTimesheetSheet(sheet: SheetDetail, actions: SheetSignActions) {
-    val signing = sheet.signing ?: return
-    val offer = signing.offer as? SignOffer.Open ?: return
+internal fun SignTimesheetSheet(state: PageState<SheetDetail>, actions: SheetSignActions) {
+    val last = remember { arrayOfNulls<OfferedPage>(1) }
+    val sheet = (state as? PageState.Ready)?.value
+    val offer = sheet?.signing?.offer
+    if (sheet != null && offer is SignOffer.Open) {
+        last[0] = OfferedPage(offer.page, PayFormat.compactRun(sheet.startDayKey, sheet.endDayKey), sheet.signing?.counterSigned == true)
+    }
+    val held = when {
+        state == PageState.Loading -> stringResource(R.string.loading)
+        state == PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
+        else -> (offer as? SignOffer.Held)?.message
+    }
+    if (held == null && offer !is SignOffer.Open) last[0] = null
+    val shown = last[0] ?: return
     if (!actions.open) return
     Dialog(onDismissRequest = { actions.onOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         SignTimesheetContent(
-            page = offer.page, period = PayFormat.compactRun(sheet.startDayKey, sheet.endDayKey), counterSigned = signing.counterSigned,
-            ui = actions.ui, onBack = { actions.onOpen(false) }, onSign = { drawing -> actions.onSign(offer.page, drawing) },
+            page = shown.page, period = shown.period, counterSigned = shown.counterSigned,
+            ui = actions.ui, onBack = { actions.onOpen(false) }, onSign = { drawing -> actions.onSign(shown.page, drawing) }, held = held,
         )
     }
 }
@@ -189,10 +212,11 @@ internal fun SignTimesheetSheet(sheet: SheetDetail, actions: SheetSignActions) {
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
  * when there are any, the signature, the statement and the confirm button. The figures follow the sheet while the page is
  * open; when they or the changes move, the drawing is cleared, so a drawing belongs to the figures it was made under.
+ * [held]: why it cannot be signed just now; the drawing stays and the confirm button waits.
  */
 @Composable
 internal fun SignTimesheetContent(
-    page: SignPage, period: String, counterSigned: Boolean, ui: SheetSignUi, onBack: () -> Unit, onSign: (String) -> Unit,
+    page: SignPage, period: String, counterSigned: Boolean, ui: SheetSignUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null,
 ) {
     val pad = remember(period, page.labour, page.priceWork, page.expenses, page.total, page.changes) { SignaturePadState() }
     val density = LocalDensity.current.density
@@ -234,10 +258,13 @@ internal fun SignTimesheetContent(
         ui.message?.let { message ->
             item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.message")) }
         }
+        held?.let { reason ->
+            item { Text(reason, color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.held")) }
+        }
         item {
             Button(
-                onClick = { SignaturePng.encode(pad.strokes, density)?.let(onSign) },
-                enabled = pad.hasDrawing && !ui.saving,
+                onClick = { SignaturePng.encodeAtScreenScale(pad.strokes, density)?.let(onSign) },
+                enabled = pad.hasDrawing && !ui.saving && held == null,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("pay.sign.confirm"),
@@ -265,6 +292,7 @@ private val SignTotalNavy = Color(0xFF0E1F33)
 @Composable
 private fun TimesheetSignaturePad(state: SignaturePadState) {
     val ink = ppDynamic(SignaturePng.INK, Color(0xFFF2F5F9))
+    val edge = PPInk.Ink2.copy(alpha = 0.45f)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.pay_sign_signature), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
@@ -276,7 +304,6 @@ private fun TimesheetSignaturePad(state: SignaturePadState) {
         val label = stringResource(R.string.pay_sign_your_signature)
         Box(
             Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.SlateTint)
-                .border(BorderStroke(1.2.dp, PPInk.Ink2.copy(alpha = 0.45f)), RoundedCornerShape(10.dp))
                 .pointerInput(state) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -294,6 +321,13 @@ private fun TimesheetSignaturePad(state: SignaturePadState) {
                 .clearAndSetSemantics { contentDescription = label },
         ) {
             Canvas(Modifier.fillMaxSize()) {
+                // iOS: `StrokeStyle(lineWidth: 1.2, dash: [5])`.
+                val line = 1.2.dp.toPx()
+                val dash = 5.dp.toPx()
+                drawRoundRect(
+                    edge, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(10.dp.toPx()),
+                    Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
+                )
                 val width = SignaturePng.STROKE_DP.dp.toPx()
                 state.strokes.forEach { points -> drawInk(points, ink, width) }
             }

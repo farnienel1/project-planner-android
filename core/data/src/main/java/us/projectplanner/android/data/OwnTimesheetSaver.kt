@@ -1,6 +1,9 @@
 package us.projectplanner.android.data
 
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -76,8 +79,11 @@ sealed interface SignOutcome {
     /** A signature is already being saved: this press did nothing. */
     data object AlreadySigning : SignOutcome
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. */
+    /** The server refused it or it could not be sent; [message] is Firestore's. Nothing written. */
     data class Failed(val message: String) : SignOutcome
+
+    /** The signature was sent and no answer came back: it may or may not be saved. */
+    data object Unconfirmed : SignOutcome
 }
 
 /**
@@ -98,12 +104,18 @@ sealed interface SignOutcome {
  *    `writeMetadataFields(uid, 'android')`.
  *
  * Once the server has it, [notices] tells the line manager. Any rule without an answer ends it with nothing written.
+ *
+ * Firestore runs the transaction again when a commit's answer is lost, also when that commit was saved. The next run then
+ * finds this press's own signature (its moment and its drawing) on the sheet: it is signed, not "already signed". When no
+ * run gets an answer the outcome is [SignOutcome.Unconfirmed]. The save and its notice run in [scope] (the app's), so
+ * leaving the page between the save and its answer loses neither.
  */
 class OwnTimesheetSaver(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val gate: OfflineGate,
     private val online: StateFlow<Boolean>,
+    private val scope: CoroutineScope,
     private val notices: TimesheetSubmittedNotices = TimesheetSubmittedNotices.None,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -115,8 +127,19 @@ class OwnTimesheetSaver(
         data class Refused(val message: String) : Step
     }
 
+    /** What the runs of one press's transaction came to so far. */
+    private class Runs {
+        /** How many runs handed the signature to the server. */
+        @Volatile var sent = 0
+
+        /** A run found this press's own signature stored. */
+        @Volatile var found: Step.Written? = null
+    }
+
     /** Everything worked out before the sheet is read: nothing here depends on it. */
     private class Prepared(
+        /** The person as the rules take them, the organisation's creator as its Super Admin. */
+        val person: JsonObject,
         val linesInput: JsonObject,
         val policyState: JsonObject,
         val lines: JsonArray,
@@ -124,18 +147,20 @@ class OwnTimesheetSaver(
         val liveBookings: JsonArray,
         val selfSigned: Boolean,
         val name: String,
-        /** The id the document is filed under (web `timesheetSaveTarget`), else the person's own. */
+        /** The id the document is filed under (web `timesheetSaveTarget`); the person's own when it names none. */
         val subjectId: String,
         val draftRefused: String,
     )
 
     suspend fun sign(session: Session, request: OwnSignRequest, signaturePngBase64: String): SignOutcome {
         if (!signing.compareAndSet(false, true)) return SignOutcome.AlreadySigning
-        return try {
-            signOnce(session, request, signaturePngBase64)
-        } finally {
-            signing.set(false)
-        }
+        return scope.async {
+            try {
+                signOnce(session, request, signaturePngBase64)
+            } finally {
+                signing.set(false)
+            }
+        }.await()
     }
 
     private suspend fun signOnce(session: Session, request: OwnSignRequest, signature: String): SignOutcome {
@@ -165,30 +190,37 @@ class OwnTimesheetSaver(
         val prepared = prepare(session, request, linesInput, policyState, worked["lines"] as? JsonArray) ?: return SignOutcome.RulesUnavailable
         val at = nowMs()
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { signSheet(session, request, prepared, signature, at, path) }
-        return when (result) {
-            is TransactionResult.Committed -> when (val step = result.value) {
-                is Step.Written -> {
-                    notices.submitted(session, SubmittedTimesheet(inputs.person, request.startDayKey, step.revision, at))
-                    SignOutcome.Signed
-                }
-                Step.NotNow -> SignOutcome.NotNow
-                is Step.Refused -> SignOutcome.Refused(step.message)
-            }
-            TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> SignOutcome.RulesUnavailable
-            is TransactionResult.Failed -> if (result.code == "unavailable") {
-                engine.offlineOnlineOnlyMessage()?.let(SignOutcome::Offline) ?: SignOutcome.RulesUnavailable
-            } else {
-                SignOutcome.Failed(result.message)
-            }
+        val runs = Runs()
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { signSheet(session, request, prepared, signature, at, path, runs) }
+        fun signed(step: Step.Written): SignOutcome {
+            notices.submitted(session, SubmittedTimesheet(prepared.person, request.startDayKey, step.revision, at))
+            return SignOutcome.Signed
+        }
+        if (result is TransactionResult.Committed) return when (val step = result.value) {
+            is Step.Written -> signed(step)
+            Step.NotNow -> SignOutcome.NotNow
+            is Step.Refused -> SignOutcome.Refused(step.message)
+        }
+        runs.found?.let { return signed(it) }
+        val refused = (result as? TransactionResult.Failed)?.takeIf { it.code in REFUSED }
+        return when {
+            // Sent once and refused, or never sent: nothing was written.
+            runs.sent > 1 || runs.sent == 1 && refused == null -> SignOutcome.Unconfirmed
+            result !is TransactionResult.Failed -> SignOutcome.RulesUnavailable
+            result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(SignOutcome::Offline) ?: SignOutcome.RulesUnavailable
+            else -> SignOutcome.Failed(result.message)
         }
     }
 
     private suspend fun prepare(
         session: Session, request: OwnSignRequest, linesInput: JsonObject, policyState: JsonObject, lines: JsonArray?,
     ): Prepared? {
-        val person = request.inputs.person
+        val person = engine.withOrganizationSuperAdmins(
+            listOf(request.inputs.person), session.organizationId, request.inputs.organization.text("creatorUserId"),
+        )?.single() ?: return null
+        val subject = engine.timesheetDocumentSubjectId(request.documentId) ?: return null
         return Prepared(
+            person = person,
             linesInput = linesInput,
             policyState = policyState,
             lines = lines ?: return null,
@@ -200,17 +232,21 @@ class OwnTimesheetSaver(
             ) ?: return null,
             selfSigned = engine.timesheetSelfSignedAll(listOf(person))?.single() ?: return null,
             name = engine.personSignatureName(person) ?: return null,
-            subjectId = engine.timesheetDocumentSubjectId(request.documentId)?.takeIf(String::isNotBlank) ?: request.personId,
+            subjectId = subject.ifBlank { request.personId },
             draftRefused = engine.textConstant(TIMESHEET_REVISION_DRAFT_REFUSED) ?: return null,
         )
     }
 
     private suspend fun TransactionWriter.signSheet(
-        session: Session, request: OwnSignRequest, prepared: Prepared, signature: String, at: Long, path: String,
+        session: Session, request: OwnSignRequest, prepared: Prepared, signature: String, at: Long, path: String, runs: Runs,
     ): Step {
         val stored = read(path)
         val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, at)
             ?: noAnswer()
+        val written = Step.Written((sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0)
+        // This press's own signature, saved by an earlier run whose answer was lost.
+        val storedAt = sheet.text("operativeSignedAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        if (storedAt == at && sheet.text("operativeSignatureImageBase64") == signature) return written.also { runs.found = it }
         if (!(engine.timesheetPersonMaySign(sheet) ?: noAnswer())) return Step.Refused(prepared.draftRefused)
         val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
         val change = engine.signedTimesheetChangeForPeriod(JsonObject(prepared.linesInput + mapOf(
@@ -257,7 +293,8 @@ class OwnTimesheetSaver(
         } else {
             update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
         }
-        return Step.Written((sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0)
+        runs.sent++
+        return written
     }
 
     /** [signed] with the signed copy this signature leaves (web `applyWeeklyReportOverride`): built, kept or cleared, as the rules say. */
@@ -285,5 +322,12 @@ class OwnTimesheetSaver(
             answer.flag("unchanged") == true -> signed
             else -> JsonObject(signed + ("weeklyReportOverride" to (answer["signedCopy"] as? JsonObject ?: noAnswer())))
         }
+    }
+
+    private companion object {
+        /** Firestore's answers that say the commit was turned down. Any other failure leaves open whether it was saved. */
+        val REFUSED = setOf(
+            "invalid-argument", "not-found", "already-exists", "permission-denied", "failed-precondition", "aborted", "out-of-range", "unimplemented",
+        )
     }
 }

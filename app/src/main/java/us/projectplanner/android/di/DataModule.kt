@@ -996,15 +996,11 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
-    ): OwnTimesheetSaver = OwnTimesheetSaver(
-        engine, writer, gate, connectivity.isOnline,
-        TimesheetSubmittedNotifier(
-            engine = engine,
-            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
-            rows = notices,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        ),
-    )
+    ): OwnTimesheetSaver {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return OwnTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSubmittedNotifier(engine, rosters, notices, scope))
+    }
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

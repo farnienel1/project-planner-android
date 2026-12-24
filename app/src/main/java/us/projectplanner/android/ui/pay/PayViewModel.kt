@@ -225,7 +225,7 @@ class PayViewModel @Inject constructor(
 
     /**
      * The person signs the sheet [page] showed them, with [drawing] (base64 PNG): [OwnTimesheetSaver], online only, one
-     * press at a time. [onSigned] runs once the server has it; a refusal's words stay until the next press.
+     * press at a time; the save and its notice finish in the app's scope when the page goes. [onSigned] runs once the server has it; a refusal's words stay until the next press.
      */
     fun sign(page: SignPage, drawing: String, onSigned: () -> Unit) {
         val session = session ?: return
@@ -242,8 +242,9 @@ class PayViewModel @Inject constructor(
                 is SignOutcome.Refused -> outcome.message
                 SignOutcome.NotNow -> context.getString(R.string.pay_sign_not_now)
                 is SignOutcome.Failed -> outcome.message
+                SignOutcome.Unconfirmed -> context.getString(R.string.pay_sign_unconfirmed)
             }
-            signState.value = SheetSignUi(documentId = sheetId, message = message)
+            signState.value = SheetSignUi(documentId = sheetId, message = message, untilSigned = outcome == SignOutcome.Unconfirmed)
             if (outcome == SignOutcome.Signed) onSigned()
         }
     }

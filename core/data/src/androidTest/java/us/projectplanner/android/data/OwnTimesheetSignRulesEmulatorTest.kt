@@ -28,6 +28,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parseUsers
@@ -128,16 +133,36 @@ class OwnTimesheetSignRulesEmulatorTest {
 
     private fun path(id: String) = "organizations/${rig().org}/settings/$id"
 
+    /** The server saves the first commit, its answer is lost, and the transaction runs again, as Firestore does. */
+    private class LostReply(private val sink: WriteSink) : WriteSink by sink {
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = sink.runTransaction(body) { first ->
+            if (first != null) onComplete(first) else sink.runTransaction(body, onComplete)
+        }
+    }
+
     /** [who] signs as the app does, and the notice has been sent (or refused) by the time this returns. */
-    private suspend fun sign(who: WriterRulesRig.Person, request: OwnSignRequest, drawing: String = "bmV3"): SignOutcome {
+    private suspend fun sign(who: WriterRulesRig.Person, request: OwnSignRequest, drawing: String = "bmV3", replyLost: Boolean = false): SignOutcome {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val rosters = NoticeRosterSource { roster() }
         val writer = rig().writer(who.db)
+        val signer = if (replyLost) FirestoreWriter(engine, LostReply(FirestoreWriteSink(who.db)), PendingWrites()) else writer
         val rows = BookingLeaveNotices(engine, writer, FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
-        val saver = OwnTimesheetSaver(engine, writer, OfflineGate(engine), MutableStateFlow(true), TimesheetSubmittedNotifier(engine, rosters, rows, scope))
+        val saver = OwnTimesheetSaver(engine, signer, OfflineGate(engine), MutableStateFlow(true), scope, TimesheetSubmittedNotifier(engine, rosters, rows, scope))
         val outcome = saver.sign(rig().session(who), request, drawing)
         scope.coroutineContext.job.children.toList().joinAll()
         return outcome
+    }
+
+    /** Pat's inbox holds the row the rulebook names for [person]'s signature now on [id]: the security rules took it. */
+    private suspend fun assertPatWasTold(person: JsonObject, id: String, start: String) {
+        val signedAt = (fields(sam, id)["operativeSignedAt"] as Timestamp).toDate().time
+        val notice = engine.timesheetSubmittedNotice(person, pat.uid, start, WriterRulesRig.ZONE, 0, signedAt)!!.value!!
+        val told = rig().stored(pat.db, "organizations/${rig().org}/notifications/${notice.text("id")}")
+        assertNotNull("the notice is in the line manager's inbox", told)
+        assertEquals(
+            listOf("timesheet_pending_manager_signoff", "Timesheet needs sign-off", "Sam Tester submitted a timesheet that needs your signature.", pat.uid, sam.uid, rig().org),
+            listOf("type", "title", "message", "userId", "actorUserId", "organizationId").map { told!!.text(it) },
+        )
     }
 
     private suspend fun fields(who: WriterRulesRig.Person, id: String): Map<String, Any?> = who.db.document(path(id)).get().await().data!!
@@ -159,14 +184,7 @@ class OwnTimesheetSignRulesEmulatorTest {
         for (theirs in listOf("managerSignedAt", "managerSignedByName", "managerSignedByUserId", "approvedAt", "weeklyReportOverride")) assertNull(theirs, saved[theirs])
 
         // The line manager is told, in the row the rulebook names for this signature.
-        val signedAt = (saved["operativeSignedAt"] as Timestamp).toDate().time
-        val notice = engine.timesheetSubmittedNotice(person, pat.uid, "2026-12-01", WriterRulesRig.ZONE, 0, signedAt)!!.value!!
-        val told = rig().stored(pat.db, "organizations/${rig().org}/notifications/${notice.text("id")}")
-        assertNotNull("the notice is in the line manager's inbox", told)
-        assertEquals(
-            listOf("timesheet_pending_manager_signoff", "Timesheet needs sign-off", "Sam Tester submitted a timesheet that needs your signature.", pat.uid, sam.uid),
-            listOf("type", "title", "message", "userId", "actorUserId").map { told!!.text(it) },
-        )
+        assertPatWasTold(person, request.documentId, "2026-12-01")
 
         // Signed once: the same press again, from the sheet as it now is, writes nothing.
         assertEquals(SignOutcome.NotNow, sign(sam, request(sam, person, "2026-12-01", "2026-12-15", listOf(booking(person, "2026-12-02"))), "b3RoZXI="))
@@ -180,6 +198,7 @@ class OwnTimesheetSignRulesEmulatorTest {
         val id = engine.timesheetDocumentId(sam.uid, "2026-11-16", WriterRulesRig.ZONE)!!
         val before = listOf(booking(person, "2026-11-17"))
         assertEquals(SignOutcome.Signed, sign(sam, request(sam, person, "2026-11-16", "2026-11-30", before)))
+        assertPatWasTold(person, id, "2026-11-16")
         // Pat counter-signs. The seed stands in for the app's own sign-off, which is not built yet.
         val signed = rig().stored(sam.db, path(id))!!
         val at = JsonObject(mapOf("__seconds" to JsonPrimitive(System.currentTimeMillis() / 1000)))
@@ -196,9 +215,21 @@ class OwnTimesheetSignRulesEmulatorTest {
         assertEquals(SignOutcome.Signed, sign(sam, request(sam, person, "2026-11-16", "2026-11-30", changed), "YWdhaW4="))
         val saved = fields(sam, id)
         assertEquals("YWdhaW4=", saved["operativeSignatureImageBase64"])
+        // A notice of its own for the new signature.
+        assertPatWasTold(person, id, "2026-11-16")
         for (theirs in listOf("managerSignedAt", "managerSignedByName", "managerSignedByUserId", "managerSignatureImageBase64", "approvedAt", "weeklyReportOverride")) {
             assertEquals(theirs, both[theirs], saved[theirs])
         }
+    }
+
+    /** Saved, but the answer was lost and the transaction ran again: signed once, and the notice is one the rules accept. */
+    @Test fun aSignatureWhoseReplyWasLostIsSignedAndTold() = runBlocking<Unit> {
+        rig()
+        val person = samUser()
+        val request = request(sam, person, "2026-10-01", "2026-10-15", listOf(booking(person, "2026-10-05")))
+        assertEquals(SignOutcome.Signed, sign(sam, request, replyLost = true))
+        assertEquals("bmV3", fields(sam, request.documentId)["operativeSignatureImageBase64"])
+        assertPatWasTold(person, request.documentId, "2026-10-01")
     }
 
     @Test fun anAdminWhoSignsForThemselvesGetsTheirSignedCopy() = runBlocking<Unit> {

@@ -1,10 +1,13 @@
 package us.projectplanner.android.ui.pay
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
@@ -182,6 +185,58 @@ class OwnSheetSignContentTest {
         rule.onNodeWithTag("pay.sign.changes.showAll").assertTextContains("Show fewer")
     }
 
+    /** Losing signal: the page stays with the drawing, the reason and no confirm, and goes on where it was once the signal is back. */
+    @Test fun losingSignalKeepsThePageAndItsDrawing() {
+        val ready = PageState.Ready(sheet(open()))
+        var state by mutableStateOf<PageState<SheetDetail>>(ready)
+        var isOpen by mutableStateOf(true)
+        val drawings = mutableListOf<String>()
+        rule.setContent { SheetContent(state, onBack = {}, sign = SheetSignActions(open = isOpen, onOpen = { isOpen = it }, onSign = { _, drawing -> drawings += drawing })) }
+        draw()
+        onPage("pay.sign.confirm").assertIsEnabled()
+        // The bookings wait for the server again.
+        state = PageState.Ready(sheet(SheetSigning(true, SignOffer.Held("Loading bookings…", failed = false)), labour = SheetLabour.Waiting("Loading bookings…", false)))
+        onPage("pay.sign.held").assertTextEquals("Loading bookings…")
+        onPage("pay.sign.confirm").assertIsNotEnabled()
+        // A sheet that was never saved loads again whole.
+        state = PageState.Loading
+        onPage("pay.sign.held").assertTextEquals("Loading…")
+        onPage("pay.sign.confirm").assertIsNotEnabled()
+        state = PageState.RulesUnavailable
+        onPage("pay.sign.held").assertTextEquals("Couldn't load the rules — try again")
+        state = ready
+        onPage("pay.sign.confirm").assertIsEnabled().performClick()
+        rule.onNodeWithTag("pay.sign.held").assertDoesNotExist()
+        assertEquals(1, drawings.size)
+    }
+
+    /** As the iPhone's pad (`image(from:scale: UIScreen.main.scale)`), up to its sharpest screen, not one pixel a dp. */
+    @Test fun theDrawingIsSavedAtTheScreensOwnScale() {
+        val drawings = mutableListOf<String>()
+        var density = 0f
+        rule.setContent {
+            density = LocalDensity.current.density
+            SignTimesheetContent(page, "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = { drawings += it })
+        }
+        val padDp = onPage("pay.sign.pad").fetchSemanticsNode().size.width / density
+        draw()
+        onPage("pay.sign.confirm").performClick()
+        val png = Base64.decode(drawings.single(), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        // The stroke crosses 60% of the pad, and its round ends are 1.5 dp each side.
+        assertEquals((padDp * 0.6f + 3f) * density.coerceIn(1f, 3f), png.width.toFloat(), 2f * density + 2f)
+    }
+
+    /** What is not known is not claimed; once the sheet shows as signed the question is answered. */
+    @Test fun wordsAboutAnUnconfirmedSignatureGoOnceItShowsAsSigned() {
+        val words = "It may already be saved."
+        var signing by mutableStateOf(open())
+        rule.setContent { SheetContent(PageState.Ready(sheet(signing)), onBack = {}, sign = SheetSignActions(ui = SheetSignUi("timesheet_sam_1", message = words, untilSigned = true))) }
+        onSheet("pay.sheet.signMessage").assertTextEquals(words)
+        signing = SheetSigning(true, SignOffer.Signed)
+        onSheet("pay.sheet.signedBy")
+        rule.onNodeWithTag("pay.sheet.signMessage").assertDoesNotExist()
+    }
+
     /** The button opens the page over the sheet; once the sheet no longer offers signing, the page goes. */
     @Test fun thePageOpensOverTheSheetAndGoesWhenItIsSigned() {
         var signing by mutableStateOf(open())
@@ -209,14 +264,14 @@ class OwnSheetSignContentTest {
     @Test fun thePageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val mixed = changes.copy(rows = listOf(change(1), change(2, "red", "Removed"), change(3, "green", "Added"), change(4)))
         rule.showUnderEachCondition(content = {
-            SignTimesheetContent(page.copy(changes = mixed), "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi("s", message = "Couldn't load the rules — try again"), onBack = {}, onSign = {})
+            SignTimesheetContent(page.copy(changes = mixed), "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi("s", message = "Couldn't load the rules — try again"), onBack = {}, onSign = {}, held = "Loading bookings…")
         }) { condition ->
-            for (tag in listOf("period", "hours", "priceWork", "expenses", "total", "changes.row.0", "changes.row.1", "changes.row.2", "signingAs", "statement", "message", "confirm")) {
+            for (tag in listOf("period", "hours", "priceWork", "expenses", "total", "changes.row.0", "changes.row.1", "changes.row.2", "signingAs", "statement", "message", "held", "confirm")) {
                 onPage("pay.sign.$tag").assertUsable()
                 rule.assertTextsNotCut("pay.sign.$tag")
             }
             onPage("pay.sign.pad").assertUsable()
-            if (condition.dark) for (tag in listOf("signingAs", "statement", "message")) onPage("pay.sign.$tag").assertStandsOutInDark()
+            if (condition.dark) for (tag in listOf("signingAs", "statement", "message", "held")) onPage("pay.sign.$tag").assertStandsOutInDark()
         }
     }
 }

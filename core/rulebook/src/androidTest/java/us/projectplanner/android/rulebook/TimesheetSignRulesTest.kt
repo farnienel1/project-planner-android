@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Signing your own timesheet (TimesheetSignRules.kt) answered by the real packed rulebook (1.161.0). Where
+ * Signing your own timesheet (TimesheetSignRules.kt) and the pay profile it is priced from, answered by the real packed rulebook (1.163.0). Where
  * CrossPlatformContract.json's `ruleCalls` has the function, every entry goes through its wrapper and reads back as the
  * contract's answer. It has none for the rest (`timesheetSheetIsRevision`, `signedTimesheetActions`,
  * `timesheetRevisionDraftState`, `timesheetReviewerChangesForPerson`, `timesheetSignedLiveLines`,
@@ -104,6 +104,20 @@ class TimesheetSignRulesTest {
         for (e in contract("timesheetPersonSigned", 3)) {
             val sheet = e.getValue("args").jsonArray[0] as? JsonObject ?: continue
             assertEquals(e.title, e.getValue("expected").jsonPrimitive.booleanOrNull, engine.timesheetPersonSigned(sheet))
+        }
+    }
+
+    /** Which private pay a sheet is priced from: the person's own profile, else one under a former login id (P495). */
+    @Test fun everyContractPayProfileReadsThroughTheWrapper() = runTest {
+        for (e in contract("personPayProfileIds", 2)) {
+            val person = e.getValue("args").jsonArray[0] as? JsonObject ?: continue
+            assertEquals(e.title, e.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, engine.personPayProfileIds(person))
+        }
+        for (e in contract("personPayProfile", 3)) {
+            val (person, profiles) = e.getValue("args").jsonArray
+            val got = engine.personPayProfile(person.jsonObject, profiles.jsonArray.map { it.jsonObject })
+            assertNotNull(e.title, got)
+            assertEquals(e.title, e.getValue("expected") as? JsonObject, got!!.value)
         }
     }
 

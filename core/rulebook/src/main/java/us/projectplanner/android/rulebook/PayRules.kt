@@ -128,7 +128,7 @@ suspend fun RulebookEngine.timesheetRevisionLabel(revision: Int): String? =
 
 /**
  * `timesheetVersionsForPeriod(documents)` then `timesheetLatestVersion` of each chain: one stored version per pay run
- * (the latest), as `{ documentId, revision, exported, signedOff, data }`. iOS: `FirebaseBackend.collapseTimesheetVersions`.
+ * (the latest), as `{ documentId, baseDocumentId, revision, exported, signedOff, data }`. iOS: `FirebaseBackend.collapseTimesheetVersions`.
  */
 suspend fun RulebookEngine.latestTimesheetVersions(documents: List<StoredDocument>): List<JsonObject>? {
     val rows = JsonArray(documents.map { JsonObject(mapOf("documentId" to JsonPrimitive(it.id), "data" to it.data)) })

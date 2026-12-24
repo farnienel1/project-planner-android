@@ -69,7 +69,9 @@ class TimesheetSubmittedNotifier(
                 NoticeReport(rulesUnavailable = true)
             } else {
                 val row = notice.value ?: continue
-                rows.rows(org, session.uid, listOf(JsonObject(row + ("organizationId" to JsonPrimitive(org)))), SyncWriteTrigger.USER_ACTION)
+                // Where and by whom the row is written: the security rules refuse one that does not name the signed-in account.
+                val input = JsonObject(row + mapOf("organizationId" to JsonPrimitive(org), "actorUserId" to JsonPrimitive(session.uid)))
+                rows.rows(org, session.uid, listOf(input), SyncWriteTrigger.USER_ACTION)
             }
         }
         return report

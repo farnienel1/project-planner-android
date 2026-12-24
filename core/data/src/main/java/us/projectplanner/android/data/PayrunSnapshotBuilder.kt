@@ -94,21 +94,10 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         val folded = engine.rosterPeople(users)?.people ?: return null
         val sameEmail = folded.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         val employment = users.map { user -> employment(user, profiles, annualLeaveDefaults) ?: return null }
-        val superAdmin = users.map { user ->
-            engine.isOrganizationSuperAdmin(
-                viewerId = user.text("id").orEmpty(),
-                viewerIsSuperAdmin = (user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
-                viewerOrganizationId = user.text("organizationId"),
-                organizationId = organizationId,
-                creatorUserId = creatorUserId,
-            ) ?: return null
+        val rows = users.mapIndexed { i, user ->
+            JsonObject(user + employment[i] + ("sameEmailUserIds" to (sameEmail[user.text("id")] ?: JsonArray(emptyList()))))
         }
-        return users.mapIndexed { i, user ->
-            withOrganizationSuperAdmin(
-                JsonObject(user + employment[i] + ("sameEmailUserIds" to (sameEmail[user.text("id")] ?: JsonArray(emptyList())))),
-                superAdmin[i],
-            )
-        }
+        return engine.withOrganizationSuperAdmins(rows, organizationId, creatorUserId)
     }
 
     /**
@@ -225,3 +214,22 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         }
     }
 }
+
+/**
+ * [users] with `organizationSuperAdmin` for the open organisation (`isOrganizationSuperAdmin`, as iOS
+ * `RulebookPeople.person` adds it): its creator ([creatorUserId], stored on the organisation) is a Super Admin without the
+ * stored flag. Every rule that asks for an admin, such as `timesheetSelfSigned`, reads it. Null: no rulebook answer.
+ */
+internal suspend fun RulebookEngine.withOrganizationSuperAdmins(users: List<JsonObject>, organizationId: String, creatorUserId: String?): List<JsonObject>? =
+    users.map { user ->
+        withOrganizationSuperAdmin(
+            user,
+            isOrganizationSuperAdmin(
+                viewerId = user.text("id").orEmpty(),
+                viewerIsSuperAdmin = (user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
+                viewerOrganizationId = user.text("organizationId"),
+                organizationId = organizationId,
+                creatorUserId = creatorUserId,
+            ) ?: return null,
+        )
+    }

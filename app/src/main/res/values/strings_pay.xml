@@ -226,4 +226,6 @@
     <string name="pay_changes_show_fewer">Show fewer</string>
     <!-- Android only (docs/ANDROID_DECISIONS.md): the sheet is already signed and does not wait for the person. -->
     <string name="pay_sign_not_now">This timesheet is not waiting for your signature, so nothing was signed.</string>
+    <!-- Android only (docs/ANDROID_DECISIONS.md): sent, and no answer came back, so whether it was saved is not known. -->
+    <string name="pay_sign_unconfirmed">The connection dropped while your signature was being sent, so it may already be saved. When you are back online, check whether this timesheet shows as signed before you sign again.</string>
 </resources>
