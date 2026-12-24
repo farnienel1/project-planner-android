@@ -21216,8 +21216,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.172.0" : "",
-      sha256: true ? "76408deaf1eeee231e096e504ea0c74f0293bf5294294a7b05004ca05dc5a63f" : ""
+      version: true ? "1.173.0" : "",
+      sha256: true ? "8c5b0487f0978098e1b85b68067aedb2918e42b5e22a7ef7945883fd52fe3375" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -35132,24 +35132,45 @@ var ProjectPlannerCanonical = (() => {
     const id2 = text59(input.entryId);
     if (!id2) return null;
     if (record20(input.after).lateExtra === true || record20(input.before).lateExtra === true) return null;
-    const lateIds = (Array.isArray(row4.lateExtras) ? row4.lateExtras : []).map((entry) => normalizeDocumentId(text59(record20(entry).id)));
+    const lateIds = (Array.isArray(row4.lateExtras) ? row4.lateExtras : []).map((entry2) => normalizeDocumentId(text59(record20(entry2).id)));
     if (lateIds.includes(normalizeDocumentId(id2))) return null;
     if (!session.draft && input.makingChanges !== true && timesheetReviewerSessionRecords(row4).length === 0) return null;
     const key11 = `${TIMESHEET_REVIEWER_REVIEW_RECORD_PREFIX}${normalizeDocumentId(id2)}`.replace(/[^A-Za-z0-9_-]/g, "_");
     const existing = record20(record20(row4.reviewerBookingEdits)[key11]);
     if (Object.keys(existing).length > 0 && timesheetReviewerSessionRecords(row4).some((r) => r.key === key11)) return null;
+    const entry = storedEntry(row4, id2, text59(input.sheetDocId));
     return {
       key: key11,
       value: {
         kind: "extraReview",
         entryId: id2,
         before: input.before && typeof input.before === "object" ? input.before : null,
+        ...entry ? { beforeEntry: { managerDecision: entry.row.managerDecision ?? null, managerRevisedAmount: entry.row.managerRevisedAmount ?? null } } : {},
+        ...parseTimesheetEntryReviews(row4) == null ? { beforeReviews: false } : {},
         editedBy: text59(input.editedBy),
         forSignedAtMs: session.forSignedAtMs,
         forManagerSignedAtMs: session.forManagerSignedAtMs,
         ...session.draft ? { forRevisionDraft: true } : {}
       }
     };
+  }
+  var ENTRY_LISTS2 = ["priceWorkEntries", "expenseEntries"];
+  function storedEntry(sheet, id2, sheetDocId = "") {
+    for (const list4 of ENTRY_LISTS2) {
+      const rows3 = Array.isArray(sheet[list4]) ? sheet[list4] : [];
+      const idOf = (row4, index2) => text59(row4.id) || (sheetDocId ? timesheetEntryId(sheetDocId, list4 === "priceWorkEntries" ? "priceWork" : "expense", index2, row4) : "");
+      const index = rows3.findIndex((row4, at4) => normalizeDocumentId(idOf(record20(row4), at4)) === normalizeDocumentId(id2));
+      if (index >= 0) return { list: list4, index, row: record20(rows3[index]) };
+    }
+    return null;
+  }
+  function entryDecisionBefore(value) {
+    if (value.beforeEntry && typeof value.beforeEntry === "object") {
+      const { managerDecision, managerRevisedAmount } = value.beforeEntry;
+      return { managerDecision: managerDecision ?? null, managerRevisedAmount: managerRevisedAmount ?? null };
+    }
+    const { decision, revisedAmount } = record20(value.before);
+    return text59(decision) ? { managerDecision: decision, managerRevisedAmount: revisedAmount ?? null } : null;
   }
   function timesheetReviewerUndoPlan(input) {
     const records = timesheetReviewerSessionRecords(input?.sheet);
@@ -35161,6 +35182,7 @@ var ProjectPlannerCanonical = (() => {
     const actions = [];
     const set = {};
     const remove = [];
+    const entries = [];
     const removeRecordKeys = [];
     for (const entry of records) {
       const value = entry.value;
@@ -35170,6 +35192,11 @@ var ProjectPlannerCanonical = (() => {
         const before2 = value.before && typeof value.before === "object" ? value.before : null;
         if (before2) set[`extraEntryReviews.${entryId}`] = before2;
         else remove.push(`extraEntryReviews.${entryId}`);
+        const held = storedEntry(record20(input.sheet), entryId);
+        const was = entryDecisionBefore(value);
+        if (held && was && ((held.row.managerDecision ?? null) !== was.managerDecision || (held.row.managerRevisedAmount ?? null) !== was.managerRevisedAmount)) {
+          entries.push({ list: held.list, index: held.index, id: entryId, set: was });
+        }
         removeRecordKeys.push(entry.key);
         continue;
       }
@@ -35215,7 +35242,13 @@ var ProjectPlannerCanonical = (() => {
       actions.push({ kind: "restore", key: entry.key, collection, bookingId, set: restoreSet, remove: restoreRemove });
     }
     const refusedCount = actions.filter((a) => a.kind === "refuse").length;
-    return { actions, reviews: { set, remove }, removeRecordKeys, changeCount: records.length, refusedCount };
+    const kept = Object.keys(record20(record20(input?.sheet)[TIMESHEET_ENTRY_REVIEWS_FIELD])).filter((id2) => !remove.includes(`${TIMESHEET_ENTRY_REVIEWS_FIELD}.${id2}`));
+    const ids = ENTRY_LISTS2.flatMap((list4) => (Array.isArray(record20(input?.sheet)[list4]) ? record20(input?.sheet)[list4] : []).map((row4) => normalizeDocumentId(text59(record20(row4).id))));
+    const allPutBack = new Set(ids).size === ids.length && ids.every(timesheetEntryReviewKeyUsable);
+    if (allPutBack && kept.length === 0 && Object.keys(set).length === 0 && records.some((entry) => entry.value.beforeReviews === false)) {
+      remove.splice(0, remove.length, TIMESHEET_ENTRY_REVIEWS_FIELD);
+    }
+    return { actions, reviews: { set, remove }, entries, removeRecordKeys, changeCount: records.length, refusedCount };
   }
   function timesheetReviewerRestoredRecords(input) {
     const key11 = timesheetReviewerBookingEditKey(input.collection, input.newBookingId);
@@ -35894,6 +35927,7 @@ var ProjectPlannerCanonical = (() => {
       const row4 = (value) => value && typeof value === "object" ? value : null;
       const record26 = timesheetReviewerReviewRecord({
         sheet: signedSheet,
+        sheetDocId: input.documentId,
         entryId,
         before: row4(storedReviews[entryId]),
         editedBy: input.writerUserId,
