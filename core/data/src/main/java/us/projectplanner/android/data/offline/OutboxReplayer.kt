@@ -18,6 +18,7 @@ import us.projectplanner.android.data.BookingCancelledNotices
 import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.TaxIdsSave
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -29,6 +30,7 @@ import us.projectplanner.android.rulebook.leaveRecordDayKeys
 import us.projectplanner.android.rulebook.leaveRequestCheck
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.replayRefusedIsFinal
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.text
 
 /** What sending one queued entry came to. */
@@ -161,6 +163,7 @@ class OutboxReplayer(
 ) : QueuedLeave {
     private val json = Json { ignoreUnknownKeys = true }
     private val bookings = BookingReplay(writer, engine, results, now, context, cancelled, reopened)
+    private val taxIdsSave = TaxIdsSave(engine, writer, lateScope)
     private val pass = Mutex()
     @Volatile private var again = false
     /** Whether the pass [again] asks for counts its failures as tries (false only when every asker was the retry timer). */
@@ -452,7 +455,13 @@ class OutboxReplayer(
         val isCreate = payload.replacesDocument || payload.mergesDocument
         // The person's own mobile number: once the server has it, the copy onto their own Operatives row (#47).
         val mobile = ownMobileNumber(entry, payload)
-        val late = late(entry, isCreate, mobile?.let { m -> { copyOwnMobile(entry, m) } })
+        // The person's own VAT / UTR document: once the server has it, the old copies on `users/{uid}` go (#718).
+        val taxIds = isOwnTaxIds(entry, payload)
+        val late = late(entry, isCreate, when {
+            mobile != null -> { { copyOwnMobile(entry, mobile) } }
+            taxIds -> { { removeOldTaxIds(entry) } }
+            else -> null
+        })
         val result = if (payload.mergesDocument) {
             // The ⚙ My list (`myWorksPicksWriteFields`), as iOS `writeMyWorksPicks` writes it: `setData(merge: true)`.
             writer.setMerge(
@@ -487,7 +496,23 @@ class OutboxReplayer(
             )
         }
         if (mobile != null && result == WriteResult.Saved) copyOwnMobile(entry, mobile)
+        if (taxIds && result == WriteResult.Saved) removeOldTaxIds(entry)
         return outcomeOf(result, isCreate)
+    }
+
+    /** True when [payload] is the person's own whole VAT / UTR document (`sensitiveProfileDocPath`), queued by My Profile. */
+    private suspend fun isOwnTaxIds(entry: OutboxEntry, payload: PartialUpdatePayload): Boolean =
+        entry.actionId == OwnAccountWriter.PROFILE_ACTION && payload.replacesDocument &&
+            payload.documentPath == engine.sensitiveProfileDocPath(entry.userId.trim())
+
+    /**
+     * The old VAT and UTR off the person's `users/{uid}` ([TaxIdsSave.removeOldCopies]), after their private document was
+     * sent, so the order offline is the order online. It is not queued itself: a failure leaves the old copies for the
+     * next save, and never puts the sent change back.
+     */
+    private suspend fun removeOldTaxIds(entry: OutboxEntry) {
+        if (entry.userId.trim() != latestUid) return
+        tell { taxIdsSave.removeOldCopies(entry.userId.trim(), entry.userId.trim(), SyncWriteTrigger.OFFLINE_REPLAY) }
     }
 
     /**

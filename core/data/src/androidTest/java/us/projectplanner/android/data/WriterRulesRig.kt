@@ -119,7 +119,8 @@ internal class WriterRulesRig(private val tag: String) {
 
     /**
      * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
-     * Firebase app and Firestore (memory cache only, so every read is the server's). [extra]: more fields of their document.
+     * Firebase app and Firestore (memory cache only, so every read is the server's). [extra] fields join the `users`
+     * document, and so the claims (`operatives: true` for a manager with that permission).
      */
     suspend fun person(key: String, role: String, organizationId: String = org, extra: JsonObject = JsonObject(emptyMap())): Person {
         if (people.isEmpty()) closeEarlier()
