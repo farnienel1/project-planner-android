@@ -394,7 +394,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
             onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") },
         )
-        Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
+        Routes.JOB_LOCATION -> JobLocationScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back,
+            onOpenActiveUsers = { nav.open(Routes.JOB_ACTIVE_USERS, "id" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
+        )
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
         Routes.JOB_TASKS -> JobTasksScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),

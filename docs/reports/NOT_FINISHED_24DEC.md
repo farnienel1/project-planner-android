@@ -81,11 +81,14 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
 - Sending a failed set-up email again: use the iPhone or web app (151).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
+- A manager setting a person's start date: an admin does it (740).
 
 ## Company settings
 - The time of the material cut-off: use the iPhone or web app (73).
 - Your own timesheet deadlines, line by line: use the iPhone or web app (73).
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
+- Company details: the map keeps its old centre after a change of country or address (73).
+- Working hours: "Same as Monday–Friday" for what a weekend counts as: use the iPhone or web app (742).
 
 ## The phone itself
 - The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run
