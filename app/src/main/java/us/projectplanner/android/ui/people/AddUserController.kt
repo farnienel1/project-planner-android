@@ -157,8 +157,13 @@ data class AddUserUi(
     val tradeShown: Boolean = false,
     /** The chosen trade needs its own words (`staffTradeComplete(preset, "")` is false): the "Other" text field shows. */
     val tradeCustomShown: Boolean = false,
-    /** The Review step's Trade row, where the picker showed (`staffTradeLabel`; iOS `reviewRow("Trade")`); null: no row. */
+    /**
+     * The Review step's Trade row, where the picker showed (`staffTradeLabel`; iOS `reviewRow("Trade")`), and, once a
+     * trade is chosen, its chip in the header on every step (iOS `headerChips`); null: neither.
+     */
     val tradeReview: String? = null,
+    /** The Review step's days a year (`addUserLeaveDays`: a blank box is the organisation's figure, as iOS `parseAnnualLeaveDaysForInvite`). */
+    val leaveDaysReview: String = "",
     /** The adder may set this person's pay (`canChangePersonPay`); the rate field shows only then. */
     val maySetPay: Boolean,
     /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
@@ -189,6 +194,7 @@ interface AddUserActions {
     fun setToggle(field: String, on: Boolean)
     fun setLineManagers(ids: List<String>, none: Boolean)
     fun setLeaveStart(month: Int)
+    fun setLeaveEnd(month: Int)
     fun next()
     fun back()
     fun create(nameConfirmed: Boolean = false)
@@ -204,6 +210,7 @@ object NoAddUserActions : AddUserActions {
     override fun setToggle(field: String, on: Boolean) = Unit
     override fun setLineManagers(ids: List<String>, none: Boolean) = Unit
     override fun setLeaveStart(month: Int) = Unit
+    override fun setLeaveEnd(month: Int) = Unit
     override fun next() = Unit
     override fun back() = Unit
     override fun create(nameConfirmed: Boolean) = Unit
@@ -377,7 +384,8 @@ class AddUserController(
             tradeTypes = tradeTypes,
             tradeShown = tradeShown,
             tradeCustomShown = tradeCustomShown,
-            tradeReview = if (tradeShown && f.step == AddUserForm.STEPS) engine.staffTradeLabel(f.tradePreset.ifBlank { null }, f.tradeCustom.ifBlank { null }) ?: return null else null,
+            tradeReview = if (tradeShown && (f.step == AddUserForm.STEPS || f.tradePreset.isNotBlank())) engine.staffTradeLabel(f.tradePreset.ifBlank { null }, f.tradeCustom.ifBlank { null }) ?: return null else null,
+            leaveDaysReview = if (f.step == AddUserForm.STEPS) days(engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null) else "",
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
             maySetPay = maySetPay,
@@ -476,6 +484,14 @@ class AddUserController(
         scope.launch {
             val end = engine.leaveYearEndMonth(month) ?: return@launch
             form.update { it.copy(leaveStart = month, leaveEnd = end) }
+        }
+    }
+
+    /** iOS `endSelection`: the start moves to the month whose `leaveYearEndMonth` is [month], so the year stays 12 months. */
+    override fun setLeaveEnd(month: Int) {
+        scope.launch {
+            val start = (1..12).firstOrNull { engine.leaveYearEndMonth(it) == month } ?: return@launch
+            form.update { it.copy(leaveStart = start, leaveEnd = month) }
         }
     }
 

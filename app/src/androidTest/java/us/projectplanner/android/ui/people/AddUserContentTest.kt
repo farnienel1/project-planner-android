@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -119,7 +120,6 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.ghostToggle").performClick()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.manager"))
         rule.onNodeWithTag("addUser.accountType.manager").performClick()
-        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
         rule.onNodeWithTag("addUser.next").performClick()
         assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
     }
@@ -133,7 +133,6 @@ class AddUserContentTest {
 
     @Test fun nextIsGreyedOutUntilTheRulebookIsSatisfied() {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(firstName = ""), canProceed = false)), NoAddUserActions, onClose = {}) }
-        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
         rule.onNodeWithTag("addUser.next").assertIsNotEnabled()
         rule.onNodeWithText("Fill in the required fields to continue").assertUsable()
     }
@@ -150,7 +149,6 @@ class AddUserContentTest {
 
     @Test fun reviewIsOnlineOnly() {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 4), online = false)), NoAddUserActions, onClose = {}) }
-        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
         rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertUsable()
         rule.onNodeWithTag("addUser.next").assertIsNotEnabled()
     }
@@ -209,6 +207,41 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.tradeCustom.suggestion.Plumber").assertDoesNotExist()
     }
 
+    /** iOS `PPToggleRow`: the description opens on a tap, and a module locked on says "Included" in place of a switch. */
+    @Test fun aLockedModuleSaysIncludedAndANameOpensItsDescription() {
+        val actions = Recorder()
+        val state = ui(filled.copy(step = 3)).let {
+            it.copy(permissionRows = listOf(it.permissionRows[0], it.permissionRows[1].copy(editable = false, value = true)))
+        }
+        rule.setContent { AddUserContent(PageState.Ready(state), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.permission.siteAudit.included"))
+        rule.onNodeWithTag("addUser.permission.siteAudit").assertDoesNotExist()
+        rule.onNodeWithText("Request materials for their jobs.").assertDoesNotExist()
+        rule.onNodeWithTag("addUser.permission.materials.text").performClick()
+        rule.onNodeWithText("Request materials for their jobs.").assertIsDisplayed()
+        rule.onNodeWithTag("addUser.permission.materials").performClick()
+        assertEquals(listOf("toggle materials ${!state.permissionRows[0].value}"), actions.calls)
+    }
+
+    /** iOS `stepReview`: an administrator has no Trade and no Annual leave row; the months are short. */
+    @Test fun reviewShowsTheLeaveYearOnlyWhereTheIPhoneDoes() {
+        var admin by mutableStateOf(false)
+        rule.setContent {
+            val state = ui(filled.copy(step = 4, level = if (admin) AddUserData.ADMIN else AddUserData.OPERATIVE, leaveStart = 4, leaveEnd = 3))
+            AddUserContent(PageState.Ready(state.copy(leaveDaysReview = "25", tradeShown = !admin)), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasText("Apr → Mar"))
+        rule.onNodeWithText("25 days / year").assertIsDisplayed()
+        admin = true
+        rule.onNodeWithText("25 days / year").assertDoesNotExist()
+        rule.onNodeWithText("Apr → Mar").assertDoesNotExist()
+    }
+
+    @Test fun theHeaderNamesTheTradeOnceItIsChosen() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(tradePreset = "Electrician")).copy(tradeReview = "Electrician")), NoAddUserActions, onClose = {}) }
+        rule.onNode(hasText("Electrician") and hasAnyAncestor(hasTestTag("addUser.headerChips"))).assertIsDisplayed()
+    }
+
     @Test fun theRateIsHiddenFromAnAdderWhoMayNotSetPay() {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled, maySetPay = false)), NoAddUserActions, onClose = {}) }
         rule.onNodeWithTag("addUser.employmentType.paye").assertExists()
@@ -259,10 +292,12 @@ class AddUserContentTest {
             AddUserContent(PageState.Ready(ui(filled.copy(step = step))), NoAddUserActions, onClose = {})
         }) { condition ->
             rule.onNodeWithTag("addUser.cancel").assertUsable()
-            (tags + "addUser.back" + "addUser.next").forEach { tag ->
+            tags.forEach { tag ->
                 rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
+            // iOS `PPWizardBottomBar`: always there, wherever the page is scrolled to.
+            listOf("addUser.back", "addUser.next").forEach { rule.onNodeWithTag(it).assertUsable() }
             if (condition.dark) {
                 rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.stepTitle"))
                 rule.textOf("addUser.stepTitle").assertStandsOutInDark()

@@ -109,13 +109,16 @@ class AddUserControllerTest {
         startAsGhost: Boolean = false,
         session: Session = session(),
         invitesOn: Boolean = true,
+        extra: List<JsonObject> = emptyList(),
     ): Setup {
-        // `staffTradeLabel` (the Review step's Trade row), as the rulebook words a listed trade and none.
+        // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
         val trade = listOf(
             json("""{"function":"staffTradeLabel","args":["Electrician",null],"answer":"Electrician"}"""),
             json("""{"function":"staffTradeLabel","args":[null,null],"answer":"—"}"""),
+            json("""{"function":"staffTradeLabel","args":["Other",null],"answer":"Other"}"""),
+            json("""{"function":"staffTradeLabel","args":["Other","Mason"],"answer":"Mason"}"""),
         )
-        val engine = Canned(canned.map { it.jsonObject } + trade)
+        val engine = Canned(canned.map { it.jsonObject } + trade + extra)
         val adding = Adding()
         val controller = AddUserController(
             backgroundScope, session, engine, adding, MutableStateFlow(AddUserContextState.Ready(context)), operativeOnly, startAsGhost,
@@ -128,6 +131,16 @@ class AddUserControllerTest {
     private fun Setup.ui(): AddUserUi {
         val page = controller.ui.value
         return (page as? PageState.Ready)?.value ?: throw AssertionError("not ready: $page; missed ${engine.missed}")
+    }
+
+    /** iOS `endSelection`: picking the last month moves the first one, by the rulebook's `leaveYearEndMonth`. */
+    @Test
+    fun theLastMonthOfTheLeaveYearMovesTheFirst() = runTest {
+        val years = (1..12).map { json("""{"function":"leaveYearEndMonth","args":[$it],"answer":${if (it == 1) 12 else it - 1}}""") }
+        val s = setup(extra = years)
+        s.controller.setLeaveEnd(12)
+        runCurrent()
+        assertEquals(1 to 12, s.ui().form.leaveStart to s.ui().form.leaveEnd)
     }
 
     @Test
@@ -194,6 +207,7 @@ class AddUserControllerTest {
         s.controller.update { it.copy(tradeCustom = "Mason") }
         runCurrent()
         assertTrue(s.ui().canProceed)
+        assertEquals("Mason", s.ui().tradeReview)
         s.controller.update { it.copy(email = "not an email") }
         runCurrent()
         assertFalse(s.ui().canProceed)
