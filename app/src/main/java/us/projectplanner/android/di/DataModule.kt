@@ -465,9 +465,12 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
         lateRefusals: LateRefusals,
+        replayer: OutboxReplayer,
     ): OwnLeaveChanger = OwnLeaveChanger(
         engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         lateRefused = lateRefusals::refused,
+        // A request made without a signal is taken out of this phone's queue, never sent (known issue #382).
+        queued = replayer,
     )
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */

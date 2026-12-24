@@ -79,6 +79,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
+import us.projectplanner.android.ui.booking.pendingChange
 
 /** One tile, as `scheduleDayCell` / `subcontractorScheduleCell` / `jobScheduleLeaveMarks` word it. */
 data class GridTileUi(
@@ -300,7 +301,7 @@ class JobSchedulingViewModel @Inject constructor(
             // Firestore still holds. No organisation yet: no mark.
             val days = JobDayList.days(state.dayList, state.people + state.subcontractors, editable) { collection, id ->
                 organizationId != null && marks.isPending(organizationId, collection, id)
-            }
+            }.map { day -> day.copy(rows = day.rows.map { row -> if (row.pending) row.copy(change = engine.pendingChange(marks.change(row.key.substringAfterLast('/')))) else row }) }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
             val mayBookLabour = mayBook(state, BookingCollection.LABOUR)
             // The rows whose empty tiles open Quick Add: `scheduleQuickAddTarget`'s collection, written only where
@@ -610,7 +611,7 @@ class JobSchedulingViewModel @Inject constructor(
         val place = listOf(state.job.text("jobNumber").orEmpty(), state.job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
         val subcontractor = collection == BookingCollection.SUBCONTRACTOR
         val target = BookingEditTarget(
-            booking = picked.booking,
+            booking = bookingEditor.withUnsentEdits(session, picked.booking),
             access = access,
             dayKey = dayKey,
             personName = row.name,

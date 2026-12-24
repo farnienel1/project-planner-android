@@ -374,6 +374,48 @@ class BookingWriteRulesEmulatorTest {
         assertTrue(found.documents.any { it.id == newId })
     }
 
+    /** A queued create of [newId], as [us.projectplanner.android.data.BookingSaver] queues it. */
+    private suspend fun queuedCreate(newId: String) = OutboxEntry(
+        UUID.randomUUID().toString(), "booking.create", OutboxOperation.BOOKING_SAVE, rig().org, manager.uid, newId,
+        json.encodeToJsonElement(checkNotNull(BookingSavePayload.create(rig().org, BookingCollection.LABOUR, createDocumentFor(manager, newId), zone))) as JsonObject,
+        System.currentTimeMillis(),
+    )
+
+    /**
+     * A queued create whose reply was lost: the server stored it, an admin changed it, and the app sends its queue again.
+     * The real rules let this manager read the booking and its missing tombstone, `offlineReplaceReplayDecision` answers
+     * `alreadyApplied`, and the admin's change stays.
+     */
+    @Test fun aQueuedCreateSentTwiceNeverWritesOverAChangeMadeSince() = runBlocking<Unit> {
+        val newId = UUID.randomUUID().toString().uppercase()
+        val entry = queuedCreate(newId)
+        val outbox = store()
+        assertEquals(BookingEnqueueResult.Queued, outbox.enqueueBookingSave(entry))
+        assertEquals(1, replayer(manager, outbox, null).replay(manager.uid).synced)
+        admin.db.document(path(newId)).update("notes", "Changed by the office").await()
+        // The same item again, as it stands in the file of an app closed before the reply came.
+        assertEquals(BookingEnqueueResult.Queued, outbox.enqueueBookingSave(entry))
+        val report = replayer(manager, outbox, null).replay(manager.uid)
+        assertEquals("$report", 1, report.synced)
+        assertTrue(outbox.entries.value.isEmpty())
+        assertEquals("Changed by the office", admin.db.document(path(newId)).get().await().getString("notes"))
+    }
+
+    /** The same, but the booking was deleted meanwhile: it is not brought back and nobody is told it was refused. */
+    @Test fun aQueuedCreateSentAgainAfterItsBookingWasDeletedDoesNotBringItBack() = runBlocking<Unit> {
+        val newId = UUID.randomUUID().toString().uppercase()
+        val entry = queuedCreate(newId)
+        val outbox = store()
+        outbox.enqueueBookingSave(entry)
+        assertEquals(1, replayer(manager, outbox, null).replay(manager.uid).synced)
+        assertEquals(BookingEditResult.Confirmed, editor(admin).delete(rig().session(admin), access(admin), editable(admin, newId)))
+        outbox.enqueueBookingSave(entry)
+        val report = replayer(manager, outbox, null).replay(manager.uid)
+        assertEquals("$report", 1, report.synced)
+        assertEquals("$report", 0, report.refused)
+        assertFalse(admin.db.document(path(newId)).get().await().exists())
+    }
+
     /** The operative may not create a booking: the same rulebook document is refused by the rules. */
     @Test fun theOperativeCannotCreateABooking() = runBlocking<Unit> {
         val r = rig()

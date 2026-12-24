@@ -34,6 +34,8 @@ import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import javax.inject.Inject
+import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.rulebook.offlineSyncBookingText
 
 /**
  * One queued change as the sync list shows it. [operation] and [collection] name a booking change (iOS
@@ -50,6 +52,12 @@ data class QueuedChange(
     val queuedAtMs: Long? = null,
     /** [queuedAtMs] in the rulebook's words and the organisation's zone ([withQueuedTexts]); null without an answer. */
     val queuedText: String? = null,
+    /**
+     * The booking a queued booking change is about, as it will be ([SyncSummaryBooking]): after an edit, the new one, the
+     * one deleted. [bookingText] is it in the rulebook's words (`offlineSyncBookingText`); null without an answer.
+     */
+    val booking: SyncSummaryBooking? = null,
+    val bookingText: String? = null,
 ) {
     /** The line under the title (iOS `displayDetail`): why the last try failed, else when it was queued. */
     val detail: String? get() = lastError ?: queuedText
@@ -94,6 +102,12 @@ internal suspend fun RulebookEngine.withQueuedTexts(changes: List<QueuedChange>,
     return changes.map { change -> byId[change.id]?.let { change.copy(queuedText = it) } ?: change }
 }
 
+private val summaryJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+/** [changes] with each booking in the rulebook's words (`offlineSyncBookingText`, as the "Not synced" page words it). */
+internal suspend fun RulebookEngine.withBookingTexts(changes: List<QueuedChange>): List<QueuedChange> =
+    changes.map { change -> change.booking?.let { offlineSyncBookingText(it.json()) }?.takeIf(String::isNotBlank)?.let { change.copy(bookingText = it) } ?: change }
+
 /** The signed-in account and its organisation's zone, for "Not synced" and for when each change was queued. */
 private data class NotSyncedAccount(val uid: String, val timeZone: String)
 
@@ -123,17 +137,17 @@ class OfflineSyncViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
-     * When each change was queued, by its id. On its own, so a slow engine never holds back the banner or "Change not
+     * When each change was queued and its booking in words, by its id. On its own, so a slow engine never holds back the banner or "Change not
      * saved". Asked again once [texts] answer, so an engine that starts late still dates the rows.
      */
-    private val queuedTexts: StateFlow<Map<String, String>> = combine(control.entries, account, texts) { entries, who, _ ->
-        engine.withQueuedTexts(entries.map(::row), who?.timeZone).mapNotNull { change -> change.queuedText?.let { change.id to it } }.toMap()
+    private val queuedTexts: StateFlow<Map<String, QueuedTexts>> = combine(control.entries, account, texts) { entries, who, _ ->
+        engine.withBookingTexts(engine.withQueuedTexts(entries.map(::row), who?.timeZone)).associate { it.id to QueuedTexts(it.queuedText, it.bookingText) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val queue = combine(
         connectivity.isOnline, control.syncing, control.entries, control.refused, queuedTexts,
     ) { online, syncing, entries, refused, queuedAt ->
-        val changes = entries.map { entry -> row(entry).let { it.copy(queuedText = queuedAt[it.id]) } }
+        val changes = entries.map { entry -> row(entry).let { it.copy(queuedText = queuedAt[it.id]?.queued, bookingText = queuedAt[it.id]?.booking) } }
         // A refused My list is told on the list itself ("Your list was not saved.", WorksListViewModel), as iOS: no alert.
         OfflineSyncUi(online, syncing, changes, refused.filterNot { it.entry.actionId == OwnAccountWriter.MY_LIST_ACTION })
     }
@@ -199,7 +213,10 @@ class OfflineSyncViewModel @Inject constructor(
         operation = entry.operation,
         collection = bookingCollection(entry),
         queuedAtMs = entry.createdAtMs,
+        booking = summary(entry),
     )
+
+    private class QueuedTexts(val queued: String?, val booking: String?)
 
     /** The booking collection a booking item names (`collection`, or the new booking's for a Replace). */
     private fun bookingCollection(entry: OutboxEntry): String? {
@@ -209,6 +226,17 @@ class OfflineSyncViewModel @Inject constructor(
             else -> null
         }
         return (payload?.get("collection") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+
+    /** The booking a booking item is about, as the screen that queued it described it (a Replace's is its new booking). */
+    private fun summary(entry: OutboxEntry): SyncSummaryBooking? {
+        val payload = when (entry.operation) {
+            OutboxOperation.BOOKING_SAVE, OutboxOperation.BOOKING_DELETE -> entry.payload
+            OutboxOperation.BOOKING_REPLACE -> entry.payload["booking"] as? kotlinx.serialization.json.JsonObject
+            else -> null
+        }
+        val summary = payload?.get("summary") as? kotlinx.serialization.json.JsonObject ?: return null
+        return runCatching { summaryJson.decodeFromJsonElement(SyncSummaryBooking.serializer(), summary) }.getOrNull()
     }
 
     fun retryNow() {
