@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -177,25 +178,29 @@ class TimesheetExportReads(
         val stored = b.user(id) ?: return PersonRead.NotListed
         val subject = roster.firstOrNull { it.text("id") == id } ?: return PersonRead.NotListed
         // As iOS `RulebookPeople.person`: the organisation's creator is its Super Admin, which `timesheetSelfSigned` reads.
-        val person = JsonObject(stored + ("organizationSuperAdmin" to (subject["organizationSuperAdmin"] ?: return PersonRead.RulesUnavailable)))
+        val person = engine.withOrganizationSuperAdmins(listOf(stored), orgId, b.organization.text("creatorUserId"))?.single()
+            ?: return PersonRead.RulesUnavailable
         val none = PersonRead.RulesUnavailable
         val name = engine.personSignatureName(person)?.ifBlank { null } ?: person.text("email")?.ifBlank { null } ?: return none
         val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return none
         val mayPrice = engine.canViewPersonPay(session.user, person, b.users, "timesheetReview") ?: return none
-        val profile = (profiles as? RosterPayProfiles.Read)?.bySubject?.get(id)
+        // Their private pay, under their own id or else a login id they had before. One the server gives no answer for is
+        // never read as "no pay": it stays not loaded.
+        var noRule = false
+        val own = if (!mayPrice) null else withTimeoutOrNull(waitMs) {
+            OwnPayProfile(engine, listener, orgId).read(person, profiles).firstOrNull { read -> if (read == null) { noRule = true; true } else read.loaded }
+        }
+        if (noRule) return none
         val pay = when {
             // The viewer may not see this person's pay, so it cannot be known here.
             !mayPrice -> ExportPayStatus.FAILED
-            // Their private pay may be stored under another of their login ids (`personPayProfile`, read by the signing
-            // branch's OwnPayProfile, not merged here yet): never priced as if they had none.
-            profiles is RosterPayProfiles.Read && profile == null && owners.size > 1 -> ExportPayStatus.FAILED
-            profiles is RosterPayProfiles.Off || profiles is RosterPayProfiles.Read -> ExportPayStatus.READY
+            own != null -> ExportPayStatus.READY
             profiles is RosterPayProfiles.Loading -> ExportPayStatus.LOADING
             else -> ExportPayStatus.FAILED
         }
         val base = OwnLabourInputs(
             person = person,
-            payProfile = profile,
+            payProfile = own?.profile,
             aliasUserIds = null,
             roster = b.users.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) },
             bookings = emptyList(),

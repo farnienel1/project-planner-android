@@ -3,6 +3,8 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -82,7 +84,8 @@ class TimesheetExportRulesEmulatorTest {
     }
 
     private val words = TimesheetExportWords(
-        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", taxIdsFailed = "TAX", stampFailed = { n, why -> "$n not stamped: $why" }, pdfFailed = "NO PDF",
+        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", taxIdsFailed = "TAX", taxIdsUnread = { it }, stampUnconfirmed = { "$it unconfirmed" },
+        stoppedUnconfirmed = { "$it unconfirmed" }, exportedAlready = "EXPORTED", stampFailed = { n, why -> "$n not stamped: $why" }, pdfFailed = "NO PDF",
         downloadFailed = { it }, emailUnconfirmed = "UNCONFIRMED", emailStillSending = "STILL", emailNoConnection = "OFFLINE", emailNotSignedIn = "SIGN IN",
         emailNotConfigured = "NOT SET UP", personGone = "GONE",
     )
@@ -123,7 +126,7 @@ class TimesheetExportRulesEmulatorTest {
         val person = samUser()
         val inputs = inputs(person, day)
         val id = engine.timesheetDocumentId(sam.uid, start, WriterRulesRig.ZONE)!!
-        val saver = OwnTimesheetSaver(engine, rig().writer(sam.db), OfflineGate(engine), MutableStateFlow(true), NoNotices)
+        val saver = OwnTimesheetSaver(engine, rig().writer(sam.db), OfflineGate(engine), MutableStateFlow(true), CoroutineScope(Dispatchers.Default), NoNotices)
         assertEquals(SignOutcome.Signed, saver.sign(rig().session(sam), OwnSignRequest(id, sam.uid, listOf(sam.uid), start, end, inputs), "bmV3"))
         val at = JsonObject(mapOf("__seconds" to JsonPrimitive(System.currentTimeMillis() / 1000)))
         val copy = JsonObject(mapOf(

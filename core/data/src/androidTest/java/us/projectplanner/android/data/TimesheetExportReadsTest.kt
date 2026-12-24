@@ -52,7 +52,11 @@ class TimesheetExportReadsTest {
     )
 
     /** Answers from [stored]; the collections in [cached] only ever come from the phone's copy. */
-    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val cached: Set<String> = emptySet()) : PlannedListener {
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>, private val cached: Set<String> = emptySet(),
+        /** Documents the security rules do not let Ada read one by one. */
+        private val refused: Set<String> = emptySet(),
+    ) : PlannedListener {
         val asked = mutableSetOf<String>()
         private fun rows(name: String, docs: List<StoredDocument>) = PlannedRows(docs, name in cached, 0)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
@@ -68,7 +72,10 @@ class TimesheetExportReadsTest {
         }
         override fun listenUsers(organizationId: String) = flowOf(rows("users", stored["users"].orEmpty()))
         override fun listenOrganization(organizationId: String) = flowOf(rows("organization", stored["organization"].orEmpty()))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            val (name, id) = path.split('/').takeLast(2)
+            return flowOf(PlannedRows(stored[name].orEmpty().filter { it.id == id && id !in refused }, false, if (id in refused) 1 else 0))
+        }
     }
 
     /** Ada's reads. Real time, not a test clock: the reads' own limits would otherwise run out while the engine works. */
@@ -134,15 +141,29 @@ class TimesheetExportReadsTest {
         assertEquals("ollie", ollie.inputs.payProfile!!.text("subjectId"))
     }
 
-    /** Their pay is stored under the login they had before: held back, never priced at nothing. */
-    @Test fun privatePayUnderAFormerLoginIsNotReadAsNoPay() = runBlocking<Unit> {
-        val docs = stored + mapOf(
-            "users" to stored.getValue("users").map { if (it.id == "ollie") user("ollie", "operative", "formerUserIds" to JsonArray(listOf(s("ollie-old")))) else it },
-            "payProfiles" to listOf(doc("ollie-old", "userId" to s("ollie-old"), "dayRate" to JsonPrimitive(300))),
-        )
+    private val movedOver = stored.getValue("users").map { if (it.id == "ollie") user("ollie", "operative", "formerUserIds" to JsonArray(listOf(s("ollie-old")))) else it }
+
+    /** Their pay is stored under the login they had before: it is theirs. */
+    @Test fun privatePayUnderAFormerLoginIsTheirs() = runBlocking<Unit> {
+        val docs = stored + mapOf("users" to movedOver, "payProfiles" to listOf(doc("ollie-old", "userId" to s("ollie-old"), "dayRate" to JsonPrimitive(300))))
         val ollie = ready(listOf("ollie"), Listener(docs), privatePay).people.getValue("ollie")
+        assertEquals(ExportPayStatus.READY, ollie.pay)
+        assertEquals("ollie-old", ollie.inputs.payProfile!!.text("subjectId"))
+    }
+
+    /** A former login's pay the rules refuse is not "no pay": they are held back, never priced at nothing. */
+    @Test fun aFormerLoginsPayThatIsRefusedIsNotLoaded() = runBlocking<Unit> {
+        val read = read(listOf("ollie"), Listener(stored + ("users" to movedOver), refused = setOf("ollie-old")), privatePay, waitMs = 3_000) as ExportInputs.Ready
+        val ollie = read.people.getValue("ollie")
         assertEquals(ExportPayStatus.FAILED, ollie.pay)
         assertNull(ollie.inputs.payProfile)
         assertFalse(ollie.inputs.payProfileLoaded)
+    }
+
+    /** No profile under any login, and the server says so: exported as web exports them. */
+    @Test fun nobodysProfileIsAnAnswerToo() = runBlocking<Unit> {
+        val ollie = ready(listOf("ollie"), Listener(stored + ("users" to movedOver)), privatePay).people.getValue("ollie")
+        assertEquals(ExportPayStatus.READY, ollie.pay)
+        assertNull(ollie.inputs.payProfile)
     }
 }

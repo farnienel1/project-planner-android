@@ -19,6 +19,10 @@
     <string name="timesheet_export_not_signed_off">Not exported — no longer signed off.</string>
     <string name="timesheet_export_tax_ids_failed">Not exported — their UTR and VAT number couldn\'t be loaded. Try again, or switch that option off.</string>
     <string name="timesheet_export_stamp_failed">Couldn\'t export %1$s\'s timesheet: %2$s</string>
+    <string name="timesheet_export_stamp_unconfirmed">%1$s\'s timesheet may have been exported, but the server didn\'t confirm it</string>
+    <string name="timesheet_export_stopped_unconfirmed">Export stopped: the server didn\'t confirm %1$s\'s timesheet, so it may have been exported. Export again to finish it, or look for it in Exported.</string>
+    <string name="timesheet_export_exported_already">Already exported, left as it was.</string>
+    <string name="timesheet_export_tax_ids_unread">Couldn\'t load %1$s\'s UTR and VAT number, so their PDF can\'t be built yet. Try again, or switch that option off.</string>
     <string name="timesheet_export_pdf_failed">the PDF could not be drawn</string>
     <string name="timesheet_export_download_failed">Couldn\'t build the PDF for %1$s.</string>
     <string name="timesheet_export_email_unconfirmed">the email service did not confirm the send — check your inbox before sending again</string>
