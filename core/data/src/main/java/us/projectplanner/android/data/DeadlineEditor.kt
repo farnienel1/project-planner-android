@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canManageDeadlines
 import us.projectplanner.android.rulebook.deadlineCompleted
 import us.projectplanner.android.rulebook.deadlineFileAttached
+import us.projectplanner.android.rulebook.deadlineFormOverNewer
 import us.projectplanner.android.rulebook.deadlineFormSave
 import us.projectplanner.android.rulebook.deadlineListSavePlan
 import us.projectplanner.android.rulebook.deadlineProgressed
@@ -86,6 +87,39 @@ data class DeadlineDraft(
         "assignees" to JsonArray(people.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "name" to JsonPrimitive(it.name))) }),
         "siteAudit" to (siteAudit?.let { JsonObject(mapOf("id" to JsonPrimitive(it.id), "title" to JsonPrimitive(it.title))) } ?: JsonNull),
     ))
+
+    /** What is typed, as `deadlineFormValues` gives a form: what `deadlineFormOverNewer` keeps. The file is no part of it (web proposal P793). */
+    fun values() = JsonObject(mapOf(
+        "title" to JsonPrimitive(title),
+        "detail" to JsonPrimitive(detail),
+        "locations" to JsonArray(floors.map(String::trim).filter(String::isNotEmpty).map(::JsonPrimitive)),
+        "trade" to JsonPrimitive(trade),
+        "start" to JsonPrimitive(startDayKey),
+        "due" to JsonPrimitive(dueDayKey.orEmpty()),
+        "people" to JsonArray(people.map { JsonPrimitive(it.id) }),
+        "critical" to JsonPrimitive(critical),
+        "reminder" to JsonPrimitive(reminder),
+        "auditId" to JsonPrimitive(siteAudit?.id.orEmpty()),
+    ))
+
+    /** This form with [values] in it (`deadlineFormOverNewer`'s form). Whoever, and whichever audit, came from [stored] goes by the name stored there. */
+    internal fun with(values: JsonObject, stored: JsonObject): DeadlineDraft {
+        fun on(name: String) = values[name] == JsonPrimitive(true)
+        val names = stored.texts("assigneeUserIds").zip(stored.texts("assignees")).toMap()
+        val audit = values.text("auditId").orEmpty()
+        return copy(
+            title = values.text("title").orEmpty(),
+            detail = values.text("detail").orEmpty(),
+            floors = values.texts("locations"),
+            trade = values.text("trade"),
+            dueDayKey = values.text("due")?.takeIf { it.isNotEmpty() },
+            startDayKey = values.text("start"),
+            critical = on("critical"),
+            reminder = on("reminder"),
+            people = values.texts("people").map { id -> people.firstOrNull { it.id == id } ?: DeadlinePerson(id, names[id].orEmpty()) },
+            siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, stored.text("siteAuditTitle").orEmpty()),
+        )
+    }
 }
 
 /** What one deadline change came to. The screen words each one; none of them is a guess. */
@@ -170,14 +204,17 @@ suspend fun mayManageDeadlines(engine: RulebookEngine, session: Session): Boolea
  *   deadlines (`settings/deadlineAssignments`) are its own partial update in the same transaction, written only when they
  *   differ, so an operative's jobs never lag behind (the website writes it straight after).
  * - **Two quick presses** (§23 "Two people at once"): one job's changes are saved one after another, and a second one
- *   made before the screen has caught up is made on the copy just saved ([newest]), so both are kept.
+ *   made before the screen has caught up is made on the copy just saved ([newest]), so both are kept. A form is laid over
+ *   that copy by `deadlineFormOverNewer`, as web's `deadlineFormChange`: what was not typed stays as the first left it.
  * - **A lost answer** never doubles or loses a change. Firestore runs the transaction again when a commit's answer is lost,
  *   also when that commit was saved: `deadlineListSavePlan` then finds this very change stored, which is [DeadlineSave.Saved]
  *   with its notice, not "nothing to save". With no answer at all it is [DeadlineSave.Unconfirmed] and kept ([Attempt]): the
  *   same press again sends the same change (same history ids), and any other change to that deadline first finds out whether
  *   it was saved and is then made on it. When nobody presses again it is looked up as the form closes and when the connection
  *   returns ([settleUnconfirmed]), so its notice still goes. A deadline changed since by somebody else still carries our
- *   change's history lines when ours was saved; without them it stays unconfirmed, never "not saved".
+ *   change's history lines when ours was saved; without them it stays unconfirmed here. The form then says the rulebook's
+ *   "Not saved yet…" (`deadlineFormOverNewer`), as web, though ours may have gone in first; Reschedule and the buttons say
+ *   "Not confirmed".
  *   Who is newly assigned is worked out from the copy before the change, never a later read.
  *   The save runs in [scope] (the app's), so leaving the page meanwhile loses neither it nor its notice.
  * - **Notices** go out after the server has the save, for the form only: `deadlineAssignedNotices` ([DeadlineNotices]).
@@ -244,7 +281,13 @@ class DeadlineEditor(
         form(session, job, opened, opened.item.text("id").orEmpty(), draft)
 
     private suspend fun form(session: Session, job: DeadlineJob, opened: DeadlineCopy?, id: String, draft: DeadlineDraft): DeadlineSave =
-        change(session, job, opened, id, asked = draft, tell = true) { from, by -> formed(session, job, from, id, draft, by) }
+        change(session, job, opened, id, asked = draft, tell = true) { from, by ->
+            // Made on what this phone has saved since the form was opened: only what was typed goes over it, or the form would put back the rest as it was.
+            val now = if (opened == null || from == null || from == opened.item) draft else {
+                draft.with((engine.deadlineFormOverNewer(opened.item, draft.values(), from, session.timeZone) ?: return@change null).form, from)
+            }
+            formed(session, job, from, id, now, by)
+        }
 
     private suspend fun formed(session: Session, job: DeadlineJob, from: JsonObject?, id: String, draft: DeadlineDraft, by: DeadlineChangeBy): DeadlineChange? {
         val context = JsonObject(mapOf(
