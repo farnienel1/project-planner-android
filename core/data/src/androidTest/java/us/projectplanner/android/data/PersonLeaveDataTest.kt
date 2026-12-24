@@ -361,6 +361,7 @@ class PersonLeaveDataTest {
             // 25 + 2 adjusted − 3 taken − 0.5 waiting.
             assertEquals(23.5, b.n("remaining"), 0.0)
             assertEquals(2.0, b.n("adjustmentDays"), 0.0)
+            assertEquals("the 25 with the 2 in it", 27.0, b.n("allowance"), 0.0)
             assertEquals("+2 days", b.adjustmentLabel)
             assertTrue("$viewer read the adjustments", "annualLeaveAdjustments" in asked)
         }
@@ -473,6 +474,7 @@ class PersonLeaveDataTest {
                 ),
                 b.adjustments?.rows,
             )
+            assertEquals(27.5, b.n("allowance"), 0.0)
             // 25 + 2.5 adjusted − 3 taken − 0.5 waiting.
             assertEquals(2.5, b.n("adjustmentDays"), 0.0)
             assertEquals(24.0, b.n("remaining"), 0.0)

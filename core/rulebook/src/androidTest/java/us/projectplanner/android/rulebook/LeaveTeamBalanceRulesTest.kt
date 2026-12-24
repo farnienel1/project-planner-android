@@ -5,6 +5,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +34,18 @@ class LeaveTeamBalanceRulesTest {
         assertEquals(each, engine.annualLeaveBalances(asked))
         assertEquals(3, each.distinct().size)
         assertEquals(emptyList<JsonObject>(), engine.annualLeaveBalances(emptyList()))
+    }
+
+    /** P676: `allowance` is what `remaining` is out of, this leave year's adjustments in it; 0 with no allowance. */
+    @Test fun theAllowanceHasTheYearsAdjustments() = runTest {
+        val added = mapOf(
+            "bookings" to JsonArray(emptyList()), "nonWorkingDayKeys" to JsonArray(emptyList()),
+            "adjustments" to JsonArray(objsOf("""[{"days":2,"yearKey":"2026-01-01"},{"days":5,"yearKey":"2025-01-01"}]""")),
+        )
+        suspend fun figures(input: JsonObject) = answered(engine.annualLeaveBalance(input)).let { b -> listOf("allowanceBeforeAdjustments", "adjustmentDays", "allowance").map { b[it]!!.jsonPrimitive.double } }
+        assertEquals(listOf(25.0, 2.0, 27.0), figures(JsonObject(inputs[0] + added)))
+        assertEquals("nothing adjusted", listOf(25.0, 0.0, 25.0), figures(JsonObject(inputs[0] + added + ("adjustments" to JsonArray(emptyList())))))
+        assertEquals("no allowance", 0.0, figures(JsonObject(inputs[1] + added)).last(), 0.0)
     }
 
     @Test fun theBankHolidayYearsAreTheSinglePersons() = runTest {

@@ -85,9 +85,9 @@ class TeamLeaveTest {
     private val base = mapOf<String, JsonElement>("onDayKey" to JsonPrimitive("2026-12-08"))
     private val noRows = LeaveAdjustments.Rows(emptyList(), failed = false)
 
-    private fun balance(remaining: Double?, taken: Double, adjusted: Double = 0.0) = obj(
+    private fun balance(remaining: Double?, taken: Double, allowance: Double = 25.0) = obj(
         "hasAllowance" to (remaining != null), "remaining" to (remaining ?: 0.0), "taken" to taken, "usedThisYear" to taken + 1,
-        "allowanceBeforeAdjustments" to 25.0, "adjustmentDays" to adjusted,
+        "allowanceBeforeAdjustments" to 25.0, "allowance" to if (remaining != null) allowance else 0.0,
     )
 
     private fun balancesEngine(answers: List<JsonObject>): Canned {
@@ -106,19 +106,25 @@ class TeamLeaveTest {
         bases: List<Map<String, JsonElement>?> = subjects.map { base },
     ) = TeamLeave.balances(engine, subjects, pay, adjustments, bases, holidays, emptyMap(), emptyList())
 
-    /** The row's figure is what is left, or what was taken without an allowance; the total is left out after an adjustment (P676). */
+    /** The row's figure is what is left, or what was taken without an allowance; the total is the rulebook's, adjustments in it (P676). */
     @Test fun theFiguresAreTheRulebooks() = runTest {
-        val got = balances(balancesEngine(listOf(balance(12.5, 10.5), balance(null, 3.0), balance(-2.0, 27.0, adjusted = 1.0))))!!
+        val got = balances(balancesEngine(listOf(balance(12.5, 10.5), balance(null, 3.0), balance(-2.0, 28.0, allowance = 26.0))))!!
         assertEquals(
             mapOf(
                 "ollie" to TeamPersonBalance(true, 12.5, 10.5, 25.0, "d12.5", "d25.0"),
                 "bob" to TeamPersonBalance(false, null, 3.0, null, "d4.0", null),
-                "amy" to TeamPersonBalance(true, -2.0, 27.0, null, "d-2.0", null),
+                "amy" to TeamPersonBalance(true, -2.0, 28.0, 26.0, "d-2.0", "d26.0"),
             ),
             got.byPerson,
         )
         assertEquals(true, got.settled)
         assertEquals(false, got.missing)
+    }
+
+    /** An answer that leaves the allowance out is no answer: never worked out from the other figures. */
+    @Test fun aBalanceWithNoAllowanceFigureIsNoAnswer() = runTest {
+        val without = JsonObject(balance(12.5, 10.5) - "allowance")
+        assertNull(balances(balancesEngine(listOf(without, balance(null, 3.0), balance(1.0, 1.0)))))
     }
 
     /** Never a figure without the pay record, the bank holidays or the adjustments; one person's gap is theirs alone. */

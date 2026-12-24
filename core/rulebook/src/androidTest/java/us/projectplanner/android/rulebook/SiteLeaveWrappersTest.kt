@@ -261,7 +261,7 @@ class SiteLeaveWrappersTest {
             objOf(
                 """{"hasAllowance":true,"startDayKey":"2026-01-01","endDayKey":"2026-12-31","yearKey":"2026-01-01","taken":3,"pending":0.5,
                     "usedThisYear":3,"daysPerYear":20,"yearEntitlement":20,"proRata":false,"carriedForward":0,"yearAllowance":null,"allowanceTaken":3,
-                    "allowancePending":0.5,"adjustmentDays":1.5,"allowanceBeforeAdjustments":20,"remaining":18,"shownTaken":3,"shownPending":0.5,
+                    "allowancePending":0.5,"adjustmentDays":1.5,"allowanceBeforeAdjustments":20,"allowance":21.5,"remaining":18,"shownTaken":3,"shownPending":0.5,
                     "notCountedTaken":0,"notCountedPending":0}""",
             ),
             paye,
@@ -291,7 +291,7 @@ class SiteLeaveWrappersTest {
             objOf(
                 """{"hasAllowance":true,"startDayKey":"2026-01-01","endDayKey":"2026-12-31","yearKey":"2026-01-01","taken":3,"pending":0.5,
                     "usedThisYear":3,"daysPerYear":20,"yearEntitlement":1.5,"proRata":true,"carriedForward":0,"yearAllowance":null,"allowanceTaken":2,
-                    "allowancePending":0.5,"adjustmentDays":1.5,"allowanceBeforeAdjustments":1.5,"remaining":0.5,"shownTaken":2,"shownPending":0.5,
+                    "allowancePending":0.5,"adjustmentDays":1.5,"allowanceBeforeAdjustments":1.5,"allowance":3,"remaining":0.5,"shownTaken":2,"shownPending":0.5,
                     "notCountedTaken":1,"notCountedPending":0}""",
             ),
             intoPaye,
