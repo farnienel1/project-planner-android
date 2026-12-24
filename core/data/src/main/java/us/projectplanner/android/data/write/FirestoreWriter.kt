@@ -269,6 +269,9 @@ class FirestoreWriter(
     /** [WriteSink.timestamp]: the SDK Timestamp of [epochMs], for a caller's [tokens]. */
     fun timestamp(epochMs: Long): Any = sink.timestamp(epochMs)
 
+    /** [WriteSink.deleteField]: takes a field off in a merged set ([BatchWrite.SetDocument] with `merge`), for a caller's tokens. */
+    val deleteField: Any get() = sink.deleteField
+
     /** [WriteSink.arrayUnion]: Firestore's array-union value of [values] (already in Firestore form), for a caller's tokens. */
     fun arrayUnion(values: List<Any?>): Any = sink.arrayUnion(values)
 

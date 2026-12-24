@@ -1,0 +1,368 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.EmploymentTerms
+import us.projectplanner.android.rulebook.PayAmount
+import us.projectplanner.android.rulebook.PayRateChange
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RateHistoryIds
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.applyEmploymentTypeChange
+import us.projectplanner.android.rulebook.canChangePersonPay
+import us.projectplanner.android.rulebook.canManageOperatives
+import us.projectplanner.android.rulebook.canViewPersonPay
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.employmentEffectiveLabel
+import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.memberNameEditPlan
+import us.projectplanner.android.rulebook.memberNamePath
+import us.projectplanner.android.rulebook.memberNameWriteFields
+import us.projectplanner.android.rulebook.normalizeEmploymentType
+import us.projectplanner.android.rulebook.number
+import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.payEditorStartingValues
+import us.projectplanner.android.rulebook.payProfilePath
+import us.projectplanner.android.rulebook.payProfileWriteFieldsFromProfileWrite
+import us.projectplanner.android.rulebook.payRateChangeWrites
+import us.projectplanner.android.rulebook.payRateRequiredError
+import us.projectplanner.android.rulebook.personRateHistoryIds
+import us.projectplanner.android.rulebook.rateHistoryQueryPlan
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.sharedDocumentPayWrite
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+
+/*
+ * Pay, employment type and name on Edit user (parity A56; iOS `EditUserView`'s day rate, employment type and name rows,
+ * `UserStore.updateUserEmploymentType` / `updateOperativeProfileFields` / `updateManagerDayRate` /
+ * `updateUserIdentityProfile`, `FirebaseBackend.commitProfileWithPayHistory`; web `userStore.prepareSaveUser`). Every
+ * decision is the rulebook's; this file reads its answers and routes its writes.
+ */
+
+/** The pay profile laid over a person ([profile], null for none) and the `privatePay` switch it was laid over under. */
+data class PaySource(val profile: JsonObject?, val privatePay: Boolean)
+
+/** One row of "Previous day rates": the day it starts and its amount, null for "Not set" (a cleared rate). */
+data class PreviousRate(val day: String, val amount: String?)
+
+/** What Edit user shows and starts from for a person whose pay the viewer may see (`canViewPersonPay`). */
+data class EditPay(
+    /** The stored employment type with a change still to come. */
+    val terms: EmploymentTerms,
+    /** `employmentEffectiveLabel`: "Effective immediately" or the day a change starts. */
+    val employmentDate: String,
+    /** The stored basis and amount (`payEditorStartingValues`). */
+    val amount: PayAmount,
+    /** `canChangePersonPay` for this viewer and person, where they may edit the page. */
+    val canChange: Boolean,
+    val privatePay: Boolean,
+    /** `payEditorStartingValues(stored, …).record`: the record a save is compared against. */
+    val record: JsonObject,
+    /** The organisation's currency sign, '' for none. */
+    val currencySymbol: String,
+    /** `PAY_BASIS_SAVE_NOTE`. */
+    val saveNote: String,
+    /** Newest first. */
+    val previousRates: List<PreviousRate> = emptyList(),
+    /**
+     * The person's pay-rate history as the server has it (`parsePayRateHistoryDocuments`), oldest first; null until it
+     * has answered: `payRateChangeWrites` then refuses a rate change.
+     */
+    val history: List<JsonObject>? = null,
+)
+
+/** What Edit user changed of a person's pay. A null field was not touched. */
+data class EditPayChange(
+    val employmentType: String? = null,
+    /** The organisation's day (`YYYY-MM-DD`) the new type starts; null for today. */
+    val employmentStartDay: String? = null,
+    /** The amount typed, or `Answered(null)` when it was cleared. The basis is the stored one. */
+    val rate: Answered<Double>? = null,
+    /** The day the new rate starts; null for today. */
+    val rateStartDay: String? = null,
+) {
+    val any: Boolean get() = employmentType != null || rate != null
+}
+
+/** The name typed on Edit user: this company's own name for the person (§11). */
+data class NameEdit(val firstName: String, val surname: String)
+
+/** The pay-rate history of one person as it is read: [rows] the server's (null until it has answered), [shown] what the phone has. */
+internal data class RateHistory(val rows: List<JsonObject>?, val shown: List<JsonObject>) {
+    companion object {
+        val NotRead = RateHistory(null, emptyList())
+    }
+}
+
+private data class RateHistoryPlan(val queries: List<PlannedQuery>, val ids: RateHistoryIds)
+
+/**
+ * [id]'s pay-rate history, live (iOS `EditUserView.rateHistoryListenQueries`): what `rateHistoryQueryPlan` lets the
+ * viewer read, kept to the ids `personRateHistoryIds` gives. Read only for someone whose pay the viewer may see; a read
+ * the server refused or has not answered is [RateHistory.NotRead]'s null, never an empty history.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun rateHistory(engine: RulebookEngine, listener: PlannedListener, session: Session, org: OrganizationData, id: String): Flow<RateHistory> =
+    combine(org.users, org.operatives.onStart<Live?> { emit(null) }, org.privatePay) { users, operatives, privatePay ->
+        rateHistoryPlan(engine, session, id, users, operatives, privatePay)
+    }
+        .distinctUntilChanged()
+        .flatMapLatest { plan ->
+            if (plan == null || plan.queries.isEmpty()) flowOf(RateHistory.NotRead)
+            else listener.listen(session.organizationId, plan.queries).map { read -> personHistory(engine, session, plan, read) }.onStart { emit(RateHistory.NotRead) }
+        }
+        .onStart { emit(RateHistory.NotRead) }
+        .distinctUntilChanged()
+
+private suspend fun rateHistoryPlan(engine: RulebookEngine, session: Session, id: String, users: Live, operatives: Live?, privatePay: Boolean?): RateHistoryPlan? {
+    val roster = (users as? Live.Rows)?.items ?: return null
+    val person = roster.firstOrNull { it.text("id") == id } ?: return null
+    if (privatePay == null || engine.canViewPersonPay(session.user, person, roster, "profile") != true) return null
+    fun ids(row: JsonObject) = JsonObject(listOf("id", "email", "formerUserIds").mapNotNull { key -> row[key]?.let { key to it } }.toMap())
+    val rows = (operatives as? Live.Rows)?.items.orEmpty().map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
+    val filed = engine.personRateHistoryIds(ids(person), rows, roster.map(::ids)) ?: return null
+    val plan = engine.rateHistoryQueryPlan(session.user, listOf(person), roster, privatePay) ?: return null
+    val collection = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return null
+    fun by(field: String, key: String) = (plan[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.distinct()
+        .map { PlannedQuery.Where(collection, field, "==", listOf(it)) }
+    val queries = when (plan.text("kind")) {
+        "all" -> listOf(PlannedQuery.All(collection))
+        "people" -> by("userId", "userIds") + by("operativeId", "operativeIds")
+        else -> return null
+    }
+    return RateHistoryPlan(queries, filed)
+}
+
+private suspend fun personHistory(engine: RulebookEngine, session: Session, plan: RateHistoryPlan, read: PlannedRows): RateHistory {
+    val users = plan.ids.userIds.map { it.trim().lowercase() }.toSet()
+    val rows = plan.ids.operativeIds.map { it.trim().lowercase() }.toSet()
+    // The rulebook names the ids; which stored rows carry one of them is only a look-up (iOS `entries(userIds:operativeIds:)`).
+    val own = read.documents.filter { doc ->
+        doc.data.text("userId")?.trim()?.lowercase() in users || doc.data.text("operativeId")?.trim()?.lowercase() in rows
+    }
+    val parsed = engine.parsePayRateHistoryDocuments(own, session.timeZone) ?: return RateHistory.NotRead
+    return RateHistory(parsed.takeIf { !read.fromCache && read.failedSources == 0 }, parsed)
+}
+
+/** [EditPay] for a person whose pay shows ([source]); null: no rulebook answer. */
+internal suspend fun editPay(
+    engine: RulebookEngine,
+    session: Session,
+    stored: JsonObject,
+    person: JsonObject,
+    level: String,
+    mayEdit: Boolean,
+    source: PaySource,
+    history: RateHistory,
+    organization: JsonObject,
+    nowIso: String,
+): EditPay? {
+    val zone = session.timeZone
+    val id = stored.text("id").orEmpty()
+    val start = engine.payEditorStartingValues(stored, source.profile, source.privatePay) ?: return null
+    val record = start["record"] as? JsonObject ?: return null
+    val pay = start["pay"] as? JsonObject ?: return null
+    // The laid-over fields as the users reader gives them (the instant of a change to come is stored as a Timestamp).
+    val read = if (source.privatePay && source.profile != null) engine.parseUserDocument(id, record, null, zone) ?: return null else person
+    val terms = EmploymentTerms(
+        type = engine.normalizeEmploymentType(read.text("employmentType")) ?: return null,
+        transitionFrom = read.text("employmentTypeTransitionFrom"),
+        effectiveAtMs = (read["employmentTypeEffectiveAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toLong(),
+    )
+    val today = engine.dayKeyInOrganizationZone(nowIso, zone) ?: return null
+    val currency = engine.resolveOrganizationCurrency(organization) ?: return null
+    // `canChangePersonPay`'s writer and subject, from the rulebook's answers for both (iOS `UserStore.canChangePay`).
+    val writer = JsonObject(mapOf(
+        "userId" to JsonPrimitive(session.uid),
+        "isAdmin" to JsonPrimitive(session.permissionLevel == "admin"),
+        "isManager" to JsonPrimitive(session.permissionLevel == "manager"),
+        "hasOperativesAccess" to JsonPrimitive(engine.canManageOperatives(session.userDocument) ?: return null),
+        "isOperativeMode" to JsonPrimitive(session.permissionLevel == OPERATIVE),
+    ))
+    val subject = JsonObject(mapOf("userId" to JsonPrimitive(id), "isOperative" to JsonPrimitive(level == OPERATIVE)))
+    val mayChange = engine.canChangePersonPay(writer, subject) ?: return null
+    return EditPay(
+        terms = terms,
+        employmentDate = engine.employmentEffectiveLabel(terms, today, zone) ?: return null,
+        amount = PayAmount(start.number("rate"), if (pay.text("payBasis") == HOURLY) HOURLY else DAY),
+        canChange = mayEdit && mayChange,
+        privatePay = source.privatePay,
+        record = record,
+        currencySymbol = engine.organizationCurrencySymbolOrBlank(organization),
+        saveNote = engine.textConstant("PAY_BASIS_SAVE_NOTE") ?: return null,
+        previousRates = history.shown.asReversed().map { row ->
+            PreviousRate(
+                day = engine.englishDayKeyText(row.text("effectiveDayKey") ?: return null, "dayShortMonthYear") ?: return null,
+                amount = row.number("dayRate")?.let { engine.formatMoney(it, currency) ?: return null },
+            )
+        },
+        history = history.rows,
+    )
+}
+
+/**
+ * `payRateRequiredError` for the person as [change] would leave them (iOS `payRateRequiredMessageForSave`): the type
+ * chosen, else the stored one, and the amount typed, else the stored one, by the stored basis. [Answered] null when it
+ * may be saved, or when the viewer may not set this person's pay.
+ */
+suspend fun payRateRequired(engine: RulebookEngine, pay: EditPay?, change: EditPayChange?): Answered<String>? {
+    if (pay == null || !pay.canChange) return Answered(null)
+    val amount = if (change?.rate != null) change.rate.value else pay.amount.amount
+    return engine.payRateRequiredError(change?.employmentType ?: pay.terms.type, pay.amount.basis ?: DAY, amount)
+}
+
+/** A pay change ready to write, or the sentence that refuses it. */
+internal sealed interface PayFields {
+    data class Refused(val message: String) : PayFields
+
+    /** [next] the `users/{uid}` fields as the builder takes them (null removes); [tokens] their instants; [history] the new rows. */
+    data class Fields(val next: Map<String, JsonElement>, val tokens: Map<String, Any?>, val history: List<JsonObject>) : PayFields
+}
+
+/**
+ * What [change] writes over [pay]: the employment type and its start (`applyEmploymentTypeChange`), and the rate, the
+ * other basis' amount taken off, with its history rows (`payRateChangeWrites`). Null: no rulebook answer.
+ */
+internal suspend fun payFields(
+    engine: RulebookEngine, writer: FirestoreWriter, session: Session, loaded: EditUserState.Ready, pay: EditPay, change: EditPayChange, nowIso: String,
+): PayFields? {
+    val zone = session.timeZone
+    val next = LinkedHashMap<String, JsonElement>()
+    val tokens = LinkedHashMap<String, Any?>()
+    var history = emptyList<JsonObject>()
+    change.employmentType?.let { type ->
+        val startMs = change.employmentStartDay?.let { engine.organizationDayStartMs(it, zone) ?: return null }
+        val terms = engine.applyEmploymentTypeChange(pay.terms, type, startMs, zone) ?: return null
+        next[EMPLOYMENT_TYPE] = JsonPrimitive(terms.type)
+        next[TRANSITION_FROM] = terms.transitionFrom?.let(::JsonPrimitive) ?: JsonNull
+        next[EFFECTIVE_AT] = terms.effectiveAtMs?.let { ms ->
+            tokens[EFFECTIVE_AT_TOKEN] = writer.timestamp(ms)
+            JsonPrimitive(EFFECTIVE_AT_TOKEN)
+        } ?: JsonNull
+    }
+    change.rate?.let { rate ->
+        val basis = pay.amount.basis ?: DAY
+        val today = engine.dayKeyInOrganizationZone(nowIso, zone) ?: return null
+        val created = (loaded.person["createdAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toLong()
+        val rows = engine.payRateChangeWrites(
+            userId = loaded.stored.text("id").orEmpty(),
+            // The person has an account: their rows are found by it (iOS passes the row's id as well for an operative).
+            operativeId = null,
+            previous = pay.amount,
+            next = PayAmount(rate.value, basis),
+            history = pay.history,
+            effectiveDayKey = change.rateStartDay ?: today,
+            seedEffectiveMs = created,
+            timeZone = zone,
+        ) ?: return null
+        history = when (rows) {
+            is PayRateChange.Refused -> return PayFields.Refused(rows.message)
+            is PayRateChange.Rows -> rows.rows
+        }
+        // One basis and its amount; the other amount off, and all three when the rate was cleared (§8, `PAY_WRITE_GROUP`).
+        val amount = rate.value?.let(::JsonPrimitive)
+        next["payBasis"] = if (amount == null) JsonNull else JsonPrimitive(basis)
+        next["dayRate"] = if (basis == HOURLY) JsonNull else amount ?: JsonNull
+        next["hourlyRate"] = if (basis == HOURLY) amount ?: JsonNull else JsonNull
+    }
+    return PayFields.Fields(next, tokens, history)
+}
+
+/** A profile write split for a save that changes pay: what goes on `users/{uid}` ([onUser]) and the pay documents ([ops]). */
+internal data class PayWrites(val onUser: RulebookWrite, val ops: List<BatchWrite>)
+
+/**
+ * [write], the whole `userProfileWriteFields` answer of a save that changes pay, as iOS `commitProfileWithPayHistory`
+ * and web write it: the users document with no pay key while `privatePay` is on (`sharedDocumentPayWrite`), the person's
+ * `payProfiles/{uid}` (`payProfileWriteFieldsFromProfileWrite`, merged) and each new history row. Null: no rulebook answer.
+ */
+internal suspend fun payWrites(
+    engine: RulebookEngine, writer: FirestoreWriter, session: Session, personId: String, privatePay: Boolean, write: RulebookWrite, fields: PayFields.Fields, newId: () -> String,
+): PayWrites? {
+    val ops = mutableListOf<BatchWrite>()
+    // A removed field travels as its own mark through both builders, as the SDK's delete does on iOS and web.
+    val mark = JsonPrimitive(REMOVE_TOKEN)
+    val marked = JsonObject(write.set + write.remove.associateWith { mark })
+    val shared = engine.sharedDocumentPayWrite(marked, privatePay) ?: return null
+    val removed = shared.filterValues { it == mark }.keys
+    val profile = engine.payProfileWriteFieldsFromProfileWrite(personId, marked) ?: return null
+    profile.value?.let { data ->
+        val path = engine.payProfilePath(session.organizationId, personId) ?: return null
+        ops += BatchWrite.SetDocument(path, data, withMetadata = true, merge = true, tokens = fields.tokens + (REMOVE_TOKEN to writer.deleteField))
+    }
+    if (fields.history.isNotEmpty()) {
+        val collection = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return null
+        fields.history.forEach { row ->
+            val at = row.number("effectiveAtMs")?.toLong() ?: return null
+            val data = JsonObject(mapOf(
+                "userId" to (row["userId"] ?: JsonNull),
+                "operativeId" to (row["operativeId"] ?: JsonNull),
+                "dayRate" to (row["dayRate"] ?: JsonNull),
+                "payBasis" to (row["payBasis"] ?: JsonNull),
+                "effectiveAt" to JsonPrimitive(EFFECTIVE_AT_TOKEN),
+            ))
+            ops += BatchWrite.SetDocument(
+                "organizations/${session.organizationId}/$collection/${newId()}", data,
+                withMetadata = true, serverTimeFields = listOf("createdAt"), tokens = mapOf(EFFECTIVE_AT_TOKEN to writer.timestamp(at)),
+            )
+        }
+    }
+    return PayWrites(RulebookWrite(JsonObject(shared - removed), removed.toList()), ops)
+}
+
+/**
+ * The name edit (`memberNameEditPlan`): this company's own entry for the person, and their account's name too in their
+ * home company. [account] goes with the profile's other fields. Null: no rulebook answer.
+ */
+internal data class NameWrites(val account: Map<String, JsonElement>, val entry: BatchWrite?)
+
+internal suspend fun nameWrites(engine: RulebookEngine, session: Session, stored: JsonObject, name: NameEdit): NameWrites? {
+    val plan = engine.memberNameEditPlan(session.organizationId, stored["organizationId"]) ?: return null
+    val entry = if (plan.writeEntry) {
+        val fields = engine.memberNameWriteFields(name.firstName, name.surname, session.uid) ?: return null
+        val path = engine.memberNamePath(session.organizationId, stored.text("id").orEmpty()) ?: return null
+        BatchWrite.SetDocument(path, fields, withMetadata = false, serverTimeFields = listOf("updatedAt"))
+    } else null
+    return NameWrites(if (plan.writeAccount) nameFields(name) else emptyMap(), entry)
+}
+
+/** The account's name keys (`USER_NAME_WRITE_GROUP`), as iOS and web write them together. */
+internal fun nameFields(name: NameEdit): Map<String, JsonElement> {
+    val first = name.firstName.trim()
+    val surname = name.surname.trim()
+    val whole = JsonPrimitive("$first $surname".trim())
+    return mapOf("firstName" to JsonPrimitive(first), "surname" to JsonPrimitive(surname), "lastName" to JsonPrimitive(surname), "name" to whole, "displayName" to whole)
+}
+
+/** The basis and both amounts as [fields] leaves them, for the person's own roster row (`linkedRosterRowProfileFields`). */
+internal fun savedPay(fields: PayFields.Fields): Map<String, JsonElement> =
+    listOf("payBasis", "dayRate", "hourlyRate").mapNotNull { key -> fields.next[key]?.let { key to it } }.toMap()
+
+private const val OPERATIVE = "operative"
+private const val HOURLY = "hourly"
+private const val DAY = "day"
+private const val EMPLOYMENT_TYPE = "employmentType"
+private const val TRANSITION_FROM = "employmentTypeTransitionFrom"
+private const val EFFECTIVE_AT = "employmentTypeEffectiveAt"
+private const val EFFECTIVE_AT_TOKEN = "@effectiveAt"
+private const val REMOVE_TOKEN = "@remove"

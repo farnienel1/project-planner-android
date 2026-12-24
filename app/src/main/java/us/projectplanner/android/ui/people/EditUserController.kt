@@ -16,10 +16,14 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.data.EditPay
+import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LeaveEntitlement
 import us.projectplanner.android.data.LeaveEntitlementChange
 import us.projectplanner.android.data.LineManagerPick
+import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.PreviousRate
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TradePick
@@ -29,6 +33,7 @@ import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
+import us.projectplanner.android.data.payRateRequired
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveYearMonths
 import us.projectplanner.android.rulebook.LinkedRowActor
@@ -48,6 +53,7 @@ import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.profileSaveStepFailedText
 import us.projectplanner.android.rulebook.staffTradeComplete
 import us.projectplanner.android.rulebook.staffTradeLabel
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.validateLeaveYearMonths
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
@@ -77,11 +83,48 @@ data class EditUserDraft(
     val trade: TradePick? = null,
     /** The leave figures and start date as typed and picked (parity A64), whether or not they differ from the stored ones. */
     val leave: LeaveEntitlementChange = LeaveEntitlementChange(),
+    /** The employment type picked, the rate as typed and the name as typed (each null until touched). */
+    val employmentType: String? = null,
+    val rateText: String? = null,
+    val firstName: String? = null,
+    val surname: String? = null,
+    /** "PAYE day rate" has been said on this page. */
+    val payeRateTold: Boolean = false,
     /**
      * The last save left the person's own roster row behind (RULEBOOK §11): what the page says about it, and the next
      * Save copies the row again. Null once a save settles it.
      */
     val rowLeft: String? = null,
+)
+
+/** What Edit user asks before a pay change is saved (iOS `EditUserDialogModifier`). */
+sealed interface PayQuestion {
+    /** "Change Employment Type?" to [type]. */
+    data class ConfirmEmployment(val type: String) : PayQuestion
+
+    /** "When should … start?": Today, Tomorrow or a day picked, the organisation's [today] first. */
+    data class EmploymentStart(val type: String, val today: String) : PayQuestion
+
+    /** "Day rate change": Today or Tomorrow, from the organisation's [today]. */
+    data class RateStart(val today: String) : PayQuestion
+
+    /** "PAYE day rate": a rate was typed for someone who is PAYE. */
+    data object PayeRate : PayQuestion
+}
+
+/** The pay rows as shown (iOS `ManageUserDayRateEditRow`, "Employment type", "Employment date", "Previous day rates"). */
+data class EditPayUi(
+    /** "paye" or "self_employed", the draft's until saved. */
+    val employmentType: String,
+    val employmentDate: String,
+    val hourly: Boolean,
+    val rateText: String,
+    val currencySymbol: String,
+    val canChange: Boolean,
+    val saveNote: String,
+    /** Red under the rate: `payRateRequiredError` from the last Save. */
+    val rateError: String?,
+    val previousRates: List<PreviousRate>,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -154,6 +197,9 @@ interface EditUserRules {
 
     /** The organisation's today (`dayKeyInOrganizationZone`), never the phone's. */
     suspend fun todayKey(timeZone: String): String? = null
+
+    /** `payRateRequiredError` for the person as [change] would leave them ([payRateRequired]). */
+    suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = Answered(null)
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
@@ -184,6 +230,7 @@ class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs:
     override suspend fun leaveYearError(startMonth: Int, endMonth: Int): Answered<String>? = engine.validateLeaveYearMonths(startMonth, endMonth)
     override suspend fun dayText(dayKey: String): String? = engine.englishDayKeyText(dayKey, "dayShortMonthYear")
     override suspend fun todayKey(timeZone: String): String? = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), timeZone)
+    override suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = payRateRequired(engine, pay, change)
 }
 
 /** One Edit user page as shown. */
@@ -230,6 +277,12 @@ data class EditUserUi(
     val deleting: Boolean = false,
     /** The leave entitlement editor (parity A64): while the allowance is on, for whoever may change it; else null. */
     val entitlement: LeaveEntitlementUi? = null,
+    /** The pay rows, where the viewer may see the person's pay; null hides them (or the pay is still loading). */
+    val pay: EditPayUi? = null,
+    /** The name as typed, where `canWriteMemberName` lets the viewer change it; null shows it to read only. */
+    val name: NameEdit? = null,
+    /** The question before a pay change is saved. */
+    val question: PayQuestion? = null,
 ) {
     /**
      * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (`editUserAccess` may edit, not the
@@ -261,6 +314,18 @@ interface EditUserActions {
     fun setStartDateToday() = Unit
     /** The start date picked (`YYYY-MM-DD`), or null for "Clear". */
     fun setStartDate(dayKey: String?) = Unit
+    /** The name fields (§11 "Names per organisation"). */
+    fun setFirstName(text: String) = Unit
+    fun setSurname(text: String) = Unit
+    /** The employment type picked and the rate typed; both are asked about on Save ([PayQuestion]). */
+    fun setEmploymentType(type: String) = Unit
+    fun setRate(text: String) = Unit
+    /** Cancel on a [PayQuestion], or OK on "PAYE day rate". */
+    fun closeQuestion() = Unit
+    /** "Confirm Change": asks when the new employment type starts. */
+    fun confirmEmployment() = Unit
+    /** The day the change starts (`YYYY-MM-DD`): the save goes. */
+    fun startPayChange(dayKey: String) = Unit
     fun save()
     fun askDeactivate()
     fun cancelDeactivate()
@@ -321,6 +386,7 @@ class EditUserController(
     private val sheet = MutableStateFlow<TypeSheet?>(null)
     private val confirmDeactivate = MutableStateFlow(false)
     private val delete = MutableStateFlow(DeleteChrome())
+    private val asking = MutableStateFlow(PayChrome())
     private val _closed = MutableStateFlow(false)
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
@@ -328,9 +394,13 @@ class EditUserController(
 
     private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false)
 
-    private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean)
+    /** The open [PayQuestion], and the message under the rate field from the last Save. */
+    private data class PayChrome(val question: PayQuestion? = null, val rateError: String? = null)
+
+    private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean, val pay: PayChrome = PayChrome())
 
     private val chrome: Flow<Chrome> = combine(saving, refusal, note, sheet, confirmDeactivate) { s, r, n, t, c -> Chrome(s, r, n, t, c) }
+        .combine(asking) { c, pay -> c.copy(pay = pay) }
 
     val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
         .mapLatest { (state, d, c, online, del) ->
@@ -383,8 +453,26 @@ class EditUserController(
             tradeLabel = tradeLabel,
             tradeCustomShown = tradeCustomShown,
             entitlement = entitlement,
+            pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
+            name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
+            question = c.pay.question,
         )
     }
+
+    private fun payUi(pay: EditPay, d: EditUserDraft, rateError: String?) = EditPayUi(
+        employmentType = d.employmentType ?: pay.terms.type,
+        employmentDate = pay.employmentDate,
+        hourly = pay.amount.basis == HOURLY,
+        rateText = d.rateText ?: rateField(pay.amount.amount),
+        currencySymbol = pay.currencySymbol,
+        canChange = pay.canChange,
+        saveNote = pay.saveNote,
+        rateError = rateError,
+        previousRates = pay.previousRates,
+    )
+
+    private fun name(loaded: EditUserState.Ready, d: EditUserDraft): NameEdit =
+        NameEdit(d.firstName ?: loaded.person.text("firstName").orEmpty(), d.surname ?: loaded.person.text("surname").orEmpty())
 
     /** The figures the editor shows (iOS `shouldShowAnnualLeaveEntitlementSection`): only while the allowance is on. */
     private fun leaveShown(loaded: EditUserState.Ready, d: EditUserDraft): LeaveEntitlement? =
@@ -428,12 +516,38 @@ class EditUserController(
             trade = d.trade?.takeIf { sections.trade && it != TradePick(loaded.tradePreset, loaded.tradeCustom) },
             leave = leaveShown(loaded, d)?.let { d.leave.against(it, mayDate = loaded.viewerIsAdmin) },
             retryRow = d.rowLeft != null,
+            pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
+                EditPayChange(
+                    employmentType = d.employmentType?.takeIf { it != pay.terms.type },
+                    rate = d.rateText?.let(AddUserController::rate).takeIf { d.rateText != null && it != pay.amount.amount }?.let { Answered(it) }
+                        ?: Answered<Double>(null).takeIf { d.rateText != null && AddUserController.rate(d.rateText) == null && pay.amount.amount != null },
+                ).takeIf { it.any }
+            },
+            name = name(loaded, d).takeIf { loaded.canEdit && loaded.canWriteName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
+            checksRate = loaded.pay?.canChange == true,
         )
     }
 
+    private fun sameName(a: NameEdit, b: NameEdit) = a.firstName.trim() == b.firstName.trim() && a.surname.trim() == b.surname.trim()
+
     private fun edited(change: (EditUserDraft) -> EditUserDraft) {
         refusal.value = null
+        asking.update { it.copy(rateError = null) }
         draft.update(change)
+    }
+
+    override fun setFirstName(text: String) = edited { it.copy(firstName = text) }
+    override fun setSurname(text: String) = edited { it.copy(surname = text) }
+    override fun setEmploymentType(type: String) = edited { it.copy(employmentType = type) }
+
+    /** iOS `ManageUserDayRateEditRow.onChange`: a rate typed for a PAYE person says what it does; here once, not at every key. */
+    override fun setRate(text: String) {
+        val pay = (latest.value as? EditUserState.Ready)?.pay?.takeIf { it.canChange } ?: return
+        val typed = AddUserController.rate(text)
+        val d = draft.value
+        val tell = !d.payeRateTold && (d.employmentType ?: pay.terms.type) == PAYE && typed != null && typed != pay.amount.amount
+        edited { it.copy(rateText = text, payeRateTold = it.payeRateTold || tell) }
+        if (tell) asking.update { it.copy(question = PayQuestion.PayeRate) }
     }
 
     override fun setLineManagers(ids: List<String>, none: Boolean) = edited { it.copy(lineManagers = LineManagerPick(if (none) emptyList() else ids, none)) }
@@ -494,7 +608,54 @@ class EditUserController(
         // Only what the page offers: Save is on (`canSave`: may edit, a change, online, nothing blocking).
         if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
         val edit = edit(loaded, draft.value)
-        run(edit, closeOnSave = true)
+        if (!edit.checksRate) return run(edit, closeOnSave = true)
+        // iOS `saveChanges`: the rate check, then what the change starts from, then the save.
+        saving.value = true
+        scope.launch {
+            val required = rules.rateRequired(loaded.pay, edit.pay)
+            val asks = edit.pay != null
+            val today = if (asks) rules.todayKey(session.timeZone) else null
+            saving.value = false
+            when {
+                required == null || (asks && today == null) -> refusal.value = RULES_UNAVAILABLE
+                required.value != null -> refuseRate(required.value.orEmpty())
+                edit.pay?.employmentType != null -> asking.update { it.copy(question = PayQuestion.ConfirmEmployment(edit.pay.employmentType.orEmpty())) }
+                asks -> asking.update { it.copy(question = PayQuestion.RateStart(today.orEmpty())) }
+                else -> run(edit, closeOnSave = true)
+            }
+        }
+    }
+
+    private fun refuseRate(message: String) {
+        refusal.value = message
+        asking.update { it.copy(rateError = message) }
+    }
+
+    override fun closeQuestion() = asking.update { it.copy(question = null) }
+
+    override fun confirmEmployment() {
+        val question = asking.value.question as? PayQuestion.ConfirmEmployment ?: return
+        scope.launch {
+            val today = rules.todayKey(session.timeZone)
+            if (today == null) refusal.value = RULES_UNAVAILABLE
+            asking.update { it.copy(question = today?.let { day -> PayQuestion.EmploymentStart(question.type, day) }) }
+        }
+    }
+
+    /**
+     * The day chosen on either sheet. With both changed the employment type's day is asked for and the new rate starts
+     * today, as iOS (`runPersistUserEdits(dayRateEffectiveAt: nil, …)`).
+     */
+    override fun startPayChange(dayKey: String) {
+        val question = asking.value.question
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        if (saving.value || (question !is PayQuestion.EmploymentStart && question !is PayQuestion.RateStart)) return
+        closeQuestion()
+        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
+        val edit = edit(loaded, draft.value)
+        val pay = edit.pay ?: return
+        val started = if (question is PayQuestion.EmploymentStart) pay.copy(employmentStartDay = dayKey) else pay.copy(rateStartDay = dayKey)
+        run(edit.copy(pay = started), closeOnSave = true)
     }
 
     /** Deactivate user (after "Deactivate user?") or Reactivate user: saved at once, as iOS `toggleActiveStatus`. */
@@ -528,12 +689,19 @@ class EditUserController(
             }
             // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
             val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
-            draft.update { d -> d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave) }
+            val wrote = result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated
+            draft.update { d ->
+                d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)
+                    // So did the pay and the name: a second Save (for the roster row) never asks or writes them again.
+                    .let { if (wrote && edit.pay != null) it.copy(employmentType = null, rateText = null) else it }
+                    .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }
+            }
             when (result) {
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
                 // Saved, but the page stays: it says the Operatives entry was not updated, and Save tries it again.
                 is UserEditSave.SavedRowNotUpdated -> Unit
+                is UserEditSave.Refused -> if (result.rateField) refuseRate(result.message) else refusal.value = message(result, loaded)
                 else -> refusal.value = message(result, loaded)
             }
         }
