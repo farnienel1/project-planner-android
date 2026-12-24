@@ -132,38 +132,6 @@ class FileViewerContentTest {
         rule.onNodeWithTag("fileViewer.share").assertIsDisplayed()
     }
 
-    /** A page's own "Download / share": the file goes to the share sheet once, and the viewer closes. */
-    @Test fun aFileAskedForToShareIsSharedOnceItIsHere() {
-        val file = png()
-        val fetched = CompletableDeferred<FetchOutcome>()
-        val shared = mutableListOf<Pair<File, String>>()
-        var closed = 0
-        rule.setContent {
-            val scope = rememberCoroutineScope()
-            val controller = remember { FileViewerController(certificate, scope, { _, _ -> fetched.await() }, AndroidFileInspector) }
-            FileViewerScreen(controller, { closed++ }, shareAtOnce = true) { _, given, type -> shared += given to type }
-        }
-        rule.onNodeWithText("Loading certificate…").assertIsDisplayed()
-        assertEquals(0, closed)
-        fetched.complete(FetchOutcome.Fetched(file, "cert.png", "image/png"))
-        rule.waitUntil(5_000) { closed > 0 }
-        rule.waitForIdle()
-        assertEquals(listOf("image/png"), shared.map { it.second })
-        assertEquals(1, closed)
-    }
-
-    @Test fun aFileAskedForToShareThatCannotBeReadSaysWhy() {
-        var closed = 0
-        rule.setContent {
-            val scope = rememberCoroutineScope()
-            val controller = remember { FileViewerController(rams, scope, { _, _ -> FetchOutcome.HttpStatus(403) }, AndroidFileInspector) }
-            FileViewerScreen(controller, { closed++ }, shareAtOnce = true) { _, _, _ -> error("nothing to share") }
-        }
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Couldn’t open RAMS").assertIsDisplayed()
-        assertEquals(0, closed)
-    }
-
     @Test fun anImageShows() {
         val file = png()
         show(certificate) { _, _ -> FetchOutcome.Fetched(file, "cert.png", "image/png") }

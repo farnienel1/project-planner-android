@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.UploadFile
@@ -521,7 +522,8 @@ internal fun LazyListScope.toolboxLibraryItems(
 private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, tag: String, end: @Composable () -> Unit) {
     val stacked = LocalDensity.current.fontScale > 1.3f
     val status = @Composable {
-        if (facts.approved) SitePill(stringResource(R.string.hsd_approved), HS.Green, HS.GreenBg) else SitePill(stringResource(R.string.hsd_draft), HS.Amber, HS.AmberBg)
+        if (facts.approved) HsBadge(stringResource(R.string.hsd_approved), Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg)
+        else HsBadge(stringResource(R.string.hsd_draft), Icons.Rounded.Edit, HS.Amber, HS.AmberBg)
     }
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -538,12 +540,25 @@ private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, 
                 status()
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            if (stacked) status()
-            SitePill(talk.id, PPInk.Ink2, PPInk.SlateTint)
-            SitePill(facts.tradeText, HS.Blue, HS.BlueBg)
-            if (facts.uploaded) SitePill(stringResource(R.string.hsd_your_upload), HS.Violet, HS.VioletBg)
-            end()
+        val pills = @Composable { modifier: Modifier ->
+            FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (stacked) status()
+                // An uploaded talk has no reference; the iPhone shows its long id there (known issue #650).
+                if (talk.reference.isNotBlank()) SitePill(talk.reference, PPInk.Ink2, PPInk.SlateTint)
+                SitePill(facts.tradeText, HS.Blue, HS.BlueBg)
+                if (facts.uploaded) SitePill(stringResource(R.string.hsd_your_upload), HS.Violet, HS.VioletBg)
+            }
+        }
+        // [end] at the right edge; under the pills, there too, with large text.
+        if (stacked) {
+            pills(Modifier)
+            Box(Modifier.align(Alignment.End)) { end() }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                pills(Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                end()
+            }
         }
     }
 }

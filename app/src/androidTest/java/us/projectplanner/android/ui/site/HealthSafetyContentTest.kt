@@ -516,8 +516,9 @@ class HealthSafetyContentTest {
         for (word in listOf("Ladders", "Use ladders safely", "Approved", "TBT-GEN-001", "General", "Issue")) assertTrue(word, words("TBT-GEN-001").contains(word))
         for (word in listOf("Your upload", "Draft")) assertFalse(word, words("TBT-GEN-001").contains(word))
         reachRow("healthSafety.library.talk.up-1")
-        for (word in listOf("Hot works on the roof", "Our own rules for hot works", "Draft", "up-1", "Roofing", "Your upload", "Issue")) assertTrue(word, words("up-1").contains(word))
-        assertFalse(words("up-1").contains("Approved"))
+        for (word in listOf("Hot works on the roof", "Our own rules for hot works", "Draft", "Roofing", "Your upload", "Issue")) assertTrue(word, words("up-1").contains(word))
+        // An uploaded talk has no reference: its long id is not shown in its place.
+        for (word in listOf("Approved", "up-1", "")) assertFalse(word, words("up-1").contains(word))
         rule.onNodeWithTag("healthSafety.library.talk.up-1").performClick()
         assertEquals("up-1", browse.openTalkId)
         rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).performClick()

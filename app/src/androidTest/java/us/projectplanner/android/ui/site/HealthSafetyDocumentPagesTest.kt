@@ -47,7 +47,7 @@ class HealthSafetyDocumentPagesTest {
     private val other = HsOtherView("O1", "COSHH", null, "site_wide", 1_000, "1 Dec 2026", null, null, uploadedTimeText = "1 Dec 2026, 09:00", issuableToClient = true)
     private val done = mutableListOf<String>()
     private val actions = HsDocumentActions(
-        onClose = { done += "close" }, onOpen = { done += "open ${it.ref} ${it.title} ${it.noun}" }, onShare = { done += "share ${it.ref} ${it.noun}" },
+        onClose = { done += "close" }, onOpen = { done += "open ${it.ref} ${it.title} ${it.noun}" }, onShare = { done += "share ${it.file.ref} ${it.file.noun} ${it.name}" },
         onReport = { done += "report ${it.surface} ${it.parentId} ${it.fileRef} ${it.fileName}" },
     )
 
@@ -81,7 +81,20 @@ class HealthSafetyDocumentPagesTest {
         rule.onNodeWithText("FILE").assertExists()
         reach("hsDocument.preview").performClick()
         reach("hsDocument.share").performClick()
-        assertEquals(listOf("open https://files.test/rams.pdf Roof RAMS RAMS", "share https://files.test/rams.pdf RAMS"), done)
+        assertEquals(listOf("open https://files.test/rams.pdf Roof RAMS RAMS", "share https://files.test/rams.pdf RAMS roof.pdf"), done)
+    }
+
+    /** iOS: a document whose record holds no file name is shared as "RAMS.pdf" or "HS-Document.pdf". */
+    @Test fun aFileWithNoNameIsSharedUnderTheIPhonesOwn() {
+        var isRams by mutableStateOf(true)
+        rule.setContent {
+            Reporting { if (isRams) RamsDocumentContent(rams.copy(fileName = null), actions) else OtherDocumentContent(other.copy(url = "gs://bucket/coshh"), actions) }
+        }
+        rule.onNodeWithText("RAMS document").assertIsDisplayed()
+        reach("hsDocument.share").performClick()
+        rule.runOnIdle { isRams = false }
+        reach("hsDocument.share").performClick()
+        assertEquals(listOf("share https://files.test/rams.pdf RAMS RAMS.pdf", "share gs://bucket/coshh document HS-Document.pdf"), done)
     }
 
     /** iOS: a long press on "Preview RAMS" and the "…" menu both offer "Report a problem with this file". */

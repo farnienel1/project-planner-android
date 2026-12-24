@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
@@ -43,6 +44,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.viewer.FileShareRequest
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 
 /*
@@ -56,8 +58,8 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 internal class HsDocumentActions(
     val onClose: () -> Unit = {},
     val onOpen: (FileViewerRequest) -> Unit = {},
-    /** iOS "Download / share": the file is fetched, then the share sheet opens. */
-    val onShare: (FileViewerRequest) -> Unit = {},
+    /** iOS "Download / share": the file is fetched, whatever kind it is, then the share sheet opens. */
+    val onShare: (FileShareRequest) -> Unit = {},
     val onReport: (FileReportTarget) -> Unit = {},
 )
 
@@ -90,7 +92,7 @@ internal fun RamsDocumentContent(doc: HsRamsView, actions: HsDocumentActions) {
             doc.uploadedTimeText?.let { stringResource(R.string.hsd_uploaded) to it },
             doc.reviewText?.let { stringResource(R.string.hsd_review_date) to it },
         ),
-        url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_rams),
+        url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_rams), shareName = "RAMS.pdf",
         preview = stringResource(R.string.hs_preview_rams), noun = stringResource(R.string.viewer_noun_rams), actions = actions,
     )
 }
@@ -106,10 +108,11 @@ internal fun OtherDocumentContent(doc: HsOtherView, actions: HsDocumentActions) 
         doc.uploadedTimeText?.let { stringResource(R.string.hsd_uploaded) to it },
         stringResource(R.string.hsd_issuable) to stringResource(if (doc.issuableToClient) R.string.hsd_yes else R.string.hsd_no),
     ),
-    url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_other),
+    url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_other), shareName = "HS-Document.pdf",
     preview = stringResource(R.string.hsd_preview_document), noun = stringResource(R.string.viewer_noun_document), actions = actions,
 )
 
+/** [shareName]: what iOS calls a shared file whose record holds no file name. */
 @Composable
 private fun DocumentPage(
     title: String,
@@ -124,6 +127,7 @@ private fun DocumentPage(
     url: String?,
     documentId: String,
     noFile: String,
+    shareName: String,
     preview: String,
     noun: String,
     actions: HsDocumentActions,
@@ -144,7 +148,7 @@ private fun DocumentPage(
     ) {
         item {
             val stacked = LocalDensity.current.fontScale > 1.3f
-            val status = @Composable { if (badge != null) SitePill(badge, HS.Green, HS.GreenBg, tag = "hsDocument.status") }
+            val status = @Composable { if (badge != null) HsBadge(badge, Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg, tag = "hsDocument.status") }
             PPCard(tag = "hsDocument.header") {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                     IconTile(icon, tint, tile, size = 44.dp)
@@ -176,8 +180,8 @@ private fun DocumentPage(
             item { Empty(stringResource(R.string.hsd_no_file), noFile, "hsDocument.noFile") }
         } else {
             val file = FileViewerRequest(url, name, noun)
-            item { PreviewButton(preview, file, report, "hsDocument.preview", actions.onOpen, actions.onReport) }
-            item { BlueGhostButton(stringResource(R.string.hsd_share), Icons.Rounded.IosShare, "hsDocument.share") { actions.onShare(file) } }
+            item { PreviewButton(preview, file, report, "hsDocument.preview", actions.onOpen, actions.onReport, filled = true) }
+            item { BlueGhostButton(stringResource(R.string.hsd_share), Icons.Rounded.IosShare, "hsDocument.share") { actions.onShare(FileShareRequest(file, fileName?.takeIf { it.isNotEmpty() } ?: shareName)) } }
         }
     }
 }

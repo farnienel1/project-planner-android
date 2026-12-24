@@ -107,6 +107,8 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.FileShareOutcome
+import us.projectplanner.android.ui.viewer.FileShares
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -135,6 +137,7 @@ class HealthSafetyViewModel @Inject constructor(
     private val reader: DocumentReader,
     private val uploads: HealthSafetyUploads,
     private val recipients: ToolboxRecipientRemover,
+    private val files: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
@@ -279,8 +282,9 @@ class HealthSafetyViewModel @Inject constructor(
             issue = { issuer.issue(session, it) },
             addPeople = { issuer.addPeople(session, it) },
         )
-        val files = ToolboxTalkPdfFiles(context.resources) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
-        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, files::write)
+        val temporary = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, folder = temporary)::write)
+        _shares.value = FileShares(viewModelScope, files::fetch, shared.engine::fileNameSafeText, temporary)
         val smallWorks = kind == "smallWorks"
         _uploading.value = HealthSafetyUploadController(
             engine = shared.engine,
@@ -304,6 +308,11 @@ class HealthSafetyViewModel @Inject constructor(
 
     /** The toolbox talk PDFs: signed, from the library, and the blank template. */
     val pdfs: StateFlow<ToolboxTalkPdfs?> = _pdfs
+
+    private val _shares = MutableStateFlow<FileShares?>(null)
+
+    /** "Download / share" on a RAMS or H&S document's own page. */
+    val shares: StateFlow<FileShares?> = _shares
 
     /**
      * The file picked for the open upload page: refused on its size before it is copied (`uploadAllowed`), then copied
@@ -357,6 +366,8 @@ internal object HS {
     val TealText: Color get() = ppDynamic(Color(0xFF0B7A70), Color(0xFF2BD3C1))
     /** A filled teal button behind white text (iOS `HSFilledButton(tone: .teal)`), darkened to 4.5:1 for its label. */
     val TealButton: Color get() = Color(0xFF0B7A70)
+    /** A filled blue button behind white text (iOS `HSFilledButton(tone: .blue)`), darkened to 4.5:1 in both modes. */
+    val BlueButton: Color get() = Color(0xFF1E4FD8)
     val Green: Color get() = ppDynamic(Color(0xFF12A46A), Color(0xFF2ED18D))
     val GreenBg: Color get() = ppDynamic(Color(0xFFE3F6ED), Color(0xFF12321F))
     val Amber: Color get() = ppDynamic(Color(0xFFE08A1E), Color(0xFFF2AE45))
@@ -380,9 +391,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     // iOS `HSRowFileButton` → `InAppRemoteDocumentViewer` (parity A24): the file opens inside the app.
     var viewing by rememberFileViewerRequest()
-    // iOS "Download / share" on a document's own page, and the document whose page is open (`selectedRamsDocument`,
-    // `selectedOtherDocument`), by [ramsKey] / [otherKey].
-    var sharing by rememberFileViewerRequest()
+    // The document whose page is open (iOS `selectedRamsDocument`, `selectedOtherDocument`), by [ramsKey] / [otherKey].
     var documentKey by rememberSaveable { mutableStateOf<String?>(null) }
     // "Report a problem with this file" (A24 / D1): on the document pages as on iOS (a long press on "Preview" and the
     // "…" menu), and on a long press of the row's View.
@@ -399,6 +408,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     // The uploaded talk whose signatures are open (iOS `customSignedTalkIssue`), by id.
     var signaturesId by rememberSaveable { mutableStateOf<String?>(null) }
     val pdfs by viewModel.pdfs.collectAsStateWithLifecycle()
+    val shares by viewModel.shares.collectAsStateWithLifecycle()
     val issuing by viewModel.issuing.collectAsStateWithLifecycle()
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
     val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
@@ -459,7 +469,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         }
         val shownKey = documentKey
         if (page != null && shownKey != null) {
-            HsDocumentDialog(page, shownKey, HsDocumentActions(onClose = { documentKey = null }, onOpen = { viewing = it }, onShare = { sharing = it }, onReport = { reporting = it }))
+            HsDocumentDialog(page, shownKey, HsDocumentActions(onClose = { documentKey = null }, onOpen = { viewing = it }, onShare = { shares?.start(it) }, onReport = { reporting = it }))
         }
         uploading?.let { HealthSafetyUploading(it, onPicked = viewModel::uploadPicked) }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
@@ -482,7 +492,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
-    sharing?.let { FileViewerDialog(it, onClose = { sharing = null }, shareAtOnce = true) }
+    shares?.let { FileShareOutcome(it) }
     pdfs?.let { ToolboxTalkPdfOutcome(it) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
@@ -675,7 +685,7 @@ internal fun HealthSafetyContent(
                             }
                         },
                     ) { talk ->
-                        TalkCardButton(stringResource(R.string.tbs_issue), HS.TealText, PPInk.GreenTint, "healthSafety.library.issue.${talk.id}") { library.onIssue(talk) }
+                        HsPillButton(stringResource(R.string.tbs_issue), Icons.AutoMirrored.Rounded.Send, HS.TealButton, "healthSafety.library.issue.${talk.id}") { library.onIssue(talk) }
                     }
                 }
                 "toolbox" -> {

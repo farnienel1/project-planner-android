@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -164,3 +166,26 @@ private fun Bar(fraction: Float, track: Color, fill: Color, height: Int) {
 
 /** The hero's second teal (iOS `heroTeal`'s end colour, darkened to keep white text at 4.5:1). */
 private val HeroTealDeep = Color(0xFF086158)
+
+/** iOS `HSBadge` with its [icon] ("Approved" with a tick, "Draft" with a pencil); without one, [SitePill]. */
+@Composable
+internal fun HsBadge(text: String, icon: ImageVector, colour: Color, tint: Color, tag: String? = null) = Row(
+    Modifier.clip(RoundedCornerShape(7.dp)).background(tint).padding(horizontal = 8.dp, vertical = 4.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, contentDescription = null, tint = PPInk.textFor(colour), modifier = Modifier.size(12.dp))
+    Spacer(Modifier.width(4.dp))
+    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
+}
+
+/** iOS `HSPillButton` with an [icon]: a small filled button inside a card's row, white on [fill]. */
+@Composable
+internal fun HsPillButton(label: String, icon: ImageVector, fill: Color, tag: String, onClick: () -> Unit) = Row(
+    Modifier.clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick).heightIn(min = 40.dp)
+        .padding(horizontal = 14.dp, vertical = 9.dp).testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+    Spacer(Modifier.width(5.dp))
+    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+}
