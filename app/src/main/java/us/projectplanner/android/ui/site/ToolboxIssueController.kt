@@ -45,6 +45,7 @@ import us.projectplanner.android.rulebook.toolboxRecipientsSelectedText
 import us.projectplanner.android.rulebook.toolboxScheduleDefaults
 import us.projectplanner.android.rulebook.toolboxScheduleTime
 import us.projectplanner.android.rulebook.toolboxTalkById
+import us.projectplanner.android.rulebook.toolboxTalkDetailText
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
 import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
@@ -288,13 +289,14 @@ class ToolboxIssueController(
     private suspend fun talkPage(talks: Talks, id: String): PageState<ToolboxTalkPage>? {
         val talk = (engine.toolboxTalkById(talks.platform, talks.stored, id) ?: return PageState.RulesUnavailable).value ?: return null
         val trade = engine.toolboxTalkTradeTexts(listOf(talk))?.singleOrNull() ?: return PageState.RulesUnavailable
+        val detail = engine.toolboxTalkDetailText(talk) ?: return PageState.RulesUnavailable
         val uploaded = talk.text("source") == "uploaded"
         val file = listOf(talk.text("fileURL").takeIf { uploaded })
         val safe = engine.safeExternalUrls(file) ?: return PageState.RulesUnavailable
         val open = engine.openableStoredFileRefs(file, safe) ?: return PageState.RulesUnavailable
         return PageState.Ready(
             ToolboxTalkPage(
-                ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), ""),
+                ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), detail),
                 trade, talk.text("purpose").orEmpty(),
                 (talk["keyPoints"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
                 uploaded, open.single(),

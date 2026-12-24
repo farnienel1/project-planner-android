@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.toolboxLibraryTalks
 import us.projectplanner.android.rulebook.toolboxReminderTalkTitle
 import us.projectplanner.android.rulebook.toolboxTalkReminder
 import java.util.Locale
@@ -109,7 +110,10 @@ class ToolboxReminderSender(
                 val issue = issues.getOrNull(indexOf(request.issueId, issues) ?: noAnswer()) ?: return@transaction null
                 val path = copies.firstOrNull { (_, stored) -> (indexOf(request.issueId, stored.siteRows("issues")) ?: noAnswer()) >= 0 }?.first
                     ?: return@transaction null
-                val title = engine.toolboxReminderTalkTitle(issue, parsed.siteRows("talks"), parsed.siteRows("ramsDocuments")) ?: noAnswer()
+                // A built-in talk the job holds no copy of is named from the library; the job's own copy comes first.
+                val library = engine.toolboxLibraryTalks(listOfNotNull(issue.text("talkId"))) ?: noAnswer()
+                val talks = parsed.siteRows("talks") + library.mapNotNull { it.value }
+                val title = engine.toolboxReminderTalkTitle(issue, talks, parsed.siteRows("ramsDocuments")) ?: noAnswer()
                 val reminder = engine.toolboxTalkReminder(
                     issue, parsed.siteRows("signatures"), title, session.user, request.roster,
                     request.jobId, if (request.isSmallWorks) "smallWorks" else "projects", at,

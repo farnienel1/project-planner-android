@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -52,6 +53,8 @@ class ToolboxReminderSenderTest {
     private val request = ToolboxRemindRequest("JOB-1", false, "THIS-WEEK", roster)
     private val stored = obj("""{"issues":[{"id":"other"},{"id":"this-week","talkId":"up-1","publishAtMs":5}],"talks":[{"id":"up-1"}],"signatures":[{"id":"s1","issueId":"this-week"}],"ramsDocuments":[{"id":"r1"}]}""")
 
+    private val builtIn = obj("""{"id":"TBT-GEN-001","title":"Ladders"}""")
+
     private fun rules(reminder: JsonObject): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
         "healthSafetyDocumentIds" to { _ -> JsonArray(listOf("healthSafety_projects_JOB-1", "healthSafety_JOB-1").map(::JsonPrimitive)) },
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
@@ -60,6 +63,8 @@ class ToolboxReminderSenderTest {
         // The reader's rows are the stored ones here; both copies' rows are joined.
         "parseHealthSafetyDocument" to { a -> a[0] },
         "mergeHealthSafetyRowCopies" to { a -> JsonArray(a[0].jsonArray + a[1].jsonArray) },
+        // The library has one talk; an uploaded one is not in it.
+        "toolboxTalkById" to { a -> if (a[0].jsonObject["talkId"] == builtIn["id"]) builtIn else JsonNull },
         "toolboxReminderTalkTitle" to { a -> asked += a[0].jsonObject; JsonPrimitive("Safe Isolation") },
         "toolboxTalkReminder" to { a -> asked += a[0].jsonObject; reminder },
     )
@@ -111,6 +116,13 @@ class ToolboxReminderSenderTest {
         assertEquals(stored["signatures"], reminder["signatures"])
         assertEquals(listOf(JsonPrimitive("Safe Isolation"), sender, JsonArray(roster)), listOf(reminder["talkTitle"], reminder["sender"], reminder["roster"]))
         assertEquals(listOf("JOB-1", "projects", "phone"), listOf("jobId", "jobCollection", "words").map { reminder[it]!!.jsonPrimitive.content })
+    }
+
+    /** A job may hold no copy of a talk from the library: the reminder still names it. */
+    @Test fun aBuiltInTalkTheJobHasNoCopyOfIsNamedFromTheLibrary() = runTest {
+        sink.docs[path] = JsonObject(stored + ("issues" to JsonArray(listOf(obj("""{"id":"this-week","talkId":"TBT-GEN-001"}""")))))
+        assertEquals(ToolboxRemindOutcome.Sent(1), sender().remind(session, request))
+        assertEquals("the job's own talks first", JsonArray(stored["talks"]!!.jsonArray + builtIn), asked.first()["talks"])
     }
 
     /** Firestore may run a transaction twice: the same moment and the same rows, and each person is told once. */
@@ -175,7 +187,7 @@ class ToolboxReminderSenderTest {
 
     @Test fun noRulesNoReminder() = runTest {
         sink.docs[path] = stored
-        for (silent in listOf("offlineAvailability", "healthSafetyDocumentIds", "parseHealthSafetyDocument", "toolboxReminderTalkTitle", "toolboxTalkReminder")) {
+        for (silent in listOf("offlineAvailability", "healthSafetyDocumentIds", "parseHealthSafetyDocument", "toolboxTalkById", "toolboxReminderTalkTitle", "toolboxTalkReminder")) {
             assertEquals(silent, ToolboxRemindOutcome.RulesUnavailable, sender(rules = rules(phones) - silent).remind(session, request))
         }
         assertTrue(sink.committedUpdates.isEmpty() && rowsWritten.isEmpty())
