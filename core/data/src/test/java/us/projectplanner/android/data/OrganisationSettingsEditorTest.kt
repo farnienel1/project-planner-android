@@ -489,10 +489,13 @@ class OrganisationSettingsEditorTest {
         ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), note = "Hello", reminderDays = 2,
     )
 
-    @Test fun withNoInvoicingMapOnTheServerThePageStaysReadOnly() = runTest {
+    /** No `invoicing` map yet: read as an empty one and written as the same field paths (web `saveInvoicingSettings`). */
+    @Test fun withNoInvoicingMapOnTheServerTheSaveMakesIt() = runTest {
         sink.docs["organizations/o1"] = json("""{"name":"Acme"}""")
-        assertEquals(SettingsSave.ReadOnly, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
-        assertTrue(sink.committedUpdates.isEmpty())
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        assertEquals(JsonObject(emptyMap()), asked.getValue("parseInvoicing").first()[0])
+        val written = sink.committedUpdates.single().toString()
+        assertTrue(written, "invoicing.noteToUsers=Hello" in written && "invoicing.paymentRunMode=date_ranges" in written)
     }
 
     @Test fun paymentRunsAreFieldPathsUnderInvoicingWithMetadata() = runTest {

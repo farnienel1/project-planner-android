@@ -416,6 +416,7 @@ class OrgSettingsContentTest {
                 OrgEditActions(leave = { drafts += it }, leaveStart = { months += "start $it" }, leaveEnd = { months += "end $it" }), onBack = {},
             )
         }
+        rule.onNodeWithText("Applied when adding new manager / operative users.").assertExists()
         rule.onNodeWithTag("orgSettings.leave.days").performTextReplacement("27.5")
         assertEquals("27.5", drafts.last().days)
         scrollLeave("orgSettings.leave.start")
@@ -430,7 +431,9 @@ class OrgSettingsContentTest {
         scrollLeave("orgSettings.leave.carryMax")
         rule.onNodeWithTag("orgSettings.leave.carry").performClick()
         assertEquals(false, drafts.last().carriesOver)
-        scrollLeave("orgSettings.leave.region")
+        scrollLeave("orgSettings.leave.regionCurrent")
+        rule.onNodeWithText("Syncs with the web app and applies organisation-wide.").assertExists()
+        rule.onNodeWithText("Currently set to England & Wales").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.leave.region").performClick()
         rule.onNodeWithTag("orgSettings.leave.region.GB-SCT").performClick()
         assertEquals("GB-SCT", drafts.last().regionId)
@@ -457,12 +460,12 @@ class OrgSettingsContentTest {
         val edit = OrgEditState(mayEdit = true, cutOffTimes = listOf(OrgChoice("570", "09:30"), OrgChoice("840", "14:00")))
         var state by mutableStateOf(edit)
         rule.setContent { OrgSettingsEditContent(OrgSection.CutOff, settings.copy(edit = leaveBase), state, OrgEditActions(cutOff = { drafts += it }), onBack = {}) }
-        rule.onNodeWithText("The iPhone app reminds managers daily at 14:00; Android does not yet.").assertIsDisplayed()
+        rule.onNodeWithText("Managers are reminded daily at 14:00").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.cutOff.time").performClick()
         rule.onNodeWithTag("orgSettings.cutOff.time.570").performClick()
         assertEquals(CutOffDraft(on = true, minutes = 570), drafts.single())
         state = edit.copy(cutOff = drafts.single())
-        rule.onNodeWithText("The iPhone app reminds managers daily at 09:30; Android does not yet.").assertIsDisplayed()
+        rule.onNodeWithText("Managers are reminded daily at 09:30").assertIsDisplayed()
         // Off, there is nothing to choose.
         state = edit.copy(cutOff = CutOffDraft(on = false, minutes = 840))
         rule.onNodeWithTag("orgSettings.cutOff.time").assertIsNotEnabled()

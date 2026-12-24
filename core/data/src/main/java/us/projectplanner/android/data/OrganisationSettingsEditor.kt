@@ -160,9 +160,6 @@ sealed interface SettingsSave {
     /** The rulebook refused the draft; [message] is its sentence (a validation error, the stale-save message). */
     data class Invalid(val message: String) : SettingsSave
 
-    /** Payment runs: the server has no `invoicing` map yet, so the page stays read only until P111 (d). */
-    data object ReadOnly : SettingsSave
-
     /** The server refused it or it could not be sent; [message] is Firestore's, [code] its error code text. */
     data class Failed(val message: String, val code: String? = null) : SettingsSave
 
@@ -1195,8 +1192,8 @@ class OrganisationSettingsEditor(
      * `invoicingToFirestore`, then the line manager reminder (`lineManagerReminderWriteFields`, only when [reminderChanged])
      * and the PAYE payday (`payePaydayWriteFields`, only when [payeChanged]) in the same partial update.
      *
-     * Field paths only (`invoicing.{key}`): when the server has no `invoicing` map yet nothing is written
-     * ([SettingsSave.ReadOnly]) — iOS then writes the whole map, an app-code choice that waits for P111 (d). The server
+     * Field paths only (`invoicing.{key}`). With no `invoicing` map on the server yet it is read as an empty one, as web
+     * `saveInvoicingSettings`: the paths then make the map iOS writes whole. The server
      * copy is read in a transaction (iOS reads it with `getDocument(source: .server)` and then `updateData`).
      */
     override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
@@ -1213,7 +1210,7 @@ class OrganisationSettingsEditor(
         val path = path(session)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val live = read(path) ?: return@transaction (missingOrganisation() ?: noAnswer())
-            val stored = live[INVOICING] as? JsonObject ?: return@transaction SettingsSave.ReadOnly
+            val stored = live[INVOICING] as? JsonObject ?: JsonObject(emptyMap())
             val today = today(session) ?: noAnswer()
             val previous = engine.parseInvoicing(stored) ?: noAnswer()
             val edited = payRunSettings(previous, draft)

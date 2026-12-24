@@ -639,6 +639,8 @@ private fun HeroStat(value: String?, label: String, tag: String, modifier: Modif
         // `.title3` rounded bold (HolidayView.swift:736–739).
         Text(
             value ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+            // "18.5" stays on one line at the largest text on a small phone.
+            maxLines = 1, autoSize = WholeWordsAutoSize(MaterialTheme.typography.titleLarge.fontSize, minScale = 0.7f, lines = 1),
             modifier = Modifier.testTag(tag).then(if (value == null) Modifier.semantics { contentDescription = unknown } else Modifier),
         )
         val size = MaterialTheme.typography.labelMedium.fontSize

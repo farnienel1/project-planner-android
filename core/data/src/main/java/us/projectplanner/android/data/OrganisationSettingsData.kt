@@ -163,7 +163,7 @@ data class OrgSettingsEditBase(
     /** `resolveMaterialCutOffClock(settings)`: the parsed cut-off, whose time is written back when no other was chosen. */
     val cutOffClock: JsonObject,
     val cutOff: CutOffDraft,
-    /** The payment runs draft, or null when the server has no `invoicing` map (P111 (d)) or a starting value had no rulebook answer: the page stays read only. */
+    /** The payment runs draft (the rulebook's defaults with no `invoicing` map stored), or null when a starting value had no rulebook answer: the page stays read only. */
     val payRuns: PayRunsDraft?,
     /**
      * The warning settings draft (`parseWarningDetection` of the top-level `warningDetection`), or null when the
@@ -407,7 +407,7 @@ class OrganisationSettingsData(
                     cutOffClock = clock,
                     cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday, minutes = engine.materialCutOffClockMinutes(clock)),
                     leave = leaveBase(),
-                    payRuns = invoicingRaw?.let { payRunsDraft(it) },
+                    payRuns = payRunsDraft(invoicingRaw ?: JsonObject(emptyMap())),
                     warnings = if (settings?.obj("warningDetection") != null) null
                     else WarningsDraft.of(detection, coverageSaved = org.obj("warningDetection")?.containsKey("weekendCoverage") == true),
                 )

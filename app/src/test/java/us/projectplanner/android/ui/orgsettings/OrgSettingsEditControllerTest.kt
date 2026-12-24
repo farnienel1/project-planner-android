@@ -116,8 +116,11 @@ class OrgSettingsEditControllerTest {
         var leaveMonths = true
         override suspend fun deadlineRows(draft: PayRunsDraft) =
             draft.timesheetSubmission.map { SheetDeadlineRow("20th", 19, "", 1020, "17:00", 17, "", 480, "08:00", customised = true, preview = it.toString()) }.takeIf { leaveMonths }
-        override suspend fun withDeadline(draft: PayRunsDraft, index: Int, edit: SheetDeadlineEdit) =
-            draft.copy(note = "ignored", timesheetSubmission = JsonArray(listOf(JsonPrimitive("$index:${edit.deadlineDay}")))).takeIf { leaveMonths }
+        var deadlineHold: CompletableDeferred<Unit>? = null
+        override suspend fun withDeadline(draft: PayRunsDraft, index: Int, edit: SheetDeadlineEdit): PayRunsDraft? {
+            deadlineHold?.await()
+            return draft.copy(note = "ignored", timesheetSubmission = JsonArray(listOf(JsonPrimitive("$index:${edit.deadlineDay}")))).takeIf { leaveMonths }
+        }
         override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int) = draft.copy(timesheetSubmission = JsonArray(listOf(JsonPrimitive("reset $index")))).takeIf { leaveMonths }
         override suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month, endMonth = if (month == 1) 12 else month - 1).takeIf { leaveMonths }
         override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month % 12 + 1, endMonth = month).takeIf { leaveMonths }
@@ -830,6 +833,24 @@ class OrgSettingsEditControllerTest {
         assertEquals(1, c.state.value.deadlines!!.value!!.size)
         c.save(OrgSettingsSave.PayRuns)
         assertEquals(JsonArray(listOf(JsonPrimitive("1:4"))), saves.payRunsCall!!.first.timesheetSubmission)
+    }
+
+    /** The run mode was switched while a reminder choice was being worked out: the old mode's rows never reach the new one. */
+    @Test fun aDeadlineAnswerForTheOldRunModeIsDropped() = scope {
+        val (c, saves) = controller()
+        for (answers in listOf(true, false)) {
+            c.payRunMode("date_ranges")
+            val hold = CompletableDeferred<Unit>()
+            saves.deadlineHold = hold
+            saves.leaveMonths = answers
+            c.deadline(0, SheetDeadlineEdit(deadlineDay = 4))
+            c.payRunMode("recurring_timeframe")
+            val switched = c.currentPayRuns()!!
+            assertEquals("recurring_timeframe", switched.runMode)
+            hold.complete(Unit)
+            assertEquals(switched, c.currentPayRuns())
+            assertNull(c.state.value.notes[OrgSettingsSave.PayRuns])
+        }
     }
 
     @Test fun aDeadlineResetsAndWithoutARuleItStays() = scope {

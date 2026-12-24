@@ -86,8 +86,6 @@ sealed interface OrgNote {
     data object Saved : OrgNote
     data object NotAllowed : OrgNote
     data object RulesUnavailable : OrgNote
-    /** The server has no `invoicing` map: the page stays read only (P111 (d)). */
-    data object ReadOnly : OrgNote
     /** Annual leave: days per year is not a number above zero (iOS's sentence). */
     data object LeaveDaysNeeded : OrgNote
     /** The rulebook's sentence, the offline message, or the server's refusal. */
@@ -531,6 +529,8 @@ class OrgSettingsEditController(
         val now = currentPayRuns() ?: return
         scope.launch {
             val moved = move(now)
+            // The run mode was switched meanwhile: the answer's rows are the old mode's, so they are dropped.
+            if (currentPayRuns()?.runMode != now.runMode) return@launch
             if (moved == null) {
                 mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.PayRuns to OrgNote.RulesUnavailable)) }
                 return@launch
@@ -806,7 +806,6 @@ class OrgSettingsEditController(
         SettingsSave.Saved, SettingsSave.NothingToSave -> OrgNote.Saved
         SettingsSave.NotAllowed -> OrgNote.NotAllowed
         SettingsSave.RulesUnavailable -> OrgNote.RulesUnavailable
-        SettingsSave.ReadOnly -> OrgNote.ReadOnly
         SettingsSave.LeaveDaysNeeded -> OrgNote.LeaveDaysNeeded
         is SettingsSave.Offline -> OrgNote.Failed(result.message)
         is SettingsSave.Invalid -> OrgNote.Failed(result.message)

@@ -122,6 +122,7 @@
 
     <!-- Annual leave (iOS OrganisationAnnualLeaveDefaultsView) -->
     <string name="org_edit_leave_applies_detail">These settings apply only when adding new manager/operative users. Existing users keep their current annual leave values unless an admin/manager edits their profile.</string>
+    <string name="org_edit_leave_allowance_help">Applied when adding new manager / operative users.</string>
     <string name="org_edit_leave_half_days">Half days are allowed, e.g. 25.5</string>
     <string name="org_edit_leave_year_help">Runs from the first day of the start month through the last day of the end month (e.g. April → March).</string>
     <string name="org_edit_leave_starts">Starts</string>
@@ -130,6 +131,8 @@
     <string name="org_edit_leave_carry_blank">Leave blank for no limit. %1$s is a common limit.</string>
     <string name="org_edit_leave_region">Region</string>
     <string name="org_edit_leave_region_help">Bank holidays shown in annual leave and scheduling follow this region. It should match where your organisation is based.</string>
+    <string name="org_edit_leave_region_syncs">Syncs with the web app and applies organisation-wide.</string>
+    <string name="org_edit_leave_region_current">Currently set to %1$s</string>
     <string name="org_edit_leave_days_needed">Enter a valid annual leave allowance (a positive number of days).</string>
 
     <!-- Timesheet reminders (iOS OrganisationInvoicingSettingsView.timesheetSubmissionSection) -->

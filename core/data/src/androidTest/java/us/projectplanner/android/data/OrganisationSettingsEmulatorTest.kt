@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
@@ -217,6 +218,20 @@ class OrganisationSettingsEmulatorTest {
         assertEquals("android", doc.getString("updatedFrom"))
         assertEquals(admin.uid, doc.getString("updatedBy"))
         assertEquals("pending", doc.getString("billing.status"))
+    }
+
+    /** An organisation with no `invoicing` map yet: the save makes it, as web's and the iPhone's do. */
+    @Test fun paymentRunsAreSavedWhenNoneAreStored() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        val (admin, _, _) = setUp(auth, db)
+        step("removing the payment runs") { db.document(path).update("invoicing", FieldValue.delete()).await() }
+        val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("22", "5"), note = "Hello", reminderDays = 3, payePayday = "28")
+        assertEquals(SettingsSave.Saved, step("saving the pay runs") { editor(db).savePayRuns(admin, runs, reminderChanged = true, payeChanged = true) })
+        val doc = stored(db)
+        assertEquals("Hello", doc.getString("invoicing.noteToUsers"))
+        assertEquals("date_ranges", doc.getString("invoicing.paymentRunMode"))
+        assertEquals(3L, doc.getLong("invoicing.lineManagerReminderDaysBeforePayday"))
+        assertEquals(28L, doc.getLong("invoicing.payePayday"))
     }
 
     @Test fun aScheduledChangeIsSavedThenCancelled() = runBlocking<Unit> {

@@ -97,7 +97,8 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.balance.allowance").assertDoesNotExist()
         rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
         rule.onNodeWithText("Pro rata: the allowance counts only from part of this leave year.").assertIsDisplayed()
-        // The hero sits above the calendar, as iOS.
+        // The hero sits above the calendar, as iOS, with the booked and pending lists between them.
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-11"))
         rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
     }
 

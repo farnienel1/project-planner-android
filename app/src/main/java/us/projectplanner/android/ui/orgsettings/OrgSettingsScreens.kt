@@ -452,8 +452,7 @@ fun OrgSettingsPageScreen(
 }
 
 /**
- * One of the hub's pages, read only: for anyone but an admin, while the page's starting values have no rulebook answer,
- * and Payment runs while the server has no `invoicing` map (P111 (d)).
+ * One of the hub's pages, read only: for anyone but an admin, and while the page's starting values have no rulebook answer.
  */
 @Composable
 internal fun OrgSettingsPageContent(

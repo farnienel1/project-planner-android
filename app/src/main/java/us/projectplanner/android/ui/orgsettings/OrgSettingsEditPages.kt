@@ -306,9 +306,7 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         )
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
         OrgNote.LeaveDaysNeeded -> SaveNoteLine(stringResource(R.string.org_edit_leave_days_needed), ok = false, tag = tag)
-        OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {
@@ -551,6 +549,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
     item { GroupTitle(stringResource(R.string.org_leave_applies)) }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_applies_detail)) }
     item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
+    item { SettingsFooter(stringResource(R.string.org_edit_leave_allowance_help)) }
     item { SettingsCard { EditField(stringResource(R.string.org_leave_days_per_year), d.days, "$tag.days", enabled, KeyboardType.Decimal) { actions.leave(d.copy(days = it)) } } }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_half_days)) }
     item { GroupTitle(stringResource(R.string.org_leave_year)) }
@@ -580,6 +579,10 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
     item {
         SettingsCard {
             val title = stored.regions.firstOrNull { it.id == d.regionId }?.title ?: stored.savedRegionTitle.orEmpty()
+            Text(
+                stringResource(R.string.org_edit_leave_region_syncs), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("$tag.regionSyncs"),
+            )
             if (stored.regions.isEmpty()) {
                 Text(
                     stringResource(R.string.org_edit_no_regions), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
@@ -587,6 +590,12 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
                 )
             } else {
                 ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }) { actions.leave(d.copy(regionId = it)) }
+            }
+            if (title.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.org_edit_leave_region_current, title), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.regionCurrent"),
+                )
             }
         }
     }
