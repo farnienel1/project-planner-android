@@ -506,9 +506,8 @@ class ManagerTimesheetRulesEmulatorTest {
     /**
      * RULEBOOK §8 1.76.0, 1.90.0: Make changes on a signed-off sheet, then Cancel changes. One booking is changed, one removed
      * and the declined expense given an amount; then the hours, the booking (under a new id) and the decision are back, and the sheet
-     * reads as signed off by the signature it had. (The other way round, an approved expense declined and then cancelled, the
-     * rulebook leaves it at £0 on every app: known issue #840, P785.) The removed one is on a job Pat manages: web's rules
-     * let only the job's manager or an admin make a booking again.
+     * reads as signed off by the signature it had. (The other way round: [aDeclineOrACutThatIsCancelledPaysAgain].) The removed
+     * one is on a job Pat manages: web's rules let only the job's manager or an admin make a booking again.
      */
     @Test fun changesMadeAfterSignOffAreCancelledWhole() = runBlocking<Unit> {
         rig()
@@ -555,6 +554,39 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals("only the booking made again is remembered", setOf("bookings__b-gone", "bookings__b-again"), (sheet["reviewerBookingEdits"] as Map<*, *>).keys)
         val after = done { it.lines.size == 3 && it.signOff == ManagerSignOff.Done }
         assertEquals(listOf(null, BookingChanges.AFTER_MAKE_CHANGES), listOf(after.cancelChanges, after.changes))
+    }
+
+    /**
+     * RULEBOOK §8 1.173.0 (P785, known issue #840): an approved expense that Make changes declines, or cuts to £5, pays its £12.50 again
+     * once that is cancelled, and nobody has to sign again. Failed before: the entry kept its own £0 or £5, and the lower one counts.
+     */
+    @Test fun aDeclineOrACutThatIsCancelledPaysAgain() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-02-01", "2026-02-15", "2026-02-03")
+        val id = signedSheet(period)
+        val first = patReviews(id, period).request
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, first, decide("EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, first, ManagerAction.SignOff("cGF0")))
+        suspend fun page(ok: (ManagerSheet) -> Boolean) = opens(pat, id, period) { page -> page.manager?.takeIf { it.wait == null && ok(it) } }
+        val signedOff = fields(pat, id)
+        val paid = page { it.signOff == ManagerSignOff.Done }.totals!!
+
+        for (pressed in listOf(decide("EXP-1", TimesheetEntryDecisions.DECLINED), ManagerAction.Amount(TimesheetAmountEditLists.EXPENSES, "EXP-1", "5"))) {
+            val open = page { it.signOff == ManagerSignOff.Done && it.cancelChanges == null }
+            assertEquals("$pressed", ManagerSaveOutcome.Saved, saveFrom(pat, open.making(open.correction!!.signedOff).request, pressed))
+            assertFalse("$pressed", signedOff["expenseEntries"] == fields(pat, id)["expenseEntries"])
+            val record = (fields(pat, id)["reviewerBookingEdits"] as Map<*, *>).values.single() as Map<*, *>
+            assertEquals("the save keeps what the entry said", mapOf("managerDecision" to "approved", "managerRevisedAmount" to null), record["beforeEntry"])
+
+            val cancel = page { it.cancelChanges != null }
+            val undo = ReviewerChangesUndo(engine, rig().writer(pat.db), OfflineGate(engine), MutableStateFlow(true), CoroutineScope(Dispatchers.Default + SupervisorJob()))
+            assertEquals(ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEWER_CANCEL_CHANGES_DONE_MESSAGE")!!), undo.cancel(session(pat), cancel.request))
+            val back = fields(pat, id)
+            for (field in listOf("expenseEntries", "priceWorkEntries", "extraEntryReviews", "managerSignedAt", "weeklyReportOverride")) {
+                assertEquals("$pressed: $field", signedOff[field], back[field])
+            }
+            assertEquals("$pressed", paid, page { it.signOff == ManagerSignOff.Done && it.cancelChanges == null }.totals)
+        }
     }
 
     /** [who]'s revisions as the app makes them; the notice has been sent (or refused) by the time this returns. */
