@@ -167,11 +167,13 @@ class TaskEditorTest {
         engine: RulebookEngine,
         sink: FakeSink = FakeSink(),
         online: Boolean = true,
+        signedIn: () -> String? = { "u1" },
     ) = TaskEditor(
         engine,
         FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
         MutableStateFlow(online),
         backgroundScope,
+        signedIn,
         notices = object : TaskNotices {
             override fun created(session: Session, task: JsonObject) = tell("created", task)
             override fun completed(session: Session, task: JsonObject) = tell("completed", task)
@@ -387,6 +389,9 @@ class TaskEditorTest {
         assertEquals("Tick 1 more to complete", refused.hint)
         assertEquals("the lines as they are stored now", listOf("i1", "i2", "i3"), refused.task!!.getValue("items").jsonArray.map { it.jsonObject.text("id") })
         assertEquals(JsonArray(listOf("i1", "i2").map(::JsonPrimitive)), refused.task!!["completedItemIds"])
+        assertEquals("the lines and ticks as they are stored, and nothing else", setOf("items", "completedItemIds"), refused.stored!!.keys)
+        assertEquals(refused.task!!["items"], refused.stored!!["items"])
+        assertEquals("before this person's ticks", stored["completedItemIds"], refused.stored!!["completedItemIds"])
         assertFalse(refused.maybeSaved)
         assertTrue(sink.committedUpdates.isEmpty())
         assertTrue(told.isEmpty())
@@ -460,6 +465,28 @@ class TaskEditorTest {
         runCurrent()
         assertEquals("Completed", sink.committedUpdates.single().second["status"])
         assertEquals(listOf("completed"), told.map { it.first })
+    }
+
+    /** The save outlives its page, and the person: nothing goes out under somebody else's sign-in, or none. */
+    @Test fun aSaveNeverGoesOutForSomebodyElse() = runTest {
+        for (now in listOf("u2", null)) {
+            val sink = server()
+            assertEquals(TaskSave.NotAllowed, editor(rules("""{"status":"In Progress"}"""), sink, signedIn = { now }).act(session(), opened(), "start", isAssignee = false))
+            assertEquals(TaskSave.NotAllowed, editor(engine(), sink, signedIn = { now }).create(session(), newTask))
+            assertTrue("$now", sink.committedUpdates.isEmpty() && sink.written.isEmpty())
+            assertTrue(told.isEmpty())
+        }
+    }
+
+    /** Stored by the first run, its answer lost, and signed out before the second: the task may name the files, so they stay. */
+    @Test fun aSaveSentBeforeTheSignOutMayBeStored() = runTest {
+        var person: String? = "u1"
+        val sink = server()
+        sink.lostReplies.addLast(null)
+        sink.beforeTransaction = { run -> if (run == 2) person = null }
+        val result = editor(rules("""{"status":"In Progress"}"""), sink, signedIn = { person }).act(session(), opened(), "start", isAssignee = false)
+        assertEquals(TaskSave.Failed(taskCopy("errors", "noAccess"), maybeSaved = true), result)
+        assertEquals("sent once, by the first run", 1, sink.committedUpdates.size)
     }
 
     /** Run again because another device changed the task in between: the rulebook is asked again with what is stored now. */
