@@ -124,6 +124,22 @@ class MaterialsContentTest {
         assertEquals(listOf("m1"), deleted)
     }
 
+    /** iOS `MaterialsDraftSendBanner`: under the lines or the empty day, opening the Send list of the day it names. */
+    @Test fun aDraftReadyToSendOpensItsDay() {
+        var ui by mutableStateOf(ready(lines = emptyList()).value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
+        val opened = mutableListOf<String>()
+        rule.setContent { JobMaterialsContent(PageState.Ready(ui), onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onSend = { opened += it }) }
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.draftBanner"))
+        rule.onNodeWithText("Draft ready to send", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("materials.draftBanner.cutOff", useUnmergedTree = true).assertTextEquals("Cut-off 16:00 today")
+        rule.onNodeWithTag("materials.draftBanner").performClick()
+        assertEquals(listOf("2026-12-10"), opened)
+        rule.runOnIdle { ui = ui.copy(cutOff = null) }
+        rule.onNodeWithTag("materials.draftBanner.cutOff", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { ui = ui.copy(draftDay = null) }
+        rule.onNodeWithTag("materials.draftBanner").assertDoesNotExist()
+    }
+
     @Test fun theHistoryButtonOnlyWhenTheRulebookAllows() {
         show(ready(history = false))
         rule.onNodeWithTag("materials.history").assertDoesNotExist()
@@ -324,13 +340,15 @@ class MaterialsContentTest {
 
     /**
      * Launch checklist 6.7: a job's Materials at the largest text, in dark mode, on a small phone and all together: the
-     * week arrows and title, each day of the week strip, the day's title with History and Send, and both lines (name,
-     * quantity, status and who sent it), each drawn whole and reachable, the arrows, days and buttons pressable.
+     * week arrows and title, each day of the week strip, the day's title with History and Send, both lines (name,
+     * quantity, status and who sent it) and "Draft ready to send", each drawn whole and reachable, the arrows, days and
+     * buttons pressable.
      */
     @Test fun materialsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val sent = mutableListOf<String>()
+        val ui = PageState.Ready(ready().value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
         rule.showUnderEachCondition(content = {
-            JobMaterialsContent(ready(), onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
+            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
         }) { condition ->
             rule.onNodeWithTag("materials.back").assertUsable()
             rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()
@@ -359,12 +377,16 @@ class MaterialsContentTest {
                 rule.assertTextsMatchIosLimit("materials.line.$id", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("materials.line.$id.meta"))
             }
             if (condition.dark) rule.textOf("materials.line.m2.meta").assertStandsOutInDark()
+            // iOS `MaterialsDraftSendBanner`: two lines of text with no limit (MaterialsProjectListUI.swift:166–198).
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.draftBanner"))
+            rule.assertTextsMatchIosLimit("materials.draftBanner", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.onNodeWithTag("materials.draftBanner").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), weeks)
         assertEquals(List(times) { 3 }, picked)
         assertEquals(times, historyOpened)
-        assertEquals(List(times) { "2026-12-08" }, sent)
+        assertEquals(List(times) { listOf("2026-12-08", "2026-12-10") }.flatten(), sent)
     }
 
     /**

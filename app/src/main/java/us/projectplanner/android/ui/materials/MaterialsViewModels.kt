@@ -152,6 +152,10 @@ data class JobMaterialsUi(
     val lines: List<MaterialLineUi>,
     val canViewHistory: Boolean,
     val operativeMode: Boolean,
+    /** The day whose Send list "Draft ready to send" opens; null for no banner ([JobMaterials.draftDay]). */
+    val draftDay: String? = null,
+    /** "16:00", for the banner's "Cut-off 16:00 today". */
+    val cutOff: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -271,6 +275,8 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                     lines = m.dayLines.map { line(it, now) },
                     canViewHistory = m.canViewHistory,
                     operativeMode = m.operativeMode,
+                    draftDay = m.draftDay,
+                    cutOff = m.cutOff,
                 ),
                 offline = state.failedSources > 0,
             )
@@ -788,7 +794,7 @@ class WholesalerViewModel @Inject constructor(private val editing: WholesalerEdi
         val wholesalers = WholesalersData(shared.engine, shared.listener, session, viewModelScope)
         data.value = wholesalers to id
         val org = shared.organization(session)
-        sends.value = WholesalerActivityData(shared.engine, org.viewer, org.jobs, shared.listener, session, wholesalers.wholesaler(id), viewModelScope)
+        sends.value = WholesalerActivityData(shared.engine, org.viewer, org.jobs, org.users, shared.listener, session, wholesalers.wholesaler(id), viewModelScope)
         calendar = OrganizationCalendar(shared.engine, session.timeZone)
         _controller.value = WholesalerEditorController(editing, viewModelScope, session)
         this.session.value = session

@@ -114,8 +114,7 @@ internal fun WholesalerRecentCard(sends: List<WholesalerSendUi>) {
 
 /**
  * iOS `WholesalerSendHistoryView`: Quotes | Orders, the filters (Job, Ordered by, the materials day, the material
- * search, Clear) and the sends, each opening to its lines. The two menus hold the jobs and people of this wholesaler's
- * own sends ([activity]). [today] is the organisation's today, the day the day filter starts on.
+ * search, Clear) and the sends, each opening to its lines. The two menus are [activity]'s. [today] is the organisation's today, the day the day filter starts on.
  */
 @Composable
 internal fun WholesalerHistoryContent(

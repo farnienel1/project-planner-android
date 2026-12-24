@@ -253,6 +253,32 @@ class MaterialsDataTest {
         }
     }
 
+    /**
+     * "Draft ready to send" (iOS `MaterialsDraftSendBanner`): for staff while a line of the job is not sent, opening the
+     * Send list of the day shown, or of the nearest day with such a line; with the company's cut-off once it is read.
+     */
+    @Test fun theDraftBannerAndTheDayItOpens() = runTest(timeout = 120.seconds) {
+        materials("ada").let { assertEquals("2026-12-08", it.draftDay); assertNull("no company settings read", it.cutOff) }
+        assertEquals("a day with nothing opens the nearest draft's", "2026-12-08", materials("ada", dayIndex = 0).draftDay)
+        assertEquals("2026-12-15", materials("ada", weekOffset = 1, dayIndex = 1).draftDay)
+        assertNull("not in operative mode", materials("ollie").draftDay)
+
+        val session = session("ada")
+        suspend fun page(vararg statuses: String): JobMaterials {
+            val rows = statuses.mapIndexed { i, status -> line("m$i", "job1", "2026-12-08", "Glue", "2026-12-01T09:00:00Z", "status" to status) }
+            val held = object : PlannedListener by Listener(stored + ("materials" to rows)) {
+                override fun listenOrganization(organizationId: String) =
+                    flowOf(PlannedRows(listOf(doc("orgA", "settings" to mapOf("materialCutOff" to mapOf("materialCutOffHour" to 14, "materialCutOffMinute" to 30)))), false, 0))
+            }
+            val org = OrganizationData(engine, held, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+            val state = JobMaterialsData(engine, org, held, session, "job1", scope, now).state(0, null)
+            // The page shows at once; the cut-off follows when the company's document is read.
+            return (state.first { it is ReadState.Ready && (it.value.draftDay == null || it.value.cutOff != null) } as ReadState.Ready).value
+        }
+        page("ordered", "draft").let { assertEquals("2026-12-08", it.draftDay); assertEquals("14:30", it.cutOff) }
+        page("ordered", "sentForQuote").let { assertNull("everything sent", it.draftDay); assertNull(it.cutOff) }
+    }
+
     @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {
         materials("ada").let { assertEquals(true, it.canViewHistory); assertEquals(false, it.operativeMode) }
         materials("ollie").let { assertEquals(false, it.canViewHistory); assertEquals(true, it.operativeMode) }
@@ -333,10 +359,18 @@ class MaterialsDataTest {
      */
     @Test fun aWholesalersSendsAndTheirHistory() = runTest(timeout = 120.seconds) {
         fun send(id: String, job: String, type: String, sentAt: String, to: Map<String, Any?>, vararg more: Pair<String, Any?>) = doc(
-            id, "projectId" to job, "requestType" to type, "sentAt" to at(sentAt), "sentBy" to "Ada Admin", "recipients" to listOf(to),
+            id, "projectId" to job, "requestType" to type, "sentAt" to at(sentAt), "sentBy" to if (id == "s-quote") "Olga Old" else "Ada Admin", "recipients" to listOf(to),
             "lines" to listOf(mapOf("materialId" to "m1", "name" to "Cable", "quantity" to 3, "unit" to "Box")), *more,
         )
-        val sends = Listener(stored + ("materialSendRecords" to listOf(
+        val people = stored.getValue("users") + listOf(
+            doc("mia", "organizationId" to "orgA", "email" to "mia@example.test", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true),
+            doc("gone", "organizationId" to "orgA", "email" to "gone@example.test", "role" to "manager", "firstName" to "Gus", "surname" to "Gone", "passwordSet" to true, "isActive" to false),
+        )
+        val works = listOf(
+            doc("job2", "organizationId" to "orgA", "jobNumber" to "J-2", "siteName" to "Yard", "status" to "live", "createdAt" to at("2026-11-01T09:00:00Z")),
+            doc("job1", "organizationId" to "orgA", "jobNumber" to "J-1", "siteName" to "Mill", "status" to "live", "createdAt" to at("2026-11-02T09:00:00Z")),
+        )
+        val sends = Listener(stored + ("users" to people) + ("projects" to works) + ("materialSendRecords" to listOf(
             send("s-order", "job1", "Order", "2026-12-05T09:00:00Z", mapOf("name" to "Al", "email" to "AL@acme.test"), "materialsDate" to at("2026-12-07T12:00:00Z")),
             send("s-quote", "job2", "Quote", "2026-12-07T09:00:00Z", mapOf("name" to "Someone", "email" to "x@y.test", "wholesalerName" to "Acme Electrical")),
             send("s-zeta", "job1", "Order", "2026-12-08T09:00:00Z", mapOf("name" to "Zoe", "email" to "zoe@zeta.test")),
@@ -344,7 +378,7 @@ class MaterialsDataTest {
         suspend fun data(uid: String): WholesalerActivityData {
             val session = session(uid)
             val org = OrganizationData(engine, sends, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
-            return WholesalerActivityData(engine, org.viewer, org.jobs, sends, session, WholesalersData(engine, sends, session, scope).wholesaler("w-acme"), scope, now)
+            return WholesalerActivityData(engine, org.viewer, org.jobs, org.users, sends, session, WholesalersData(engine, sends, session, scope).wholesaler("w-acme"), scope, now)
         }
         val ada = data("ada")
         val shown = (ready(ada.state) as WholesalerSendsAccess.Allowed).sends
@@ -354,6 +388,10 @@ class MaterialsDataTest {
         assertEquals("2026-12-05" to 3, shown.lastOrder?.let { it.dayKey to it.daysAgo })
         assertEquals("Order · 1 item", shown.history.last().title)
         assertEquals("2026-12-07", shown.history.last().materialsDayKey)
+        // The history's menus, as iOS: every job, and who sent something to this wholesaler with everyone active who may
+        // order (`canSendMaterialOrders`: not the operatives, not somebody who left), each once.
+        assertEquals(listOf("J-1 · Mill", "J-2 · Yard"), shown.jobs)
+        assertEquals(listOf("Ada Admin", "Mia Manager", "Olga Old"), shown.senders)
         suspend fun ids(filter: WholesalerHistoryFilter) = ready(ada.history(filter)).map { it.record.text("id") }
         assertEquals(listOf("s-quote"), ids(WholesalerHistoryFilter()))
         assertEquals(listOf("s-order"), ids(WholesalerHistoryFilter("order", dayKey = "2026-12-07", query = "cable")))

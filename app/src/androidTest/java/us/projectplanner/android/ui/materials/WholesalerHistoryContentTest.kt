@@ -82,6 +82,14 @@ class WholesalerHistoryContentTest {
         assertEquals(1, retried)
     }
 
+    /** Nothing held and the server has not said so: "—", never a 0 that may be wrong. */
+    @Test fun ordersNotReadYetAreNotCountedAsNone() {
+        rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = WholesalerActivityUi.Shown(null, null, emptyList(), emptyList(), emptyList())) }
+        rule.onNodeWithTag("wholesaler.totalOrders").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.lastOrder").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.recent").assertDoesNotExist()
+    }
+
     @Test fun theHistoryFiltersAndOpens() {
         var filter by mutableStateOf(WholesalerHistoryFilter("order"))
         rule.setContent {

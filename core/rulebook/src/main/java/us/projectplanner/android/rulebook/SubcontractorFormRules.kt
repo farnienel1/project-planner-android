@@ -120,4 +120,15 @@ suspend fun RulebookEngine.subcontractorFirmFields(
 suspend fun RulebookEngine.subcontractorWriteFields(before: JsonObject?, next: JsonObject): JsonObject? =
     call("subcontractorWriteFields", args(before ?: JsonNull, next)).valueOrNull() as? JsonObject
 
+/**
+ * `tradeTypeInventoryWriteFields(stored, incoming)`: the fields to merge into `settings/{TRADE_TYPE_INVENTORY_DOCUMENT_ID}`
+ * ([stored], null when there is none yet), the stored trade types with the new ones of [incoming]; a null value when
+ * nothing is new. iOS: `CanonicalBusinessEngine.tradeTypeInventoryWriteFields(stored:incoming:)`. Null without an answer.
+ */
+suspend fun RulebookEngine.tradeTypeInventoryWriteFields(stored: JsonObject?, incoming: List<String>): Answered<JsonObject?>? {
+    val answer = call("tradeTypeInventoryWriteFields", args(stored ?: JsonNull, JsonArray(incoming.map(::JsonPrimitive)))).valueOrNull() ?: return null
+    if (answer is JsonNull) return Answered(null)
+    return Answered((answer as? JsonObject)?.get("set") as? JsonObject ?: return null)
+}
+
 private fun now(nowMs: Long) = JsonObject(mapOf("nowMs" to JsonPrimitive(nowMs)))

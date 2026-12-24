@@ -16,6 +16,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -114,7 +116,9 @@ class MaterialLineRulesEmulatorTest {
         val id = "theirs-${rig().run}"
         seedLine(id, "addedBy" to manager.email, "addedByUserId" to manager.uid)
         assertEquals(MaterialLineSave.NotAllowed, edit(operative, id))
-        assertTrue("the rules refuse the delete", editor(operative, "unused") { e, session -> e.delete(session, id) } !is MaterialLineSave.Saved)
+        assertEquals(MaterialLineSave.NotAllowed, editor(operative, "unused") { e, session -> e.delete(session, id) })
+        val unasked = rig().writer(operative.db).transaction(operative.uid, SyncWriteTrigger.USER_ACTION) { delete(path(id)) }
+        assertTrue("the security rules refuse the delete too: $unasked", unasked is TransactionResult.Failed)
         assertEquals(manager.uid, rig().stored(admin.db, path(id))!!.text("addedByUserId"))
         assertNull(rig().stored(admin.db, path(id))!!.text("notes"))
     }

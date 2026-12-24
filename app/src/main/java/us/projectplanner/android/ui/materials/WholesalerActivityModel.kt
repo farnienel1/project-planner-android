@@ -39,10 +39,11 @@ sealed interface WholesalerActivityUi {
     data object Hidden : WholesalerActivityUi
     data object RulesUnavailable : WholesalerActivityUi
     data class Shown(
-        val totalOrders: Int,
+        /** Null ("—") while nothing sent to it is held and the server has not said so: a failed read, or only this phone's copy. */
+        val totalOrders: Int?,
         val lastOrder: SentAgo?,
         val recent: List<WholesalerSendUi>,
-        /** The jobs and the people of this wholesaler's sends, for the history's two menus. */
+        /** The history's Job and Ordered by menus ([us.projectplanner.android.data.WholesalerSends]). */
         val jobs: List<String>,
         val senders: List<String>,
     ) : WholesalerActivityUi
@@ -77,11 +78,11 @@ internal fun wholesalerActivityUi(state: ReadState<WholesalerSendsAccess>, zone:
     is ReadState.Ready -> when (val access = state.value) {
         WholesalerSendsAccess.NotAllowed -> WholesalerActivityUi.Hidden
         is WholesalerSendsAccess.Allowed -> WholesalerActivityUi.Shown(
-            totalOrders = access.sends.totalOrders,
+            totalOrders = access.sends.totalOrders.takeUnless { access.sends.history.isEmpty() && (state.fromCache || state.failedSources > 0) },
             lastOrder = access.sends.lastOrder?.let { sentAgo(it, nowMs) },
             recent = access.sends.recent.map { wholesalerSend(it, zone, nowMs) },
-            jobs = access.sends.history.mapNotNull { it.job }.distinct().sorted(),
-            senders = access.sends.history.mapNotNull { it.record.text("sentBy")?.takeIf(String::isNotBlank) }.distinct().sorted(),
+            jobs = access.sends.jobs,
+            senders = access.sends.senders,
         )
     }
 }

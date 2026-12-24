@@ -4,7 +4,6 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.SubcontractorFirmEditing
 import us.projectplanner.android.data.SubcontractorFirmEditor
 import us.projectplanner.android.data.offline.Connectivity
@@ -20,7 +19,6 @@ object SubcontractorEditModule {
     fun provideSubcontractorFirmEditing(
         engine: RulebookEngine,
         writer: FirestoreWriter,
-        reader: DocumentReader,
         connectivity: Connectivity,
-    ): SubcontractorFirmEditing = SubcontractorFirmEditor(engine, writer, reader, connectivity.isOnline)
+    ): SubcontractorFirmEditing = SubcontractorFirmEditor(engine, writer, connectivity.isOnline)
 }

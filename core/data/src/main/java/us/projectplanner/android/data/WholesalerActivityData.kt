@@ -17,12 +17,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.calendarDaysBetween
+import us.projectplanner.android.rulebook.canSendMaterialOrders
 import us.projectplanner.android.rulebook.canViewMaterialOrderHistory
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
+import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.jobIdQueryValues
 import us.projectplanner.android.rulebook.materialSendLineTexts
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
+import us.projectplanner.android.rulebook.personSignatureName
+import us.projectplanner.android.rulebook.taskViewerRoles
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.wholesalerActivity
 import us.projectplanner.android.rulebook.wholesalerHistoryMatches
@@ -57,6 +61,10 @@ data class WholesalerSends(
     val recent: List<WholesalerSend>,
     /** Every quote and order, newest first. */
     val history: List<WholesalerSend>,
+    /** The history's Job menu: every job this person's lists hold, "J-1 · Site" (iOS `jobOptions`). */
+    val jobs: List<String> = emptyList(),
+    /** Its Ordered by menu: who sent something to this wholesaler and everyone who may order now (iOS `orderedByOptions`). */
+    val senders: List<String> = emptyList(),
 )
 
 sealed interface WholesalerSendsAccess {
@@ -65,7 +73,7 @@ sealed interface WholesalerSendsAccess {
     data class Allowed(val sends: WholesalerSends) : WholesalerSendsAccess
 }
 
-/** The history's filters (iOS `WholesalerSendHistoryView`). [job] and [sender] are picked from the wholesaler's own sends. */
+/** The history's filters (iOS `WholesalerSendHistoryView`). [job] and [sender] are picked from [WholesalerSends.jobs] and [WholesalerSends.senders]. */
 data class WholesalerHistoryFilter(
     val requestType: String = QUOTE,
     val job: String? = null,
@@ -93,6 +101,7 @@ class WholesalerActivityData(
     private val engine: RulebookEngine,
     viewer: Flow<ViewerState>,
     jobs: Flow<Live?>,
+    users: Flow<Live>,
     listener: PlannedListener,
     private val session: Session,
     wholesaler: Flow<ReadState<JsonObject?>>,
@@ -120,8 +129,13 @@ class WholesalerActivityData(
         engine.parseMaterialSendRecords(it, session.timeZone)
     }
 
+    /** [mayOrder] of the organisation's people; null without a rulebook answer. */
+    private val orderers: Flow<List<String>?> = combine(users, retries) { people, _ -> people }.mapLatest { people ->
+        (people as? Live.Rows)?.let { mayOrder(it.items) }
+    }.distinctUntilChanged()
+
     private val sends: Flow<ReadState<WholesalerSendsAccess>> =
-        combine(wholesaler, records, jobs, organizationMidnights(engine, session.timeZone, nowMs), retries) { w, r, j, now, _ -> Sources(w, r, j, now) }
+        combine(wholesaler, records, combine(jobs, orderers, ::Pair), organizationMidnights(engine, session.timeZone, nowMs), retries) { w, r, (j, o), now, _ -> Sources(w, r, j, o, now) }
             .mapLatest { build(it) }
 
     val state: Flow<ReadState<WholesalerSendsAccess>> = allowed.flatMapLatest { allowed ->
@@ -134,7 +148,7 @@ class WholesalerActivityData(
 
     /**
      * [WholesalerSends.history] through [filter]: the kind, the materials day and the search by `wholesalerHistoryMatches`;
-     * the job and the sender are the ones the person picked from the list itself.
+     * the job and the sender are the ones the person picked from the two menus.
      */
     fun history(filter: WholesalerHistoryFilter): Flow<ReadState<List<WholesalerSend>>> = state.mapLatest { state ->
         state.then { access ->
@@ -147,7 +161,7 @@ class WholesalerActivityData(
         }
     }.distinctUntilChanged()
 
-    private class Sources(val wholesaler: ReadState<JsonObject?>, val records: Live, val jobs: Live?, val now: Long)
+    private class Sources(val wholesaler: ReadState<JsonObject?>, val records: Live, val jobs: Live?, val orderers: List<String>?, val now: Long)
 
     private suspend fun build(s: Sources): ReadState<WholesalerSendsAccess> {
         val unavailable = ReadState.RulesUnavailable
@@ -164,7 +178,9 @@ class WholesalerActivityData(
         val words = engine.wholesalerSendWords(sent, session.timeZone) ?: return unavailable
         val lines = sent.map { r -> (r["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty() }
         val texts = ArrayDeque(engine.materialSendLineTexts(lines.flatten()) ?: return unavailable)
-        val jobs = jobLabels(sent.mapNotNull { it.text("projectId") }.distinct(), (s.jobs as? Live.Rows)?.items.orEmpty()) ?: return unavailable
+        val jobRows = (s.jobs as? Live.Rows)?.items.orEmpty()
+        val jobs = jobLabels(sent.mapNotNull { it.text("projectId") }.distinct(), jobRows) ?: return unavailable
+        val orderers = s.orderers ?: return unavailable
         val history = sent.mapIndexed { i, record ->
             WholesalerSend(
                 record = record,
@@ -182,6 +198,8 @@ class WholesalerActivityData(
             lastOrder = if (activity.lastOrderMs == null) null else moments.last(),
             recent = history.take(activity.recentRecordIds.size),
             history = history,
+            jobs = jobRows.map(::jobLabel).distinct().sorted(),
+            senders = (sent.mapNotNull { it.text("sentBy")?.takeIf(String::isNotBlank) } + orderers).distinct().sorted(),
         )
         return ReadState.Ready(WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources)
     }
@@ -199,9 +217,24 @@ class WholesalerActivityData(
         ids.forEach { id ->
             val values = engine.jobIdQueryValues(listOf(id)) ?: return null
             val job = values.firstNotNullOfOrNull(byId::get) ?: return@forEach
-            labels[id] = "${job.text("jobNumber").orEmpty()} · ${job.text("siteName").orEmpty()}"
+            labels[id] = jobLabel(job)
         }
         return labels
+    }
+
+    private fun jobLabel(job: JsonObject) = "${job.text("jobNumber").orEmpty()} · ${job.text("siteName").orEmpty()}"
+
+    /**
+     * Everybody active who may order (`canSendMaterialOrders` of their `taskViewerRole`, iOS `canPlaceMaterialOrders`), by
+     * the name a send carries (`personSignatureName`). Null without an answer.
+     */
+    private suspend fun mayOrder(people: List<JsonObject>): List<String>? {
+        val active = people.filter { it.flag("isActive") != false }
+        if (active.isEmpty()) return emptyList()
+        val roles = engine.taskViewerRoles(active) ?: return null
+        val may = roles.distinct().associateWith { engine.canSendMaterialOrders(it) ?: return null }
+        return active.zip(roles).filter { (_, role) -> may.getValue(role) }
+            .map { (person, _) -> engine.personSignatureName(person) ?: return null }.filter(String::isNotBlank)
     }
 
     private fun JsonObject.ms(name: String): Long? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toLong()

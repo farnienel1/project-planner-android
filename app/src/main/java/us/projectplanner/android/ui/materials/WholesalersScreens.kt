@@ -378,7 +378,7 @@ internal fun WholesalerContent(
                 Spacer(Modifier.height(12.dp))
                 val sent = activity as? WholesalerActivityUi.Shown
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // "—" until the sends are read, or without a rulebook answer (the page then says so).
+                    // "—" until the server's sends are read, or without a rulebook answer (the page then says so).
                     if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.totalOrders?.toString() ?: "—", stringResource(R.string.wholesaler_total_orders), "wholesaler.totalOrders")
                     WholesalerStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts")
                     if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.lastOrder?.let { sentText(it) } ?: "—", stringResource(R.string.wholesaler_last_order), "wholesaler.lastOrder")

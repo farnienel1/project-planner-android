@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
@@ -21,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.MaterialTexts
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.ResendLine
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WholesalerPlace
@@ -31,6 +33,7 @@ import us.projectplanner.android.rulebook.canViewMaterialOrderHistory
 import us.projectplanner.android.rulebook.catalogueSearchRecords
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.jobIdQueryValues
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendDeliveries
@@ -43,7 +46,9 @@ import us.projectplanner.android.rulebook.parseMaterialCatalogue
 import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.parseWholesalers
+import us.projectplanner.android.rulebook.partitionMaterialsForResend
 import us.projectplanner.android.rulebook.rankMaterialRecords
+import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.wholesalerList
 import us.projectplanner.android.rulebook.wholesalerPlaces
@@ -136,6 +141,14 @@ data class JobMaterials(
     val canViewHistory: Boolean,
     /** The viewer's role `isOperativeMode` (`taskViewerRole`): the operative panel, else the admin/manager panel. */
     val operativeMode: Boolean,
+    /**
+     * Outside operative mode, when a line of the job is not sent yet (`partitionMaterialsForResend`'s `fresh`): the day
+     * whose Send list "Draft ready to send" opens, the selected one or the nearest with such a line
+     * (`materialsNearestDayWithLines`). Null: no banner.
+     */
+    val draftDay: String? = null,
+    /** The banner's "Cut-off 16:00 today" (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`); null leaves the line out, as iOS. */
+    val cutOff: String? = null,
 )
 
 /**
@@ -166,6 +179,17 @@ class JobMaterialsData(
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
 
+    /** The organisation's material cut-off ("16:00"), null until its document is here (iOS `draftCutOffLabel`). */
+    private val cutOff: Flow<String?> = listener.listenOrganization(session.organizationId)
+        .map { rows -> rows.documents.firstOrNull()?.data }
+        .distinctUntilChanged()
+        .mapLatest { document ->
+            document?.let { engine.resolveMaterialCutOffClock(it["settings"] as? JsonObject) }?.let { engine.formatMaterialCutOffClock(it) }
+        }
+        .onStart { emit(null) }
+        .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
+
     /** Texts for the lines, kept until the lines change (a week or day tap doesn't ask again). */
     @Volatile private var textsCache: Pair<List<JsonObject>, List<MaterialTexts>>? = null
 
@@ -181,8 +205,8 @@ class JobMaterialsData(
      * identical page from being shown twice.
      */
     fun state(weekOffset: Int, dayIndex: Int?): Flow<ReadState<JobMaterials>> =
-        combine(org.viewer, lines, midnight, retries) { viewer, lines, now, _ -> Triple(viewer, lines, now) }
-            .mapLatest { (viewer, lines, now) -> build(viewer, lines, now, weekOffset, dayIndex) }
+        combine(org.viewer, lines, midnight, cutOff, retries) { viewer, lines, now, cutOff, _ -> Sources(viewer, lines, now, cutOff) }
+            .mapLatest { build(it, weekOffset, dayIndex) }
             .distinctUntilChanged()
 
     /**
@@ -234,14 +258,18 @@ class JobMaterialsData(
 
     private suspend fun today(): String? = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone)
 
-    private suspend fun build(viewer: ViewerState, lines: Live, now: Long, weekOffset: Int, dayIndex: Int?): ReadState<JobMaterials> {
+    private class Sources(val viewer: ViewerState, val lines: Live, val now: Long, val cutOff: String?)
+
+    private suspend fun build(sources: Sources, weekOffset: Int, dayIndex: Int?): ReadState<JobMaterials> {
         val unavailable = ReadState.RulesUnavailable
+        val viewer = sources.viewer
+        val lines = sources.lines
         if (viewer is ViewerState.RulesUnavailable || lines is Live.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready) return ReadState.Loading
         lines as Live.Rows
         val zone = session.timeZone
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return unavailable
-        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(sources.now), zone) ?: return unavailable
         val anchor = if (weekOffset == 0) today else engine.addCalendarDayKeys(today, weekOffset * 7) ?: return unavailable
         val week = engine.organizationWeek(anchor, zone)?.let(::organizationWeekDayKeysOf) ?: return unavailable
         val selected = dayIndex?.takeIf { it in week.indices }?.let(week::get) ?: today.takeIf { it in week } ?: week.first()
@@ -260,6 +288,9 @@ class JobMaterialsData(
                 line.copy(sentDayKey = sentDay, sentDaysAgo = daysAgo)
             }
         val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, day.map { it.row }) ?: return unavailable
+        val operativeMode = role.flag("isOperativeMode") == true
+        val draftDays = if (operativeMode) emptyList() else daysNotSent(lines.items) ?: return unavailable
+        val draftDay = if (draftDays.isEmpty()) null else (engine.materialsNearestDayWithLines(draftDays, selected) ?: return unavailable).value
         return lines.ready(
             JobMaterials(
                 todayKey = today,
@@ -269,9 +300,17 @@ class JobMaterialsData(
                 daysWithLines = inWeek.mapNotNull { it.row.text("dayKey") }.toSet(),
                 dayLines = day.zip(mayManage) { line, may -> line.copy(mayManage = may) },
                 canViewHistory = canViewHistory,
-                operativeMode = role.flag("isOperativeMode") == true,
+                operativeMode = operativeMode,
+                draftDay = draftDay,
+                cutOff = sources.cutOff.takeIf { draftDay != null },
             ),
         )
+    }
+
+    /** The days of the job's lines no quote or order was sent for yet. Null without an answer. */
+    private suspend fun daysNotSent(lines: List<JsonObject>): List<String>? {
+        val fresh = engine.partitionMaterialsForResend(lines.map { ResendLine(it.text("id").orEmpty(), it.text("status")) }, "order")?.fresh?.toSet() ?: return null
+        return lines.filter { it.text("id").orEmpty() in fresh }.mapNotNull { it.text("dayKey")?.takeIf(String::isNotBlank) }.distinct()
     }
 }
 

@@ -61,6 +61,16 @@ class SubcontractorFormRulesTest {
         assertEquals(listOf("Dee D", "Eve"), engine.subcontractorContactsWith(list, obj("""{"id":"n1","name":"Dee D"}"""))!!.map { it.text("name") })
     }
 
+    @Test fun newTradesJoinTheCompanysList() = runTest {
+        val stored = obj("""{"trades":["Electrical"]}""")
+        val answer = engine.tradeTypeInventoryWriteFields(stored, listOf("ELECTRICAL", " Dryliner ", ""))!!.value!!
+        assertEquals(listOf("Electrical", "Dryliner"), answer["trades"]!!.jsonArray.map { (it as JsonPrimitive).content })
+        assertEquals("only the trades are written", setOf("trades"), answer.keys)
+        assertNull("nothing new", engine.tradeTypeInventoryWriteFields(stored, listOf("electrical"))!!.value)
+        assertEquals(setOf("trades"), engine.tradeTypeInventoryWriteFields(null, listOf("Roofing"))!!.value!!.keys)
+        assertEquals("tradeTypeInventory", engine.textConstant("TRADE_TYPE_INVENTORY_DOCUMENT_ID"))
+    }
+
     @Test fun anEditKeepsAnOperativeAddedElsewhere() = runTest {
         val stored = obj("""{"id":"f1","name":"Bolt","subcontractorType":"Electrical","contacts":[{"id":"c1","name":"Al Ash","webNote":"kept"},{"id":"c2","name":"Cy Cole"}]}""")
         val al = obj("""{"id":"c1","name":"Al Ash","email":"","contactNumber":"","position":"Installer","tradeType":null,"createdAtMs":null}""")

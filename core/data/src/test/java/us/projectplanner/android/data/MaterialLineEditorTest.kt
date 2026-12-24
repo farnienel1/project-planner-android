@@ -219,6 +219,25 @@ class MaterialLineEditorTest {
         sink.docs[path] = createSet
         assertEquals(MaterialLineSave.Saved, editor(engine(), sink).delete(session(), "line1"))
         assertEquals(listOf(listOf(path to null)), sink.committed)
+        // Already deleted by somebody else: nothing is left to delete.
+        assertEquals(MaterialLineSave.Saved, editor(engine(), sink).delete(session(), "line1"))
+        assertNull(sink.docs[path])
+    }
+
+    /** `canManageMaterialLine` on the line as stored now, as an edit asks it: before, only the server's rules said no. */
+    @Test fun anOperativeDeletesOnlyTheirOwnLine() = runTest {
+        fun line(vararg by: Pair<String, String>) = JsonObject(createSet - "addedByUserId" - "addedBy" + by.map { (key, value) -> key to JsonPrimitive(value) })
+        for (theirs in listOf(line("addedByUserId" to "u2", "addedBy" to "Ollie Op"), line("addedBy" to "Site Lead"), line())) {
+            val sink = FakeSink()
+            sink.docs[path] = theirs
+            assertEquals(MaterialLineSave.NotAllowed, editor(engine(), sink).delete(session(operative), "line1"))
+            assertEquals("the line stays", theirs, sink.docs[path])
+        }
+        val sink = FakeSink()
+        sink.docs[path] = line("addedByUserId" to "u1", "addedBy" to "Ollie Op")
+        assertEquals(MaterialLineSave.RulesUnavailable, editor(engine(setOf("canManageMaterialLine")), sink).delete(session(operative), "line1"))
+        assertEquals(MaterialLineSave.Saved, editor(engine(), sink).delete(session(operative), "line1"))
+        assertNull(sink.docs[path])
     }
 
     @Test fun withoutTheRulesNothingIsWritten() = runTest {

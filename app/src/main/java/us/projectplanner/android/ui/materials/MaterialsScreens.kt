@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -145,8 +146,8 @@ fun JobMaterialsScreen(
 
 /**
  * The page for one state, with no live data (tests). [onSend] opens the selected day's Send list (iOS
- * `AdminManagerMaterialsView` paper plane: staff outside operative mode, greyed out on a day with no lines); today it
- * offers "Send via WhatsApp" only. [onAdd] is iOS's "Add" on the day's header (both panels) and "Add material" on an
+ * `AdminManagerMaterialsView` paper plane: staff outside operative mode, greyed out on a day with no lines), and
+ * "Draft ready to send" the one of [JobMaterialsUi.draftDay]. [onAdd] is iOS's "Add" on the day's header (both panels) and "Add material" on an
  * empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its long-press Delete, on the lines
  * this person may change ([MaterialLineUi.mayManage]: in operative mode only their own). Null leaves each out (tests).
  */
@@ -267,7 +268,33 @@ internal fun JobMaterialsContent(
                     )
                 }
             }
+            m.draftDay?.let { day -> item { DraftSendBanner(m.cutOff) { onSend(day) } } }
         }
+    }
+}
+
+/** iOS `MaterialsDraftSendBanner`: "Draft ready to send" over "Cut-off 16:00 today" on a navy card, under the day's lines. */
+@Composable
+private fun DraftSendBanner(cutOff: String?, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp).clip(shape).ppNavyBackdrop()
+            .clickable(role = Role.Button, onClick = onClick).padding(14.dp).testTag("materials.draftBanner"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(Icons.AutoMirrored.Rounded.Send, PPFamily.Plan, size = 30.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.materials_draft_ready), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+            if (cutOff != null) {
+                Text(
+                    stringResource(R.string.materials_draft_cut_off, cutOff), style = MaterialTheme.typography.bodySmall, color = PPColor.OnGlowSecondary,
+                    modifier = Modifier.testTag("materials.draftBanner.cutOff"),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.6f))
     }
 }
 

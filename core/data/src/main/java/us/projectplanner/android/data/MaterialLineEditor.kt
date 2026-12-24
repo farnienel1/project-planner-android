@@ -386,11 +386,22 @@ class MaterialLineEditor(
         }
     }
 
-    /** A line's Delete (iOS `deleteMaterialItem`). */
+    /**
+     * A line's Delete (iOS `deleteMaterialItem`), asked of `canManageMaterialLine` on the line as stored, as an edit is.
+     * A line somebody else already deleted is gone, which is what was asked for.
+     */
     override suspend fun delete(session: Session, id: String): MaterialLineSave {
         blocked(DELETE_ACTION)?.let { return it }
         val path = path(session, id)
-        return when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path) ?: return@transaction
+            when (engine.canManageMaterialLines(session.uid, session.userDocument, session.email, listOf(stored))?.single()) {
+                null -> noAnswer()
+                false -> notAllowed()
+                true -> delete(path)
+            }
+        }
+        return when (result) {
             is TransactionResult.Committed -> MaterialLineSave.Saved
             TransactionResult.RulesUnavailable -> MaterialLineSave.RulesUnavailable
             TransactionResult.NotAllowed -> MaterialLineSave.NotAllowed
