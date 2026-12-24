@@ -88,6 +88,7 @@ import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
+import us.projectplanner.android.rulebook.timesheetSignaturesFrozen
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
@@ -339,6 +340,11 @@ data class SheetDetail(
     val endDayKey: String?,
     val revisionLabel: String,
     val exists: Boolean,
+    /**
+     * Nobody could say whether this sheet is stored: its read failed, or a phone with no signal holds no copy. Never shown
+     * as a new, empty sheet (iOS `periodLoadFailed`).
+     */
+    val unread: Boolean = false,
     val bucket: String,
     val operativeSigned: Boolean,
     val operativeSignedBy: String,
@@ -1319,7 +1325,12 @@ class PayData(
         emitAll(payProfiles(b).flatMapLatest { state ->
             when (state) {
                 RosterPayProfiles.RulesUnavailable -> flowOf(OwnLabourRead.RulesUnavailable)
-                else -> ownLabourRows(b, person, ids, viewer, subject, people, state !is RosterPayProfiles.Off, OwnPayProfile(engine, listener, orgId).read(person, state), start, end)
+                else -> {
+                    // A read that failed is said, as a refusal is; one the phone cannot make yet is still to come.
+                    val failed = state is RosterPayProfiles.Unavailable && !state.phoneOnly
+                    val pay = OwnPayProfile(engine, listener, orgId).read(person, state).map { if (failed) it?.copy(refused = true) else it }
+                    ownLabourRows(b, person, ids, viewer, subject, people, state !is RosterPayProfiles.Off, pay, start, end)
+                }
             }
         })
     }.distinctUntilChanged()
@@ -1379,6 +1390,7 @@ class PayData(
                     bookingsFromServer = fromServer,
                     payProfileLoaded = pay.loaded,
                     rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
+                    payFailed = if (rates.failedSources > 0) PayInputFailed.HISTORY else if (pay.refused) PayInputFailed.PROFILE else null,
                 ),
                 offline = failed || rates.failedSources > 0 || (waited && !fromServer),
             )
@@ -1575,8 +1587,8 @@ class PayData(
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
             // iOS `requiresLineManagerCounterSign`: a note to the person who counter-signs.
             if (sheetStart != null && sheetEnd != null && !who.subjectSelfSigned) {
-                val exported = loaded.flag("exportedAtStored") ?: return unavailable
-                val open = !exported && engine.timesheetPersonMaySign(loaded) ?: return unavailable
+                val frozen = engine.timesheetSignaturesFrozen(loaded) ?: return unavailable
+                val open = !frozen && engine.timesheetPersonMaySign(loaded) ?: return unavailable
                 note = OwnNote(OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, selfSigned = false), loaded.text("managerNote").orEmpty(), open)
             }
             // Without the pay run or the currency nothing may be changed yet: the card above says it is still loading.
@@ -1623,6 +1635,7 @@ class PayData(
                 endDayKey = sheetEnd,
                 revisionLabel = revisionLabel,
                 exists = rows.documents.isNotEmpty(),
+                unread = rows.documents.isEmpty() && (rows.failedSources > 0 || rows.fromCache),
                 bucket = engine.timesheetListBucket(fields, hasLineManager) ?: return unavailable,
                 operativeSigned = operativeSigned,
                 operativeSignedBy = fields.text("operativeSignedByName").orEmpty(),

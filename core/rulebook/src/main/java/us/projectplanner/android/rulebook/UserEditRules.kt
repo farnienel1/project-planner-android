@@ -335,3 +335,18 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
     ).asObjects()?.map { w ->
         JobManagerRemoval(w["path"].asText() ?: return null, w["set"] as? JsonObject ?: return null, w["remove"].asTexts() ?: return null)
     }
+
+/** `JOB_MANAGER_REMOVED_NOTICE_TYPE` (`job_manager_removed`): the admins' notice when a person comes off their jobs. */
+suspend fun RulebookEngine.jobManagerRemovedNoticeType(): String? = textConstant("JOB_MANAGER_REMOVED_NOTICE_TYPE")
+
+/** [jobManagerRemovedNoticeText]'s words. */
+data class JobManagerRemovedNotice(val title: String, val message: String)
+
+/**
+ * `jobManagerRemovedNoticeText(name, jobCount)`: "Manager removed from jobs" and its sentence. iOS:
+ * `CanonicalBusinessEngine.jobManagerRemovedNoticeText` (`NotificationService.notifyJobManagerRemoved`).
+ */
+suspend fun RulebookEngine.jobManagerRemovedNoticeText(name: String, jobCount: Int): JobManagerRemovedNotice? {
+    val words = answer("jobManagerRemovedNoticeText", JsonPrimitive(name), JsonPrimitive(jobCount)) as? JsonObject ?: return null
+    return JobManagerRemovedNotice(words["title"].asText() ?: return null, words["message"].asText() ?: return null)
+}

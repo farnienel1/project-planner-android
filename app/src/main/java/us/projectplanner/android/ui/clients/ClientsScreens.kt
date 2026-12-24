@@ -333,7 +333,7 @@ internal fun OverviewTitle(eyebrow: String, count: Int, label: String, subtitle:
 internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: String, footnote: String? = null, button: (@Composable () -> Unit)? = null) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconTile(icon, PPFamily.People, size = 52.dp)
+            IconTile(icon, PPFamily.People, size = 58.dp, lifted = true)
             // iOS empty states: `.title2` rounded bold (ClientsView.swift:30–32, JobTypesManagementView.swift:19–21).
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)

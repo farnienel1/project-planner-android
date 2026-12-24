@@ -45,6 +45,14 @@ suspend fun RulebookEngine.timesheetLoadedSheet(
         )),
     ).valueOrNull() as? JsonObject
 
+/**
+ * `timesheetSignaturesFrozen(sheet)`: the sheet is exported, read as the security rules' freeze reads it: an export time that an
+ * older web build left within a minute of the invoice is not an export. [sheet]: a [timesheetLoadedSheet], or the stored one.
+ * `exportedAtStored` says only that something is stored there. iOS: no wrapper yet.
+ */
+suspend fun RulebookEngine.timesheetSignaturesFrozen(sheet: JsonObject): Boolean? =
+    (call("timesheetSignaturesFrozen", args(sheet)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
 /** `timesheetSheetIsRevision(sheet)`: a revision (REV N) is priced `decided` for everyone (§8). iOS: `MyTimesheetView.isRevision`. */
 suspend fun RulebookEngine.timesheetSheetIsRevision(sheet: JsonObject): Boolean? =
     (call("timesheetSheetIsRevision", args(sheet)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull

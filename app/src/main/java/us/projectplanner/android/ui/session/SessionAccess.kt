@@ -26,7 +26,7 @@ internal class AccessCount {
 
 /**
  * The [SessionViewModelScope] of the open app: the person, the organisation and [access]. Under a new key every page,
- * sheet and view model of the old session closes and the app starts at Home with the pages the new one has.
+ * sheet and view model of the old session is made again for the new one; [OpenPlace] keeps where the person was.
  */
 internal fun sessionScopeKey(session: Session, access: Int): String =
     "${session.uid}/${session.organizationId}" + if (access == 0) "" else "/$access"

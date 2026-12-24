@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
@@ -33,10 +35,12 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.fileDeletePermission
 import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.parseSiteAudits
 import us.projectplanner.android.rulebook.personalSiteAuditValidationError
 import us.projectplanner.android.rulebook.siteAuditFieldLimitError
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
@@ -78,6 +82,21 @@ sealed interface SiteAuditSendState {
 
     /** Saved to the organisation; it is no longer kept on this phone. */
     data object Saved : SiteAuditSendState
+}
+
+/** A submitted audit still on this phone, for its report PDF ([SiteAuditSender.forReport]). */
+sealed interface SiteAuditForReport {
+    /**
+     * [audit] as `parseSiteAuditDocument` reads the audit it becomes; each item's `imageURL` is the path of its own copy of
+     * the photo, which is whoever's asked to delete.
+     */
+    data class Ready(val audit: JsonObject, val job: SiteAuditDraftJob) : SiteAuditForReport
+
+    /** No rulebook answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : SiteAuditForReport
+
+    /** It is no longer on this phone (saved or discarded), or its photos could not be read. */
+    data object Gone : SiteAuditForReport
 }
 
 /** A new site audit's checks and sending, so its screens are tested with a fake. */
@@ -333,38 +352,7 @@ class SiteAuditSender(
         val job = draft.job ?: return none
         val dayStart = engine.organizationDayStartMs(draft.date, session.timeZone) ?: return none
         val moments = SiteAuditMoments(writer::timestamp)
-        val audit = JsonObject(
-            mapOf(
-                "id" to JsonPrimitive(draft.id),
-                "organizationId" to JsonPrimitive(session.organizationId),
-                "projectId" to JsonPrimitive(job.id),
-                "projectJobNumber" to JsonPrimitive(job.jobNumber),
-                "projectName" to JsonPrimitive(job.siteName),
-                "type" to JsonPrimitive(draft.type),
-                "customTitle" to JsonPrimitive(draft.customTitle.trim()),
-                "authorName" to JsonPrimitive(draft.authorName),
-                "date" to moments.at(dayStart),
-                "createdAt" to moments.at(created),
-                "createdByUserId" to JsonPrimitive(session.uid),
-                // What both apps start with and what a missing value is read as. Who may turn it off is not in the rulebook (P701).
-                "visibleToOperatives" to JsonPrimitive(true),
-                "items" to JsonArray(draft.items.map { item ->
-                    JsonObject(
-                        mapOf(
-                            "id" to JsonPrimitive(item.id),
-                            "title" to JsonPrimitive(item.title),
-                            "location" to JsonPrimitive(item.location),
-                            "assignee" to JsonPrimitive(item.assignee),
-                            "comments" to JsonPrimitive(item.comments),
-                            "annotations" to JsonPrimitive(item.annotations),
-                            "imageURL" to JsonPrimitive(item.imageUrl.orEmpty()),
-                            "imageCapturedAt" to moments.at(item.takenAtMs),
-                            "createdAt" to moments.at(item.takenAtMs),
-                        ),
-                    )
-                }),
-            ),
-        )
+        val audit = document(session, draft, job, dayStart, created, moments::at) { it.imageUrl.orEmpty() }
         val fields = RulebookWrite.fromAnswer(engine.siteAuditWriteFields(null, audit))?.set?.takeIf { it.isNotEmpty() } ?: return none
         val path = path(session.organizationId, draft.id)
         val result = writer.transaction(session.uid, trigger) {
@@ -380,6 +368,66 @@ class SiteAuditSender(
             is TransactionResult.Failed -> SiteAuditSendState.NotSent(result.message.takeIf { it.isNotBlank() })
         }
     }
+
+    /** The audit's document: each moment in it as [at] puts it, each photo's link as [link] gives it. */
+    private fun document(session: Session, draft: SiteAuditDraft, job: SiteAuditDraftJob, dayStart: Long, created: Long, at: (Long) -> JsonElement, link: (SiteAuditDraftItem) -> String) = JsonObject(
+        mapOf(
+            "id" to JsonPrimitive(draft.id),
+            "organizationId" to JsonPrimitive(session.organizationId),
+            "projectId" to JsonPrimitive(job.id),
+            "projectJobNumber" to JsonPrimitive(job.jobNumber),
+            "projectName" to JsonPrimitive(job.siteName),
+            "type" to JsonPrimitive(draft.type),
+            "customTitle" to JsonPrimitive(draft.customTitle.trim()),
+            "authorName" to JsonPrimitive(draft.authorName),
+            "date" to at(dayStart),
+            "createdAt" to at(created),
+            "createdByUserId" to JsonPrimitive(session.uid),
+            // What both apps start with and what a missing value is read as. Who may turn it off is not in the rulebook (P701).
+            "visibleToOperatives" to JsonPrimitive(true),
+            "items" to JsonArray(draft.items.map { item ->
+                JsonObject(
+                    mapOf(
+                        "id" to JsonPrimitive(item.id),
+                        "title" to JsonPrimitive(item.title),
+                        "location" to JsonPrimitive(item.location),
+                        "assignee" to JsonPrimitive(item.assignee),
+                        "comments" to JsonPrimitive(item.comments),
+                        "annotations" to JsonPrimitive(item.annotations),
+                        "imageURL" to JsonPrimitive(link(item)),
+                        "imageCapturedAt" to at(item.takenAtMs),
+                        "createdAt" to at(item.takenAtMs),
+                    ),
+                )
+            }),
+        ),
+    )
+
+    /**
+     * The submitted audit [id] for its report PDF while it is still on this phone (iOS `submitAudit` builds it from the
+     * photos there, before they upload): what will be written, read back by the rulebook's own reader as the audit's page
+     * reads it, with each photo copied to a file of [newFile]'s.
+     */
+    suspend fun forReport(session: Session, id: String, newFile: () -> File): SiteAuditForReport {
+        val owner = SiteAuditDraftOwner(session)
+        val draft = store.load(owner, id) ?: return SiteAuditForReport.Gone
+        val job = draft.job ?: return SiteAuditForReport.Gone
+        val created = draft.createdAtMs ?: return SiteAuditForReport.Gone
+        val dayStart = engine.organizationDayStartMs(draft.date, session.timeZone) ?: return SiteAuditForReport.RulesUnavailable
+        val copies = store.copyPhotos(owner, id, newFile) ?: return SiteAuditForReport.Gone
+        val fields = document(session, draft, job, dayStart, created, ::storedMoment) { copies[it.id]?.path.orEmpty() }
+        val audit = engine.parseSiteAudits(listOf(StoredDocument(draft.id, fields)), session.timeZone)?.singleOrNull()
+        if (audit == null) {
+            copies.values.forEach { it.delete() }
+            return SiteAuditForReport.RulesUnavailable
+        }
+        return SiteAuditForReport.Ready(audit, job)
+    }
+
+    /** A moment as a stored Timestamp is read ([FirestoreJson]). */
+    private fun storedMoment(epochMs: Long) = JsonObject(
+        mapOf("seconds" to JsonPrimitive(Math.floorDiv(epochMs, 1_000L)), "nanoseconds" to JsonPrimitive(Math.floorMod(epochMs, 1_000L) * 1_000_000L)),
+    )
 
     override suspend fun discard(session: Session, id: String) {
         stop(id)

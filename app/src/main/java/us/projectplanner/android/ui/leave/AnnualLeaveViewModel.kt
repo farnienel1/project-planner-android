@@ -316,10 +316,13 @@ data class TeamHeroUi(val eyebrow: String, val awayToday: String, val awayTodayL
 sealed interface LeaveUi {
     /**
      * The page while a Retry or a pull is [asking] again: iOS `loadData()` clears `errorMessage` first, so the "could not be
-     * synced" card goes; the refresh indicator shows the wait.
+     * synced" card goes; the refresh indicator shows the wait. With no leave held the page says "Loading…" instead of
+     * looking empty (iOS `isLoading && bookings.isEmpty`).
      */
     fun whileAsking(asking: Boolean): LeaveUi =
-        if (asking && this is Ready && leaveFailed) copy(leaveFailed = false, offline = false) else this
+        if (asking && this is Ready && leaveFailed) {
+            if (leaveHeld) copy(leaveFailed = false, offline = false) else Loading
+        } else this
 
     data object Loading : LeaveUi
     data object RulesUnavailable : LeaveUi
@@ -346,6 +349,8 @@ sealed interface LeaveUi {
         val offline: Boolean,
         /** The leave could not be read (iOS `holidayStore.errorMessage`): the card with Retry, in place of "Last updated". */
         val leaveFailed: Boolean = false,
+        /** Some leave is held, so the page has something to show while it is asked for again. */
+        val leaveHeld: Boolean = true,
         val balance: BalanceUi? = null,
         /** Some bank holidays did not load: a small notice under the calendar. */
         val holidaysMissing: Boolean = false,
@@ -595,6 +600,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 teamHero = teamHero(state.team, team.figures),
                 offline = state.failedSources > 0,
                 leaveFailed = state.leaveFailed,
+                leaveHeld = state.leaveHeld,
                 balance = balance(state.balance),
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )

@@ -80,6 +80,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.HeroTile
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -103,6 +104,7 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -264,9 +266,13 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
 }
 
 @Composable
-private fun EmptyTasks(title: String, body: String, tag: String) {
+private fun EmptyTasks(title: String, body: String, tag: String, icon: Boolean = false) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon) {
+                IconTile(Icons.Rounded.Checklist, PPFamily.Plan, size = 58.dp, lifted = true)
+                Spacer(Modifier.height(14.dp))
+            }
             // iOS empty state: `.title3` rounded semibold (TasksDetailView.swift:398–400).
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
@@ -381,7 +387,7 @@ internal fun TasksHubContent(
                         else R.string.tasks_empty_active_everyone to R.string.tasks_empty_active_everyone_body
                     }
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(stringResource(title), stringResource(body), "tasks.empty")
+                    EmptyTasks(stringResource(title), stringResource(body), "tasks.empty", icon = true)
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }

@@ -103,6 +103,7 @@ import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.FirestoreCatalogueReads
+import us.projectplanner.android.data.ManagerRemovedNotices
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
@@ -816,7 +817,8 @@ object DataModule {
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
      * `accountTypeChangeWrites`, `userActiveWrites`, `memberLineManagerWriteFields`, `jobManagerRemovalWrites`,
-     * `sensitiveProfileWriteFields`) through the writer, online only, as iOS.
+     * `sensitiveProfileWriteFields`) through the writer, online only, as iOS. The admins are told when a person came off
+     * their jobs ([ManagerRemovedNotices]), after Delete user too ([provideUserDeleter]).
      */
     @Provides @Singleton
     fun provideUserEditor(
@@ -825,7 +827,18 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
         rowCopier: LinkedRowCopier,
-    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier)
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): UserEditor = UserEditor(
+        engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier,
+        removed = ManagerRemovedNotices(
+            engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            notices = notices,
+        ),
+    )
 
     /**
      * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS

@@ -110,8 +110,10 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
     }
     when (val offer = signing.offer) {
         is SignOffer.Held -> item {
+            // The words over the sheet's Retry, when what holds the signature is that failed read.
+            val failure = if (offer.message == (sheet.labour as? SheetLabour.Waiting)?.message) sheetFailure(sheet)?.words(sheet) else null
             Text(
-                offer.message, style = MaterialTheme.typography.bodyMedium, color = if (offer.failed) PPInk.RedText else PPInk.Ink2,
+                failure ?: offer.message, style = MaterialTheme.typography.bodyMedium, color = if (offer.failed || failure != null) PPInk.RedText else PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sheet.signHeld"),
             )
         }

@@ -73,7 +73,7 @@ internal fun DismissQuestionContent(question: DismissQuestion, onConfirm: () -> 
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp).testTag(TAG),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 64.dp)
+        IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 64.dp, lifted = true)
         Text(
             copy.title, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 16.dp).testTag("$TAG.title"),

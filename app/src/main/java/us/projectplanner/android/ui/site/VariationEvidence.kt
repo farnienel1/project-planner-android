@@ -76,7 +76,7 @@ internal class VariationEvidenceSender(
             }
         }
         val up = files.filter { it.stored != null }
-        val link = if (up.isEmpty()) return EvidenceSent(error = without(missed, why)) else tools.saving.linkEvidence(session, variationId, up.mapNotNull { it.stored })
+        val link = if (up.isEmpty()) return EvidenceSent(error = without(missed, why)) else tools.saving.linkEvidence(session, variationId, up.mapNotNull { it.stored }, jobId)
         val (linked, rest) = up.partition { it.stored?.storagePath in link.linked }
         val off = rest.filter { it.stored?.storagePath in link.notLinked }
         tools.uploads.takeBack(session, off.mapNotNull { it.stored }.map { StoredUpload(it.storagePath, it.downloadUrl) })
@@ -93,8 +93,8 @@ internal class VariationEvidenceSender(
     private fun without(missed: Int, why: VariationEditorError?) = if (missed == 0) null else VariationEditorError.SavedWithoutFiles(missed, why)
 
     /** Takes a file off the stored variation, then deletes it where `fileDeletePermission` allows. */
-    suspend fun remove(variationId: String, row: VariationEvidenceRow): EvidenceRemoved {
-        val result = tools.saving.removeEvidence(session, variationId, row.id)
+    suspend fun remove(variationId: String, row: VariationEvidenceRow, jobId: String?): EvidenceRemoved {
+        val result = tools.saving.removeEvidence(session, variationId, row.id, jobId)
         errorOf(result)?.let { return EvidenceRemoved.Not(it, result) }
         val deleted = row.storagePath.isBlank() || tools.remover.remove(session, row.storagePath, row.uploadedAtMs)
         return EvidenceRemoved.Off(result, fileKept = !deleted)

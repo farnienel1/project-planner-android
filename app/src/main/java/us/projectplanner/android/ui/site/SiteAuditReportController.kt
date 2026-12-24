@@ -70,7 +70,19 @@ data class SiteAuditReportUi(
     /** The PDF to hand to the share sheet once. */
     val share: File? = null,
     val notice: SiteAuditReportNotice? = null,
+    /** The PDF [SiteAuditReportController.make] made, for its card and its "Share PDF". */
+    val made: File? = null,
 )
+
+/** What a report is made of ([SiteAuditReportController.make]). */
+sealed interface SiteAuditReportAsk {
+    /** [audit] as `parseSiteAuditDocument` read it, [job] as `siteAuditReportInput` reads it. */
+    data class Ready(val audit: JsonObject, val job: JsonObject?) : SiteAuditReportAsk
+    data object RulesUnavailable : SiteAuditReportAsk
+
+    /** The audit's words or photos could not be had. */
+    data object Failed : SiteAuditReportAsk
+}
 
 /**
  * The site audit report PDF of a saved audit (parity A53), the twin of iOS `SiteAuditDetailView.buildPDFPreview` +
@@ -102,15 +114,30 @@ class SiteAuditReportController(
     private val _ui = MutableStateFlow(SiteAuditReportUi())
     val ui: StateFlow<SiteAuditReportUi> = _ui
 
-    fun share(audit: JsonObject, job: JsonObject?) {
+    fun share(audit: JsonObject, job: JsonObject?) = start(sharing = true) { SiteAuditReportAsk.Ready(audit, job) }
+
+    /** Makes the PDF without sharing it (iOS: the PDF of an audit just submitted): [SiteAuditReportUi.made]. */
+    fun make(ask: suspend () -> SiteAuditReportAsk) = start(sharing = false, ask)
+
+    /** Shares the PDF [make] made; makes it again when its file has been swept. */
+    fun shareMade(ask: suspend () -> SiteAuditReportAsk) {
+        val file = _ui.value.made
+        if (file != null && file.exists()) _ui.update { it.copy(share = file) } else start(sharing = true, ask)
+    }
+
+    private fun start(sharing: Boolean, ask: suspend () -> SiteAuditReportAsk) {
         if (_ui.value.preparing) return
         _ui.update { it.copy(preparing = true, share = null, notice = null) }
         scope.launch {
-            val outcome = build(audit, job)
+            val outcome = when (val asked = ask()) {
+                is SiteAuditReportAsk.Ready -> build(asked.audit, asked.job)
+                SiteAuditReportAsk.RulesUnavailable -> Built.RulesUnavailable
+                SiteAuditReportAsk.Failed -> Built.Failed
+            }
             _ui.update {
                 when (outcome) {
-                    is Built.Ready -> it.copy(preparing = false, share = outcome.file)
-                    Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { share(audit, job) })
+                    is Built.Ready -> it.copy(preparing = false, made = outcome.file, share = outcome.file.takeIf { sharing })
+                    Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { start(sharing, ask) })
                     Built.Failed -> it.copy(preparing = false, notice = SiteAuditReportNotice.Failed)
                 }
             }

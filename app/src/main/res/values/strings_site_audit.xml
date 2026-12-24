@@ -117,6 +117,8 @@
     <string name="site_audit_kept_note">It is kept on this phone until it uploads, even if you close the app.</string>
     <string name="site_audit_retry_upload">Retry upload</string>
     <string name="site_audit_open">Open audit</string>
+    <!-- iOS SiteAuditCreateFlowView.submitAudit, when the PDF of a submitted audit could not be made. -->
+    <string name="site_audit_pdf_failed">The audit is kept and will upload, but the PDF could not be made. Open the audit again to share its PDF.</string>
     <string name="site_audit_open_note">Open the audit to share its PDF.</string>
     <string name="site_audit_add">+ Add</string>
     <string name="site_audit_add_label">Add site audit</string>

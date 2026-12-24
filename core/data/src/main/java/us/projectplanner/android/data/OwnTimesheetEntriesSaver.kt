@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.timesheetOwnerCanAddExtras
 import us.projectplanner.android.rulebook.timesheetOwnerCanAddLateExtras
 import us.projectplanner.android.rulebook.timesheetOwnerEntriesNext
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
+import us.projectplanner.android.rulebook.timesheetSignaturesFrozen
 import us.projectplanner.android.rulebook.timesheetSavePlan
 
 /** The person's own sheet whose price work and expenses change. The sheet itself is read fresh by the saver. */
@@ -272,7 +273,7 @@ class OwnTimesheetEntriesSaver(
                     when {
                         stored == text -> Edit.Stop(Step.Written)
                         // The security rules take nothing more on an exported sheet, nor from the person on a draft revision.
-                        (sheet["exportedAtStored"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer() -> Edit.Stop(Step.Refused(exported))
+                        engine.timesheetSignaturesFrozen(sheet) ?: noAnswer() -> Edit.Stop(Step.Refused(exported))
                         !(engine.timesheetPersonMaySign(sheet) ?: noAnswer()) -> Edit.Stop(Step.Refused(draft))
                         stored !in known -> Edit.Stop(Step.Refused(null)).also { other = stored }
                         else -> Edit.To(JsonObject(sheet + ("managerNote" to JsonPrimitive(text))))

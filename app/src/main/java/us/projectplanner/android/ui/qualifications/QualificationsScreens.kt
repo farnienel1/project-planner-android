@@ -251,7 +251,7 @@ internal fun QualificationLibraryContent(
                 item {
                     PPCard(tag = "qualifications.empty") {
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.School, PPFamily.People, size = 52.dp)
+                            IconTile(Icons.Rounded.School, PPFamily.People, size = 58.dp, lifted = true)
                             Spacer(Modifier.height(16.dp))
                             // iOS: `.title2` rounded bold (QualificationsManagementView.swift:148–150).
                             Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)

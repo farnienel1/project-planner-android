@@ -164,6 +164,12 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         for (field in signed.keys - "managerNote") assertEquals(field, before[field], saved[field])
         assertEquals("another device's note", OwnNoteOutcome.ChangedElsewhere("Late on Monday and Tuesday"), note(sam, sheet, "Mine", "Late on Monday"))
 
+        // An export time that an older web build left with the invoice is no export: the rules take the note, and the time stays.
+        seed(sheet.documentId, JsonObject(signed + ("exportedAt" to at) + ("invoiceGeneratedAt" to at)))
+        val left = fields(sam, sheet.documentId)["exportedAt"]
+        assertEquals(OwnNoteOutcome.Saved, note(sam, sheet, "Mine", "Late on Monday"))
+        assertEquals("Mine" to left, fields(sam, sheet.documentId).let { it["managerNote"] to it["exportedAt"] })
+
         seed(sheet.documentId, JsonObject(signed + ("exportedAt" to at)))
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused(engine.textConstant("TIMESHEET_EXPORTED_EXTRAS_MESSAGE"))), note(sam, sheet, "Mine", "Late on Monday"))
     }

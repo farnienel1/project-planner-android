@@ -434,22 +434,24 @@ class VariationRenumberingTest {
     private val online = MutableStateFlow(true)
     private var reopened: VariationSave = VariationSave.Saved("v1")
     private val statuses = mutableListOf<Pair<String, String>>()
+    private val statusJobs = mutableListOf<String?>()
     private val variations = object : VariationSaving {
         override val online = this@VariationRenumberingTest.online
         override fun newId() = error("not asked")
         override suspend fun gate() = ActionGate.Enabled
         override suspend fun savedTrades(session: Session): List<String>? = null
-        override suspend fun open(session: Session, variationId: String) = error("not asked")
+        override suspend fun open(session: Session, variationId: String, jobId: String?) = error("not asked")
         override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int) = error("not asked")
         override suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput) = error("not asked")
-        override suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave {
+        override suspend fun setStatus(session: Session, variationId: String, status: String, jobId: String?): VariationSave {
             statuses += variationId to status
+            statusJobs += jobId
             return reopened
         }
     }
 
     private fun actions(e: CannedEngine = engine()) = VariationTrackerActions(
-        e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(e), online, session, renumbering(e), variations,
+        e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(e), online, session, renumbering(e), variations, "j1",
     )
 
     private val pinnedRow = VariationTrackerRow("v1", "VO-001", pinned = true, status = "submitted", heading = "", pinnedText = "")
@@ -457,6 +459,7 @@ class VariationRenumberingTest {
     @Test fun reopenIsTheStatusChangeBackToOpen() = runTest {
         assertEquals(TrackerChange.Saved("VO-001 is open again. Drag it to its new place."), actions().reopen(pinnedRow))
         assertEquals(listOf("v1" to "open"), statuses)
+        assertEquals("the page's job, for one that is only in the settings copies", listOf<String?>("j1"), statusJobs)
         val answers = mapOf(
             VariationSave.Unchanged to TrackerChange.Unchanged, VariationSave.NoName to TrackerChange.NoName, VariationSave.RulesUnavailable to TrackerChange.RulesUnavailable,
             VariationSave.Offline(offline) to TrackerChange.NotSaved(offline), VariationSave.Failed("No.") to TrackerChange.NotSaved("No."), VariationSave.Refused("Gone.") to TrackerChange.NotSaved("Gone."),

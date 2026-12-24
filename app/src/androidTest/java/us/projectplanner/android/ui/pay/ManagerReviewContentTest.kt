@@ -48,6 +48,7 @@ import us.projectplanner.android.data.ManagerTotals
 import us.projectplanner.android.data.ManagerWait
 import us.projectplanner.android.data.OwnLabourInputs
 import us.projectplanner.android.data.OwnSheetStatus
+import us.projectplanner.android.data.PayInputFailed
 import us.projectplanner.android.data.SheetChangeRow
 import us.projectplanner.android.data.SheetChanges
 import us.projectplanner.android.data.SheetDetail
@@ -64,6 +65,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -410,6 +412,24 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.total").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.help").assertDoesNotExist()
         onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").assertIsNotEnabled()
+    }
+
+    /** iOS's `PayInputsFailureBanner` on Review Timesheet: the bookings to check, or the person's pay, could not be read. */
+    @Test fun whatCouldNotBeReadIsSaidWithRetry() {
+        var asked = 0
+        fun failed(inputs: OwnLabourInputs, wait: ManagerWait) = sheet(managed.copy(
+            wait = wait, lines = emptyList(), totals = null, notices = emptyList(), canReview = false,
+            signOff = ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false), request = request.copy(inputs = inputs),
+        ))
+        var shown by mutableStateOf(failed(request.inputs.copy(bookingsLoaded = false, bookingsFailed = true), ManagerWait("Could not load the bookings", failed = true)))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}, refresh = PageRefresh(false) { asked++ }) }
+        onSheet("pay.manager.waiting").assertTextEquals("Can't check the bookings on this timesheet right now — you may be offline. Check your connection and tap Retry.")
+        onSheet("pay.sheet.retry").performClick()
+        assertEquals(1, asked)
+        shown = failed(request.inputs.copy(payProfileLoaded = false, payFailed = PayInputFailed.PROFILE), ManagerWait("Loading pay settings…", failed = false))
+        onSheet("pay.manager.waiting").assertTextEquals("Pay details for Ollie Op could not be loaded, so their pay cannot be worked out. Check your connection and try again.")
+        onSheet("pay.sheet.retry").assertIsEnabled()
+        onSheet("pay.manager.signOff").assertIsNotEnabled()
     }
 
     @Test fun aLateExtraIsApprovedDeclinedOrGivenAnotherAmount() {

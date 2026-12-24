@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -256,6 +257,19 @@ internal fun DeleteMyAccountContent(
     actions: DeleteAccountActions = DeleteAccountActions(),
     /** True on a gate (iOS's sheet): [onBack] is the bar's "Close" (`deleteMyAccount.close`), with no back chevron. */
     closeButton: Boolean = false,
+) {
+    // A gate draws this page outside `PageHost`, which makes the keyboard's room for every page over the tabs. Under it the
+    // room is already taken, so it is never counted twice.
+    Box(Modifier.imePadding(), propagateMinConstraints = true) { DeleteMyAccountList(form, blocked, onBack, actions, closeButton) }
+}
+
+@Composable
+private fun DeleteMyAccountList(
+    form: DeleteAccountForm,
+    blocked: String?,
+    onBack: () -> Unit,
+    actions: DeleteAccountActions,
+    closeButton: Boolean,
 ) {
     val editable = !form.deleting
     // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.

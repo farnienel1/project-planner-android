@@ -37,6 +37,7 @@ import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
@@ -44,10 +45,12 @@ import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class MaterialsContentTest {
@@ -211,6 +214,12 @@ class MaterialsContentTest {
     @Test fun withoutARefreshThereIsNoPull() {
         show(ready())
         rule.onNodeWithTag("materials.refreshable").assertDoesNotExist()
+    }
+
+    /** iOS `MaterialsOrderHistorySheet` with nothing sent: the big lifted clock over the words (MaterialsProjectListUI.swift:452). */
+    @Test fun anEmptyHistoryHasTheIphonesTile() {
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, emptyList())), onBack = {}) }
+        rule.assertLiftedTile("materialsHistory.empty", PPFamily.Plan, on = PPInk.Card)
     }
 
     @Test fun theHistoryListsSendsAndOpensOne() {
