@@ -164,9 +164,9 @@ class ManagerTimesheetRulesEmulatorTest {
     private suspend fun fields(who: WriterRulesRig.Person, id: String): Map<String, Any?> = who.db.document(path(id)).get().await().data!!
 
     /** A stored booking of [person] on [day], 07:30 to [end] (a full day without one). Its path. */
-    private fun booked(id: String, person: String, day: String, end: String? = null): String {
+    private fun booked(id: String, person: String, day: String, end: String? = null, job: String = "p1"): String {
         rig().seed("organizations/${rig().org}/bookings", id, rigObj(
-            "operativeId" to person, "projectId" to "p1", "date" to mapOf("__seconds" to Instant.parse("${day}T00:00:00Z").epochSecond),
+            "operativeId" to person, "projectId" to job, "date" to mapOf("__seconds" to Instant.parse("${day}T00:00:00Z").epochSecond),
             "timeSlot" to if (end == null) "FULL DAY" else "CUSTOM_HOURS", "workStartTime" to end?.let { "07:30" }, "workEndTime" to end, "status" to "Confirmed",
         ))
         return "organizations/${rig().org}/bookings/$id"
@@ -391,13 +391,15 @@ class ManagerTimesheetRulesEmulatorTest {
     /**
      * RULEBOOK §8 1.76.0, 1.90.0: Make changes on a signed-off sheet, then Cancel changes. One booking is changed, one removed
      * and the expense declined; then the hours, the booking (under a new id) and the decision are back, and the sheet reads as
-     * signed off by the signature it had.
+     * signed off by the signature it had. The removed one is on a job Pat manages: web's rules let only the job's manager or an
+     * admin make a booking again.
      */
     @Test fun changesMadeAfterSignOffAreCancelledWhole() = runBlocking<Unit> {
         rig()
         val period = Period("2026-08-16", "2026-08-31", "2026-08-18")
         val org = "organizations/${rig().org}"
-        val id = signedSheet(period, end = "19:00") { booked("b-gone", sam.uid, "2026-08-19") }
+        rig().seed("$org/projects", "p2", rigObj("jobNumber" to "J-2", "siteName" to "Mill Lane", "isLive" to true, "managerUserIds" to listOf(pat.uid)))
+        val id = signedSheet(period, end = "19:00") { booked("b-gone", sam.uid, "2026-08-19", job = "p2") }
         val first = patReviews(id, period) { it.lines.size == 3 }
         assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
         assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.SignOff("cGF0")))
@@ -427,7 +429,7 @@ class ManagerTimesheetRulesEmulatorTest {
 
         assertEquals("19:00", pat.db.document("$org/bookings/b-2026-08-18").get().await().getString("workEndTime"))
         val back = pat.db.document("$org/bookings/b-again").get().await()
-        assertEquals(listOf<Any?>("b-again", sam.uid, "p1", "b-gone", pat.uid, "android"), listOf("id", "operativeId", "projectId", "restoredFrom", "updatedBy", "updatedFrom").map(back::get))
+        assertEquals(listOf<Any?>("b-again", sam.uid, "p2", "b-gone", pat.uid, "android"), listOf("id", "operativeId", "projectId", "restoredFrom", "updatedBy", "updatedFrom").map(back::get))
         assertTrue("its day and its making are times", back.get("date") is Timestamp && back.get("createdAt") is Timestamp)
         val sheet = fields(sam, id)
         assertEquals("the same signature", signedAt, sheet["managerSignedAt"])
