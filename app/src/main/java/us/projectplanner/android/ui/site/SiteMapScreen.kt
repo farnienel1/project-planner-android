@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -50,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -371,22 +371,26 @@ private fun Tiles(job: SiteMapJobView, day: SiteMapJobDay?) {
         Tile(Icons.Rounded.LocalFireDepartment, overtime, stringResource(R.string.site_map_overtime), "overtime"),
         Tile(Icons.Rounded.WbSunny, day?.onLeave?.size?.toString() ?: waiting, stringResource(R.string.site_map_on_leave), "onLeave"),
     )
-    val across = if (LocalConfiguration.current.screenWidthDp >= 380 && LocalDensity.current.fontScale <= 1.15f) 4 else 2
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.chunked(across).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { tile ->
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(PPInk.Card).semantics(mergeDescendants = true) {}.padding(10.dp).testTag("siteMap.tile.${tile.tag}"),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(tile.icon, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(16.dp))
-                        Text(tile.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                        Text(tile.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
-                    }
-                }
+    // The width the card really has, not the phone's (a split screen, a small phone).
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+        val across = if (maxWidth >= 348.dp && LocalDensity.current.fontScale <= 1.15f) 4 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.chunked(across).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { tile -> SummaryTile(tile, Modifier.weight(1f)) } }
             }
         }
+    }
+}
+
+@Composable
+private fun SummaryTile(tile: Tile, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(PPInk.Card).semantics(mergeDescendants = true) {}.padding(10.dp).testTag("siteMap.tile.${tile.tag}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(tile.icon, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(16.dp))
+        Text(tile.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        Text(tile.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
     }
 }
 
