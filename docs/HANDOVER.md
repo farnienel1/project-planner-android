@@ -58,7 +58,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#871**: take **#872** next. Proposals are used up to **P792**: take **P793** next. Search first, open branches
+- Known issues are used up to **#872**: take **#873** next. Proposals are used up to **P794**: take **P795** next. Search first, open branches
   included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.
