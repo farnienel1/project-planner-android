@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.ui.components.widestWord
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -121,10 +123,10 @@ internal fun ScheduleHoursCard(day: ScheduleDayUi, ui: ScheduleHoursUi, modifier
 @Composable
 private fun BookedHours(ui: ScheduleHoursUi) {
     val hours = ui.hours
+    val standard = stringResource(R.string.schedule_hours_standard_paid, hours.standardStart, hours.standardEnd, hours.paidDayText)
     TextThenControls(
-        text = {
-            HoursTitle(leave = false, stringResource(R.string.schedule_hours_standard_paid, hours.standardStart, hours.standardEnd, hours.paidDayText))
-        },
+        widestWord = hoursTitleWidth(standard),
+        text = { HoursTitle(leave = false, standard) },
         controls = {
             Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row {
@@ -156,8 +158,10 @@ private fun BookedHours(ui: ScheduleHoursUi) {
 /** The day is on leave: iOS fills the whole bar, or its morning or afternoon half, with the leave's words on it. */
 @Composable
 private fun LeaveHours(day: ScheduleDayUi, slotLabel: String, ui: ScheduleHoursUi) {
+    val standard = stringResource(R.string.schedule_hours_standard, ui.hours.standardStart, ui.hours.standardEnd)
     TextThenControls(
-        text = { HoursTitle(leave = true, stringResource(R.string.schedule_hours_standard, ui.hours.standardStart, ui.hours.standardEnd)) },
+        widestWord = hoursTitleWidth(standard),
+        text = { HoursTitle(leave = true, standard) },
         controls = {
             Text(
                 stringResource(R.string.schedule_annual_leave),
@@ -190,11 +194,22 @@ private fun LeaveHours(day: ScheduleDayUi, slotLabel: String, ui: ScheduleHoursU
     }
 }
 
+/** The least [HoursTitle] needs so that no time in it is split: its tile, the gap and its widest word, in px. */
+@Composable
+private fun hoursTitleWidth(standard: String): Int =
+    with(LocalDensity.current) { (TitleTile + TitleGap).roundToPx() } + maxOf(
+        widestWord(stringResource(R.string.schedule_hours_title), MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)),
+        widestWord(standard, MaterialTheme.typography.bodySmall),
+    )
+
+private val TitleTile = 34.dp
+private val TitleGap = 13.dp
+
 @Composable
 private fun HoursTitle(leave: Boolean, standard: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconTile(if (leave) Icons.Rounded.WbSunny else Icons.Rounded.Schedule, if (leave) PPFamily.Trade else PPFamily.Plan)
-        Spacer(Modifier.width(13.dp))
+        IconTile(if (leave) Icons.Rounded.WbSunny else Icons.Rounded.Schedule, if (leave) PPFamily.Trade else PPFamily.Plan, TitleTile)
+        Spacer(Modifier.width(TitleGap))
         Column {
             Text(stringResource(R.string.schedule_hours_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Text(standard, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.hours.standard"))

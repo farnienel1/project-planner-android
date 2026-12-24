@@ -229,8 +229,8 @@ class BookLabourContentTest {
         assertEquals(listOf(23 * 60 + 45), moved)
         end = 23 * 60 + 45
         rule.waitForIdle()
-        on("bookingEditor.clockEnd.hour.24").assertDoesNotExist()
         on("bookingEditor.clockEnd.hour.23").assertIsSelected()
+        rule.onNodeWithTag("bookingEditor.clockEnd.hour.24").assertDoesNotExist()
     }
 
     @Test fun timesTheRulebookRefusesCannotBeSaved() {

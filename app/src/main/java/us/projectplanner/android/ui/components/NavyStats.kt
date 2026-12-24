@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +31,14 @@ data class NavyStat(val value: String, val label: String, val tag: String, val h
  */
 @Composable
 fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour: Color = PPColor.OnNavySecondary) {
+    val typography = MaterialTheme.typography
+    val words = stats.map { stat ->
+        maxOf(
+            widestWord(stat.value, typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)),
+            widestWord(stat.label, typography.labelSmall),
+            widestWord(stat.hint.orEmpty(), typography.labelSmall),
+        )
+    }
     Layout(
         contents = listOf(
             { stats.forEach { Stat(it, labelColour) } },
@@ -39,7 +50,7 @@ fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour:
         val gap = 12.dp.roundToPx()
         val line = 1.dp.roundToPx()
         val share = (width - (gap * 2 + line) * lines.size) / figures.size.coerceAtLeast(1)
-        if (share > 0 && figures.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }) {
+        if (share > 0 && words.all { it <= share }) {
             val placed = figures.map { it.measure(Constraints.fixedWidth(share)) }
             val height = placed.maxOfOrNull { it.height } ?: 0
             val drawn = lines.map { it.measure(Constraints.fixed(line, height)) }
@@ -69,5 +80,14 @@ private fun Stat(stat: NavyStat, labelColour: Color) {
         stat.hint?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = labelColour, modifier = Modifier.padding(top = 4.dp).testTag("${stat.tag}Hint"))
         }
+    }
+}
+
+/** The width in px of [text]'s widest word. Words end at spaces only: a range such as "07:30–13:00" stays whole. Look only. */
+@Composable
+internal fun widestWord(text: String, style: TextStyle): Int {
+    val measurer = rememberTextMeasurer()
+    return remember(text, style, measurer) {
+        text.split(' ', '\n').filter { it.isNotEmpty() }.maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0
     }
 }
