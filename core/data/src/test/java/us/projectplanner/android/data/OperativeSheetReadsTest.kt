@@ -29,6 +29,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -330,12 +331,12 @@ class OperativeSheetReadsTest {
     private fun TestScope.pages(
         uid: String, reads: PlannedListener, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules, privatePay: Boolean = false,
         level: String = "operative", person: JsonObject = JsonObject(emptyMap()), needed: MutableList<List<String>> = mutableListOf(),
+        now: () -> Long = { 1796724000000L },
     ): Pages {
         val engine = CannedEngine(rules)
         val raw = JsonObject((users.firstOrNull { it.id == uid }?.data ?: json("""{"email":"$uid@example.test","formerUserIds":[]}""")) + person)
         val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", level, JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
         val config = obj("enforcedReads" to JsonPrimitive(enforced), "privatePay" to JsonPrimitive(privatePay))
-        val now = { 1796724000000L }
         val org = OrganizationData(engine, reads, session, MutableStateFlow(config), flowOf(emptyList()), backgroundScope, nowMs = now)
         val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), needDays = { needed += it })
         return Pages(pay, OvertimeWork(engine, pay, org, reads, session, now))
@@ -694,6 +695,26 @@ class OperativeSheetReadsTest {
         val plain = sheet.copy(manager = null, review = SheetReview(request.who, canDecide = true, request = request))
         assertEquals(shown to opened, plain.shownToReviewer to plain.savingOn(opened).shownToReviewer)
         assertEquals(plain, plain.savingOn(null))
+    }
+
+    /**
+     * An open box is known after a restart by its sheet's mark. The rulebook reads a date that is not stored as the moment of
+     * reading: left in, the mark was another one after every restart, and the box always closed.
+     */
+    @Test fun theSameSheetHasTheSameMarkWheneverItIsRead() = runTest(UnconfinedTestDispatcher()) {
+        suspend fun mark(at: Long, readAs: String, stored: JsonObject = json("""{"userId":"sam","managerNote":"Late"}""")): String {
+            val answers = reviewing + ("timesheetLoadedSheet" to { a: JsonArray ->
+                assertEquals(JsonPrimitive(at), a[1].jsonObject["nowMs"])
+                json("""{"exportedAtStored":false,"managerNote":${a[0].jsonObject["managerNote"]},"expenseEntries":[{"id":"E1","date":"$readAs"}],"weeklyReportOverride":{"approvedAt":"$readAs"}}""")
+            })
+            val sheet = settled(pages("mia", HasSheet(Rules("mia", enforced = true), "timesheet_sam_1", stored), true, answers, now = { at }).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+            return sheetMark(sheet.shownToReviewer, sheet.shownReadAtMs)
+        }
+        val opened = mark(1796724000000L, "2026-12-08T10:00:00.000Z")
+        assertEquals(opened, mark(1796724060250L, "2026-12-08T10:01:00.250Z"))
+        assertNotEquals("a stored date counts", opened, mark(1796724000000L, "2026-12-07T00:00:00.000Z"))
+        assertNotEquals("and so does everything else", opened, mark(1796724000000L, "2026-12-08T10:00:00.000Z", json("""{"userId":"sam","managerNote":"Later"}""")))
+        assertEquals("in whatever order the fields came", sheetMark(json("""{"a":1,"b":{"c":2,"d":[3]}}"""), null), sheetMark(json("""{"b":{"d":[3],"c":2},"a":1}"""), null))
     }
 
     /**

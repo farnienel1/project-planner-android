@@ -103,7 +103,7 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(sheet()),
                 onBack = {},
-                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { _, entry, text, _ -> edits += entry.id to text }),
+                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { _, entry, text -> edits += entry.id to text }),
             )
         }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
@@ -113,27 +113,33 @@ class ReviewAmountEditContentTest {
     }
 
     @Test fun anOpenBoxSavesThroughTheReviewerAndCloses() {
-        var editing: String? = "priceWork:p1"
+        var ui by mutableStateOf(SheetReviewUi())
         val edits = mutableListOf<Pair<String, String>>()
         rule.setContent {
+            var editing by rememberReviewOpen("timesheet_ollie_1", ui).editing
             SheetContent(
                 PageState.Ready(sheet()),
                 onBack = {},
-                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { _, entry, text, onDone -> edits += entry.id to text; onDone() }),
+                review = SheetReviewActions(ui = ui, editing = editing, onEditing = { editing = it }, onEditAmount = { _, entry, text ->
+                    edits += entry.id to text
+                    ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = "priceWork:p1", closed = "priceWork:p1")
+                }),
             )
         }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+        rule.onNodeWithTag("pay.review.priceWork.p1.edit").performClick()
         rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
         assertEquals(listOf("p1" to "80.00"), edits)
-        assertEquals(null, editing)
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertDoesNotExist()
     }
 
     /** The stored sheet as the page read it, for a test only its price work's amount. */
     private fun shown(amount: String) = JsonObject(mapOf("amount" to JsonPrimitive(amount)))
 
-    private fun page(entry: SheetEntry, amount: String): SheetDetail {
+    private fun page(entry: SheetEntry, amount: String, shown: JsonObject = shown(amount), readAtMs: Long? = null): SheetDetail {
         val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
-        val request = EntryReviewRequest("timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06", who, shown(amount))
+        val request = EntryReviewRequest("timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06", who, shown, readAtMs)
         return sheet().copy(priceWork = listOf(entry), review = SheetReview(who, canDecide = true, request = request))
     }
 
@@ -150,7 +156,7 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(state),
                 onBack = {},
-                review = SheetReviewActions(editing = "priceWork:p1", onEditAmount = { sheet, entry, text, _ -> saved += Triple(sheet.shownToReviewer, entry, text) }),
+                review = SheetReviewActions(editing = "priceWork:p1", onEditAmount = { sheet, entry, text -> saved += Triple(sheet.shownToReviewer, entry, text) }),
             )
         }
         rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")
@@ -175,7 +181,7 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(now),
                 onBack = {},
-                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { sheet, entry, text, _ -> saved += Triple(sheet.shownToReviewer, entry, text) }),
+                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { sheet, entry, text -> saved += Triple(sheet.shownToReviewer, entry, text) }),
             )
         }
         fun save(text: String) {
@@ -198,6 +204,27 @@ class ReviewAmountEditContentTest {
         assertEquals(Triple(shown("300"), changedWall, "70"), saved.last())
     }
 
+    /**
+     * An entry with no date stored reads as dated the moment the page read it, so after a restart the same sheet has another date.
+     * Failed before: its box closed on every restart, with nothing changed.
+     */
+    @Test fun afterARestartTheBoxStaysOverASheetWithoutADate() {
+        fun read(at: String, ms: Long) = page(wall, "100", JsonObject(shown("100") + ("startDate" to JsonPrimitive(at))), ms)
+        var now = read("2026-12-24T22:00:00.000Z", 1798149600000)
+        var editing by mutableStateOf<String?>("priceWork:p1")
+        val tester = StateRestorationTester(rule)
+        tester.setContent { SheetContent(PageState.Ready(now), onBack = {}, review = SheetReviewActions(editing = editing, onEditing = { editing = it })) }
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
+        now = read("2026-12-24T22:05:00.250Z", 1798149900250)
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
+        // The date is stored since: that is a change.
+        now = read("2026-12-04T00:00:00.000Z", 1798149900250)
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertDoesNotExist()
+        assertEquals(null, editing)
+    }
+
     /** iOS keeps the box open when the save is refused: the rule's words show in it, and it closes only once saved. */
     @Test fun aRefusedSaveKeepsTheBoxOpenWithTheRulesWords() {
         var editing: String? = "priceWork:p1"
@@ -210,7 +237,7 @@ class ReviewAmountEditContentTest {
                     ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = "Enter an amount of 0 or more.", entryKey = "priceWork:p1"),
                     editing = editing,
                     onEditing = { editing = it },
-                    onEditAmount = { _, _, _, _ -> saves++ },
+                    onEditAmount = { _, _, _ -> saves++ },
                 ),
             )
         }

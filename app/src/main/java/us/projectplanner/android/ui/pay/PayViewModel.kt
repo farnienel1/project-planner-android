@@ -326,12 +326,12 @@ class PayViewModel @Inject constructor(
     /**
      * A reviewer's new amount on one price work or expense entry of [sheet] ([TimesheetEntryAmountEditor]:
      * `timesheetReviewAmountEdit` then `timesheetSavePlan`, online only). One save at a time, as [decide]; the rule's
-     * refusal words stay until the next save. [onDone] closes the box, as [managerSave]'s.
+     * refusal words stay until the next save. Its box closes as [managerSave]'s.
      */
-    fun editAmount(sheet: SheetDetail, entry: SheetEntry, text: String, onDone: () -> Unit = {}) {
-        sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Amount(amountList(entry), entry.id, text), onDone) }
+    fun editAmount(sheet: SheetDetail, entry: SheetEntry, text: String) {
+        sheet.manager?.let { return managerSave(it.request, SheetReviewUi.key(entry), ManagerAction.Amount(amountList(entry), entry.id, text)) }
         val session = session ?: return
-        reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry), onDone) {
+        reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry)) {
             val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
             when (val outcome = amountEditor.edit(session, request, entry.kind, entry.id, text)) {
                 AmountEditOutcome.Saved -> ReviewAnswer(null, wrote = true)
@@ -361,13 +361,13 @@ class PayViewModel @Inject constructor(
     /**
      * A reviewer's save on the sheet of [request] ([ManagerTimesheetSaver]: signing off, ✓ on a labour line, and ✓ ✕ ⚙ on an
      * entry or a late extra), online only, one at a time ([ReviewSaves]). [key] names what is saving; a refusal's words stay
-     * until the next save. [onDone] closes what it was pressed in: once the server has it, or when the sheet changed since
-     * that opened ([ManagerSaveOutcome.Changed]), so the new figures are looked at first.
+     * until the next save. What it was pressed in closes ([SheetReviewUi.closed]) once the server has it, or when the sheet
+     * changed since that opened ([ManagerSaveOutcome.Changed]), so the new figures are looked at first.
      */
-    fun managerSave(request: ManagerSheetRequest, key: String, action: ManagerAction, onDone: () -> Unit = {}) {
+    fun managerSave(request: ManagerSheetRequest, key: String, action: ManagerAction) {
         val session = session ?: return
         val signing = action is ManagerAction.SignOff
-        reviewSaves.save(request.documentId, key, onDone) {
+        reviewSaves.save(request.documentId, key) {
             val outcome = managerSaver.save(session, request, action)
             val message = managerWords(
                 outcome,
@@ -701,6 +701,8 @@ data class SheetReviewUi(
     val entryKey: String? = null,
     /** [message] says the last save may or may not have been made: it stays until the next one. */
     val asksWhetherSaved: Boolean = false,
+    /** What the last save closed ([rememberReviewOpen]): the box of this entry ([key]), or the Sign Off page ([SIGN_KEY]). */
+    val closed: String? = null,
 ) {
     /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
     fun forSheet(sheetId: String): SheetReviewUi = if (documentId == sheetId) this else SheetReviewUi()

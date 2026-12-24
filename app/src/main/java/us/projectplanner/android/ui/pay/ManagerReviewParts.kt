@@ -90,7 +90,8 @@ internal data class ManagerReviewActions(
     /** The entry whose ⚙ box is open, as [SheetReviewActions.editing]; a late extra's is [lateKey]. */
     val editing: String? = null,
     val onEditing: (String?) -> Unit = {},
-    val onSave: (ManagerSheetRequest, String, ManagerAction, () -> Unit) -> Unit = { _, _, _, _ -> },
+    /** The sheet its save is made on, what is saving ([SheetReviewUi.busy]), and the action. */
+    val onSave: (ManagerSheetRequest, String, ManagerAction) -> Unit = { _, _, _ -> },
     /** ✕ on a labour line: what is asked or told about its booking. */
     val removal: BookingRemovalUi = BookingRemovalUi(),
     val onAskRemoval: (ManagerSheetRequest, ManagerLabourLine) -> Unit = { _, _ -> },
@@ -503,7 +504,7 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
     val managed = sheet?.manager
     managed?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
         val key = lateKey(late.entry)
-        OpenedOn(key, managed.request.shown, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
+        OpenedOn(key, managed.request.shown, managed.request.readAtMs, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
             AmountEditSheet(
                 entry = entry,
                 currencySymbol = sheet.currencySymbol,
@@ -511,7 +512,7 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
                 saving = ui.busy == key,
                 onCancel = { actions.onEditing(null) },
                 onSave = { text ->
-                    actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text)) { actions.onEditing(null) }
+                    actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text))
                 },
             )
         }
@@ -531,11 +532,11 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
         LaunchedEffect(Unit) { actions.onSignOpen(false) }
         return
     }
-    OpenedOn(SIGN_KEY, shown.request.shown, Unit, onChanged = { actions.onSignOpen(false) }) { signedFor, _ ->
+    OpenedOn(SIGN_KEY, shown.request.shown, shown.request.readAtMs, Unit, onChanged = { actions.onSignOpen(false) }) { signedFor, _ ->
         Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             ManagerSignContent(
                 shown, ui, onBack = { actions.onSignOpen(false) }, held = held,
-                onSign = { drawing -> actions.onSave(shown.request.copy(shown = signedFor), SIGN_KEY, ManagerAction.SignOff(drawing)) { actions.onSignOpen(false) } },
+                onSign = { drawing -> actions.onSave(shown.request.copy(shown = signedFor), SIGN_KEY, ManagerAction.SignOff(drawing)) },
             )
         }
     }

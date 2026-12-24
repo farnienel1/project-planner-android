@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import java.text.Collator
 import java.time.Instant
+import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.rulebook.PackVerifier
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -351,6 +353,27 @@ data class SheetReview(
 
 /** The sheet as this page shows it to its reviewer, which their saves are made on ([ManagerSheetRequest.shown]); null: they save nothing here. */
 val SheetDetail.shownToReviewer: JsonObject? get() = manager?.request?.shown ?: review?.request?.shown
+
+/** When [shownToReviewer] was read ([ManagerSheetRequest.readAtMs]). */
+val SheetDetail.shownReadAtMs: Long? get() = manager?.request?.readAtMs ?: review?.request?.readAtMs
+
+/**
+ * What tells one sheet from another ([sheet] as `timesheetLoadedSheet` read it at [readAtMs]) where the sheet itself is too big
+ * to keep. What the rulebook reads a date that is not stored as, the moment of reading, is left out: it is another one each time.
+ */
+fun sheetMark(sheet: JsonObject?, readAtMs: Long?): String {
+    val filledIn = readAtMs?.let { JsonPrimitive(ISO_MILLIS.format(Instant.ofEpochMilli(it))) }
+    // The fields in one order: Firestore gives them in any.
+    fun plain(value: JsonElement): JsonElement = when (value) {
+        is JsonObject -> JsonObject(value.toSortedMap().mapValues { plain(it.value) })
+        is JsonArray -> JsonArray(value.map { plain(it) })
+        is JsonPrimitive -> if (value == filledIn) JsonNull else value
+    }
+    return PackVerifier.sha256Hex(plain(sheet ?: JsonNull).toString().toByteArray())
+}
+
+/** A moment as the rulebook writes it (`toISOString`): always with three digits of milliseconds. */
+private val ISO_MILLIS = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
 
 /** This page with the reviewer's saves made on [shown], the sheet as it was when they opened what they press Save in. */
 fun SheetDetail.savingOn(shown: JsonObject?): SheetDetail = if (shown == null) this else copy(
@@ -1875,12 +1898,13 @@ class PayData(
             OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val managerCurrency = b.currency
+        val readAtMs = Instant.parse(b.nowIso).toEpochMilli()
         val manager: ManagerSheet? = if (reviewRead == null || person == null || managerCurrency == null || sheetStart == null || sheetEnd == null) null else {
             val inputs = (reviewRead as? OwnLabourRead.Ready ?: return unavailable).inputs
             val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return unavailable
-            val loaded = engine.timesheetLoadedSheet(data, documentId, zone, owners, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
+            val loaded = engine.timesheetLoadedSheet(data, documentId, zone, owners, readAtMs) ?: return unavailable
             ManagerSheetBuilder(engine, zone, managerCurrency).build(
-                ManagerSheetRequest(documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, inputs, who, shown = loaded),
+                ManagerSheetRequest(documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, inputs, who, shown = loaded, readAtMs = readAtMs),
                 stored = data,
                 sheet = JsonObject(data + listOf("priceWorkEntries", "expenseEntries").mapNotNull { name -> entries[name]?.let { name to it } }),
                 loaded = loaded,
@@ -1893,7 +1917,8 @@ class PayData(
             val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return unavailable
             EntryReviewRequest(
                 documentId, person.text("id").orEmpty(), owners, sheetStart, sheetEnd, who,
-                shown = engine.timesheetLoadedSheet(data, documentId, zone, owners, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable,
+                shown = engine.timesheetLoadedSheet(data, documentId, zone, owners, readAtMs) ?: return unavailable,
+                readAtMs = readAtMs,
             )
         }
         val waitsForPerson = (labour as? SheetLabour.Ready)?.mustSignAgain == true || manager?.waitingForPerson == true
