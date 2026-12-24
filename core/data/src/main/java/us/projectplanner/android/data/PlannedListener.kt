@@ -48,6 +48,8 @@ data class PlannedRows(
  *
  * - [dateFromMs] adds `date >= that moment` to `bookings` and `managerSiteBookings`, as iOS `bookingReadSources` does.
  *   While Firestore is still building the index for it ("failed precondition"), that source listens without the bound.
+ * - [PlannedQuery.Newest] orders newest first and stops at its limit, as web `notificationStore` and iOS
+ *   `NotificationService` listen to the inbox. Without its index that source listens to the same rows unordered, as they do.
  * - A failed query source counts as answered (from cache, no rows) and is attached again after 2, 4, 8 … 60 seconds.
  *   A single job document that fails is not listed and not retried (an operative may not read it), as on iOS.
  * - With no source at all, one empty server answer.
@@ -136,7 +138,7 @@ class FirestorePlannedListener(
                     }
                     state.failed(index)
                     emit()
-                    retries[index] = worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    retries[index] = worker.schedule({ if (!closed) attach(index, query, fallback, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -233,7 +235,10 @@ class FirestorePlannedListener(
     }
 }
 
-/** One Firestore read of a plan: a query (with the same query without its date bound, while the index builds) or a document. */
+/**
+ * One Firestore read of a plan: a query or a document. A query that needs an index carries the same query without its
+ * date bound, or without its newest-first order and limit, for while the index is missing.
+ */
 internal sealed interface PlannedSource {
     data class Q(val query: Query, val withoutDateBound: Query?) : PlannedSource
     data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false) : PlannedSource
@@ -259,11 +264,13 @@ internal fun plannedSources(collection: (String) -> CollectionReference, queries
             is PlannedQuery.All -> listOf(bounded(plan.collection, base))
             is PlannedQuery.Documents -> plan.ids.filter { it.isNotEmpty() && !it.contains('/') }.map { PlannedSource.Doc(base.document(it)) }
             is PlannedQuery.Where -> {
+                val newest = plan.newest
                 if (plan.values.isEmpty()) emptyList()
-                else listOf(bounded(
-                    plan.collection,
-                    if (plan.op == "==") base.whereEqualTo(plan.field, plan.values[0]) else base.whereIn(plan.field, plan.values),
-                ))
+                else {
+                    val scoped = if (plan.op == "==") base.whereEqualTo(plan.field, plan.values[0]) else base.whereIn(plan.field, plan.values)
+                    if (newest == null) listOf(bounded(plan.collection, scoped))
+                    else listOf(PlannedSource.Q(scoped.orderBy(newest.field, Query.Direction.DESCENDING).limit(newest.limit.toLong()), scoped))
+                }
             }
             is PlannedQuery.AnyOf -> {
                 // iOS `ownLeaveQuery`: a part with no values is left out (Firestore refuses an empty `in`).
