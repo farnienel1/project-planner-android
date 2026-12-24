@@ -113,6 +113,11 @@
     <string name="warnings_badge_medium">MEDIUM</string>
     <string name="warnings_badge_low">LOW</string>
     <string name="warnings_settings">Warning settings</string>
+    <!-- iOS `warnings.refresh` and `refreshMessage` (WarningsDetailView.swift): count, the settings page's mode, the days scanned. -->
+    <string name="warnings_refresh">Refresh warnings</string>
+    <string name="warnings_scanning">Scanning for warnings…</string>
+    <string name="warnings_updated">Updated · %1$d active · %2$s · %3$s</string>
+    <string name="warnings_still_loading">Still loading. Warnings will appear when ready.</string>
     <string name="warnings_filter_all">All · %1$d</string>
     <string name="warnings_filter_clashes">Clashes · %1$s</string>
     <string name="warnings_sort_oldest">Oldest</string>

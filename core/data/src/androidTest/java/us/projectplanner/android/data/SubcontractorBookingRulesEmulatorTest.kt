@@ -72,6 +72,19 @@ class SubcontractorBookingRulesEmulatorTest {
         assertEquals("08:00" to "14:15", read.text("workStartTime") to read.text("workEndTime"))
     }
 
+    /** A finish of 24:00 is stored as it is and read back as it is. */
+    @Test fun aFinishAtMidnightIsStoredAndReadBack() = runBlocking<Unit> {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        val rig = rig!!
+        val id = "MIDNIGHT-${rig.run}"
+        val report = save(rig, admin, rig.viewer(admin), listOf(id), SubcontractorBookingDay("2027-01-14", "CUSTOM", SubcontractorDayTimes("16:00", "24:00")))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, report.outcome.kind)
+        val stored = StoredDocument(id, rig.stored(admin.db, "organizations/${rig.org}/subcontractorBookings/$id")!!)
+        assertEquals("16:00" to "24:00", stored.data.text("workStartTime") to stored.data.text("workEndTime"))
+        val read = TestEngine.engine.parseSubcontractorBookings(listOf(stored), WriterRulesRig.ZONE)!!.single()
+        assertEquals("24:00", read.text("workEndTime"))
+    }
+
     /** Times out of order write nothing, and an operative's phone that tries anyway is refused by the server. */
     @Test fun refusedTimesAndSomeoneWhoMayNotBookWriteNothing() = runBlocking<Unit> {
         assumeTrue(WriterRulesRig.SKIPPED, rig != null)

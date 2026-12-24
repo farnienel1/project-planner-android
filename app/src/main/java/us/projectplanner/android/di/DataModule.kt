@@ -22,6 +22,7 @@ import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.ReadAgainRequests
 import us.projectplanner.android.data.listenerReattachTriggers
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
@@ -1103,11 +1104,15 @@ object DataModule {
 
     /**
      * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
-     * Failed sources are attached again at once on new claims and on each return to the app (parity A79).
+     * Failed sources are attached again at once on new claims and on each return to the app (parity A79), and on a page's Refresh.
      */
     @Provides @Singleton
-    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds))
+    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, readAgain: ReadAgainRequests): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds, readAgain))
+
+    /** Said when the person taps Refresh on a page (Warnings). */
+    @Provides @Singleton
+    fun provideReadAgainRequests(): ReadAgainRequests = ReadAgainRequests()
 
     /** Said each time the app comes back to the foreground (iOS `willEnterForegroundNotification`). */
     @Provides @Singleton

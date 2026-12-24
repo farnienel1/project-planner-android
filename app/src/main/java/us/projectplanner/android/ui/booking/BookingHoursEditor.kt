@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.booking
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -537,11 +538,11 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
 @Composable
 private fun HoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
     EditorCard(Modifier.testTag("bookingEditor.hoursCard")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TimeTile(stringResource(R.string.booking_edit_start), ui.startText, ui.openField == TimeField.START, "bookingEditor.startTile", Modifier.weight(1f), stringResource(R.string.booking_edit_start_hint)) {
+        TilesOrStack(10.dp) {
+            TimeTile(stringResource(R.string.booking_edit_start), ui.startText, ui.openField == TimeField.START, "bookingEditor.startTile", Modifier, stringResource(R.string.booking_edit_start_hint)) {
                 actions.onToggleField(TimeField.START)
             }
-            TimeTile(stringResource(R.string.booking_edit_end), ui.endText, ui.openField == TimeField.END, "bookingEditor.endTile", Modifier.weight(1f), stringResource(R.string.booking_edit_end_hint)) {
+            TimeTile(stringResource(R.string.booking_edit_end), ui.endText, ui.openField == TimeField.END, "bookingEditor.endTile", Modifier, stringResource(R.string.booking_edit_end_hint)) {
                 actions.onToggleField(TimeField.END)
             }
         }

@@ -49,6 +49,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import us.projectplanner.android.ui.orgsettings.MODE_WEEK
+import us.projectplanner.android.ui.orgsettings.MODE_INVOICING
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
@@ -118,6 +122,7 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
     val message by viewModel.message.collectAsStateWithLifecycle()
     val question by viewModel.question.collectAsStateWithLifecycle()
     val bookingNotice by viewModel.bookingNotice.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val ui = if (shown == visit) latest else WarningsUi.Loading
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
@@ -144,6 +149,7 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         ),
         bookingNotice = bookingNotice.takeIf { shown == visit },
         onBookingNoticeShown = viewModel::bookingNoticeShown,
+        refreshing = refreshing,
     )
 }
 
@@ -163,6 +169,7 @@ private const val LEAVE_TAB = "AnnualLeave"
 
 /** What the page's buttons ask for, each with the key of its card ([WarningsViewModel] does it). */
 interface WarningsCommands {
+    fun refresh()
     fun sort(next: String)
     fun approve(key: String)
     fun unapprove(key: String)
@@ -187,6 +194,7 @@ internal fun WarningsPage(
     open: WarningsOpen,
     bookingNotice: BookingEditRouting.Notice? = null,
     onBookingNoticeShown: (Long) -> Unit = {},
+    refreshing: Boolean = false,
 ) {
     WarningsContent(
         ui,
@@ -205,6 +213,8 @@ internal fun WarningsPage(
         onMessageShown = commands::messageShown,
         bookingNotice = bookingNotice,
         onBookingNoticeShown = onBookingNoticeShown,
+        onRefresh = commands::refresh,
+        refreshing = refreshing,
     )
     question?.let { DismissQuestionSheet(it, onConfirm = commands::confirmDismiss, onKeep = commands::keepWarning) }
 }
@@ -234,6 +244,9 @@ internal fun WarningsContent(
     onMessageShown: (Long) -> Unit = {},
     bookingNotice: BookingEditRouting.Notice? = null,
     onBookingNoticeShown: (Long) -> Unit = {},
+    /** iOS `warnings.refresh`, on the bar for everyone who sees the page. */
+    onRefresh: () -> Unit = {},
+    refreshing: Boolean = false,
 ) {
     val state: PageState<WarningsUi.Ready> = when (ui) {
         is WarningsUi.Ready -> PageState.Ready(ui, ui.offline)
@@ -248,7 +261,10 @@ internal fun WarningsContent(
             tag = "warnings",
             onBack = onClose,
             subtitle = organisationName?.takeIf { it.isNotBlank() },
-            actions = { if (onSettings != null) SettingsGear(onSettings) },
+            actions = {
+                RefreshButton(refreshing, onRefresh)
+                if (onSettings != null) SettingsGear(onSettings)
+            },
             // iOS `ppContentSheet()`: the page below the navy is a sheet with rounded top corners (owner ruling 16 Dec;
             // #215 owner question 2; PPHomeComponents.swift:78–92).
             contentSheet = true,
@@ -258,7 +274,7 @@ internal fun WarningsContent(
             },
         ) {
             if (ui == WarningsUi.Loading) {
-                item { WarningsLoading() }
+                item { WarningsLoading(refreshing) }
             } else stateItems(state, "warnings") { r ->
                 // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
                 if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
@@ -267,7 +283,8 @@ internal fun WarningsContent(
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
                     // then the approved clashes.
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
-                    if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { WarningsEmpty(r.words) }
+                    if (refreshing) item { WarningsLoading(scanning = true) }
+                    else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
@@ -521,15 +538,33 @@ private fun WarningsEmpty(words: WarningsWords?) {
  * iOS says "Scanning for warnings…" only during its manual refresh, which Android does not have (known issue #281).
  */
 @Composable
-private fun WarningsLoading() {
+private fun WarningsLoading(scanning: Boolean) {
     Column(
         Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 32.dp).padding(horizontal = 24.dp).testTag("warnings.scanning"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         CircularProgressIndicator(Modifier.padding(top = 32.dp).size(36.dp).testTag("warnings.loading"))
-        Text(stringResource(R.string.warnings_loading), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Text(stringResource(if (scanning) R.string.warnings_scanning else R.string.warnings_loading), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
         Text(stringResource(R.string.warnings_loading_detail), fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * iOS `warnings.refresh`: `arrow.clockwise` on the navy bar, left of the gear, "Refresh warnings" to TalkBack; a spinner
+ * and no taps while [busy], when TalkBack also says "Scanning for warnings…".
+ */
+@Composable
+private fun RefreshButton(busy: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.warnings_refresh)
+    val scanning = stringResource(R.string.warnings_scanning)
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label; if (busy) stateDescription = scanning }.testTag("warnings.refresh"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp).testTag("warnings.refresh.spinner"), strokeWidth = 2.dp, color = Color.White)
+        else Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -557,6 +592,18 @@ internal fun warningsMessageText(message: WarningsMessage): String = when (messa
     WarningsMessageKind.PENDING_SYNC -> stringResource(R.string.warnings_pending_sync)
     WarningsMessageKind.ONLINE_ONLY, WarningsMessageKind.DISMISS_FAILED -> message.text ?: stringResource(R.string.engine_failed)
     WarningsMessageKind.RULES_UNAVAILABLE -> stringResource(R.string.engine_failed)
+    WarningsMessageKind.STILL_LOADING -> stringResource(R.string.warnings_still_loading)
+    WarningsMessageKind.UPDATED -> message.updated?.let { updated ->
+        // iOS `clashLookaheadMode.displayName`, the words of the settings page's three choices.
+        val mode = stringResource(
+            when (updated.scanned.mode) {
+                MODE_INVOICING -> R.string.org_warnings_mode_invoicing
+                MODE_WEEK -> R.string.org_warnings_mode_week
+                else -> R.string.org_warnings_mode_days
+            },
+        )
+        stringResource(R.string.warnings_updated, updated.active, mode, ScheduleFormat.range(updated.scanned.startDayKey, updated.scanned.endDayKey))
+    } ?: stringResource(R.string.engine_failed)
 }
 
 /** An approve, un-approve or dismissal message: a snackbar. */

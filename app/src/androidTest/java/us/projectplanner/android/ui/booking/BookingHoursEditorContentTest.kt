@@ -223,6 +223,16 @@ class BookingHoursEditorContentTest {
         }
     }
 
+    /** The start and finish go one under the other when they can't be whole side by side, never "07:3" / "0". */
+    @Test fun theTimesAreWholeUnderEveryCondition() {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(ready, actions) }) {
+            for (tile in listOf("bookingEditor.startTile", "bookingEditor.endTile")) {
+                rule.onNodeWithTag(tile).assertUsable()
+                rule.assertTextsNotCut(tile)
+            }
+        }
+    }
+
     @Test fun rateChipsAreNamedAsOnTheIPhone() {
         show(ready)
         rule.onNodeWithContentDescription("Organisation rate ×1.5").performScrollTo().assertIsSelected()

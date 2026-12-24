@@ -128,7 +128,7 @@ class SubcontractorBookingSaver(
         val built = ArrayList<Pair<String, CreateDocument>>()
         for (day in request.days.sortedBy { it.dayKey }) {
             val dateMs = engine.organizationDayStartMs(day.dayKey, session.timeZone) ?: return noRules
-            // A firm has no break choice or rate of its own here, as web and the iPhone's firm booking.
+            // No break choice or rate: the iPhone's firm booking has none, and web shows "No unpaid break" but its save drops it (#147).
             val hours = day.times?.let {
                 when (val fields = engine.customHoursBookingFields(it.start, it.end, isBreakRemoved = false, chosenMultiplier = null, organizationMultiplier = null) ?: return noRules) {
                     is CustomHoursFields.Ok -> fields.fields

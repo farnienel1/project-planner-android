@@ -25,6 +25,15 @@ class ListenerReattachTriggersTest {
         assertEquals(listOf(Unit, AuthClaimsRefresh("u1", JsonPrimitive(2)), Unit), seen)
     }
 
+    /** Refresh on Warnings: a read that failed is asked again at once, not after its wait. */
+    @Test fun refreshOnAPageAsksForAReattach() = runTest(UnconfinedTestDispatcher()) {
+        val readAgain = ReadAgainRequests()
+        val seen = mutableListOf<Any?>()
+        backgroundScope.launch { listenerReattachTriggers(AuthClaimsRefreshes(), AppForegrounds(), readAgain).collect { seen += it } }
+        readAgain.post()
+        assertEquals(listOf<Any?>(Unit), seen)
+    }
+
     /** Every open listener hears the same return (one per screen's plan), and none is told before it listens. */
     @Test fun eachListenerHearsEachReturn() = runTest(UnconfinedTestDispatcher()) {
         val foregrounds = AppForegrounds()

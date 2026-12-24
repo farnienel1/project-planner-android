@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.warnings
 
+import us.projectplanner.android.data.WarningsScanDays
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -203,6 +207,7 @@ class WarningsContentTest {
         val asked = mutableListOf<String>()
         val question = mutableStateOf<DismissQuestion?>(null)
         val commands = object : WarningsCommands {
+            override fun refresh() { asked += "refresh" }
             override fun sort(next: String) { asked += "sort $next" }
             override fun approve(key: String) { asked += "approve $key" }
             override fun unapprove(key: String) { asked += "unapprove $key" }
@@ -224,6 +229,7 @@ class WarningsContentTest {
                 onClose = {}, organisationName = "Acme", onSettings = null, open = actions.open,
             )
         }
+        rule.onNodeWithContentDescription("Refresh warnings").performClick()
         rule.onNodeWithTag("warnings.sort.newest").performClick()
         scrollTo("warnings.clash.b1|b2.approve")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").performClick()
@@ -238,7 +244,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warningDismiss.title").assertDoesNotExist()
         scrollTo("warnings.approved.old.unapprove")
         rule.onNodeWithTag("warnings.approved.old.unapprove").performClick()
-        assertEquals(listOf("sort newest", "approve b1|b2", "delete b1|b2 b2", "dismiss b1|b2", "confirm", "keep", "unapprove old"), asked)
+        assertEquals(listOf("refresh", "sort newest", "approve b1|b2", "delete b1|b2 b2", "dismiss b1|b2", "confirm", "keep", "unapprove old"), asked)
     }
 
     /** Offline both buttons are greyed and the reason is said once, under Approve. */
@@ -1070,24 +1076,65 @@ class WarningsContentTest {
         assertEquals(1, opened)
     }
 
+    /** iOS `warnings.refresh`: while it runs the button spins and takes no tap, and the list stays; then it says what it found. */
+    @Test fun refreshSpinsWhileItRunsAndSaysWhatItFound() {
+        var asked = 0
+        val busy = mutableStateOf(false)
+        val said = mutableStateOf<WarningsMessage?>(null)
+        rule.setContent {
+            WarningsContent(
+                WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), onClose = {}, onSort = {}, message = said.value,
+                onRefresh = { asked++; busy.value = true }, refreshing = busy.value,
+            )
+        }
+        rule.onNodeWithTag("warnings.refresh").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("warnings.refresh.spinner", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("warnings.refresh").assertIsNotEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Scanning for warnings…"))
+        rule.onNodeWithTag("warnings.refresh").performClick()
+        assertEquals(1, asked)
+        scrollTo("warnings.clash.b1|b2")
+        rule.runOnIdle {
+            busy.value = false
+            said.value = WarningsMessage(1, WarningsMessageKind.UPDATED, updated = WarningsUpdated(1, WarningsScanDays("endOfWorkingWeek", "2026-12-07", "2026-12-11")))
+        }
+        rule.onNodeWithTag("warnings.refresh").assertIsEnabled()
+        rule.onNodeWithText("Updated · 1 active · Full week · 7 Dec – 11 Dec").assertIsDisplayed()
+    }
+
+    /** iOS `emptyState` while Refresh runs: "Scanning for warnings…", never "No active warnings" before the answer. */
+    @Test fun refreshOnAnEmptyListSaysItIsScanning() {
+        val said = mutableStateOf<WarningsMessage?>(null)
+        rule.setContent {
+            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, words = words), onClose = {}, onSort = {}, message = said.value, refreshing = said.value == null)
+        }
+        rule.onNodeWithText("Scanning for warnings…").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.runOnIdle { said.value = WarningsMessage(1, WarningsMessageKind.STILL_LOADING) }
+        rule.onNodeWithText("Still loading. Warnings will appear when ready.").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.empty").assertIsDisplayed()
+    }
+
     @Test fun noGearWithoutAdminAccess() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.refresh").assertIsDisplayed()
         rule.onNodeWithTag("warnings.settings").assertDoesNotExist()
     }
 
-    /** The empty state, the company line and the gear at the largest text, in dark mode and on a small phone. */
+    /** The empty state, the company line, Refresh and the gear at the largest text, in dark mode and on a small phone. */
     @Test fun theEmptyStateAndBarStayUsableUnderEachCondition() {
         var opened = 0
+        var refreshed = 0
         rule.showUnderEachCondition(content = {
             WarningsContent(
                 WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, false), onClose = {}, onSort = {}, actions = actions,
-                organisationName = "Acme Builds and Civil Engineering Limited", onSettings = { opened++ },
+                organisationName = "Acme Builds and Civil Engineering Limited", onSettings = { opened++ }, onRefresh = { refreshed++ },
             )
         }) {
+            rule.onNodeWithTag("warnings.refresh").assertUsable().performClick()
             rule.onNodeWithTag("warnings.settings").assertUsable().performClick()
             rule.onNodeWithTag("warnings.empty").assertUsable()
             rule.assertTextsNotCut("warnings.empty")
         }
-        assertEquals(PhoneCondition.entries.size, opened)
+        assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, refreshed to opened)
     }
 }

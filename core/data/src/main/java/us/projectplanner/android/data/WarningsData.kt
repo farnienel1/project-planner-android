@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -230,6 +231,9 @@ sealed interface WarningsState {
     ) : WarningsState
 }
 
+/** What a scan covers, as iOS's Refresh message says it: `clashLookaheadMode` (its id) and `coverageWindow`'s first and last day. */
+data class WarningsScanDays(val mode: String, val startDayKey: String, val endDayKey: String)
+
 /** The rulebook's Warnings words (1.137.0, P380): the hero legend and the empty state's title and line. */
 data class WarningsWords(
     /** `WARNINGS_PRIORITY_LEGEND_TEXT`. */
@@ -407,6 +411,17 @@ class WarningsData(
             coverageWindowFor(engine, orgData, now, zone)
         }
         .distinctUntilChanged()
+
+    /** The days a scan now covers (iOS `CanonicalBusinessEngine.warningBounds`, the same `coverageWindow`). Null: not loaded, or no answer. */
+    suspend fun scanDays(): WarningsScanDays? {
+        val orgData = (sources.organizationDocument.first() as? Live.Rows)?.items?.firstOrNull() ?: return null
+        val window = coverageWindowFor(engine, orgData, sources.nowMs(), zone) ?: return null
+        return WarningsScanDays(
+            mode = engine.organizationWarningDetection(orgData)?.text("clashLookaheadMode") ?: return null,
+            startDayKey = window.text("startDayKey") ?: return null,
+            endDayKey = window.text("endDayKey") ?: return null,
+        )
+    }
 
     /** The region's bank holidays for the years of the unbooked and leave windows. */
     private val bankHolidays: Flow<BankHolidayYears> = watchHolidays(

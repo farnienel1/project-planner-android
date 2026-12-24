@@ -12,6 +12,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.ReadAgainRequests
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.ClashCard
@@ -114,7 +117,7 @@ sealed interface WarningsUi {
  * Warnings (wave 4 slice 2, parity A34): clash cards and the rulebook's unbooked, leave, material, qualification and
  * unverified-account cards from [WarningsData], with "Approve for weekly report" and "Un-approve" ([ClashApprovals]),
  * Dismiss on every card ([WarningDismissModel]) and the trash on a clash's booking ([BookingEditor.delete]: that booking
- * only, and never a dismissal of the clash, owner 20 Dec). Gate:
+ * only, and never a dismissal of the clash, owner 20 Dec), and Refresh ([WarningsRefreshModel]). Gate:
  * `taskViewerRole` → `canViewStaffWarnings`. The sort is this person's ([WarningsSortPreference], iOS
  * `WarningsSortPreference`); the rows are sorted by the rulebook (`sortWarningsByDate`).
  */
@@ -129,6 +132,7 @@ class WarningsViewModel @Inject constructor(
     sortStore: WarningsSortStore,
     private val bookingEditor: BookingEditor,
     private val signedTimesheets: SignedTimesheetSheets,
+    private val readAgain: ReadAgainRequests,
 ) : ViewModel(), WarningsCommands {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
@@ -141,6 +145,27 @@ class WarningsViewModel @Inject constructor(
     private val _message = MutableStateFlow<WarningsMessage?>(null)
     private val ids = java.util.concurrent.atomic.AtomicLong(0)
     private var need: ((List<String>) -> Unit)? = null
+
+    /** A new scan with its own reads attached afresh; null until the page may show one. */
+    private var newScan: (() -> WarningsData)? = null
+
+    /** The last answer of the scan on screen, "loading" included, for Refresh. */
+    private val scanned = MutableStateFlow<Pair<WarningsData, WarningsState>?>(null)
+    private val refreshModel = WarningsRefreshModel(
+        online = { connectivity.isOnline.value },
+        rescan = {
+            newScan?.invoke()?.let { next ->
+                // The reads that failed and wait for their next try are asked now; the ones that work stay attached.
+                readAgain.post()
+                data.value = next
+                WarningsRefreshModel.Scan(scanned.filter { it?.first === next }.mapNotNull { it?.second }, next::scanDays)
+            }
+        },
+        say = { kind, updated -> _message.value = messageOf(kind).copy(updated = updated) },
+    )
+
+    /** Refresh is running: its button spins. */
+    val refreshing: StateFlow<Boolean> = refreshModel.refreshing
     private var session: Session? = null
     private val visits = PageVisit(viewModelScope)
 
@@ -200,7 +225,10 @@ class WarningsViewModel @Inject constructor(
 
     /** The list with what its buttons may open or delete, asked again when the accounts change. */
     private fun linked(data: WarningsData, direction: String): Flow<Pair<WarningsState, WarningLinks>> = combine(
-        data.clashes(direction, connectivity.isOnline, cards = true).onEach { shown = it as? WarningsState.Ready },
+        data.clashes(direction, connectivity.isOnline, cards = true)
+            .onEach { scanned.value = data to it }
+            .let(refreshModel::keepingTheList)
+            .onEach { shown = it as? WarningsState.Ready },
         data.storedUsers.onStart { emit(emptyList()) },
     ) { state, users -> state to users }.mapLatest { (state, users) ->
         val session = session
@@ -219,6 +247,8 @@ class WarningsViewModel @Inject constructor(
         val started = visits.start(visit) {
             gate.value = Gate.Asking
             data.value = null
+            newScan = null
+            scanned.value = null
             direction.value = null
             shown = null
             dismissModel.reset()
@@ -242,7 +272,11 @@ class WarningsViewModel @Inject constructor(
             }
             direction.value = start
             need = { days -> shared.need("warnings", days) }
-            data.value = WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)) { organization, years -> shared.bankHolidays.watch(organization, years) }
+            val scan = {
+                WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)) { organization, years -> shared.bankHolidays.watch(organization, years) }
+            }
+            newScan = scan
+            data.value = scan()
             gate.value = Gate.Open
         }
     }
@@ -254,6 +288,13 @@ class WarningsViewModel @Inject constructor(
     override fun sort(next: String) {
         val uid = session?.uid ?: return
         viewModelScope.launch { sortPreference.save(uid, next)?.let { direction.value = it } }
+    }
+
+    /** Refresh (iOS `startManualRefresh`): the last message goes, and the list on screen stays until the new one is in. */
+    override fun refresh() {
+        if (refreshing.value) return
+        _message.value = null
+        visits.scope.launch { refreshModel.refresh() }
     }
 
     /** "Approve for weekly report" on the active clash [key] ([ClashCard.cardId]; iOS `approveClash`). */
