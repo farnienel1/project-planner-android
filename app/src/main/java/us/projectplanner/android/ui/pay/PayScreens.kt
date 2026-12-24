@@ -1082,7 +1082,7 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
 internal fun SheetLabourCard(
     labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false, failure: String? = null, refresh: PageRefresh? = null,
 ) {
-    PPCard(tag = "pay.sheet.labourCard") {
+    PPCard(radius = 16.dp, tag = "pay.sheet.labourCard") {
         when (labour) {
             is SheetLabour.Waiting -> if (failure != null) SheetFailureBanner(failure, "pay.sheet.labour.waiting", refresh)
             else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
@@ -1301,7 +1301,7 @@ internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value:
 private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String) {
     item { GroupTitle(stringResource(title)) }
     item {
-        PPCard(tag = tag) {
+        PPCard(radius = 16.dp, tag = tag) {
             if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
             entries.forEachIndexed { i, entry ->
                 if (i > 0) RowDivider()

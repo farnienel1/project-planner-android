@@ -526,7 +526,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                         }
                     } else {
                         items(page.rows, key = { "row." + it.id }) { row ->
-                            PPCard(tag = "leaveReport.row.${row.id}") {
+                            PPCard(radius = 20.dp, tag = "leaveReport.row.${row.id}") {
                                 Row(Modifier.defaultMinSize(minHeight = 54.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 31.dp)
                                     Spacer(Modifier.width(13.dp))

@@ -226,7 +226,8 @@ class AccountActionsController(
         once {
             // Once started it finishes, its set-up email too, even if the box and the page close (Cancel, then Back) meanwhile.
             val result = withContext(NonCancellable) { giving.giveAppAccess(session, ghost, form.email.trim()) }
-            val boxOpen = chrome.value.form != null
+            // The box closes by itself once the phone's own copy says they are invited, before the server has answered.
+            val boxOpen = chrome.value.form != null && ui.value.appAccess != null
             fun refused(why: String) = if (boxOpen) it.copy(form = form.copy(error = why)) else it.copy(form = null, note = why, unsent = null)
             // iOS `Feedback.saved(refusal:)`: an email that did not go is not a success, though the invitation exists.
             Feedback.saved(result is AppAccessResult.Given && result.emailProblem == null)

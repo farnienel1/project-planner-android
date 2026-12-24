@@ -835,7 +835,7 @@ internal fun MaterialsWhatsAppContent(
                         SelectionContainer {
                             Text(
                                 row.row.message, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = PPInk.Ink,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.Card).padding(14.dp).testTag("materialsWhatsApp.message"),
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PPInk.Card).padding(14.dp).testTag("materialsWhatsApp.message"),
                             )
                         }
                     }
@@ -902,7 +902,7 @@ private fun TypeSwitch(type: WhatsAppType, onType: (WhatsAppType) -> Unit) {
 
 @Composable
 private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone: (String) -> Unit, onSaveMobile: () -> Unit) {
-    PPCard(tag = "materialsWhatsApp.recipient") {
+    PPCard(radius = 20.dp, tag = "materialsWhatsApp.recipient") {
         Column(Modifier.padding(14.dp)) {
             val active = ui.recipient
             if (ui.recipients.size > 1) {

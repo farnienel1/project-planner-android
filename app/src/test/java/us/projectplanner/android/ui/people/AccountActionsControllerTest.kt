@@ -127,11 +127,11 @@ class AccountActionsControllerTest {
 
     private val given = AppAccessResult.Given("gus@x.test", null, UnsentInvite("org1", "gus@x.test", "i1"))
 
-    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null): Run {
+    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null, states: MutableStateFlow<EditUserState> = MutableStateFlow(state)): Run {
         val resets = mutableListOf<String>()
         val giving = Giving(answer)
         val online = MutableStateFlow(true)
-        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), MutableStateFlow(state), giving, { resets += it; reset }, online, Words, superAdmins = passing)
+        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), states, giving, { resets += it; reset }, online, Words, superAdmins = passing)
         runCurrent()
         return Run(controller, giving, resets, online)
     }
@@ -282,6 +282,24 @@ class AccountActionsControllerTest {
         assertEquals("RULES", run.ui.form?.error)
         run.controller.closeAppAccess()
         runCurrent()
+        assertNull(run.ui.form)
+    }
+
+    /** The phone's own copy says they are invited as soon as the save is queued, so the box closes before the server's answer. */
+    @Test
+    fun aRefusalAfterTheBoxClosedByItselfIsSaidOnThePage() = runTest {
+        val states = MutableStateFlow<EditUserState>(ready(ghost = true))
+        val run = start(states.value, answer = AppAccessResult.Refused("NOT CONFIRMED"), states = states)
+        run.controller.openAppAccess()
+        run.giving.hold = CompletableDeferred()
+        run.controller.giveAppAccess()
+        runCurrent()
+        states.value = ready(ghost = false)
+        runCurrent()
+        assertNull("no box any more", run.ui.appAccess)
+        run.giving.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals("NOT CONFIRMED", run.ui.note)
         assertNull(run.ui.form)
     }
 

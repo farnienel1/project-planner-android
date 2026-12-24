@@ -37,7 +37,7 @@ The app lets you carry on here and doesn't warn you.
 | My Timesheets | Making your own timesheet document (699) | Use the iPhone or web app; the page says so | Web, P765 |
 | My Timesheets | The "Line manager adjustments" list (401) | Each line your line manager changed shows its old and new amount | Web, P759 |
 | My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run; the iPhone and web app show one (819) | Open both to see which one is right | Web, P781 |
-| My Timesheets | Without a signal it may say "Loading bookings…"; the iPhone shows the last ones it had (401, 793) | Wait for a signal; they then load by themselves | Nobody: the rule. A clearer message: Android |
+| My Timesheets | Without a signal it shows the bookings the phone has, under "you may be offline", but no hours or total; the iPhone shows its totals too (401, 793) | Wait for a signal for the totals | Nobody: a total from half the bookings would be wrong |
 | Review Timesheet | Approving, declining or signing off without a signal; the iPhone keeps it and sends it later (152) | Wait for a signal | Nobody: the rule |
 | Review Timesheet | A new amount typed as "£12" or "1,250" is refused (408) | Type 12 or 1250 | Web, P497 |
 | Payment runs | The strip that shows every day of the month is covered, and the note that a changed payday is waiting for its first day (844) | The page still refuses runs that leave a day out | Web, P788 |
@@ -71,7 +71,6 @@ The app lets you carry on here and doesn't warn you.
 | Tasks | "New task" on the Tasks page itself, which only the web app has (154) | Open the job's own Tasks page, as on the iPhone | Nobody |
 | Tasks, deadlines, variations, site audits | A photo over 10 MB is refused, not made smaller (669, 756, 78) | Use a smaller one | Web, P92 and P263 |
 | New or Edit job | "Create manager" inside the form (781) | Use Add user; once they accept the invite they can be picked, as on the website | Nobody |
-| Deadline | "Must finish first" under "Knock-on effects": what this deadline itself waits on (603) | See it on the iPhone | Web, not asked yet |
 | New or Edit deadline | People are one list by name, without the people on the job first or "Select all live users" (600) | Search for the name | Web, P631 and P632 |
 | Edit deadline | Two people putting a different file on one deadline: the last one stays, on the web app too (601) | Look at the file after saving | Web, P793 |
 | New or Edit deadline | A due date before the start date is refused, as on the web app; the iPhone takes it (600) | Put the dates right | You: which one is right |
@@ -115,7 +114,7 @@ The app lets you carry on here and doesn't warn you.
 | Reminders | They may come a few minutes late (668) | Allow for it | You: whether to ask people for the "exact alarms" permission |
 | The app's icon | The number of unread notices when a push arrives while the app is closed (81) | Open the app | Web, P5 |
 | Camera and file picker | If the phone closes the app behind them, forms come back as you left them, apart from two: changes in Edit user not saved before you change the person's photo, and a VAT or UTR number typed on My profile. A form that was still being saved when the app closed is not brought back either (810) | In Edit user, save before you change the photo; after a save that was cut off, look whether it is there, and do it again if not | Android |
-| Any page | "Couldn't load the rules — try again" can come with nothing to tap (792) | Go back and open the page again | Nobody: rare |
+| Parts of a page | A whole page that says "Couldn't load the rules — try again" now has a Try again button; the same words on a part of a page (a list in a form, leave figures) have none (792) | Go back and open the page again | Android: rare |
 
 ## The same on the iPhone
 

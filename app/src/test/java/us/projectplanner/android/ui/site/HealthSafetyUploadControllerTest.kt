@@ -272,7 +272,7 @@ class HealthSafetyUploadControllerTest {
 
     /** Known issue #810: Android closed the app behind the file picker. */
     @Test fun theFormComesBackWithItsFileAndTheIdItHad() = runTest {
-        val copy = File.createTempFile("hs", ".pdf").apply { writeText("pdf"); deleteOnExit() }
+        val copy = File.createTempFile("coshh", ".pdf").apply { writeText("pdf"); deleteOnExit() }
         val pdf = UploadSource(copy, "coshh.pdf", "application/pdf", photo = false)
         val c = controller()
         assertNull("no form", c.filled())
