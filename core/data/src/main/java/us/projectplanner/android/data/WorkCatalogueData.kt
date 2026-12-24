@@ -10,23 +10,25 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import us.projectplanner.android.rulebook.JobTypesWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.WorksCard
+import us.projectplanner.android.rulebook.WorksListAnswerCache
 import us.projectplanner.android.rulebook.canManageSubcontractors
 import us.projectplanner.android.rulebook.clientJobs
 import us.projectplanner.android.rulebook.clientsListOrder
-import us.projectplanner.android.rulebook.jobTypesChangeWriteFields
+import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.jobTypesRecoveredFromJobs
 import us.projectplanner.android.rulebook.mergeJobTypeCatalogues
 import us.projectplanner.android.rulebook.parseJobTypesDocument
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.tidyUkPostcodesInTexts
+import us.projectplanner.android.rulebook.worksCards
 
 /** A catalogue page's state: waiting, no rules, or ready. */
 sealed interface CatalogueState<out T> {
@@ -39,16 +41,14 @@ sealed interface CatalogueState<out T> {
     data class Ready<T>(val value: T, val fromCache: Boolean, val failedSources: Int, val offline: Boolean = false) : CatalogueState<T>
 }
 
-/** One client (`parseClientDocument`) and the jobs of theirs this person sees (`clientJobs`). */
-data class ClientEntry(val client: JsonObject, val jobs: List<JsonObject>)
+/** One client (`parseClientDocument`) and their address as the pages show it (`tidyUkPostcodesInText`); null when blank. */
+data class ClientRow(val client: JsonObject, val address: String?)
 
-/**
- * The Job types page. [names]: the stored list, the names still on jobs and the ones always offered
- * (`mergeJobTypeCatalogues`). [removable]: the names that are here only because they are stored. Any other shows again
- * however often it is taken off the stored list (RULEBOOK §21), so the page offers no Delete on it (known issue #633,
- * proposal P655).
- */
-data class JobTypesList(val names: List<String>, val removable: Set<String>)
+/** One of a client's jobs with its Projects list card (`worksCards`) and address (`tidyUkPostcodesInText`, null when blank). */
+data class ClientJob(val job: JsonObject, val card: WorksCard, val address: String?)
+
+/** One client and the jobs of theirs this person sees (`clientJobs`). */
+data class ClientEntry(val client: ClientRow, val jobs: List<ClientJob>)
 
 /**
  * The sub contractors page: the firms (`parseSubcontractorDocument`) and `canManageSubcontractors`. [stored] are the
@@ -58,9 +58,10 @@ data class SubcontractorsPage(val firms: List<JsonObject>, val canManage: Boolea
 
 /**
  * What Clients, Job types and Sub contractors read (the writes are [ClientEditor] and [JobTypesEditor]). iOS:
- * `ClientsView` / `ClientDetailsView` (`ProjectStore.clients` through `parseClientDocument`; here `clientsListOrder` and `clientJobs`, 1.158.0), `JobTypesManagementView`
- * (`settings/jobTypes` through `parseJobTypesDocument`, `jobTypesRecoveredFromJobs` and `mergeJobTypeCatalogues`), `SubcontractorsView`
- * (`SubcontractorStore` through `parseSubcontractorDocument`, `canManageSubcontractors`). Kotlin decides nothing.
+ * `ClientsView` / `ClientDetailsView` (`ProjectStore.clients` through `parseClientDocument`; here `clientsListOrder` and
+ * `clientJobs`, 1.158.0), `JobTypesManagementView` (`settings/jobTypes` through `parseJobTypesDocument`,
+ * `jobTypesRecoveredFromJobs` and `mergeJobTypeCatalogues`), `SubcontractorsView` (`SubcontractorStore` through
+ * `parseSubcontractorDocument`, `canManageSubcontractors`). Kotlin decides nothing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkCatalogueData(
@@ -71,8 +72,14 @@ class WorkCatalogueData(
     scope: CoroutineScope,
     /** How long a cache-only "no document" or "not listed" waits for the server before the page shows offline. */
     private val waitMs: Long = 5_000,
+    /** The clock for "today" (tests pass a fixed one). */
+    nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+    /** The job cards' day moves on at the organisation's midnight, as the Projects list's ([WorksListData]). */
+    private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
+    private val cardAnswers = WorksListAnswerCache()
 
     /** False, then true once [waitMs] has passed. */
     private fun waited(): Flow<Boolean> = flow { emit(false); delay(waitMs); emit(true) }
@@ -105,28 +112,40 @@ class WorkCatalogueData(
         if (rows !is Live.Rows) rows else engine.clientsListOrder(rows.items)?.let { rows.copy(items = it) } ?: Live.RulesUnavailable
     }
 
+    /** The clients with their addresses as shown; null without an answer. */
+    private suspend fun shown(clients: List<JsonObject>): List<ClientRow>? =
+        addresses(clients, "address")?.let { clients.zip(it, ::ClientRow) }
+
+    /** Each row's [key] through `tidyUkPostcodesInText` (iOS `UKPostcodeText.tidyAddress`): null for a blank one. */
+    private suspend fun addresses(rows: List<JsonObject>, key: String): List<String?>? {
+        val stored = rows.map { row -> row.text(key)?.trim()?.ifEmpty { null } }
+        val tidied = engine.tidyUkPostcodesInTexts(stored.filterNotNull().distinct()) ?: return null
+        val byText = stored.filterNotNull().distinct().zip(tidied).toMap()
+        return stored.map { text -> text?.let(byText::getValue) }
+    }
+
     /** Every client, in order. */
-    val clients: Flow<CatalogueState<List<JsonObject>>> = clientRows
-        .map { rows ->
+    val clients: Flow<CatalogueState<List<ClientRow>>> = clientRows
+        .mapLatest { rows ->
             when (rows) {
                 Live.RulesUnavailable -> CatalogueState.RulesUnavailable
-                is Live.Rows -> CatalogueState.Ready(rows.items, rows.fromCache, rows.failedSources)
+                is Live.Rows -> shown(rows.items)?.let { CatalogueState.Ready(it, rows.fromCache, rows.failedSources) } ?: CatalogueState.RulesUnavailable
             }
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
     /**
-     * One client with their projects and small works this person sees (`clientJobs`, P562). Null: not listed, once the
+     * One client with their projects and small works this person sees (`clientJobs`, P561). Null: not listed, once the
      * server has answered or the wait is over.
      */
     fun client(id: String): Flow<CatalogueState<ClientEntry?>> =
-        item(combine(listOf(clientRows, org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings)) { it.toList() }
+        item(combine(listOf(clientRows, org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, org.users, midnight)) { it.toList() }
             .mapLatest { entry(id, it) }) { it.firstOrNull() }
 
     private suspend fun entry(id: String, values: List<Any?>): CatalogueState<List<ClientEntry>> {
         val viewer = values[1] as ViewerState
-        val lists = (listOf(values[0]) + values.subList(2, 7)).map { it as Live? }
+        val lists = (listOf(values[0]) + values.subList(2, 8)).map { it as Live? }
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return CatalogueState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return CatalogueState.Loading
         val all = lists.map { it as Live.Rows }
@@ -141,9 +160,21 @@ class WorkCatalogueData(
             "deadlineJobIds" to JsonArray(emptyList()),
         ))
         val entries = clients.items.firstOrNull { it.text("id") == id }?.let { client ->
-            listOf(ClientEntry(client, engine.clientJobs(client, jobs.items, viewer.viewer.viewer, context) ?: return CatalogueState.RulesUnavailable))
+            val theirs = engine.clientJobs(client, jobs.items, viewer.viewer.viewer, context) ?: return CatalogueState.RulesUnavailable
+            val roster = jobManagerRoster(managers.items, all[6].items, session.organizationId)
+            listOf(ClientEntry(
+                client = shown(listOf(client))?.single() ?: return CatalogueState.RulesUnavailable,
+                jobs = cards(theirs, DailyOverviewInput.iso(values[8] as Long), roster) ?: return CatalogueState.RulesUnavailable,
+            ))
         }.orEmpty()
         return CatalogueState.Ready(entries, all.any { it.fromCache }, all.sumOf { it.failedSources })
+    }
+
+    /** Each job as the Projects list draws it (iOS `ProjectDetailRowView`): `worksCards` with this [roster]'s managers. */
+    private suspend fun cards(jobs: List<JsonObject>, now: String, roster: JsonObject): List<ClientJob>? {
+        val cards = engine.worksCards(jobs, now, session.timeZone, roster, cardAnswers) ?: return null
+        val addresses = addresses(jobs, "siteAddress") ?: return null
+        return jobs.mapIndexed { index, job -> ClientJob(job, cards[index], addresses[index]) }
     }
 
     /** `organizations/{org}/settings/{JOB_TYPES_DOCUMENT_ID}`, as iOS `ProjectStore` listens to it. Null: no rules. */
@@ -152,8 +183,8 @@ class WorkCatalogueData(
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
-    /** The Job types page (iOS `ProjectStore.jobTypes`: the stored list, names on live jobs, and the restored defaults). */
-    val jobTypesList: Flow<CatalogueState<JobTypesList>> = combine(jobTypesDocument, org.jobs, waited()) { doc, jobs, waited -> Triple(doc, jobs, waited) }
+    /** The Job types page and the job form's menu (iOS `ProjectStore.jobTypes`: the stored list, names on live jobs, and the restored defaults). */
+    val jobTypes: Flow<CatalogueState<List<String>>> = combine(jobTypesDocument, org.jobs, waited()) { doc, jobs, waited -> Triple(doc, jobs, waited) }
         .mapLatest { (doc, jobs, waited) ->
             if (doc == null || jobs is Live.RulesUnavailable) return@mapLatest CatalogueState.RulesUnavailable
             // A cache-only "no document" waits for the server; after the wait it reads as none (the rulebook's list)
@@ -162,28 +193,12 @@ class WorkCatalogueData(
             if (jobs == null || (cacheMiss && !waited)) return@mapLatest CatalogueState.Loading
             jobs as Live.Rows
             val stored = engine.parseJobTypesDocument(doc.documents.firstOrNull()?.data, null) ?: return@mapLatest CatalogueState.RulesUnavailable
-            val no = CatalogueState.RulesUnavailable
-            val recovered = engine.jobTypesRecoveredFromJobs(jobs.stored) ?: return@mapLatest no
-            val names = engine.mergeJobTypeCatalogues(stored, recovered) ?: return@mapLatest no
-            // The list as it is without the stored names, then what is left of [names] without those.
-            val lasting = engine.mergeJobTypeCatalogues(emptyList(), recovered) ?: return@mapLatest no
-            val removable = when (val left = engine.jobTypesChangeWriteFields(names, remove = lasting) ?: return@mapLatest no) {
-                JobTypesWrite.Nothing -> names
-                is JobTypesWrite.Change -> engine.parseJobTypesDocument(left.set, null) ?: return@mapLatest no
-            }
-            CatalogueState.Ready(JobTypesList(names, removable.toSet()), doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources, offline = cacheMiss)
+            val recovered = engine.jobTypesRecoveredFromJobs(jobs.stored) ?: return@mapLatest CatalogueState.RulesUnavailable
+            val names = engine.mergeJobTypeCatalogues(stored, recovered) ?: return@mapLatest CatalogueState.RulesUnavailable
+            CatalogueState.Ready(names, doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources, offline = cacheMiss)
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
-
-    /** The job types' names (the job form's menu). */
-    val jobTypes: Flow<CatalogueState<List<String>>> = jobTypesList.map { state ->
-        when (state) {
-            CatalogueState.Loading -> CatalogueState.Loading
-            CatalogueState.RulesUnavailable -> CatalogueState.RulesUnavailable
-            is CatalogueState.Ready -> CatalogueState.Ready(state.value.names, state.fromCache, state.failedSources, state.offline)
-        }
-    }
 
     /** The firms, in the reader's order, and whether this person manages them. */
     val subcontractors: Flow<CatalogueState<SubcontractorsPage>> = org.subcontractors

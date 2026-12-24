@@ -44,12 +44,12 @@ suspend fun RulebookEngine.canOpenJobTypes(user: JsonObject?, profileLoading: Bo
 suspend fun RulebookEngine.canDeleteClient(user: JsonObject?): Boolean? =
     call("canDeleteClient", JsonArray(listOf(user ?: JsonNull))).boolean()
 
-/** `clientsListOrder(clients)` (P561): the Clients list and every list a client is picked from. [parseClients] rows. */
+/** `clientsListOrder(clients)` (P568): the Clients list and every list a client is picked from. [parseClients] rows. */
 suspend fun RulebookEngine.clientsListOrder(clients: List<JsonObject>): List<JsonObject>? =
     call("clientsListOrder", JsonArray(listOf(JsonArray(clients)))).valueOrNull().rows()
 
 /**
- * `clientJobs(client, jobs, viewer, context)` (P562): the projects, then the small works, on a client's page: theirs by
+ * `clientJobs(client, jobs, viewer, context)` (P561): the projects, then the small works, on a client's page: theirs by
  * client id, and only the ones this viewer sees in the job lists. [jobs] are `parseJobDocument` rows with `collection`,
  * [viewer] and [context] as `visibleJobs` takes them. iOS: `ClientDetailsView.clientProjects`.
  */
@@ -57,7 +57,7 @@ suspend fun RulebookEngine.clientJobs(client: JsonObject, jobs: List<JsonObject>
     call("clientJobs", JsonArray(listOf(client, JsonArray(jobs), viewer, context))).valueOrNull().rows()
 
 /**
- * `clientCreateDocument(form, { id, organizationId, createdAtMs })` (P563, P564): a new `clients/{id}` in the
+ * `clientCreateDocument(form, { id, organizationId, createdAtMs })` (P562): a new `clients/{id}` in the
  * create-document form. [form] holds the boxes the screen has (`name`, `email`, `phone`, `address`); [id] is a new
  * document id ([isNewDocumentIdForm]). Refused with `missing_name` and the like. iOS: `ProjectStore.addClient`.
  */
@@ -73,7 +73,7 @@ suspend fun RulebookEngine.clientCreateDocument(form: JsonObject, id: String, or
 data class ClientEditFields(val set: JsonObject, val remove: List<String>, val serverTimeFields: List<String>, val changed: Boolean)
 
 /**
- * `clientEditFields(opened, form)` (P563, P564): only what this person changed. [opened] is the client the boxes were
+ * `clientEditFields(opened, form)` (P563): only what this person changed. [opened] is the client the boxes were
  * filled from when the form opened, never the client as it is when Save is pressed. iOS: `ProjectStore.updateClient`.
  */
 suspend fun RulebookEngine.clientEditFields(opened: JsonObject, form: JsonObject): ClientEditFields? {
@@ -87,7 +87,7 @@ suspend fun RulebookEngine.clientEditFields(opened: JsonObject, form: JsonObject
 }
 
 /**
- * `clientCreatedNotices({ id, name }, { organizationId, actor, roster })` (P568): "New Client Created" to the admins,
+ * `clientCreatedNotices({ id, name }, { organizationId, actor, roster })` (P564): "New Client Created" to the admins,
  * whole inbox rows, never one for [actor] (their `users` row with `id`). [roster]: `users` rows. iOS:
  * `NotificationService.notifyClientCreated`.
  */

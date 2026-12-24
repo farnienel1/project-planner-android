@@ -46,7 +46,7 @@ object CreateDocumentBuilder {
      */
     const val JOB = "jobCreateDocument"
 
-    /** 1.158.0 (Android P563): a new client (`clients/{id}`), its `id` in `set` too. */
+    /** 1.158.0 (Android P562): a new client (`clients/{id}`), its `id` in `set` too. */
     const val CLIENT = "clientCreateDocument"
 }
 

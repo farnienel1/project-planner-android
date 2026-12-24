@@ -25,6 +25,7 @@ import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseClients
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 
 /**
  * Every client and job type change ([ClientEditor], [JobTypesEditor], parity A45) against **web's real security rules** on
@@ -81,6 +82,9 @@ class ClientsJobTypesRulesEmulatorTest {
 
     private fun jobTypes(who: WriterRulesRig.Person) = JobTypesEditor(engine, rig().writer(who.db), OfflineGate(engine), MutableStateFlow(true))
 
+    /** The rulebook's words for a refused permission: what the app shows for its own refusal and the server's `permission-denied`. */
+    private suspend fun noPermission(): String = engine.textConstant("OFFLINE_SYNC_RESULT_DETAIL_PERMISSION")!!
+
     /** The client as another phone would read it now, or null once deleted. */
     private suspend fun client(id: String): JsonObject? = rig().stored(admin.db, "organizations/${rig().org}/clients/$id")
 
@@ -113,17 +117,16 @@ class ClientsJobTypesRulesEmulatorTest {
     @Test fun anAdminDeletesAClientAndAManagerDoesNot() = runBlocking<Unit> {
         rig()
         val id = add(manager, "Bolt Retail")
-        val refused = clients(manager).delete(rig().session(manager), user(manager), id)
-        assertTrue("got $refused", refused is ClientSave.Failed)
+        assertEquals(ClientSave.Failed(noPermission()), clients(manager).delete(rig().session(manager), user(manager), id))
         assertNotNull(client(id))
         // The server says so too, whatever the app thinks: the same delete with an admin's answer from the rulebook.
-        assertTrue(clients(manager).delete(rig().session(manager), user(admin), id) is ClientSave.Failed)
+        assertEquals(ClientSave.Failed(noPermission()), clients(manager).delete(rig().session(manager), user(admin), id))
         assertNotNull(client(id))
 
         assertEquals(ClientSave.Saved(id), clients(admin).delete(rig().session(admin), user(admin), id))
         assertNull(client(id))
         val gone = clients(admin).edit(rig().session(admin), user(admin), JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive("Bolt Retail"))), ClientInput("Bolt"))
-        assertTrue("an edit never brings a deleted client back: $gone", gone is ClientSave.Failed)
+        assertEquals("an edit never brings a deleted client back", ClientSave.Failed(engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE")!!), gone)
         assertNull(client(id))
     }
 
@@ -131,7 +134,7 @@ class ClientsJobTypesRulesEmulatorTest {
         rig()
         val editor = clients(operative)
         val id = editor.newClientId()
-        assertTrue(editor.create(rig().session(operative), user(operative), id, ClientInput("Mine")) is ClientSave.Failed)
+        assertEquals(ClientSave.Failed(noPermission()), editor.create(rig().session(operative), user(operative), id, ClientInput("Mine")))
         assertNull(client(id))
     }
 
@@ -163,7 +166,9 @@ class ClientsJobTypesRulesEmulatorTest {
         assertEquals(JobTypeSave.Saved, jobTypes(admin).add(rig().session(admin), "Heritage"))
         assertEquals(setOf("Roofing", "Heritage"), names().toSet())
         assertEquals("there already", JobTypeSave.NothingToSave, jobTypes(admin).add(rig().session(admin), "roofing"))
-        assertTrue(jobTypes(operative).add(rig().session(operative), "Mine") is JobTypeSave.Failed)
+        // The server's own refusal: the app asks no rule first.
+        assertEquals(JobTypeSave.Failed(noPermission()), jobTypes(operative).add(rig().session(operative), "Mine"))
+        assertEquals(setOf("Roofing", "Heritage"), names().toSet())
         assertEquals(JobTypeSave.Saved, jobTypes(admin).remove(rig().session(admin), "Roofing"))
         assertEquals(listOf("Heritage"), names())
         assertEquals(rig().org, rig().stored(admin.db, "organizations/${rig().org}/settings/jobTypes")?.text("organizationId"))

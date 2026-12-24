@@ -41,18 +41,18 @@ import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
 
 /**
- * New Client or Edit Client while it is open (true), else nothing (false), with their alerts either way. [mayDelete]:
- * `canDeleteClient` said yes.
+ * New Client or Edit Client while it is open (true), else nothing (false), with their alerts either way. [deleteGate]:
+ * `canDeleteClient`'s answer for Edit Client.
  */
 @Composable
-internal fun clientEditorHost(c: ClientEditorController, mayDelete: Boolean = false): Boolean {
+internal fun clientEditorHost(c: ClientEditorController, deleteGate: PageGate = PageGate.Locked): Boolean {
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val confirmDelete by c.confirmDelete.collectAsState()
     val open = editor
     if (open != null) {
         BackHandler(onBack = c::cancel)
-        ClientEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onDelete = if (mayDelete) c::askDelete else null, onRetry = c::retryBlocked)
+        ClientEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, deleteGate = deleteGate, onDelete = c::askDelete, onRetry = c::retryBlocked)
         if (confirmDelete) ClientDeleteConfirm(open.input.name.trim(), onDelete = c::delete, onCancel = c::cancelDelete)
     }
     alert?.let { ClientAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
@@ -61,7 +61,8 @@ internal fun clientEditorHost(c: ClientEditorController, mayDelete: Boolean = fa
 
 /**
  * iOS `CreateClientView` / `EditClientView`: Cancel in the bar, "Client Information" (Client Name, Email, Phone, Address),
- * "Create Client" or "Save Changes" greyed out without a name, and "Delete Client" on Edit ([onDelete] null leaves it out).
+ * "Create Client" or "Save Changes" greyed out without a name, and "Delete Client" on Edit when [deleteGate] is open.
+ * With no rulebook answer yet it says so where Delete would be; the page asks again by itself.
  */
 @Composable
 internal fun ClientEditorContent(
@@ -69,7 +70,8 @@ internal fun ClientEditorContent(
     onCancel: () -> Unit = {},
     onSave: () -> Unit = {},
     onChange: (ClientInput) -> Unit = {},
-    onDelete: (() -> Unit)? = null,
+    deleteGate: PageGate = PageGate.Locked,
+    onDelete: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
     val new = ui.opened == null
@@ -101,7 +103,10 @@ internal fun ClientEditorContent(
             }
         }
         item { WideButton(stringResource(if (new) R.string.client_create else R.string.client_save), "clientEditor.save", ui.saveEnabled, ui.busy, onClick = onSave) }
-        if (!new && onDelete != null) item {
+        if (!new && deleteGate == PageGate.Unanswered) item {
+            Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("clientEditor.delete.rulesUnavailable"))
+        }
+        if (!new && deleteGate == PageGate.Open) item {
             TextButton(
                 onClick = onDelete, enabled = ui.free,
                 colors = ButtonDefaults.textButtonColors(containerColor = PPInk.Card, contentColor = PPInk.RedText, disabledContainerColor = PPInk.Card, disabledContentColor = PPInk.Ink3),

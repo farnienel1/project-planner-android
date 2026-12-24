@@ -177,7 +177,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         )
         Routes.CLIENT -> ClientDetailScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
-            onJob = { nav.open(Routes.JOB, "id" to it.id, "kind" to it.kind) },
+            onJob = { nav.open(Routes.JOB, "id" to it.row.id, "kind" to it.kind.key) },
         )
         // "from" = "jobForm": "Manage job types…" on a job form, which is not behind the page's own gate (RULEBOOK §35).
         Routes.JOB_TYPES -> JobTypesScreen(

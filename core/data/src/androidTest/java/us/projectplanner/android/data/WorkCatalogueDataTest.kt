@@ -18,7 +18,10 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.jobTypeDisplay
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.worksCardDeadline
+import us.projectplanner.android.rulebook.worksCardProgress
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -34,11 +37,11 @@ class WorkCatalogueDataTest {
         "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
         "users" to listOf(doc("admin-uid", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "firstName" to "Bo", "surname" to "Boss", "passwordSet" to true)),
         "clients" to listOf(
-            doc("c1", "name" to "Acme Homes", "phone" to "01234 567890", "address" to "1 High Street"),
+            doc("c1", "name" to "Acme Homes", "phone" to "01234 567890", "address" to " 1 High Street, London sw1x9hr"),
             doc("c2", "name" to "Bolt Retail"),
         ),
         "projects" to listOf(
-            doc("p1", "jobNumber" to "P1", "siteName" to "Mill", "client" to mapOf("id" to "c1", "name" to "Acme Homes"), "jobType" to "Fit out", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
+            doc("p1", "jobNumber" to "P1", "siteName" to "Mill", "siteAddress" to "2 Mill Lane, Leeds ls12ab", "client" to mapOf("id" to "c1", "name" to "Acme Homes"), "jobType" to "Fit out", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
             doc("p2", "jobNumber" to "P2", "siteName" to "Shop", "client" to mapOf("id" to "c2", "name" to "Bolt Retail"), "customJobType" to "Shopfit", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
         ),
         "smallWorks" to emptyList(),
@@ -66,7 +69,7 @@ class WorkCatalogueDataTest {
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope, nowMs = now)
-        return WorkCatalogueData(engine, org, listener, session, scope)
+        return WorkCatalogueData(engine, org, listener, session, scope, nowMs = now)
     }
 
     private fun <T> ready(state: CatalogueState<T>): T {
@@ -77,18 +80,33 @@ class WorkCatalogueDataTest {
     @Test fun eachClientHasTheirVisibleWorks() = runTest(timeout = 120.seconds) {
         val data = data()
         val clients = ready(data.clients.first { it !is CatalogueState.Loading })
-        assertEquals("in the rulebook's order", listOf("Acme Homes", "Bolt Retail"), clients.map { it.text("name") })
+        assertEquals("in the rulebook's order", listOf("Acme Homes", "Bolt Retail"), clients.map { it.client.text("name") })
+        assertEquals("the address as iOS and web show it", listOf("1 High Street, London SW1X 9HR", null), clients.map { it.address })
         val acme = ready(data.client("c1").first { it !is CatalogueState.Loading })!!
-        assertEquals(listOf("p1"), acme.jobs.map { it.text("id") })
-        assertEquals("01234 567890", acme.client.text("phone"))
+        assertEquals(clients.first(), acme.client)
+        assertEquals("01234 567890", acme.client.client.text("phone"))
+        assertEquals("Edit starts from the stored address", true, acme.client.client.text("address")!!.contains("sw1x9hr"))
         assertEquals("a client that is not there", null, ready(data.client("c9").first { it !is CatalogueState.Loading }))
     }
 
-    /** Only a name that leaves the list when it is taken off it can be removed: not one on a job, nor a default (issue #633). */
-    @Test fun aNameOnAJobOrADefaultHasNoRemove() = runTest(timeout = 120.seconds) {
-        val list = ready(data().jobTypesList.first { it !is CatalogueState.Loading })
-        assertEquals(setOf("Loft conversion"), list.removable)
-        assertTrue("got ${list.names}", list.names.containsAll(listOf("Maintenance", "Fit out", "Shopfit")))
+    /** A client's job is the Projects list's card, each answer the rulebook's own for that job on the organisation's day. */
+    @Test fun aClientsJobHasItsCard() = runTest(timeout = 120.seconds) {
+        val job = ready(data().client("c1").first { it !is CatalogueState.Loading })!!.jobs.single()
+        assertEquals("p1", job.job.text("id"))
+        assertEquals("2 Mill Lane, Leeds LS1 2AB", job.address)
+        val now = "2026-12-08T10:00:00.000Z"
+        assertEquals("active", job.card.status)
+        assertEquals(engine.worksCardProgress(job.job, now, zone), job.card.progress)
+        val type = engine.jobTypeDisplay(job.job)!!
+        assertEquals(listOf(type.text("label"), type.text("swatch")), listOf(job.card.typeLabel, job.card.typeSwatch))
+        assertEquals(engine.worksCardDeadline(job.job, now, zone)!!.text("label"), job.card.deadlineLabel)
+    }
+
+    /** RULEBOOK §1 (P566): a name taken off the stored list goes, unless a job still holds it or it is a default. */
+    @Test fun aRemovedNameShowsAgainWhileAJobHoldsIt() = runTest(timeout = 120.seconds) {
+        val removed = stored() + ("organizations/orgA/settings/jobTypes" to listOf(doc("jobTypes", "jobTypes" to emptyList<String>())))
+        val names = ready(data(removed).jobTypes.first { it !is CatalogueState.Loading })
+        assertTrue("got $names", "Loft conversion" !in names && names.containsAll(listOf("Maintenance", "Shopfit")))
     }
 
     @Test fun jobTypesAreTheStoredListTheJobsAndTheDefaults() = runTest(timeout = 120.seconds) {

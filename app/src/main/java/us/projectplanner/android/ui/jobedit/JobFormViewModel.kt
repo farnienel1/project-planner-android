@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
-import us.projectplanner.android.data.ClientEditor
+import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.JobFormContext
@@ -114,7 +114,7 @@ sealed interface JobFormUi {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobFormViewModel @Inject constructor(private val editor: JobEditor, private val clients: ClientEditor) : ViewModel() {
+class JobFormViewModel @Inject constructor(private val editor: JobEditor, private val clients: ClientEditing) : ViewModel() {
     private var engine: RulebookEngine? = null
     private var session: Session? = null
     private val state = MutableStateFlow<JobFormState>(JobFormState.Loading)
