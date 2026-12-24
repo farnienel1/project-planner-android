@@ -133,9 +133,13 @@ class TimesheetCounterSignRulesTest {
         assertEquals(0, engine.timesheetLateExtrasPending(signedOff(""), "timesheet_u1_1796083200", exportedAtStored = false))
         // Not approved: a row for it in the signed copy does not count. Exported: the copy as it was signed.
         val rows = list("""[{"id":"E1","amount":100},{"id":"L1","amount":25,"lateExtra":true}]""")
-        suspend fun counted(exported: Boolean) = engine.timesheetSnapshotMoneyRowsCurrent(sheet, rows, "timesheet_u1_1796083200", exported)!!.map { it.jsonObject.getValue("id").jsonPrimitive.content }
+        suspend fun counted(exported: Boolean?, of: JsonObject = sheet) = engine.timesheetSnapshotMoneyRowsCurrent(of, rows, "timesheet_u1_1796083200", exported)!!.map { it.jsonObject.getValue("id").jsonPrimitive.content }
         assertEquals(listOf("E1"), counted(exported = false))
         assertEquals(listOf("E1", "L1"), counted(exported = true))
+        // Not said, the person's own page: the rule reads the sheet's own `exportedAt`. A late extra deleted since leaves too.
+        assertEquals(listOf("E1"), counted(exported = null))
+        assertEquals(listOf("E1"), counted(exported = null, of = signedOff("")))
+        assertEquals(listOf("E1", "L1"), counted(exported = null, of = signedOff(""","exportedAt":{"seconds":1797300000,"nanoseconds":0}""")))
     }
 
     /** RULEBOOK §13: the person, and nobody when they signed it themselves. */

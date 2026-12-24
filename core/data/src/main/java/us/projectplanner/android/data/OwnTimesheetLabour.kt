@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.timesheetLineDisplayOrder
 import us.projectplanner.android.rulebook.timesheetLineDisplays
 import us.projectplanner.android.rulebook.timesheetLineIsEmptyStandardParts
 import us.projectplanner.android.rulebook.timesheetPayrollLines
+import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotalsShown
 
@@ -127,6 +128,26 @@ sealed interface SheetLabour {
     ) : SheetLabour
 }
 
+/** The money lists of a signed copy (`weeklyReportOverride`), beside its labour lines. */
+private val SIGNED_MONEY_LISTS = listOf("priceWork", "expenses")
+
+/**
+ * The [sheet] as its figures are worked out (web and iOS `draftForFigures`). With [bookingsReopened] (its bookings changed
+ * since it was signed) it is priced from the live bookings, never the stale signed copy. Else the copy counts, with its
+ * money rows as they stand now (`timesheetSnapshotMoneyRowsCurrent`): an approved late extra that was deleted or declined
+ * since leaves the total at once, not at the line manager's next save. [stored] is the document as stored. Null without an answer.
+ */
+internal suspend fun RulebookEngine.sheetForFigures(
+    stored: JsonObject, sheet: JsonObject, documentId: String, exportedAtStored: Boolean?, bookingsReopened: Boolean,
+): JsonObject? {
+    val copy = sheet["weeklyReportOverride"] as? JsonObject ?: return sheet
+    if (bookingsReopened) return JsonObject(sheet - "weeklyReportOverride")
+    val current = SIGNED_MONEY_LISTS.filter { copy[it] is JsonArray }.associateWith { name ->
+        timesheetSnapshotMoneyRowsCurrent(stored, copy.getValue(name) as JsonArray, documentId, exportedAtStored) ?: return null
+    }
+    return JsonObject(sheet + ("weeklyReportOverride" to JsonObject(copy + current)))
+}
+
 /**
  * The reads behind the person's labour lines, as the rulebook takes them (`timesheetPayrollLines`). Bookings and
  * operatives are the readers' rows (`parseBookings`, `parseManagerSiteBookings`, `parseOperatives`); [person] is the
@@ -173,7 +194,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
     /**
      * [sheet] is the stored sheet with its entries as `parseTimesheetEntries` reads them; [start] / [end] the pay run.
      * [managerSigned], [selfSigned] and [decisions] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`,
-     * `timesheetDecisionsApply`).
+     * `timesheetDecisionsApply`). [documentId] is the sheet's; null on a reviewer's page, which works out its own totals.
      */
     suspend fun build(
         inputs: OwnLabourInputs,
@@ -185,6 +206,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         operativeSigned: Boolean,
         selfSigned: Boolean,
         decisions: TimesheetDecisionsApply,
+        documentId: String?,
     ): SheetLabour? {
         val ready = engine.timesheetSnapshotReady(
             bookingsLoaded = inputs.bookingsLoaded,
@@ -218,10 +240,8 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             }
         } else null
         val mustSignAgain = change != null && (engine.signedTimesheetActions(change) ?: return null).personMaySignAgain
-        // A reopened sheet whose bookings changed is priced from the live bookings, never its stale signed copy (iOS
-        // `draftForFigures`, web `draftForFigures`).
         val reopened = change?.flag("reopened") == true && change.flag("bookingsChanged") != false
-        val figuresSheet = if (reopened && sheet["weeklyReportOverride"] != null) JsonObject(sheet - "weeklyReportOverride") else sheet
+        val figuresSheet = if (documentId == null) sheet else engine.sheetForFigures(sheet, sheet, documentId, exportedAtStored = null, bookingsReopened = reopened) ?: return null
 
         // The line manager's labour decisions, while they count here (iOS `TimesheetDraftAdjustments`).
         val storedReviews = sheet["payrollLineReviews"] as? JsonObject
