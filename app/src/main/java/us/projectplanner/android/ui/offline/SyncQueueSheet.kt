@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -141,7 +142,16 @@ private fun StatusCard(ui: OfflineSyncUi) {
             )
             if (ui.syncing) CircularProgressIndicator(Modifier.size(18.dp).testTag("offlineSyncQueue.syncing"), strokeWidth = 2.dp)
         }
-        if (ui.changes.isEmpty()) {
+        // The iPhone counts a waiting site audit in the banner and says "Nothing waiting to sync." here.
+        if (ui.siteAudits > 0) {
+            GroupedDivider()
+            Text(
+                pluralStringResource(R.plurals.sync_queue_site_audits, ui.siteAudits, ui.siteAudits),
+                style = SettingsText.Body,
+                color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp).testTag("offlineSyncQueue.siteAudits"),
+            )
+        } else if (ui.changes.isEmpty()) {
             GroupedDivider()
             Text(
                 stringResource(R.string.sync_queue_empty),

@@ -128,6 +128,10 @@
     <string name="sync_queue_online">Online</string>
     <string name="sync_queue_offline">Offline</string>
     <string name="sync_queue_empty">Nothing waiting to sync.</string>
+    <plurals name="sync_queue_site_audits">
+        <item quantity="one">%d site audit is waiting to upload. Open it from Site audits.</item>
+        <item quantity="other">%d site audits are waiting to upload. Open them from Site audits.</item>
+    </plurals>
     <string name="sync_queue_section">Waiting to sync</string>
     <string name="sync_queue_retry_now">Retry now</string>
     <string name="sync_queue_done">Done</string>

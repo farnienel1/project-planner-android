@@ -81,7 +81,7 @@ data class StartDateUi(val dayKey: String?, val text: String)
 
 /** "Remaining this leave year" (iOS `remainingLeaveLine`): the balance the person's own leave page shows. */
 sealed interface LeaveRemaining {
-    /** Not shown: they are not on the viewer's Team list (their own page, or somebody inactive), or have no allowance saved. */
+    /** Not shown: the viewer may not see their leave history (`canViewAnnualLeaveAdjustments`), or they have no allowance saved. */
     data object None : LeaveRemaining
     data object Counting : LeaveRemaining
     /** `leaveDaysText(remaining)`. */

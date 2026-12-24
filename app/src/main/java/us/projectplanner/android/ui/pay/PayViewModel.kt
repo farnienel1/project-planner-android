@@ -29,6 +29,7 @@ import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.NoticePages
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.PayeClaimEditor
@@ -119,6 +120,10 @@ class PayViewModel @Inject constructor(
     /** The open Add / Edit form of the person's own timesheet; kept here so it outlives a rotation or the camera. */
     val entryForm: StateFlow<OwnEntryForm?> = entryFormState.asStateFlow()
 
+    /** Finds the timesheet or payrun a notice names; set by [open]. */
+    internal lateinit var noticePages: NoticePages
+        private set
+
     val online: StateFlow<Boolean> get() = entriesSaver.online
 
     init {
@@ -144,7 +149,8 @@ class PayViewModel @Inject constructor(
         entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
         this.session = session
-        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays)
+        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays, needDays = { shared.need("teamTimesheets", it) })
+        noticePages = NoticePages(shared.engine, session, data!!, shared.listener)
         audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
     }
 

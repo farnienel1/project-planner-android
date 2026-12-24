@@ -1,5 +1,12 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.ui.components.ServerWaitNote
@@ -108,6 +115,7 @@ data class OrgEditActions(
     val company: (us.projectplanner.android.data.CompanyDraft) -> Unit = {},
     val companyCountry: (String) -> Unit = {},
     val companyPostcode: (String) -> Unit = {},
+    val companyAbbreviation: (String) -> Unit = {},
     /** iOS "Upload logo (JPEG)": the photo picker. */
     val pickLogoPhoto: () -> Unit = {},
     /** iOS "Upload PDF": the file picker for a PDF. */
@@ -198,8 +206,9 @@ internal fun OrgSettingsEditContent(
             bar = {
                 // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                 val waiting = edit.notes[page] is OrgNote.WaitingForServer
-                // Company details: off while a picked logo is still copied or checked, so Save never drops it.
-                val picking = page == OrgSettingsSave.Company && edit.logoChecking
+                // Company details: off while a picked logo is still copied or checked, so Save never drops it, and while a
+                // new country has no region picked (iOS `regionBlocksSave`).
+                val picking = page == OrgSettingsSave.Company && (edit.logoChecking || edit.companyChoices?.regionBlocksSave == true)
                 StickySaveBar(
                     // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
                     dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
@@ -232,6 +241,7 @@ internal fun OrgSettingsEditContent(
                 edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
                 item { Spacer(Modifier.padding(bottom = 24.dp)) }
             }
+            AbbreviationLimit(edit.abbreviationLimits)
         }
     }
     if (askApply) {
@@ -309,20 +319,46 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
 
 // MARK: Company details
 
+/** iOS `showAbbreviationLimitToast`: 1.4 seconds at the top, under the bar, each time more is typed than the abbreviation keeps. */
+@Composable
+private fun AbbreviationLimit(times: Int) {
+    var seen by rememberSaveable { mutableIntStateOf(times) }
+    if (times == seen) return
+    LaunchedEffect(times) {
+        delay(ABBREVIATION_LIMIT_MILLIS)
+        seen = times
+    }
+    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 72.dp), contentAlignment = Alignment.TopCenter) {
+        Text(
+            stringResource(R.string.company_details_abbreviation_limit),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(PPColor.Navy.copy(alpha = 0.94f)).padding(horizontal = 14.dp, vertical = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }.testTag("orgSettings.company.abbreviationLimit"),
+        )
+    }
+}
+
+private const val ABBREVIATION_LIMIT_MILLIS = 1_400L
+
 private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, logoUrl: String?) {
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
     val choices = edit.companyChoices
+    item { GroupTitle(stringResource(R.string.company_details_name_title)) }
     item {
-        SettingsCard {
-            EditField(stringResource(R.string.org_company_name), d.name, "$tag.name", enabled) { actions.company(d.copy(name = it)) }
-            CardDivider()
-            EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.company(d.copy(abbreviation = it)) }
-        }
+        SettingsCard { EditField(stringResource(R.string.org_company_name), d.name, "$tag.name", enabled) { actions.company(d.copy(name = it)) } }
     }
-    item { SettingsFooter(stringResource(R.string.org_edit_abbreviation_hint)) }
+    item { GroupTitle(stringResource(R.string.company_details_abbreviation_title)) }
+    item {
+        // iOS `handleAbbreviationTyping`: the rulebook's `normalizeDocumentAbbreviation` while typing.
+        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.companyAbbreviation(it) } }
+    }
+    item { SettingsFooter(stringResource(R.string.company_details_abbreviation_footer)) }
+    item { GroupTitle(stringResource(R.string.company_details_office_title)) }
     item {
         SettingsCard {
+            SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
+            CardDivider()
             ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, onPick = actions.companyCountry)
             CardDivider()
             val regions = choices?.regions
@@ -331,12 +367,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             } else {
                 ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled) { actions.company(d.copy(regionId = it)) }
             }
-        }
-    }
-    choices?.regionPrompt?.let { prompt -> item { SettingsFooter(prompt, "$tag.regionPrompt") } }
-    item {
-        SettingsCard {
-            SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
+            choices?.regionPrompt?.let { SettingsFooter(it, "$tag.regionPrompt", if (choices.regionBlocksSave) PPInk.RedText else PPInk.Ink2) }
             if (d.hasOfficeAddress) {
                 CardDivider()
                 EditField(stringResource(R.string.org_edit_line1), d.line1, "$tag.line1", enabled) { actions.company(d.copy(line1 = it)) }
@@ -348,6 +379,8 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             }
         }
     }
+    // iOS adds where the map centres with no office address: Android does not set the map centre yet (P111 (e)).
+    item { SettingsFooter(stringResource(R.string.company_details_office_footer)) }
     companyLogoSection(edit, actions, tag, logoUrl, enabled)
 }
 
