@@ -14,10 +14,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +66,6 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.Eyebrow
 import us.projectplanner.android.ui.site.asPage
@@ -174,8 +171,8 @@ internal enum class VisibilityFilter(val segment: String?, val label: Int) {
  * iOS `ProjectVisibilitySettingsView` for one state (tests): the heading and explanation, the All / Active / Inactive /
  * Pending filter (default Active, as iOS) and each operative with a blue tick when the job is visible to them. Tapping
  * anywhere on a row ([onToggle]) hides or shows the job for them (iOS 1.39.0: the whole row toggles); every row waits
- * while a save is in flight ([pending]) and while offline ([offlineMessage], shown under the explanation) wait. Search
- * shows and hides the "Search user" field, which narrows the rows shown ([matching]).
+ * while a save is in flight ([pending]) and while offline ([offlineMessage], shown under the explanation) wait. The search
+ * field is left out (Swift-only filter, known issue #31).
  */
 @Composable
 internal fun JobVisibilityContent(
@@ -187,8 +184,6 @@ internal fun JobVisibilityContent(
     onToggle: (VisibilityPerson) -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf(VisibilityFilter.Active) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var search by rememberSaveable { mutableStateOf("") }
     val ready = (state as? PageState.Ready)?.value
     PPPage(
         systemBar = true,
@@ -232,21 +227,7 @@ internal fun JobVisibilityContent(
                 }
             }
             if (!page.allowed) return@stateItems
-            item {
-                OutlinedButton(
-                    // iOS: closing the field clears it, so a hidden search never hides anyone.
-                    onClick = { searching = !searching; if (!searching) search = "" },
-                    modifier = Modifier.padding(horizontal = 20.dp).testTag("projectVisibilitySettings.button"),
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.job_view_search))
-                }
-            }
-            if (searching) item {
-                SearchField(search, stringResource(R.string.job_view_search_user), "projectVisibilitySettings.searchUser") { search = it }
-            }
-            val shown = page.people.filter { filter.segment == null || it.segment == filter.segment }.matching(search)
+            val shown = page.people.filter { filter.segment == null || it.segment == filter.segment }
             if (shown.isNotEmpty()) item {
                 PPCard(tag = "projectVisibilitySettings.list") {
                     shown.forEachIndexed { index, person ->
@@ -258,13 +239,6 @@ internal fun JobVisibilityContent(
         }
     }
 }
-
-/**
- * The rows whose name or email holds [search], whatever its case; every row while it is blank (iOS `filteredUsers`). A
- * display filter of the rows shown, not a rule: who is listed and who can see the job are the rulebook's.
- */
-internal fun List<VisibilityPerson>.matching(search: String): List<VisibilityPerson> =
-    if (search.isBlank()) this else filter { it.name.contains(search, ignoreCase = true) || it.email.contains(search, ignoreCase = true) }
 
 @Composable
 private fun PersonRow(person: VisibilityPerson, enabled: Boolean, onToggle: () -> Unit) {
