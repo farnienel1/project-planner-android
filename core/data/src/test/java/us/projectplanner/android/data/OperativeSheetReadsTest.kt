@@ -7,8 +7,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -402,10 +404,18 @@ class OperativeSheetReadsTest {
      */
     @Test fun aRefusedListOfPeopleHoldsTheSignOff() = switchOffAndOn { on ->
         assertEquals("both are asked for when the lists are read", listOf("b-sam", "b-sam-row"), samsReviewed(pages("mia", Rules("mia", on), on, reviewing)) { it.bookingsLoaded }.bookings.map { it.text("id") })
-        for (list in listOf("operatives", "organizations")) {
-            val held = samsReviewed(pages("mia", Rules("mia", on, refused = setOf(list)), on, reviewing)) { it.bookings.isNotEmpty() }
-            assertEquals(list, listOf(false, false, true), listOf(held.bookingsLoaded, held.bookingsFromServer, held.bookingsFailed))
-        }
+        val held = samsReviewed(pages("mia", Rules("mia", on, refused = setOf("operatives")), on, reviewing)) { it.bookings.isNotEmpty() }
+        assertEquals(listOf(false, false, true), listOf(held.bookingsLoaded, held.bookingsFromServer, held.bookingsFailed))
+    }
+
+    /** Without the organisation there is no currency and no working hours: the page says so, and offers nothing to sign off. */
+    @Test fun aRefusedOrganisationOffersNoSignOff() = switchOffAndOn { on ->
+        val seen = mutableListOf<PayLoad<SheetDetail>>()
+        val sheet = pages("mia", Rules("mia", on, refused = setOf("organizations")), on, reviewing).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+        backgroundScope.launch { sheet.collect { seen += it } }
+        advanceTimeBy(60_000)
+        assertEquals(PayLoad.RulesUnavailable, seen.last())
+        assertTrue("$seen", seen.none { (it as? PayLoad.Ready)?.value?.manager != null })
     }
 
     /** An old copy of the lists may lack an id of the person's, or have their old pay. */
