@@ -4,7 +4,7 @@ Paste into a web session. Android found it while building the Job types page on 
 
 The Job types page lists `mergeJobTypeCatalogues(stored, recovered)`: the stored names, the names still on the company's jobs (`jobTypesRecoveredFromJobs`) and the five the rulebook always adds back (CAT A, CAT B, Decarbonisation, Maintenance, Small Works). `jobTypesChangeWriteFields` removes a name from the stored list only. So:
 
-- **Delete on a default, or on a name a job still has, does nothing the person can see.** On the website and the iPhone the row goes and comes back, with no word why. Android leaves Delete off those rows, worked out from the two functions above, and does not say why either.
+- **Delete on a default, or on a name a job still has, does nothing the person can see.** The website, the iPhone and Android all offer Delete on every row; on these the name stays (or goes and comes back), with no word why.
 - **Typing a name that shows but is not stored.** `jobTypesChangeWriteFields` saves it, because it compares with the stored names. The iPhone compares with the names on the page and says "This job type already exists".
 
 Please decide, and put it in the rulebook:

@@ -35,8 +35,10 @@ import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.ClientCreatedNotifier
+import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientEditor
 import us.projectplanner.android.data.DeadlineEditor
+import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.JobTypesEditor
 import us.projectplanner.android.data.DeadlineNotifier
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
@@ -792,7 +794,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
-    ): ClientEditor = ClientEditor(
+    ): ClientEditing = ClientEditor(
         engine, writer, gate, connectivity.isOnline,
         ClientCreatedNotifier(
             engine = engine,
@@ -805,7 +807,7 @@ object DataModule {
 
     /** Adding and removing job types (parity A45): one transaction on `settings/jobTypes`, online only. */
     @Provides @Singleton
-    fun provideJobTypesEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobTypesEditor =
+    fun provideJobTypesEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobTypesEditing =
         JobTypesEditor(engine, writer, gate, connectivity.isOnline)
 
     /**

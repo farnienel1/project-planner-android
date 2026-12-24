@@ -57,6 +57,15 @@ class ClientsJobTypesArgsTest {
         assertEquals(listOf(Asked("canOpenJobTypes", JsonArray(listOf(user, loading(false))))), engine.asked)
     }
 
+    /** A page's addresses, each its own call, in order; one missing answer is no answer for the page. */
+    @Test fun addressesAreTidiedEachInOrder() = runTest {
+        val engine = Recording(JsonPrimitive("SW1X 9HR"))
+        assertEquals(listOf("SW1X 9HR", "SW1X 9HR"), engine.tidyUkPostcodesInTexts(listOf("a", "b")))
+        assertEquals(listOf("a", "b").map { Asked("tidyUkPostcodesInText", JsonArray(listOf(JsonPrimitive(it)))) }, engine.asked)
+        assertNull(Recording(null).tidyUkPostcodesInTexts(listOf("a")))
+        assertEquals(emptyList<String>(), Recording(null).tidyUkPostcodesInTexts(emptyList()))
+    }
+
     @Test fun onlyATrueOrFalseAnswerCounts() = runTest {
         assertNull(Recording(null).canOpenClients(user))
         assertNull(Recording(JsonNull).canOpenClients(user))

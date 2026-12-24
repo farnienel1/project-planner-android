@@ -157,6 +157,12 @@ suspend fun RulebookEngine.openMapsForProject(job: JsonObject): Answered<String>
 suspend fun RulebookEngine.tidyUkPostcodesInText(text: String): String? =
     call("tidyUkPostcodesInText", args(JsonPrimitive(text)), memo = true).valueOrNull().asText()
 
+/** [tidyUkPostcodesInText] of each of [texts], in order (a page's addresses in one go). Null if any answer is missing. */
+suspend fun RulebookEngine.tidyUkPostcodesInTexts(texts: List<String>): List<String>? {
+    val answers = batchInTrips(texts.map { RuleCall("tidyUkPostcodesInText", args(JsonPrimitive(it))) })
+    return answers.map { it.valueOrNull().asText() ?: return null }.takeIf { it.size == texts.size }
+}
+
 /** `formatPostcodeForDisplay(text)`: a stored postcode as the Edit form opens with it (iOS `UKPostcodeText.display`). */
 suspend fun RulebookEngine.formatPostcodeForDisplay(text: String): String? =
     call("formatPostcodeForDisplay", args(JsonPrimitive(text)), memo = true).valueOrNull().asText()

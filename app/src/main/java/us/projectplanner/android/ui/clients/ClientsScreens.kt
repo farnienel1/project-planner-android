@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.clients
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Email
@@ -50,7 +48,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -84,10 +81,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueState
-import us.projectplanner.android.data.ClientEditor
+import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientEntry
-import us.projectplanner.android.data.JobTypesEditor
-import us.projectplanner.android.data.JobTypesList
+import us.projectplanner.android.data.ClientJob
+import us.projectplanner.android.data.ClientRow
+import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
@@ -114,16 +112,19 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.works.JobCard
+import us.projectplanner.android.ui.works.WorkRow
+import us.projectplanner.android.ui.works.WorksKind
 
-/** One client card (iOS `ClientCardView`). The address is shown as stored (iOS tidies UK postcodes in Swift, P23). */
+/** One client card (iOS `ClientCardView`). [address]: as shown, its UK postcode tidied by the rulebook ([ClientRow]). */
 data class ClientUi(
     val id: String, val name: String, val phone: String?, val email: String?, val address: String?,
     /** The reader's own row, for Edit Client: the boxes and the save start from it. */
     val row: JsonObject? = null,
 )
 
-/** One of the client's works (iOS `ProjectDetailRowView`): opens the job page. */
-data class ClientJobUi(val id: String, val kind: String, val title: String, val detail: String?)
+/** One of the client's works (iOS `ProjectDetailRowView`), drawn as the Projects list's card: opens the job page. */
+data class ClientJobUi(val kind: WorksKind, val row: WorkRow)
 
 data class ClientDetailUi(val client: ClientUi?, val jobs: List<ClientJobUi>)
 
@@ -133,20 +134,18 @@ internal fun <T, R> CatalogueState<T>.page(map: (T) -> R): PageState<R> = when (
     is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
 }
 
-internal fun clientUi(c: JsonObject) = ClientUi(
-    id = c.text("id").orEmpty(),
-    name = c.text("name").orEmpty(),
-    phone = c.text("phone")?.trim()?.ifEmpty { null },
-    email = c.text("email")?.trim()?.ifEmpty { null },
-    address = c.text("address")?.trim()?.ifEmpty { null },
-    row = c,
+internal fun clientUi(c: ClientRow) = ClientUi(
+    id = c.client.text("id").orEmpty(),
+    name = c.client.text("name").orEmpty(),
+    phone = c.client.text("phone")?.trim()?.ifEmpty { null },
+    email = c.client.text("email")?.trim()?.ifEmpty { null },
+    address = c.address,
+    row = c.client,
 )
 
-internal fun jobUi(job: JsonObject) = ClientJobUi(
-    id = job.text("id").orEmpty(),
-    kind = job.text("collection") ?: "projects",
-    title = listOfNotNull(job.text("jobNumber")?.ifBlank { null }, job.text("siteName")?.ifBlank { null }).joinToString(" · ").ifEmpty { job.text("id").orEmpty() },
-    detail = job.text("siteAddress")?.ifBlank { null },
+internal fun jobUi(job: ClientJob) = ClientJobUi(
+    kind = WorksKind.entries.firstOrNull { it.key == job.job.text("collection") } ?: WorksKind.Projects,
+    row = WorkRow.from(job.job, job.card).copy(address = job.address),
 )
 
 /** Whether the person may open a page: still asking, no rulebook answer (asked again), refused, or open. */
@@ -194,10 +193,13 @@ internal suspend fun signedInSubject(engine: RulebookEngine, listener: PlannedLi
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditor, private val jobTypesEditor: JobTypesEditor) : ViewModel() {
+class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditing, private val jobTypesEditor: JobTypesEditing) : ViewModel() {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val clientId = MutableStateFlow<String?>(null)
-    private val deleteGate = MutableStateFlow(PageGate.Asking)
+    private val _deleteGate = MutableStateFlow(PageGate.Asking)
+
+    /** `canDeleteClient`: Edit Client has "Delete Client" (open), says it could not ask (unanswered), or has neither. */
+    val deleteGate: StateFlow<PageGate> = _deleteGate
 
     private val _editor = MutableStateFlow<ClientEditorController?>(null)
     /** New Client, Edit Client and Delete Client, once the page is open. */
@@ -206,9 +208,6 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEdito
     private val _jobTypesEditing = MutableStateFlow<JobTypesController?>(null)
     val jobTypesEditing: StateFlow<JobTypesController?> = _jobTypesEditing
 
-    /** `canDeleteClient`: Edit Client has "Delete Client". */
-    val mayDelete: StateFlow<Boolean> = deleteGate.map { it == PageGate.Open }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private val clientsGate = MutableStateFlow(PageGate.Asking)
     private val jobTypesGate = MutableStateFlow(PageGate.Asking)
 
@@ -235,8 +234,8 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEdito
             .map { state -> state.page(::detailUi) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    val jobTypes: StateFlow<PageState<JobTypesList>> = gated(jobTypesGate) { d ->
-        d.jobTypesList.map { state -> state.page { it } }
+    val jobTypes: StateFlow<PageState<List<String>>> = gated(jobTypesGate) { d ->
+        d.jobTypes.map { state -> state.page { it } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     /**
@@ -246,8 +245,19 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEdito
     fun open(session: Session, shared: SessionDataViewModel, client: String? = null, fromJobForm: Boolean = false) {
         clientId.value = client
         if (data.value != null) return
-        data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
-        _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(shared.engine, shared.listener, session) })
+        val catalogue = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        open(session, shared.engine, shared.listener, catalogue, client, fromJobForm)
+    }
+
+    /** [open] on a [catalogue] already made (tests give their own). */
+    internal fun open(
+        session: Session, engine: RulebookEngine, listener: PlannedListener, catalogue: WorkCatalogueData,
+        client: String? = null, fromJobForm: Boolean = false,
+    ) {
+        clientId.value = client
+        if (data.value != null) return
+        data.value = catalogue
+        _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(engine, listener, session) })
         _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session)
         if (fromJobForm) {
             jobTypesGate.value = PageGate.Open
@@ -256,15 +266,15 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEdito
         viewModelScope.launch {
             // Each page asks again until the rulebook answers ("Couldn't load the rules — try again" meanwhile), and
             // again when the organisation's creator changes.
-            shared.listener.listenOrganization(session.organizationId)
+            listener.listenOrganization(session.organizationId)
                 .map(::organizationCreator)
                 .distinctUntilChanged()
                 .collectLatest { creator ->
                     if (creator !is OrganizationCreator.Known) return@collectLatest
                     coroutineScope {
-                        launch { ask(clientsGate) { mayOpen(shared.engine, session, creator.id, CataloguePage.Clients) } }
-                        launch { ask(deleteGate) { permissionSubject(shared.engine, session, creator.id)?.let { shared.engine.canDeleteClient(it) } } }
-                        launch { ask(jobTypesGate) { mayOpen(shared.engine, session, creator.id, CataloguePage.JobTypes) } }
+                        launch { ask(clientsGate) { mayOpen(engine, session, creator.id, CataloguePage.Clients) } }
+                        launch { ask(_deleteGate) { permissionSubject(engine, session, creator.id)?.let { engine.canDeleteClient(it) } } }
+                        launch { ask(jobTypesGate) { mayOpen(engine, session, creator.id, CataloguePage.JobTypes) } }
                     }
                 }
         }
@@ -399,12 +409,17 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
     val ui by viewModel.detail.collectAsStateWithLifecycle()
     val locked by viewModel.clientsLocked.collectAsStateWithLifecycle()
     val controller by viewModel.editor.collectAsState()
-    val mayDelete by viewModel.mayDelete.collectAsStateWithLifecycle()
+    val deleteGate by viewModel.deleteGate.collectAsStateWithLifecycle()
     ClosesWhenLocked(locked, onBack)
-    val c = controller ?: return
+    controller?.let { ClientDetailPage(ui, it, deleteGate, onBack, onJob) }
+}
+
+/** The client's page, or Edit Client over it, for one state (tests). It closes once the client is deleted. */
+@Composable
+internal fun ClientDetailPage(ui: PageState<ClientDetailUi>, c: ClientEditorController, deleteGate: PageGate, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     val deleted by c.deleted.collectAsState()
     LaunchedEffect(deleted) { if (deleted) onBack() }
-    if (!clientEditorHost(c, mayDelete)) ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit)
+    if (!clientEditorHost(c, deleteGate)) ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit)
 }
 
 /** A client's details for one state, with no live data (tests). */
@@ -441,23 +456,9 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
                         modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 6.dp).testTag("$tag.projects"),
                     )
                 }
-                item {
-                    PPCard {
-                        detail.jobs.forEachIndexed { index, job ->
-                            if (index > 0) RowDivider(start = 14.dp)
-                            Row(
-                                Modifier.fillMaxWidth().clickable(role = Role.Button) { onJob(job) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.job.${job.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(job.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                    job.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-                                }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
+                // Whoever opens Clients is never in operative mode (`canOpenClients`), so the card always has the client.
+                items(detail.jobs, key = { "${it.kind.key}.${it.row.id}" }) { job ->
+                    JobCard(job.kind, job.row, showClient = true, tag = "$tag.job.${job.row.id}") { onJob(job) }
                 }
             }
         }
@@ -494,12 +495,12 @@ fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: Cl
 }
 
 /**
- * Job types for one state, with no live data (tests). A name of [JobTypesList.removable] has "…" › Delete, the iPhone's
- * swipe and Delete: no question. The others stay on the list whatever is stored, so they have none (known issue #633).
+ * Job types for one state, with no live data (tests). Every name has "…" › Delete, the iPhone's swipe and Delete: no
+ * question. A default, or a name a job still holds, shows again (RULEBOOK §1, P566; known issue #633, proposal P655).
  */
 @Composable
 internal fun JobTypesContent(
-    ui: PageState<JobTypesList>,
+    ui: PageState<List<String>>,
     onBack: () -> Unit,
     editing: JobTypesEditUi = JobTypesEditUi(),
     onAdd: () -> Unit = {},
@@ -507,7 +508,7 @@ internal fun JobTypesContent(
     onRetry: () -> Unit = {},
 ) {
     val tag = "jobTypes"
-    val list = (ui as? PageState.Ready)?.value?.names
+    val list = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.job_types_title),
         tag = tag,
@@ -520,10 +521,10 @@ internal fun JobTypesContent(
             )
         },
     ) {
-        stateItems(ui, tag) { types ->
+        stateItems(ui, tag) { names ->
             editing.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "$tag.offline") } } }
             if (editing.rulesUnavailable) item { RulesRetry(tag, onRetry) }
-            if (types.names.isEmpty()) {
+            if (names.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }
                 item {
                     EmptyState(
@@ -535,13 +536,13 @@ internal fun JobTypesContent(
                 item { GroupTitle(stringResource(R.string.job_types_group)) }
                 item {
                     PPCard {
-                        types.names.forEachIndexed { index, name ->
+                        names.forEachIndexed { index, name ->
                             if (index > 0) RowDivider()
                             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 2.dp).testTag("$tag.row.$name"), verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Icons.Rounded.Folder, PPFamily.People)
                                 Spacer(Modifier.width(12.dp))
                                 Text(name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                                if (name in types.removable) JobTypeMenu(name, editing.canChange) { onRemove(name) }
+                                JobTypeMenu(name, editing.canChange) { onRemove(name) }
                             }
                         }
                     }
