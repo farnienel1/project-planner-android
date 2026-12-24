@@ -33,7 +33,7 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
   `NOT_FINISHED_24DEC.md` (#25, #148, #171, #630).
 - **P785 (known issue #840):** an expense or price work declined during "Make changes" stays at £0 after "Cancel changes", on all three
   apps. Web confirmed it and fixes it before launch, in the first version after 1.172.0. Do not write a second version here.
-- **P783, P784 and P786** have their files in `docs/reports/` and have not been sent to the web chat yet.
+- **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
 - **After launch, by web's own list:** P655, P678, P709, P710, P350, P480, P481, P483, P730, P590, P592 to P596, P700 to P702, P111 (e), P530,
   P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
 - **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
