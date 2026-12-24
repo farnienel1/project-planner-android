@@ -140,30 +140,28 @@ class FileViewerContentTest {
     }
 
     /** iOS `PDFView` and Quick Look zoom with two fingers, and never below the fitted size. */
-    @Test fun twoFingersZoomAPdfAndAnImage() {
-        val pdf = pdf(2)
-        val image = png()
-        var request by mutableStateOf(rams)
-        rule.setContent {
-            val scope = rememberCoroutineScope()
-            val controller = remember(request) {
-                val fetched = if (request == rams) FetchOutcome.Fetched(pdf, "rams.pdf", "application/pdf") else FetchOutcome.Fetched(image, "a.png", "image/png")
-                FileViewerController(request, scope, { _, _ -> fetched }, AndroidFileInspector)
-            }
-            FileViewerScreen(controller, onClose = {})
+    @Test fun twoFingersZoomAPdf() {
+        val file = pdf(2)
+        show(rams) { _, _ -> FetchOutcome.Fetched(file, "rams.pdf", "application/pdf") }
+        twoFingersZoom(within = "fileViewer.pdf", shown = "fileViewer.pdf.page.0")
+    }
+
+    @Test fun twoFingersZoomAPhoto() {
+        val file = png()
+        show(photo) { _, _ -> FetchOutcome.Fetched(file, "a.png", "image/png") }
+        twoFingersZoom(within = "fileViewer.image", shown = "fileViewer.image.picture")
+    }
+
+    private fun twoFingersZoom(within: String, shown: String) {
+        fun width(): Int {
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTag(shown)).fetchSemanticsNodes().isNotEmpty() }
+            return rule.onNodeWithTag(shown).fetchSemanticsNode().size.width
         }
-        for ((shown, within) in listOf("fileViewer.pdf.page.0" to "fileViewer.pdf", "fileViewer.image.picture" to "fileViewer.image")) {
-            if (within == "fileViewer.image") request = photo
-            fun width(): Int {
-                rule.waitUntil(5_000) { rule.onAllNodes(hasTag(shown)).fetchSemanticsNodes().isNotEmpty() }
-                return rule.onNodeWithTag(shown).fetchSemanticsNode().size.width
-            }
-            val fitted = width()
-            rule.onNodeWithTag(within).performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f)) }
-            assertTrue("$shown is larger", width() > fitted * 2)
-            rule.onNodeWithTag(within).performTouchInput { pinch(center - Offset(200f, 0f), center - Offset(20f, 0f), center + Offset(200f, 0f), center + Offset(20f, 0f)) }
-            assertEquals("$shown is back to fitted", fitted, width())
-        }
+        val fitted = width()
+        rule.onNodeWithTag(within).performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f)) }
+        assertTrue("$shown is larger", width() > fitted * 2)
+        rule.onNodeWithTag(within).performTouchInput { pinch(center - Offset(200f, 0f), center - Offset(20f, 0f), center + Offset(200f, 0f), center + Offset(20f, 0f)) }
+        assertEquals("$shown is back to fitted", fitted, width())
     }
 
     @Test fun aShownFileStaysUsableUnderEachCondition() {
