@@ -206,7 +206,8 @@ class CatalogueEditorController(
 
     private fun save(addAnyway: Boolean) {
         val ui = _editor.value ?: return
-        if (ui.busy || ui.input.name.isBlank()) return
+        // [serverWait]: the save has gone and the server has not answered; another would add the item twice.
+        if (ui.busy || ui.serverWait != null || ui.input.name.isBlank()) return
         _editor.value = ui.copy(busy = true, contentError = null)
         val mine = sheet
         scope.launch {

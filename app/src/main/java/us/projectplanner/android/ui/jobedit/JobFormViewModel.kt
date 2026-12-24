@@ -111,6 +111,30 @@ sealed interface JobFormUi {
 }
 
 /**
+ * The form's Save: one at a time, and none once a save closed the form. A new job's id is made in the save, so a tap while
+ * the page is still going would make a second job.
+ */
+internal class JobFormSaving {
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _closed = MutableStateFlow(false)
+
+    /** True once a save went through. */
+    val closed: StateFlow<Boolean> = _closed.asStateFlow()
+
+    /** Runs [save]; null when it was not run. */
+    suspend fun once(save: suspend () -> JobSaveOutcome): JobSaveOutcome? {
+        if (_closed.value || !_busy.compareAndSet(expect = false, update = true)) return null
+        val outcome = save()
+        // Closed before Save works again, so no tap falls between the two.
+        if (outcome == JobSaveOutcome.Saved || outcome == JobSaveOutcome.NothingChanged || outcome is JobSaveOutcome.PendingSync) _closed.value = true
+        _busy.value = false
+        return outcome
+    }
+}
+
+/**
  * Create project, Create small works and Edit job (iOS `CreateProjectView`, `CreateSmallWorksView`, `EditProjectView`
  * with `ProjectAssignedManagersEditor`). The form holds what the person typed; the rulebook decides who may open and
  * save it, the managers offered, the postcode as typed and saved, the duration and the write ([JobEditor]).
@@ -127,16 +151,15 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
     /** The context as the form opened: its job is what a save diffs against ([JobFormContext.refreshedFrom]). */
     private var opened: JobFormContext? = null
     private var backup: JobFormInput? = null
-    private val busy = MutableStateFlow(false)
+    private val saving = JobFormSaving()
     private val error = MutableStateFlow<JobFormError?>(null)
-    private val _closed = MutableStateFlow(false)
     private val _clientEditor = MutableStateFlow<ClientEditorController?>(null)
 
     /** "Create client…": New Client over the form, once the form is open. */
     val clientEditor: StateFlow<ClientEditorController?> = _clientEditor.asStateFlow()
 
     /** True once a save went through: the screen closes. */
-    val closed: StateFlow<Boolean> = _closed.asStateFlow()
+    val closed: StateFlow<Boolean> = saving.closed
 
     private val duration: StateFlow<Int?> = input.filterNotNull()
         .map { it.startDayKey to it.endDayKey }
@@ -165,7 +188,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val ui: StateFlow<JobFormUi> = combine(
-        listOf(state, input, duration, durationText, required, offline, busy, error),
+        listOf(state, input, duration, durationText, required, offline, saving.busy, error),
     ) { it.toList() }
         .map { values ->
             @Suppress("UNCHECKED_CAST")
@@ -202,7 +225,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
                 // form and its save stay on the job as opened.
                 val shown = opened?.let { first -> (next as? JobFormState.Ready)?.let { JobFormState.Ready(first.refreshedFrom(it.context)) } } ?: next
                 // After a save the job may leave this person's list: the screen is closing, so a late "not found" is not shown.
-                if (!(_closed.value && shown !is JobFormState.Ready)) state.value = shown
+                if (!(saving.closed.value && shown !is JobFormState.Ready)) state.value = shown
             }
         }
     }
@@ -243,16 +266,12 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         val session = session ?: return
         val ready = state.value as? JobFormState.Ready ?: return
         val form = input.value ?: return
-        if (busy.value) return
-        busy.value = true
-        error.value = null
         viewModelScope.launch {
-            val outcome = editor.save(session, ready.context, form)
-            busy.value = false
+            val outcome = saving.once { error.value = null; editor.save(session, ready.context, form) } ?: return@launch
             Feedback.saved(FeedbackOutcomes.job(outcome))
             when (outcome) {
                 // Firestore holds a queued save and sends it when it can; the job's page shows it at once (as iOS closes).
-                JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> _closed.value = true
+                JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> Unit // [JobFormSaving] closed the form
                 is JobSaveOutcome.Incomplete -> error.value = JobFormError.Message(outcome.message)
                 is JobSaveOutcome.Offline -> error.value = JobFormError.Message(outcome.message)
                 JobSaveOutcome.RulesUnavailable -> error.value = JobFormError.RulesUnavailable
