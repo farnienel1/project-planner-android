@@ -48,6 +48,14 @@ suspend fun RulebookEngine.parseVariationLogDocument(parentId: String, data: Jso
     call("parseVariationLogDocument", args(JsonPrimitive(parentId), data ?: JsonNull)).valueOrNull().objects()
 
 /**
+ * `variationLogItems(parentId, data)`: the entries of a job's `settings/variations_{id}` log as stored, each with its id
+ * (the stored one, else the rulebook's, never random). iOS: same name (`FirebaseBackend+Variations.swift`).
+ */
+suspend fun RulebookEngine.variationLogItems(parentId: String, data: JsonObject?): List<StoredDocument>? =
+    call("variationLogItems", args(JsonPrimitive(parentId), data ?: JsonNull)).valueOrNull().objects()
+        ?.map { StoredDocument(it["id"].textOrNull() ?: return null, it["row"] as? JsonObject ?: return null) }
+
+/**
  * `mergeVariationSources(collection, fallback, itemDocs)`: one row per variation id, the newest copy. iOS:
  * `mergeVariationSources` (`FirebaseBackend+Variations.swift`).
  */

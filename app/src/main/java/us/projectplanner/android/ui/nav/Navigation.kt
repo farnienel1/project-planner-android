@@ -8,6 +8,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -184,6 +185,8 @@ fun PageHost(
     page: @Composable (Page) -> Unit,
     /** The open pages, first to last, are all pushed inside the open tab, so its bar stays. */
     insideTab: (List<Page>) -> Boolean = { false },
+    /** Told the open pages, first to last, each time they change. */
+    onPages: (List<Page>) -> Unit = {},
     /** Always composed under the navigator, whatever page is open (push taps route from here). */
     always: @Composable () -> Unit = {},
 ) {
@@ -197,8 +200,10 @@ fun PageHost(
     // Saved too, so a rotation keeps "Discard unsaved changes?" and the tab behind it (Q134).
     val asking = rememberSaveable(stateSaver = Navigator.TabRequest.Saver) { mutableStateOf<Navigator.TabRequest?>(null) }
     val navigator = remember(stack, holder, drafts, asking) { Navigator(stack, selectTab, holder::removeState, drafts, asking) }
+    val open = stack.toList()
     CompositionLocalProvider(LocalNavigator provides navigator) {
         always()
+        SideEffect { onPages(open) }
         val top = stack.lastOrNull()
         val topPage: (@Composable () -> Unit)? = top?.let { shown ->
             {

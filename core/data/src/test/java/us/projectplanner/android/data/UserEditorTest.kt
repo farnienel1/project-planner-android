@@ -1,10 +1,14 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -45,6 +49,7 @@ import us.projectplanner.android.rulebook.parseUserDocument
  * `sensitiveProfileWriteFields`), where they say, in the order web and iOS write them, and nothing when a rule refuses.
  * The real engine is tested on the emulator (`UserEditRulesTest`).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class UserEditorTest {
     private val canned: JsonArray = Json.parseToJsonElement(javaClass.getResource("/user-edit-canned.json")!!.readText()).jsonArray
 
@@ -103,13 +108,22 @@ class UserEditorTest {
 
     private class Setup(val engine: Canned, val sink: FakeSink, val jobs: Jobs, val editor: UserEditor, val online: MutableStateFlow<Boolean>)
 
-    private fun setup(jobs: Map<String, List<StoredDocument>> = emptyMap()): Setup {
+    /** [tellScope]: where the admins' notice is sent from (the app's scope); [told] gets each person and number of jobs. */
+    private fun setup(
+        jobs: Map<String, List<StoredDocument>> = emptyMap(),
+        tellScope: CoroutineScope? = null,
+        told: MutableList<Pair<JsonObject, Int>> = mutableListOf(),
+    ): Setup {
         val engine = Canned(canned.map { it.jsonObject })
         val sink = FakeSink()
         val listener = Jobs(jobs)
         val online = MutableStateFlow(true)
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
-        val editor = UserEditor(engine, writer, listener, online, readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, NoClaims))
+        val editor = UserEditor(
+            engine, writer, listener, online, readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, NoClaims),
+            lateScope = tellScope ?: CoroutineScope(Dispatchers.Default),
+            removed = tellScope?.let { ManagerRemovedTelling { _, person, jobCount -> told += person to jobCount } },
+        )
         return Setup(engine, sink, listener, editor, online)
     }
 
@@ -216,6 +230,36 @@ class UserEditorTest {
         assertTrue("$paths", "users/o1/orgMemberships/org1" in paths)
         assertTrue("$paths", paths.any { it.endsWith("projects/p1") })
         assertEquals(listOf("projects", "smallWorks", "managers"), s.jobs.asked)
+    }
+
+    /** Known issue #150 (4): web `removeFromManagedJobs` and iOS tell the admins once the jobs are written, and only then. */
+    @Test
+    fun theAdminsAreToldOnceThePersonIsOffTheirJobs() = runTest {
+        val project = StoredDocument("p1", json("""{"managerIds":["o1","m1"],"managerId":"o1"}"""))
+        val told = mutableListOf<Pair<JsonObject, Int>>()
+        val s = setup(jobs = mapOf("projects" to listOf(project)), tellScope = this, told = told)
+        assertEquals(UserEditSave.Saved(), s.editor.save(session(), UserEdit(loaded(s.engine, operative), active = false)))
+        advanceUntilIdle()
+        assertEquals(listOf(operative to 1), told)
+
+        // Nobody to tell about when no job named them.
+        val none = mutableListOf<Pair<JsonObject, Int>>()
+        val without = setup(tellScope = this, told = none)
+        assertEquals(UserEditSave.Saved(), without.editor.save(session(), UserEdit(loaded(without.engine, operative), active = false)))
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<JsonObject, Int>>(), none)
+    }
+
+    /** Jobs the server did not confirm are not "off their jobs" yet: nobody is told. */
+    @Test
+    fun jobsThatWereNotWrittenTellNobody() = runTest {
+        val project = StoredDocument("p1", json("""{"managerIds":["o1","m1"],"managerId":"o1"}"""))
+        val told = mutableListOf<Pair<JsonObject, Int>>()
+        val s = setup(jobs = mapOf("projects" to listOf(project)), tellScope = this, told = told)
+        s.sink.onUpdate = { path -> if (path.endsWith("projects/p1")) s.sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        assertTrue(s.editor.save(session(), UserEdit(loaded(s.engine, operative), active = false)) is UserEditSave.Failed)
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<JsonObject, Int>>(), told)
     }
 
     @Test
