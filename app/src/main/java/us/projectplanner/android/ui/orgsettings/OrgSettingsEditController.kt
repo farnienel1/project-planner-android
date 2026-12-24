@@ -671,11 +671,11 @@ class OrgSettingsEditController(
         }
         val zone = session?.timeZone ?: return
         scope.launch {
-            // iOS `currentRunLine` over the unsaved choices (`activePaymentRunSummary`, the organisation's zone).
-            val glance = when (val current = saves.payRunCurrent(draft, zone)) {
-                null -> PayRunGlance.RulesUnavailable
-                else -> current.value?.let { PayRunGlance.Current(it) } ?: PayRunGlance.NotConfigured
-            }
+            // iOS `glanceLines`: how the unsaved choices read, then `currentRunLine` (`activePaymentRunSummary`, the organisation's zone).
+            val lines = saves.payRunGlanceLines(draft)
+            val current = saves.payRunCurrent(draft, zone)
+            val glance = if (lines == null || current == null) PayRunGlance.RulesUnavailable
+            else current.value?.let { PayRunGlance.Current(it, lines) } ?: PayRunGlance.NotConfigured
             if (currentPayRuns() == draft) mutable.update { it.copy(payRunGlance = glance) }
         }
     }
@@ -957,8 +957,8 @@ internal fun JsonObject.with(path: List<String>, value: JsonElement): JsonObject
 
 /** "At a glance" on the payment runs page (iOS `currentRunLine`): the rulebook's current run for the draft. */
 sealed interface PayRunGlance {
-    /** `activePaymentRunSummary(...).label`. */
-    data class Current(val label: String) : PayRunGlance
+    /** `activePaymentRunSummary(...).label`, under a line for each run ([lines], `paymentRunGlanceLines`). */
+    data class Current(val label: String, val lines: List<String> = emptyList()) : PayRunGlance
     /** `notConfigured`: the draft has no payment runs. */
     data object NotConfigured : PayRunGlance
     /** No answer: "Couldn't load the rules — try again". */

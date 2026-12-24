@@ -431,9 +431,13 @@ class OrgSettingsContentTest {
         rule.assertNoUnnamedToggles()
     }
 
-    /** Review of #372 (M3): iOS `atAGlanceCard` on the edit page, from the unsaved choices (`activePaymentRunSummary`). */
+    /** The rulebook's words for two runs and for a weekly one (`paymentRunGlanceLines`). */
+    private val runLines = listOf("Run 1: work from the 1st–15th, paid on the 20th", "Run 2: work from the 16th–31st, pay date not set")
+    private val weekLines = listOf("Weekly in arrears: work Wednesday to Wednesday", "Paid on the Wednesday after the week ends")
+
+    /** Review of #372 (M3): iOS `atAGlanceCard` on the edit page, from the unsaved choices (`paymentRunGlanceLines`, `activePaymentRunSummary`). */
     @Test fun atAGlanceShowsTheDraftsCurrentRun() {
-        var glance by mutableStateOf<PayRunGlance?>(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"))
+        var glance by mutableStateOf<PayRunGlance?>(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan", runLines))
         rule.setContent {
             OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(payRunGlance = glance), OrgEditActions(), onBack = {})
         }
@@ -441,7 +445,10 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("At a glance").assertIsDisplayed()
         rule.onNodeWithText("Set your pay periods first, then the pay day. Warnings can use the end of the pay period for detection.").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("Current run: Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan")
+        rule.onNodeWithTag("orgSettings.payRuns.glance.0").assertTextEquals(runLines[0])
+        rule.onNodeWithTag("orgSettings.payRuns.glance.1").assertTextEquals(runLines[1])
         glance = PayRunGlance.NotConfigured
+        rule.onNodeWithTag("orgSettings.payRuns.glance.0").assertDoesNotExist()
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("No payment runs are set up for this company.")
         glance = PayRunGlance.RulesUnavailable
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("Couldn't load the rules — try again")
@@ -602,14 +609,14 @@ class OrgSettingsContentTest {
     @Test fun thePaymentRunsPageFitsEveryPhone() = rule.showUnderEachCondition(content = {
         payPage(
             payRunsState.copy(
-                payRuns = payRunsBase.payRuns!!.copy(payePayday = "28"), payRunGlance = PayRunGlance.Current("Wed 16 Dec – Thu 31 Dec · paid Wed 20 Jan"),
+                payRuns = payRunsBase.payRuns!!.copy(payePayday = "28"), payRunGlance = PayRunGlance.Current("Wed 16 Dec – Thu 31 Dec · paid Wed 20 Jan", runLines),
                 reminderSummary = "Sent at 08:00, 2 days before payday.", payRunCheck = PayRunCheck.Refused("Payment runs must not overlap — run 2 should start the day after run 1 ends (e.g. 1–15 then 16–31)."),
             ),
             view = settings.payRuns.copy(payeBanner = PAYE_BANNER, paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
         )()
     }) {
         val steps = (1..7).map { "step.$it" }
-        for (part in steps + listOf("current", "run.0", "run.1", "payDate.0", "reminder", "reminderSummary", "reminderNote", "paye", "paye.banner", "paye.payrun", "paye.1", "paye.28", "paye.31", "paye.drop", "paye.next", "check")) {
+        for (part in steps + listOf("glance.0", "glance.1", "current", "run.0", "run.1", "payDate.0", "reminder", "reminderSummary", "reminderNote", "paye", "paye.banner", "paye.payrun", "paye.1", "paye.28", "paye.31", "paye.drop", "paye.next", "check")) {
             val tag = "orgSettings.payRuns.$part"
             scrollPay(tag)
             rule.onNodeWithTag(tag).assertUsable()
@@ -622,9 +629,9 @@ class OrgSettingsContentTest {
     }
 
     @Test fun aWeeklyRunsRowsFitEveryPhone() = rule.showUnderEachCondition(content = {
-        payPage(runs = payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringStart = "wednesday", recurringEnd = "wednesday", recurringPayDay = "wednesday"))()
+        payPage(payRunsState.copy(payRunGlance = PayRunGlance.Current("Wed 23 Dec – Wed 30 Dec · paid Wed 6 Jan", weekLines)), payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringStart = "wednesday", recurringEnd = "wednesday", recurringPayDay = "wednesday"))()
     }) {
-        for (row in listOf("start", "end", "payDay")) {
+        for (row in listOf("glance.0", "glance.1", "start", "end", "payDay")) {
             scrollPay("orgSettings.payRuns.$row")
             rule.onNodeWithTag("orgSettings.payRuns.$row").assertUsable()
             rule.assertTextsNotCut("orgSettings.payRuns.$row")

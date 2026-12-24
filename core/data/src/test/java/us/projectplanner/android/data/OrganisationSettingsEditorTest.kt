@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -722,6 +723,17 @@ class OrganisationSettingsEditorTest {
         // No date ranges typed: the rule reads its default two, so there is still a current run.
         assertEquals(Answered("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), editor().payRunCurrent(payRuns.copy(ranges = emptyList()), "Europe/London"))
         assertNull(editor(engine(silent = setOf("activePaymentRunSummary"))).payRunCurrent(payRuns, "Europe/London"))
+    }
+
+    /** P586: a line for each run of the unsaved choices, not the saved ones. */
+    @Test fun atAGlanceListsTheRunsOfTheDraft() = runTest {
+        val lines = mapOf<String, (JsonArray) -> JsonElement>(
+            "paymentRunGlanceLines" to { a -> JsonArray(a[0].jsonObject.getValue("paymentRunDateRanges").jsonArray.map { JsonPrimitive("to ${it.jsonObject.getValue("endDay")}") }) },
+        )
+        val draft = payRuns.copy(ranges = listOf("1" to "20", "21" to "31"))
+        assertEquals(listOf("to 20", "to 31"), editor(CannedEngine(builders + lines)).payRunGlanceLines(draft))
+        assertNull("no answer", editor(CannedEngine(builders)).payRunGlanceLines(draft))
+        assertNull("not a line", editor(CannedEngine(builders + ("paymentRunGlanceLines" to { _ -> JsonArray(listOf(JsonPrimitive(1))) }))).payRunGlanceLines(draft))
     }
 
     /** The words and numbers of the page's cards, as the packed rulebook has them (checked on the emulator in OrganisationSettingsRulesTest). */

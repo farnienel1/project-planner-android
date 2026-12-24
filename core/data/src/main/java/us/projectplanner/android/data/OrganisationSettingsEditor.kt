@@ -15,6 +15,7 @@ import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.paymentRunGlanceLines
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.addCalendarDayKeys
@@ -606,6 +607,9 @@ interface OrgSettingsSaves {
      */
     suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? = null
 
+    /** A line for each run of the unsaved choices, for "At a glance" (`paymentRunGlanceLines`, iOS `glanceLines`). Null: no answer. */
+    suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = null
+
     /**
      * What stops [draft] from being saved, as the page says it while it is changed (iOS `inlineValidationError`):
      * `validateInvoicingSettings`' sentence, or Answered(null) for nothing. Null: no answer.
@@ -814,6 +818,8 @@ class OrganisationSettingsEditor(
         if (summary.flag("notConfigured") == true) return Answered(null)
         return Answered(summary.text("label") ?: return null)
     }
+
+    override suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = engine.paymentRunGlanceLines(draftSettings(draft))
 
     override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = engine.validateInvoicingSettings(draftSettings(draft))
 
