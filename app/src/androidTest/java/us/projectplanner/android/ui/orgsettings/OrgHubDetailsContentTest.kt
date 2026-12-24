@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CurrencyPound
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,17 +20,22 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,16 +49,20 @@ import us.projectplanner.android.data.CutOffView
 import us.projectplanner.android.data.LeaveDefaultsView
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.OrganisationSettings
+import us.projectplanner.android.data.OwnerLine
 import us.projectplanner.android.data.PayRunsView
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.components.LocalNameInitials
+import us.projectplanner.android.ui.components.NameInitials
 import us.projectplanner.android.ui.familyTileIn
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.recentPhotos
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 /** The Organisation settings hub read line by line against iOS `OrganisationSettingsHubView` (parity A70). */
@@ -148,5 +158,20 @@ class OrgHubDetailsContentTest {
                 rule.textOf("organisationSettingsHub.initials").assertTextNotCut()
             }
         }
+    }
+
+    /** iOS `ownerLine`: "—" has its circle too, and "· you" is plain beside the bold name. */
+    @Test fun theOwnerLineReadsAsOnTheIphone() {
+        var owner by mutableStateOf<OwnerLine?>(OwnerLine("Ann Boss", isYou = true))
+        val initials = NameInitials { names -> names.associateWith { if (it == "—") "—" else "AB" } }
+        rule.setContent { CompositionLocalProvider(LocalNameInitials provides initials) { Hub(people = OrganisationHubPeople(AccountLoad.Ready(owner))) } }
+        val name = "organisationSettingsHub.ownerName"
+        val text = rule.onNodeWithTag(name, useUnmergedTree = true).assertTextEquals("Ann Boss · you").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        val you = text.spanStyles.single()
+        assertEquals(" · you", text.text.substring(you.start, you.end))
+        assertEquals(FontWeight.Normal to PPColor.OnNavySecondary, you.item.fontWeight to you.item.color)
+        owner = null
+        rule.onNodeWithTag(name, useUnmergedTree = true).assertTextEquals("—")
+        rule.onAllNodesWithText("—", useUnmergedTree = true).assertCountEquals(2)
     }
 }
