@@ -1,0 +1,473 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import us.projectplanner.android.R
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerLabourLine
+import us.projectplanner.android.data.ManagerLateExtra
+import us.projectplanner.android.data.ManagerSheet
+import us.projectplanner.android.data.ManagerSheetRequest
+import us.projectplanner.android.data.ManagerSignOff
+import us.projectplanner.android.data.ManagerTotals
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.TimesheetEntryDecisions
+import us.projectplanner.android.data.TimesheetEntryKinds
+import us.projectplanner.android.rulebook.TimesheetAmountEditLists
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.site.SignaturePadState
+import us.projectplanner.android.ui.site.SignaturePng
+
+/**
+ * What the line manager's part of Review Timesheet asks for. [onSave]: the sheet it was shown for, what is saving
+ * ([SheetReviewUi.busy]), the action, and what to run once the server has it.
+ */
+internal data class ManagerReviewActions(
+    /** The Sign Off page is open. */
+    val signOpen: Boolean = false,
+    val onSignOpen: (Boolean) -> Unit = {},
+    /** The entry whose ⚙ box is open, as [SheetReviewActions.editing]; a late extra's is [lateKey]. */
+    val editing: String? = null,
+    val onEditing: (String?) -> Unit = {},
+    val onSave: (ManagerSheetRequest, String, ManagerAction, () -> Unit) -> Unit = { _, _, _, _ -> },
+    /** ✕ on a labour line: what is asked or told about its booking. */
+    val removal: BookingRemovalUi = BookingRemovalUi(),
+    val onAskRemoval: (ManagerSheetRequest, ManagerLabourLine) -> Unit = { _, _ -> },
+    val onRemove: () -> Unit = {},
+    val onCloseRemoval: () -> Unit = {},
+)
+
+/** What is saving, for a labour line, a late extra and the signature. */
+internal fun lineKey(line: ManagerLabourLine) = lineKey(line.id)
+internal fun lineKey(lineId: String) = "line:$lineId"
+internal fun lateKey(entry: SheetEntry) = "late:${entry.id}"
+internal const val SIGN_KEY = "sign"
+
+/**
+ * Review Timesheet once the pay run's bookings and pay are read (parity A67; iOS `OperativeTimesheetReviewView`,
+ * InvoicingView.swift:7359–7860): the notes, the Breakdown card, the price work and expenses, what was added after
+ * sign-off, the signatures and the sign-off. Every line, figure and what may be pressed is [ManagerSheet]'s.
+ */
+internal fun LazyListScope.managerReviewItems(sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
+    if (managed.notices.isNotEmpty()) item { SheetNoticesCard(managed.notices) }
+    item { GroupTitle(stringResource(R.string.pay_manager_breakdown)) }
+    item { BreakdownCard(sheet, managed, review.ui, actions) }
+    reviewEntries(sheet, review)
+    if (managed.lateExtras.isNotEmpty()) {
+        item { GroupTitle(stringResource(R.string.pay_manager_late_title)) }
+        item { LateExtrasCard(managed, review.ui, actions) }
+    }
+    reviewSignatures(sheet)
+    when (val signOff = managed.signOff) {
+        ManagerSignOff.None -> Unit
+        ManagerSignOff.Done -> reviewSignOff(sheet)
+        is ManagerSignOff.Open -> item { SignOffPart(signOff, review.ui, actions) }
+    }
+}
+
+/** iOS `reviewBreakdownCard`: the labour lines, then the figures, then the note to the manager. */
+@Composable
+private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    PPCard(tag = "pay.manager.breakdown") {
+        if (managed.canReview) {
+            Text(
+                stringResource(R.string.pay_review_help), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                modifier = Modifier.padding(14.dp).testTag("pay.review.help"),
+            )
+            RowDivider()
+        }
+        val wait = managed.wait
+        if (wait != null) Text(
+            wait.message, color = if (wait.failed) PPInk.RedText else PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.waiting"),
+        ) else if (managed.lines.isEmpty()) Text(
+            stringResource(R.string.pay_no_bookings_period), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.padding(14.dp).testTag("pay.manager.noBookings"),
+        )
+        managed.lines.forEachIndexed { i, line ->
+            if (i > 0) RowDivider()
+            LabourLineRow(line, ui, actions, managed)
+        }
+        managed.totals?.let { ManagerFigures(it, sheet) }
+        sheet.managerNote?.let { note ->
+            RowDivider()
+            Column(Modifier.padding(14.dp).testTag("pay.sheet.note"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.pay_note_to_manager), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManagerFigures(totals: ManagerTotals, sheet: SheetDetail) {
+    RowDivider()
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FigureRow(stringResource(R.string.pay_manager_hours, totals.shiftCount, totals.hours), totals.standardLabour, "pay.manager.hours")
+        FigureRow(stringResource(R.string.pay_manager_overtime), totals.overtimeLabour, "pay.manager.overtime")
+        FigureRow(stringResource(R.string.pay_manager_price_work, sheet.priceWork.size), totals.priceWork, "pay.manager.priceWork")
+        FigureRow(stringResource(R.string.pay_manager_expenses, sheet.expenses.size), totals.expenses, "pay.manager.expenses")
+        if (totals.latePending > 0) Text(
+            stringResource(R.string.pay_manager_late_pending, totals.latePending), style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText,
+            modifier = Modifier.testTag("pay.manager.latePending"),
+        )
+    }
+    RowDivider()
+    TotalsRow(Modifier.padding(14.dp).testTag("pay.manager.total"), label = {
+        Text(
+            stringResource(if (sheet.managerSigned) R.string.pay_manager_approved_total else R.string.pay_total),
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+        )
+    }) {
+        Text(totals.total, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+    }
+}
+
+@Composable
+private fun FigureRow(label: String, amount: String, tag: String) {
+    TotalsRow(Modifier.testTag(tag), label = { Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink) }) {
+        Text(amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }
+}
+
+/** Where a word may end on a line: after a space, a hyphen or a slash (the readability check's own rule). */
+private val WORD_END = Regex("\\s+|(?<=[-/])")
+
+/**
+ * iOS `managerPayrollLineRow`: the day, the line's title and times, an overtime line's calculation, the overlap chip, the
+ * amount (with the old one struck through beside it), and ✓ and ✕ (its booking: [BookingRemovalDialog]) while the sheet is open
+ * for review. A declined line is struck through at 55 %. ⚙ (change the hours) is not built here yet.
+ */
+@Composable
+private fun LabourLineRow(line: ManagerLabourLine, ui: SheetReviewUi, actions: ManagerReviewActions, managed: ManagerSheet) {
+    val tag = "pay.manager.line.${line.id}"
+    val declined = line.decision == TimesheetEntryDecisions.DECLINED
+    val removed = line.removed
+    val struck = if (removed) TextDecoration.LineThrough else null
+    val day = PayFormat.day(line.dayKey)
+    val calculation = line.calculation
+    val overlap = stringResource(R.string.pay_overlaps_booking)
+    val dayStyle = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold)
+    val small = MaterialTheme.typography.bodySmall
+    val chip = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val chipPadding = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val measurer = rememberTextMeasurer()
+    // The amount goes under the words when the widest of them would not fit beside it: no word is split.
+    val longestWord = remember(measurer, day, line, calculation, dayStyle, small, chip) {
+        fun widest(text: String, style: TextStyle) = text.split(WORD_END).filter { it.isNotBlank() }
+            .maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
+        maxOf(widest(day, dayStyle), widest(line.title, small), maxOf(widest(line.times, small), widest(calculation, small)), if (line.overlapping) widest(overlap, chip) + chipPadding else 0)
+    }
+    Column(
+        Modifier.fillMaxWidth().background(if (line.overlapping) PPInk.AmberTint else Color.Transparent).alpha(if (removed) 0.55f else 1f)
+            .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        AmountBesideOrUnder(Modifier.fillMaxWidth(), longestWord, main = {
+            Column(Modifier.semantics { isTraversalGroup = true }.testTag("$tag.words"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(day, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = struck)
+                Text(line.title, style = small, color = PPInk.Ink, textDecoration = struck)
+                if (line.times.isNotBlank()) Text(line.times, style = small, color = PPInk.Ink2, textDecoration = struck)
+                if (calculation.isNotBlank()) Text(calculation, style = small, color = PPInk.Ink2, textDecoration = struck)
+                if (line.overlapping) Text(
+                    overlap, style = chip, color = PPInk.AmberText,
+                    modifier = Modifier.clip(CircleShape).background(PPInk.AmberTint).padding(horizontal = 8.dp, vertical = 3.dp).testTag("$tag.overlap"),
+                )
+            }
+        }) {
+            Column(horizontalAlignment = Alignment.End) {
+                line.amountWas?.let { Text(it, style = small, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.testTag("$tag.was")) }
+                Text(line.amount, fontWeight = FontWeight.Bold, color = if (line.amountWas != null) PPInk.BlueText else PPInk.Ink, modifier = Modifier.testTag("$tag.amount"))
+            }
+        }
+        if (line.canApprove) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ActionButton(
+                    Icons.Rounded.Check, PPInk.Green, selected = !declined, inactive = declined, enabled = ui.busy == null,
+                    label = stringResource(R.string.pay_review_approve, "$day ${line.title}"), tag = "$tag.approve",
+                ) { actions.onSave(managed.request, lineKey(line), ManagerAction.ApproveLine(line.id)) {} }
+                if (line.canRemoveBooking) ActionButton(
+                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = !declined, enabled = ui.busy == null,
+                    label = stringResource(R.string.pay_manager_remove_booking, "$day ${line.title}"), tag = "$tag.remove",
+                ) { actions.onAskRemoval(managed.request, line) }
+                if (ui.busy == lineKey(line)) SavingText("$tag.saving")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavingText(tag: String) {
+    Text(stringResource(R.string.pay_review_saving), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag(tag))
+}
+
+/** iOS `reviewLateExtrasCard`: price work and expenses the person added after sign-off, each decided and saved by itself. */
+@Composable
+private fun LateExtrasCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    PPCard(tag = "pay.manager.late") {
+        managed.lateExtrasNote?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.late.note"))
+            RowDivider()
+        }
+        managed.lateExtras.forEachIndexed { i, late ->
+            if (i > 0) RowDivider()
+            LateExtraRow(late, i, managed, ui, actions)
+        }
+    }
+}
+
+/** iOS `lateExtraReviewRow`: ✓ ✕ ⚙ with nothing chosen while it waits, or where it stands. */
+@Composable
+private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    val entry = late.entry
+    val tag = "pay.manager.late.$index"
+    val declined = entry.decision == TimesheetEntryDecisions.DECLINED
+    val approved = entry.decision == TimesheetEntryDecisions.APPROVED || entry.decision == "edited"
+    val job = entry.jobNumber.ifBlank { stringResource(R.string.pay_manager_no_job) }
+    val words = if (entry.kind == TimesheetEntryKinds.PRICE_WORK) {
+        stringResource(R.string.pay_manager_late_price_work, entry.agreedManagerName, PayFormat.day(entry.dayKey), job)
+    } else {
+        stringResource(R.string.pay_manager_late_expense, PayFormat.day(entry.dayKey), job)
+    }
+    Column(Modifier.fillMaxWidth().padding(14.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = if (declined) TextDecoration.LineThrough else null)
+                Text(withEvidence(words, entry), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                late.label?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.AmberText, modifier = Modifier.testTag("$tag.label")) }
+            }
+            // iOS: an edited one at its new amount, a declined one's own amount struck through.
+            Text(
+                (if (entry.decision == "edited") entry.editAmountText else entry.amount).orEmpty(),
+                fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = if (declined) TextDecoration.LineThrough else null,
+                modifier = Modifier.padding(start = 8.dp).testTag("$tag.amount"),
+            )
+        }
+        if (late.reviewable) {
+            val free = ui.busy == null
+            fun decide(decision: String) =
+                actions.onSave(managed.request, lateKey(entry), ManagerAction.Decide(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, decision)) {}
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ActionButton(
+                    Icons.Rounded.Check, PPInk.Green, selected = approved, inactive = declined, enabled = free,
+                    label = stringResource(R.string.pay_review_approve, entry.title), tag = "$tag.approve",
+                ) { decide(TimesheetEntryDecisions.APPROVED) }
+                ActionButton(
+                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approved, enabled = free,
+                    label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.decline",
+                ) { decide(TimesheetEntryDecisions.DECLINED) }
+                ActionButton(
+                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = free,
+                    label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.edit",
+                ) { actions.onEditing(lateKey(entry)) }
+                if (ui.busy == lateKey(entry)) SavingText("$tag.saving")
+            }
+        }
+    }
+}
+
+/** iOS `reviewSignOffSection`: the orange line while something waits for a decision, then the green button. */
+@Composable
+private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    var askReview by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (signOff.decisionsPending) Text(
+            stringResource(R.string.pay_review_pending_lines), color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("pay.review.pending"),
+        )
+        GreenButton(
+            stringResource(if (signOff.again) R.string.pay_manager_sign_again else R.string.pay_manager_sign_off),
+            enabled = signOff.enabled && ui.busy == null, tag = "pay.manager.signOff",
+        ) { if (signOff.decisionsPending) askReview = true else actions.onSignOpen(true) }
+    }
+    if (askReview) AlertDialog(
+        onDismissRequest = { askReview = false },
+        title = { Text(stringResource(R.string.pay_manager_review_required)) },
+        text = { Text(stringResource(R.string.pay_manager_review_required_body)) },
+        confirmButton = {
+            TextButton(onClick = { askReview = false }, modifier = Modifier.testTag("pay.manager.reviewRequired.ok")) { Text(stringResource(R.string.pay_manager_ok)) }
+        },
+        modifier = Modifier.testTag("pay.manager.reviewRequired"),
+    )
+}
+
+@Composable
+private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+    ) {
+        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/**
+ * What opens over Review Timesheet: ⚙ on a late extra, and the Sign Off page. The Sign Off page keeps the drawing while the
+ * signal is gone (it says why and waits); it goes when the sheet is signed off or may no longer be.
+ */
+@Composable
+internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    val sheet = (state as? PageState.Ready)?.value
+    val managed = sheet?.manager
+    managed?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
+        val key = lateKey(late.entry)
+        AmountEditSheet(
+            entry = late.entry,
+            currencySymbol = sheet.currencySymbol,
+            message = ui.message?.takeIf { ui.entryKey == key },
+            saving = ui.busy == key,
+            onCancel = { actions.onEditing(null) },
+            onSave = { text ->
+                actions.onSave(managed.request, key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, late.entry.id, text)) { actions.onEditing(null) }
+            },
+        )
+    }
+    BookingRemovalDialog(actions)
+    val last = remember { arrayOfNulls<ManagerSheet>(1) }
+    val offered = (managed?.signOff as? ManagerSignOff.Open)?.let { it.enabled && !it.decisionsPending } == true
+    val held = when {
+        state == PageState.Loading -> stringResource(R.string.loading)
+        state == PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
+        else -> managed?.wait?.message
+    }
+    if (offered) last[0] = managed else if (held == null) last[0] = null
+    if (!actions.signOpen) return
+    val shown = last[0]
+    if (shown == null) {
+        LaunchedEffect(Unit) { actions.onSignOpen(false) }
+        return
+    }
+    Dialog(onDismissRequest = { actions.onSignOpen(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ManagerSignContent(
+            shown, ui, onBack = { actions.onSignOpen(false) }, held = held,
+            onSign = { drawing -> actions.onSave(shown.request, SIGN_KEY, ManagerAction.SignOff(drawing)) { actions.onSignOpen(false) } },
+        )
+    }
+}
+
+/** iOS's two alerts of ✕ on a labour line: the rulebook's question, then "Timesheet review" with what came of it. */
+@Composable
+internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
+    val removal = actions.removal.removal
+    if (removal != null) {
+        val warning = removal.warning
+        AlertDialog(
+            onDismissRequest = actions.onCloseRemoval,
+            title = { Text(warning.title) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    (listOf(warning.summary, warning.message) + warning.notes).filter(String::isNotBlank).forEach { Text(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = actions.onRemove, modifier = Modifier.testTag("pay.manager.removeBooking.confirm")) { Text(warning.confirmLabel, color = PPInk.RedText) }
+            },
+            dismissButton = {
+                TextButton(onClick = actions.onCloseRemoval, modifier = Modifier.testTag("pay.manager.removeBooking.cancel")) { Text(warning.cancelLabel) }
+            },
+            modifier = Modifier.testTag("pay.manager.removeBooking"),
+        )
+        return
+    }
+    val notice = actions.removal.notice ?: return
+    AlertDialog(
+        onDismissRequest = actions.onCloseRemoval,
+        title = { Text(stringResource(R.string.pay_manager_booking_notice)) },
+        text = { Text(notice) },
+        confirmButton = { TextButton(onClick = actions.onCloseRemoval, modifier = Modifier.testTag("pay.manager.bookingNotice.ok")) { Text(stringResource(R.string.pay_manager_ok)) } },
+        modifier = Modifier.testTag("pay.manager.bookingNotice"),
+    )
+}
+
+/**
+ * iOS `TimesheetManagerSignSheet`: "Manager sign-off", who signs, the pad and "Sign off & finalise". The drawing belongs to
+ * the total and the person's signature it was made under: when either moves it is cleared.
+ */
+@Composable
+internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null) {
+    val pad = remember(managed.totals, managed.request.shownPersonSignedAt) { SignaturePadState() }
+    val density = LocalDensity.current.density
+    val saving = ui.busy == SIGN_KEY
+    PPPage(title = stringResource(R.string.pay_manager_sign_title), tag = "pay.managerSign", onBack = onBack, systemBar = true) {
+        item {
+            PPCard(tag = "pay.managerSign.card") {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.pay_manager_sign_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                    Text(
+                        stringResource(R.string.pay_manager_sign_as, managed.signerName.ifBlank { stringResource(R.string.pay_line_manager_fallback) }),
+                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.managerSign.as"),
+                    )
+                    TimesheetSignaturePad(pad, label = stringResource(R.string.pay_review_manager_signature))
+                }
+            }
+        }
+        ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
+            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
+        }
+        held?.let { reason ->
+            item { Text(reason, color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.held")) }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                GreenButton(
+                    stringResource(if (saving) R.string.pay_review_saving else R.string.pay_manager_sign_off),
+                    enabled = pad.hasDrawing && ui.busy == null && held == null, tag = "pay.managerSign.confirm",
+                ) { SignaturePng.encodeAtScreenScale(pad.strokes, density)?.let(onSign) }
+            }
+        }
+    }
+}

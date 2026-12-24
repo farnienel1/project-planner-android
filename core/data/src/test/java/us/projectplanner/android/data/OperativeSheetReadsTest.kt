@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -128,6 +129,17 @@ class OperativeSheetReadsTest {
         "timesheetEntryFingerprintMap" to { json("{}") },
         "formatMoney" to { JsonPrimitive("£255.00") },
         "timesheetLoadedSheet" to { json("{}") },
+        // Adding and changing entries on one's own sheet.
+        "timesheetEntryListTitles" to { json("""{"priceWork":"Price work","expenses":"Expenses"}""") },
+        "timesheetOwnerCanAddExtras" to { json("""{"allowed":true,"message":null}""") },
+        "timesheetOwnerCanAddLateExtras" to { json("""{"allowed":false,"message":null}""") },
+        "canEditTimesheetEntry" to { json("""{"allowed":true,"message":null}""") },
+        "timesheetEntryChangeWarning" to { JsonNull },
+        "TIMESHEET_LATE_EXTRA_ADD_CONFIRM_MESSAGE" to { JsonPrimitive("late?") },
+        "TIMESHEET_ENTRY_DELETE_CONFIRM_MESSAGE" to { JsonPrimitive("delete?") },
+        "TIMESHEET_ENTRY_EDIT_LABEL" to { JsonPrimitive("Edit") },
+        "TIMESHEET_ENTRY_DELETE_LABEL" to { JsonPrimitive("Delete") },
+        "CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE" to { JsonPrimitive("Only a receipt name") },
         "timesheetRevisionDraftState" to { json("""{"personMaySign":true}""") },
         "personSignatureName" to { a -> JsonPrimitive(a[0].id()) },
         "timesheetBookingDocuments" to { a -> JsonArray(a[0].jsonArray + a[1].jsonArray) },
@@ -185,6 +197,9 @@ class OperativeSheetReadsTest {
     ) : PlannedListener {
         val jobsToCome = MutableStateFlow(emptySet<String>())
 
+        /** Collections whose rows are only the copy this phone kept: the server has not answered yet. */
+        val fromPhone = MutableStateFlow(emptySet<String>())
+
         /** "collection field value", one for each value asked for. */
         val asked = mutableSetOf<String>()
         fun askedFor(collection: String) = asked.filter { it.startsWith("$collection ") }.map { it.substringAfterLast(' ') }
@@ -215,7 +230,7 @@ class OperativeSheetReadsTest {
                 data[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || ((d.data[q.field] as? JsonPrimitive)?.content in q.values && (q.op != "in" || d.id.endsWith("-row"))) }
             }
             val failed = queries.count { !allows(it) }
-            return flowOf(PlannedRows(rows.distinctBy { it.id }, fromCache = waits || failed > 0, failedSources = failed))
+            return fromPhone.map { kept -> PlannedRows(rows.distinctBy { it.id }, fromCache = waits || failed > 0 || queries.any { it.collection in kept }, failedSources = failed) }
         }
         private fun jobs(q: PlannedQuery.Documents): Flow<PlannedRows> {
             q.ids.forEach { asked += "${q.collection} id $it" }
@@ -223,8 +238,11 @@ class OperativeSheetReadsTest {
                 PlannedRows(data[q.collection].orEmpty().filter { it.id in q.ids && it.id !in toCome }, fromCache = q.ids.any { it in toCome }, failedSources = 0)
             }
         }
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(users, false, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(listOf(StoredDocument("orgA", json("{}"))), false, 0))
+        override fun listenUsers(organizationId: String) = whole("users", users)
+        override fun listenOrganization(organizationId: String) = whole("organizations", listOf(StoredDocument("orgA", json("{}"))))
+        private fun whole(name: String, rows: List<StoredDocument>) = fromPhone.map { kept ->
+            if (name in refused) PlannedRows(emptyList(), fromCache = true, failedSources = 1) else PlannedRows(rows, fromCache = name in kept, failedSources = 0)
+        }
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
@@ -340,6 +358,93 @@ class OperativeSheetReadsTest {
         assertFalse(settled(pages("pia", pia, on, second).work.page("pia", FROM, TO)).offline)
         assertFalse(settled(pages("pia", pia, on, second).pay.overtimeLines("pia", FROM, TO)).offline)
         assertEquals(listOf("pia", "pia-old", "pia-row"), pia.askedFor("bookings").sorted())
+    }
+
+    // MARK: - Reviewing somebody's timesheet (A67)
+
+    /** The reviewer's page stops at its own "not yet" here ([ManagerSheetBuilder]): what it read is in its request. */
+    private val reviewing: Map<String, (JsonArray) -> JsonElement> = rules + mapOf(
+        "timesheetWriterIsReviewer" to { JsonPrimitive(true) },
+        "isTimesheetExported" to { JsonPrimitive(false) },
+        "currencySymbol" to { JsonPrimitive("£") },
+        "isTimesheetFullySigned" to { JsonPrimitive(false) },
+        "isTimesheetAwaitingSignOff" to { JsonPrimitive(true) },
+        "timesheetLineReviewActionsAllowed" to { JsonPrimitive(true) },
+        "signedTimesheetChangeForPeriod" to { JsonNull },
+        "signedTimesheetActions" to { json("""{"personMaySignAgain":false,"lineManagerMayCounterSign":true,"mayExport":true,"mayGenerateInvoice":true,"rebuildSnapshot":false}""") },
+        "timesheetLoadedSheet" to { json("""{"exportedAtStored":false}""") },
+        "timesheetTotals" to { json("""{"pendingEntries":0}""") },
+        "timesheetLateExtrasSummary" to { json("""{"pending":0}""") },
+        "timesheetSnapshotReady" to { json("""{"ready":false,"failed":false,"message":"$LOADING"}""") },
+    )
+
+    private suspend fun samsReviewed(p: Pages, ok: (OwnLabourInputs) -> Boolean): OwnLabourInputs =
+        p.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").mapNotNull { (it as? PayLoad.Ready)?.value?.manager?.request?.inputs }.first(ok)
+
+    /**
+     * A reviewer signs off the person's days, never their own. Pia stands in for a viewer whose plan reads only their own
+     * bookings: her own must not take the place of Sam's, and a list the rules refuse her is a failed read, not "none".
+     */
+    @Test fun aReviewersPageReadsThePersonsBookingsAndNeverTheirOwn() = switchOffAndOn { on ->
+        for (viewer in listOf("mia", "pia")) {
+            val reads = Rules(viewer, on)
+            val refused = on && viewer == "pia"
+            val inputs = samsReviewed(pages(viewer, reads, on, reviewing)) { if (refused) it.bookingsFailed else it.bookingsLoaded }
+            assertEquals("$viewer, switch $on", if (refused) emptyList() else listOf("b-sam", "b-sam-row"), inputs.bookings.map { it.text("id") })
+            assertEquals("$viewer, switch $on", listOf(!refused, refused), listOf(inputs.bookingsLoaded, inputs.bookingsFailed))
+            assertTrue("${reads.asked}", reads.asked.containsAll(listOf("bookings operativeId sam", "managerSiteBookings userId sam", "managerSiteBookings userId sam-row")))
+        }
+    }
+
+    /**
+     * Fails without the fix: Sam's booking filed under his Operatives row was never asked for once that list was refused,
+     * and the sheet could be signed off without it, with nothing said.
+     */
+    @Test fun aRefusedListOfPeopleHoldsTheSignOff() = switchOffAndOn { on ->
+        assertEquals("both are asked for when the lists are read", listOf("b-sam", "b-sam-row"), samsReviewed(pages("mia", Rules("mia", on), on, reviewing)) { it.bookingsLoaded }.bookings.map { it.text("id") })
+        for (list in listOf("operatives", "organizations")) {
+            val held = samsReviewed(pages("mia", Rules("mia", on, refused = setOf(list)), on, reviewing)) { it.bookings.isNotEmpty() }
+            assertEquals(list, listOf(false, false, true), listOf(held.bookingsLoaded, held.bookingsFromServer, held.bookingsFailed))
+        }
+    }
+
+    /** An old copy of the lists may lack an id of the person's, or have their old pay. */
+    @Test fun aReviewerWaitsForTheServersListsOfPeople() = runTest(UnconfinedTestDispatcher()) {
+        for (list in listOf("users", "operatives", "organizations")) {
+            val reads = Rules("mia", enforced = true).apply { fromPhone.value = setOf(list) }
+            val mia = pages("mia", reads, true, reviewing)
+            val held = samsReviewed(mia) { it.bookings.isNotEmpty() }
+            assertEquals(list, listOf(false, false, false), listOf(held.bookingsLoaded, held.bookingsFromServer, held.bookingsFailed))
+            reads.fromPhone.value = emptySet()
+            assertTrue(list, samsReviewed(mia) { it.bookingsLoaded }.bookingsLoaded)
+        }
+    }
+
+    /** The person's own signature freezes the same lines, so it waits for the same lists. */
+    @Test fun thePersonsOwnSignatureWaitsForTheListsOfPeopleToo() = switchOffAndOn { on ->
+        for (list in listOf("operatives", "organizations")) {
+            assertEquals(list, SignOffer.Held(FAILED, failed = true), ownSheet(pages("sam", Rules("sam", on, refused = setOf(list)), on), "sam").value.signing!!.offer)
+        }
+        for (list in listOf("users", "operatives", "organizations")) {
+            val reads = Rules("sam", on).apply { fromPhone.value = setOf(list) }
+            val sam = pages("sam", reads, on)
+            val held = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { (it as? PayLoad.Ready)?.value?.labour != null } as PayLoad.Ready
+            assertEquals(list, SignOffer.Held(LOADING, failed = false), held.value.signing!!.offer)
+            reads.fromPhone.value = emptySet()
+            assertTrue(list, ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
+        }
+    }
+
+    /** What is signed off holds each job's number and name: a job list only this phone kept may be an old one. */
+    @Test fun aReviewerWaitsForTheServersJobs() = runTest(UnconfinedTestDispatcher()) {
+        val reads = Rules("mia", enforced = true)
+        reads.fromPhone.value = setOf("projects")
+        val mia = pages("mia", reads, true, reviewing)
+        val held = samsReviewed(mia) { it.jobs.isNotEmpty() && it.bookings.isNotEmpty() }
+        assertTrue("the kept copy has the jobs", held.jobs.map { it.text("id") }.containsAll(listOf("job-sam", "job-sam-row")))
+        assertFalse(held.bookingsLoaded)
+        reads.fromPhone.value = emptySet()
+        assertTrue(samsReviewed(mia) { it.bookingsLoaded }.bookingsLoaded)
     }
 
     /** No answer about what the person may read is no answer about their bookings: never a guess either way. */

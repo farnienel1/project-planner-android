@@ -1,0 +1,258 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OpenSessionReads
+import us.projectplanner.android.data.offline.ReplayBookingAccess
+import us.projectplanner.android.data.offline.ReplaySessionContext
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.ReviewedBooking
+
+/**
+ * ✕ on a labour line under review (A67, [ManagerBookingRemover]) with canned rulebook answers: what is asked, what is written
+ * and in one commit, and who is told. The real answers and the security rules are tested on the emulator
+ * (`TimesheetReviewBookingRulesTest`, `ManagerTimesheetRulesEmulatorTest`).
+ */
+class ManagerBookingRemoverTest {
+    private val docId = "timesheet_u1_1794787200"
+    private val sheetPath = "organizations/org1/settings/$docId"
+    private val bookingPath = "organizations/org1/bookings/b9"
+    private val tombstonePath = "organizations/org1/deletedBookings/b9"
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val pat = json("""{"id":"m1","firstName":"Pat","surname":"Lee"}""")
+    private val session = Session("m1", null, "org1", "Acme", "Europe/London", "manager", pat, JsonObject(emptyMap()))
+    private val inputs = OwnLabourInputs(
+        person = json("""{"id":"u1"}"""), payProfile = null, aliasUserIds = null, roster = listOf(json("""{"id":"u1"}""")), bookings = emptyList(),
+        managerSiteBookings = emptyList(), operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = json("""{"name":"Acme"}"""),
+        bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
+    )
+    private val request = ManagerSheetRequest(docId, "u1", listOf("u1"), "2026-11-16", "2026-11-30", inputs, SheetReviewer(reviewer = true, subjectSelfSigned = false), null)
+    private fun line(id: String) = ManagerLabourLine(id, "2026-11-23", "J-1 · Station Rd", "07:00–19:00", "", false, false, "", "£255.00", null, canApprove = true, canRemoveBooking = true)
+    private val standard = line("op-b9-normal")
+    private val overtime = line("op-b9-ot")
+
+    private val sheet = json("""{"operativeSignedAt":"2026-12-01T09:00:00.000Z","reviewerBookingEdits":{"bookings__b9":{"before":{"workEndTime":"18:00"}}}}""")
+    private val booking = json("""{"operativeId":"u1","projectId":"p1","date":{"seconds":1795392000,"nanoseconds":5000000},"workStartTime":"07:00","workEndTime":"19:00"}""")
+    private val record = json(
+        """{"key":"bookings__b9","value":{"bookingId":"b9","collection":"bookings","deleted":true,"forSignedAtMs":1796115600000,
+            "before":{"operativeId":"u1","date":{"seconds":1795392000,"nanoseconds":5000000}}}}""",
+    )
+    private val deleteWarning = """"title":"Remove this booking?","message":"This deletes the booking.","undoNote":"This cannot be undone.","confirmLabel":"Remove booking","cancelLabel":"Go back""""
+
+    private val asked = mutableMapOf<String, MutableList<JsonArray>>()
+    private fun input(name: String) = asked.getValue(name).last()[0].jsonObject
+
+    private fun answers(vararg changes: Pair<String, JsonElement>): Map<String, (JsonArray) -> JsonElement> {
+        val stand = mapOf<String, (JsonArray) -> JsonElement>(
+            "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
+            "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+            "TIMESHEET_REVIEW_BOOKING_MISSING_MESSAGE" to { _ -> JsonPrimitive("This booking was deleted on another device.") },
+            "TIMESHEET_REVIEW_BOOKING_REFUSED_MESSAGE" to { _ -> JsonPrimitive("You can't change this booking from the timesheet.") },
+            "TIMESHEET_REVIEW_BOOKING_UPDATED_MESSAGE" to { _ -> JsonPrimitive("Booking updated.") },
+            "TIMESHEET_REVIEW_BOOKING_NOT_RECORDED_MESSAGE" to { _ -> JsonPrimitive("It has gone back to the person.") },
+            "timesheetSnapshotReady" to { _ -> json("""{"ready":true,"failed":false,"message":null}""") },
+            "parsePayrollTimePolicyState" to { _ -> json("{}") },
+            "timesheetPayrollLines" to { _ -> json("""{"lines":[{"id":"op-b9-normal","bookingId":"op-b9"},{"id":"op-b9-ot","bookingId":"op-b9","isOvertimeLine":true}],"calculationFailed":false}""") },
+            "signedTimesheetLineBooking" to { _ -> json("""{"collection":"bookings","bookingId":"b9"}""") },
+            "englishDayKeyText" to { _ -> JsonPrimitive("Mon 23 Nov") },
+            "timesheetReviewOvertimeStrike" to { a ->
+                json("""{"kind":"trim","set":{"workEndTime":"16:00"},"remove":[],"title":"Remove the overtime from this booking?","summary":"${(a[0].jsonObject["summary"] as JsonPrimitive).content} · New times 07:00–16:00",
+                    "message":"The standard hours stay.","confirmLabel":"Remove overtime","cancelLabel":"Go back"}""")
+            },
+            "timesheetReviewDeleteBookingWarning" to { a ->
+                val i = a[0].jsonObject
+                val over = if (i["overtimeLine"] == JsonPrimitive(true)) "\"All overtime.\"" else "null"
+                val rebook = if (i["viewerCanRebook"] == JsonPrimitive(false)) "\"Only a manager can bring it back.\"" else "null"
+                json("""{$deleteWarning,"summary":"${(i["summary"] as JsonPrimitive).content}","overtimeNote":$over,"rebookNote":$rebook}""")
+            },
+            "parseBookingDocument" to { a -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to a[1])) },
+            "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: JsonNull },
+            "canWriteBooking" to { a -> JsonPrimitive(a[2] !is JsonNull) },
+            "timesheetLoadedSheet" to { a -> JsonObject(mapOf("exportedAtStored" to JsonPrimitive(false)) + a[0].jsonObject) },
+            "signedTimesheetChangeForPeriod" to { _ -> JsonNull },
+            "signedTimesheetActions" to { _ -> json("""{"personMaySignAgain":false,"lineManagerMayCounterSign":true,"mayExport":true,"mayGenerateInvoice":true,"rebuildSnapshot":false}""") },
+            "parseTimesheetStatusFields" to { a -> a[0] },
+            "isTimesheetExported" to { _ -> JsonPrimitive(false) },
+            "isTimesheetManagerSigned" to { a -> JsonPrimitive("managerSignedAt" in a[0].jsonObject) },
+            "isTimesheetFullySigned" to { a -> JsonPrimitive("managerSignedAt" in a[0].jsonObject) },
+            "isTimesheetAwaitingSignOff" to { a -> JsonPrimitive("managerSignedAt" !in a[0].jsonObject) },
+            "timesheetLineReviewActionsAllowed" to { _ -> JsonPrimitive(true) },
+            "timesheetLabourLineReviewActions" to { _ -> json("""{"approve":true,"removeBooking":true,"editBooking":true}""") },
+            "timesheetReviewBookingDocument" to { _ -> json("""{"bookingId":"b9","workEndTime":"19:00"}""") },
+            "timesheetReviewBookingAfterEdit" to { _ -> json("""{"bookingId":"b9","workEndTime":"16:00"}""") },
+            "timesheetReviewerEditBefore" to { a -> a[0].jsonObject.getValue("data") },
+            "timesheetReviewerBookingEditKey" to { _ -> JsonPrimitive("bookings__b9") },
+            "timesheetReviewerBookingEditRecord" to { _ -> record },
+            "timesheetReviewBookingDelete" to { a ->
+                json("""{"collection":"bookings","bookingId":"b9","tombstone":{"bookingId":"b9","collection":"bookings","deletedBy":${a[0].jsonObject["deletedBy"]},"deletedFrom":${a[0].jsonObject["platform"]}}}""")
+            },
+            "bookingTombstonePath" to { _ -> JsonPrimitive(tombstonePath) },
+        ) + mapOf(*changes).mapValues { (_, answer) -> { _: JsonArray -> answer } }
+        return cannedWriteRules + stand.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
+    }
+
+    private class Rig(val remover: ManagerBookingRemover, val sink: FakeSink, val told: List<CancelledBooking>) {
+        fun nothingHappened() {
+            assertTrue(sink.committed.all { it.isEmpty() })
+            assertTrue(sink.committedUpdates.isEmpty())
+            assertTrue(told.isEmpty())
+        }
+    }
+
+    private fun rig(
+        rules: Map<String, (JsonArray) -> JsonElement> = answers(), stored: JsonObject? = booking, online: Boolean = true, jobs: List<JsonObject>? = listOf(json("""{"id":"P1"}""")),
+    ): Rig {
+        asked.clear()
+        val engine = CannedEngine(rules)
+        val sink = FakeSink()
+        sink.docs[sheetPath] = sheet
+        stored?.let { sink.docs[bookingPath] = it }
+        val told = mutableListOf<CancelledBooking>()
+        val context = ReplaySessionContext()
+        jobs?.let { loaded ->
+            context.opened(object : OpenSessionReads {
+                override val session = this@ManagerBookingRemoverTest.session
+                override suspend fun bookingAccess() = ReplayBookingAccess(pat, loaded, emptyList())
+                override suspend fun linkedRowInputs(): LinkedRowInputs? = null
+            })
+        }
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
+        return Rig(ManagerBookingRemover(engine, writer, OfflineGate(engine), MutableStateFlow(online), context, CoroutineScope(Dispatchers.Unconfined), { told += it }), sink, told)
+    }
+
+    private suspend fun Rig.asks(line: ManagerLabourLine) = (remover.ask(session, request, line) as BookingRemovalAsked.Ask).removal
+    private suspend fun Rig.refuses(line: ManagerLabourLine) = (remover.ask(session, request, line) as BookingRemovalAsked.No).outcome
+
+    @Test fun removingAStandardLineAsksThenDeletesTheBookingAndRecordsItOnTheSheetInOneCommit() = runTest {
+        val r = rig()
+        val removal = r.asks(standard)
+        assertEquals(listOf("Remove this booking?", "Mon 23 Nov · J-1 · Station Rd · 07:00–19:00", "This deletes the booking.", "Remove booking", "Go back"),
+            removal.warning.run { listOf(title, summary, message, confirmLabel, cancelLabel) })
+        assertEquals("they may book it again: only the undo note", listOf("This cannot be undone."), removal.warning.notes)
+        assertEquals(ReviewedBooking("bookings", "b9"), removal.booking)
+        r.nothingHappened()
+
+        assertEquals(ManagerSaveOutcome.BookingChanged("Booking updated."), r.remover.remove(session, request, removal))
+        assertEquals("the delete and its tombstone together", listOf(
+            bookingPath to null,
+            tombstonePath to mapOf("bookingId" to "b9", "collection" to "bookings", "deletedBy" to "m1", "deletedFrom" to "android", "deletedAt" to "SERVER_TIME"),
+        ), r.sink.committed.last())
+        val (path, fields) = r.sink.committedUpdates.single()
+        assertEquals(sheetPath, path)
+        assertEquals(setOf("reviewerBookingEdits.bookings__b9", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
+        val edit = fields["reviewerBookingEdits.bookings__b9"] as Map<*, *>
+        assertEquals("SERVER_TIME", edit["editedAt"])
+        assertEquals(true, edit["deleted"])
+        assertEquals("the booking's own day is a time again, to the nanosecond", "TIMESTAMP(1795392000005)", (edit["before"] as Map<*, *>)["date"])
+
+        val given = input("timesheetReviewerBookingEditRecord")
+        assertEquals(sheet, given["sheet"])
+        assertEquals(json("""{"collection":"bookings","bookingId":"b9"}"""), given["booking"])
+        assertEquals(listOf(JsonNull, JsonPrimitive(true), JsonPrimitive("m1"), booking, json("""{"before":{"workEndTime":"18:00"}}""")), listOf("after", "deleted", "editedBy", "before", "existing").map(given::get))
+        assertEquals(listOf(CancelledBooking("org1", "m1", "bookings", "b9", booking, "Europe/London")), r.told)
+    }
+
+    @Test fun removingAnOvertimeLineTrimsTheBookingAndTellsNobody() = runTest {
+        val r = rig()
+        val removal = r.asks(overtime)
+        assertEquals("Mon 23 Nov · J-1 · Station Rd · 07:00–19:00 · New times 07:00–16:00", removal.warning.summary)
+        assertTrue(removal.warning.notes.isEmpty())
+        val struck = input("timesheetReviewOvertimeStrike")
+        assertEquals(JsonObject(booking + json("""{"id":"b9","collection":"bookings","dayKey":"2026-11-23"}""")), struck["booking"])
+        assertEquals(inputs.organization, struck["organization"])
+
+        assertEquals(ManagerSaveOutcome.BookingChanged("Booking updated."), r.remover.remove(session, request, removal))
+        assertTrue("nothing is deleted", r.sink.committed.last().isEmpty())
+        assertEquals(listOf(bookingPath, sheetPath), r.sink.committedUpdates.map { it.first })
+        assertEquals(mapOf("workEndTime" to "16:00", "updatedBy" to "m1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"), r.sink.committedUpdates[0].second)
+        assertEquals(json("""{"bookingId":"b9","workEndTime":"16:00"}"""), input("timesheetReviewerBookingEditRecord")["after"])
+        assertTrue(r.told.isEmpty())
+    }
+
+    /** A booking that is all overtime has nothing to keep; a reviewer who does not manage the job is told who can bring it back. */
+    @Test fun theWarningSaysWhatElseGoesAndWhoCanBookItAgain() = runTest {
+        val r = rig(answers("timesheetReviewOvertimeStrike" to json("""{"kind":"delete"}""")), jobs = emptyList())
+        val removal = r.asks(overtime)
+        assertEquals(null, removal.trim)
+        assertEquals(listOf("All overtime.", "This cannot be undone.", "Only a manager can bring it back."), removal.warning.notes)
+        // Not known: no note is shown on a guess.
+        assertEquals(listOf("This cannot be undone."), rig(jobs = null).asks(standard).warning.notes)
+        assertEquals(JsonNull, input("timesheetReviewDeleteBookingWarning")["viewerCanRebook"])
+    }
+
+    @Test fun whatCannotBeRemovedSaysWhyAndWritesNothing() = runTest {
+        assertEquals(ManagerSaveOutcome.Offline("Connect to the internet to change this"), rig(online = false).refuses(standard))
+        assertEquals(ManagerSaveOutcome.Refused("This booking was deleted on another device."), rig(stored = null).refuses(standard))
+        assertEquals(ManagerSaveOutcome.NotNow, rig().refuses(line("op-gone-normal")))
+        assertEquals("a line that names no booking", ManagerSaveOutcome.NotNow, rig(answers("signedTimesheetLineBooking" to JsonNull)).refuses(standard))
+        assertEquals(ManagerSaveOutcome.Refused("Bad times."), rig(answers("timesheetReviewOvertimeStrike" to json("""{"kind":"refused","error":"Bad times."}"""))).refuses(overtime))
+
+        // Changed, deleted, or no longer theirs to review since they were asked.
+        val changed = rig()
+        val removal = changed.asks(standard)
+        changed.sink.docs[bookingPath] = JsonObject(booking + ("workEndTime" to JsonPrimitive("20:00")))
+        assertEquals(ManagerSaveOutcome.NotNow, changed.remover.remove(session, request, removal))
+        changed.sink.docs.remove(bookingPath)
+        assertEquals(ManagerSaveOutcome.Refused("This booking was deleted on another device."), changed.remover.remove(session, request, removal))
+        changed.nothingHappened()
+        val signedOff = rig()
+        signedOff.sink.docs[sheetPath] = JsonObject(sheet + ("managerSignedAt" to JsonPrimitive(1)))
+        assertEquals(ManagerSaveOutcome.NotNow, signedOff.remover.remove(session, request, removal))
+        signedOff.nothingHappened()
+        val notOffered = rig(answers("timesheetLabourLineReviewActions" to json("""{"approve":false,"removeBooking":false,"editBooking":false}""")))
+        assertEquals(ManagerSaveOutcome.NotNow, notOffered.remover.remove(session, request, removal))
+        notOffered.nothingHappened()
+        val noRules = rig(answers() - "timesheetReviewerBookingEditRecord")
+        assertEquals(ManagerSaveOutcome.RulesUnavailable, noRules.remover.remove(session, request, removal))
+        noRules.nothingHappened()
+        val refused = rig()
+        refused.sink.transactionErrors += Refusal("permission-denied")
+        assertEquals(ManagerSaveOutcome.Refused("You can't change this booking from the timesheet."), refused.remover.remove(session, request, removal))
+        refused.nothingHappened()
+    }
+
+    /** The sheet cannot hold the change (web and iOS write the booking alone): the reviewer is told it goes back to the person. */
+    @Test fun aChangeTheSheetCannotHoldIsWrittenAloneAndSaysSo() = runTest {
+        val r = rig(answers("timesheetReviewerBookingEditRecord" to JsonNull))
+        assertEquals(ManagerSaveOutcome.BookingChanged("It has gone back to the person."), r.remover.remove(session, request, r.asks(standard)))
+        assertTrue(r.sink.committedUpdates.isEmpty())
+        assertEquals(listOf(bookingPath, tombstonePath), r.sink.committed.last().map { it.first })
+    }
+
+    /** The server saved it but its answer was lost, and Firestore ran the transaction again. */
+    @Test fun aRemovalWhoseReplyWasLostIsDoneOnceAndToldOnce() = runTest {
+        for (line in listOf(standard, overtime)) {
+            val r = rig()
+            val removal = r.asks(line)
+            r.sink.lostReplies += null
+            assertEquals(ManagerSaveOutcome.BookingChanged("Booking updated."), r.remover.remove(session, request, removal))
+            assertEquals("the sheet is written once", 1, r.sink.committedUpdates.count { it.first == sheetPath })
+            assertEquals(if (line === standard) 1 else 0, r.told.size)
+        }
+        // Sent, and nothing more was heard.
+        val silent = rig()
+        val removal = silent.asks(standard)
+        silent.sink.lostReplies += Refusal("deadline-exceeded")
+        assertEquals(ManagerSaveOutcome.Unconfirmed, silent.remover.remove(session, request, removal))
+        assertTrue(silent.told.isEmpty())
+    }
+}

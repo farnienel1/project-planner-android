@@ -990,6 +990,9 @@ class TransactionWriter internal constructor(
     /** [WriteSink.timestamp] to the nanosecond: a stored instant written back exactly as it was read ([StoredRows]). */
     fun timestamp(seconds: Long, nanoseconds: Int): Any = sink.timestamp(seconds, nanoseconds)
 
+    /** The server's time as a value inside a written map (a token's, as [timestamp]); a top-level field is a `serverTimeFields` one. */
+    internal val serverTime: Any get() = sink.serverTimestamp
+
     /** [WriteSink.timestamp] of epoch milliseconds ([DeviceOwnedWrites.setMerge]). */
     internal fun timestampOf(epochMs: Long): Any = sink.timestamp(epochMs)
 
