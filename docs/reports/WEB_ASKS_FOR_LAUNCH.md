@@ -85,7 +85,7 @@ None of these holds a core flow up. The web chat reads the files itself, so the 
 
 | P | What it asks | File |
 |---|---|---|
-| P601 | A signature on a timesheet that changed meanwhile. **Not agreed: do not build it** | `docs/reports/WEB_PROMPT_P601.md` |
+| P601 | A signature on a timesheet that changed meanwhile. **Shipped in 1.167.0** (owner, 24 Dec) | `docs/reports/WEB_PROMPT_P601.md` |
 | P602 | A signature's time keeps its milliseconds on Android | `docs/reports/WEB_PROMPT_P602.md` |
 | P610 | What a repeated "Issue" of a toolbox talk came to | `docs/reports/WEB_PROMPT_P610.md` |
 | P620, P621 | The Weekly report says when bank holidays or former people could not be read | `docs/reports/WEB_PROMPT_P620_P621.md` |

@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -18,14 +20,17 @@ import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
  * The overtime cog sheet's start (`OvertimeChoices.cogStart`) asks `overtimeRateControl({ booking, organization,
- * timeZone })` through the one wrapper in OvertimeRules.kt (known issue #110) and shows the rulebook's rate rows.
+ * timeZone })` through the one wrapper in OvertimeRules.kt (known issue #110) and shows the rulebook's rate rows; the times and
+ * rate it opens at are `overtimeCogStart`'s, and what is saved goes to the rulebook with the booking and the request line (1.167.0).
  */
 class OvertimeCogStartTest {
     /**
-     * Answers `overtimeRateControl` with [control] (null: no answer) and `bookingWheelTimes` with [wheels], and records
-     * what was sent.
+     * Answers `overtimeRateControl` with [control] (null: no answer), `bookingWheelTimes` with [wheels], `overtimeCogStart` with
+     * [opens] and the rest with [others], and records what was sent.
      */
-    private class Recording(private val control: JsonObject?, private val wheels: JsonObject? = null) : RulebookEngine {
+    private class Recording(
+        private val control: JsonObject?, private val wheels: JsonObject? = null, private val opens: JsonObject? = null, private val others: Map<String, JsonElement> = emptyMap(),
+    ) : RulebookEngine {
         val asked = mutableListOf<RuleCall>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -35,7 +40,8 @@ class OvertimeCogStartTest {
             val answer = when (it.function) {
                 "overtimeRateControl" -> control
                 "bookingWheelTimes" -> wheels
-                else -> null
+                "overtimeCogStart" -> opens
+                else -> others[it.function]
             }
             answer?.let { value -> RuleAnswer.Value(value) } ?: RuleAnswer.NoAnswer("test: ${it.function}")
         }
@@ -54,8 +60,8 @@ class OvertimeCogStartTest {
     )
 
     @Test fun theCogAsksTheRateControlWithTheBookingOrganisationAndZone() = runTest {
-        val engine = Recording(control, wheels("07:00", "18:00"))
-        val start = OvertimeChoices(engine).cogStart(page, booking)!!
+        val engine = Recording(control, wheels("07:00", "18:00"), opens("07:00", "18:00", 2.0))
+        val start = OvertimeChoices(engine).cogStart(page, booking, null)!!
         val sent = engine.asked.single { it.function == "overtimeRateControl" }
         assertEquals(
             JsonArray(listOf(JsonObject(mapOf(
@@ -65,6 +71,7 @@ class OvertimeCogStartTest {
             )))),
             sent.args,
         )
+        assertEquals(JsonArray(listOf(input(null))), engine.asked.single { it.function == "overtimeCogStart" }.args)
         assertEquals(OvertimeCogStart("07:00", "18:00", 2.0, "Organisation (×1.5)", listOf(1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0)), start)
     }
 
@@ -73,20 +80,72 @@ class OvertimeCogStartTest {
            "steps":[1,1.25,1.5,1.75,2,2.25,2.5,2.75,3]}""",
     )
 
+    /** What the person asked for on the line being decided: other times and rate than the booking's. */
+    private val requestLine = obj("""{"bookingId":"b1","action":"edit","proposedStart":"07:10","proposedEnd":"18:50","proposedMultiplier":1.5}""")
+
+    private fun opens(start: String, end: String, multiplier: Double?) = JsonObject(
+        mapOf("start" to JsonPrimitive(start), "end" to JsonPrimitive(end), "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull)),
+    )
+
+    private fun input(line: JsonObject?) = JsonObject(mapOf("booking" to booking, "requestLine" to (line ?: JsonNull)))
+
     private fun wheels(start: String, end: String, midnight: Boolean = false) =
         obj("""{"start":"$start","end":"$end","startMoved":false,"endMoved":$midnight,"midnightFinish":$midnight}""")
 
     /** The Finish list has 24:00 only when the rulebook says the booking finishes then (`midnightFinish`, 1.166.0). */
     @Test fun finishOffersMidnightOnlyWhenTheRulebookSaysSo() = runTest {
-        val midnight = Recording(control, wheels("07:00", "23:45", midnight = true))
-        val start = OvertimeChoices(midnight).cogStart(page, JsonObject(booking + ("workEndTime" to JsonPrimitive("24:00"))))!!
+        val midnight = Recording(control, wheels("07:00", "23:45", midnight = true), opens("07:00", "24:00", null))
+        val start = OvertimeChoices(midnight).cogStart(page, JsonObject(booking + ("workEndTime" to JsonPrimitive("24:00"))), null)!!
         assertEquals("24:00" to true, start.end to start.midnightFinish)
         assertEquals(JsonArray(listOf("07:00", "24:00").map(::JsonPrimitive)), midnight.asked.single { it.function == "bookingWheelTimes" }.args)
-        assertEquals(false, OvertimeChoices(Recording(control, wheels("07:00", "18:00"))).cogStart(page, booking)!!.midnightFinish)
+        assertEquals(false, OvertimeChoices(Recording(control, wheels("07:00", "18:00"), opens("07:00", "18:00", null))).cogStart(page, booking, null)!!.midnightFinish)
+    }
+
+    /** Whoever decides a request starts at what the person asked for, as the rulebook gives it, not at the booking. */
+    @Test fun decidingARequestOpensAtWhatThePersonAskedFor() = runTest {
+        val engine = Recording(control, wheels("07:15", "18:45"), opens("07:10", "18:50", 1.5))
+        val start = OvertimeChoices(engine).cogStart(page, booking, requestLine)!!
+        assertEquals(Triple("07:10", "18:50", 1.5), Triple(start.start, start.end, start.multiplier))
+        assertEquals(JsonArray(listOf(input(requestLine))), engine.asked.single { it.function == "overtimeCogStart" }.args)
+        assertEquals(JsonArray(listOf("07:10", "18:50").map(::JsonPrimitive)), engine.asked.single { it.function == "bookingWheelTimes" }.args)
+    }
+
+    /** The preview, the check before saving and the saved choice all get the times the change starts from. */
+    @Test fun theRulebookGetsTheTimesTheChangeStartsFrom() = runTest {
+        val refused = "Start and finish times go in quarter hours (for example 07:30 or 07:45)."
+        val engine = Recording(
+            control, others = mapOf(
+                "overtimeCogPreview" to JsonObject(emptyMap()), "overtimeEditValidationError" to JsonPrimitive(refused),
+                "overtimeChoiceAfter" to obj("""{"mark":"none","edit":null}"""), "overtimeLineChoice" to JsonNull,
+            ),
+        )
+        val choices = OvertimeChoices(engine)
+        fun sent(function: String) = engine.asked.last { it.function == function }.args
+
+        choices.cogPreview(page, booking, requestLine, "07:10", "18:50", 2.0)
+        assertEquals(requestLine, (sent("overtimeCogPreview").single() as JsonObject)["requestLine"])
+        assertEquals(refused, choices.cogError(booking, requestLine, "07:20", "18:50", 2.0)!!.value)
+        assertEquals(
+            Json.parseToJsonElement("""[{"start":"07:20","end":"18:50","multiplier":2.0},[{"start":"07:00","end":"18:00"},{"start":"07:10","end":"18:50"}]]"""),
+            sent("overtimeEditValidationError"),
+        )
+        choices.cogError(booking, null, "07:20", "18:50", null)
+        assertEquals(Json.parseToJsonElement("""[{"start":"07:00","end":"18:00"}]"""), sent("overtimeEditValidationError")[1])
+
+        choices.decideCog(JsonObject(emptyMap()), "b1", booking, requestLine, "07:10", "18:50", 2.0)
+        val decided = sent("overtimeChoiceAfter")[1] as JsonObject
+        assertEquals(listOf(JsonPrimitive("cog"), booking, requestLine), listOf(decided["kind"], decided["booking"], decided["requestLine"]))
+        val line = OvertimeLineItem(obj("""{"bookingId":"b1","collection":"bookings"}"""), booking, OvertimeWork.REQUEST)
+        assertEquals(true, choices.cog(line, JsonObject(emptyMap()), "07:15", "18:00", null) is OvertimeChoiceStep.Updated)
+        val own = sent("overtimeChoiceAfter")[1] as JsonObject
+        assertEquals(listOf(booking, JsonNull), listOf(own["booking"], own["requestLine"]))
     }
 
     @Test fun noRulebookAnswerGivesNoSheet() = runTest {
-        assertNull(OvertimeChoices(Recording(null, wheels("07:00", "18:00"))).cogStart(page, booking))
-        assertNull(OvertimeChoices(Recording(control)).cogStart(page, booking))
+        val opens = opens("07:00", "18:00", null)
+        assertNull(OvertimeChoices(Recording(null, wheels("07:00", "18:00"), opens)).cogStart(page, booking, null))
+        assertNull(OvertimeChoices(Recording(control, null, opens)).cogStart(page, booking, null))
+        assertNull("no times of our own", OvertimeChoices(Recording(control, wheels("07:00", "18:00"))).cogStart(page, booking, null))
+        assertNull(OvertimeChoices(Recording(control)).cogError(booking, null, "07:00", "18:00", null))
     }
 }

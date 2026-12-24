@@ -55,6 +55,8 @@ data class OvertimeCogTarget(
     /** The booking's day (`formatPayePayrunDay`) and job, over the sheet (iOS `bookingCard`). */
     val day: String = "",
     val job: String = "",
+    /** A decider's line: what the person sent, whose times may stay as they are; null for their own choice. */
+    val requestLine: JsonObject? = null,
 )
 
 /** The ✕ that removes the whole booking, waiting for "Remove booking" (`OVERTIME_DELETE_WARNING`). */
@@ -107,7 +109,7 @@ interface OvertimePageActions {
     fun confirmDelete()
     fun dismissConfirm()
     fun openCog(item: OvertimeLineItem)
-    fun openDeciderCog(booking: JsonObject, bookingId: String)
+    fun openDeciderCog(booking: JsonObject, requestLine: JsonObject)
     suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject?
     fun saveCog(start: String, end: String, multiplier: Double?)
     fun cancelCog()
@@ -274,45 +276,51 @@ class OvertimeController(
 
     /** Opens ⚙ for the person's own line (iOS `cog = OvertimeCogTarget(booking:, kind: .choice)`). */
     override fun openCog(item: OvertimeLineItem) {
-        openCog(item.booking, item.bookingId, item)
+        openCog(item.booking, item.bookingId, item, null)
     }
 
     /** Opens ⚙ for a decider's line (`kind: .decision`). */
-    override fun openDeciderCog(booking: JsonObject, bookingId: String) {
-        openCog(booking, bookingId, null)
+    override fun openDeciderCog(booking: JsonObject, requestLine: JsonObject) {
+        openCog(booking, requestLine.text("bookingId").orEmpty(), null, requestLine)
     }
 
-    private fun openCog(booking: JsonObject?, bookingId: String, item: OvertimeLineItem?) = scope.launch {
+    private fun openCog(booking: JsonObject?, bookingId: String, item: OvertimeLineItem?, requestLine: JsonObject?) = scope.launch {
         val p = ready() ?: return@launch
         val b = booking ?: return@launch
-        val start = choices.cogStart(p, b) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
+        val start = choices.cogStart(p, b, requestLine) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
         val day = engine.formatPayePayrunDay(b.text("dayKey").orEmpty()) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
         val job = listOfNotNull(b.text("jobNumber"), b.text("jobName")).filter(String::isNotBlank).joinToString(" ")
-        local.update { it.copy(cog = OvertimeCogTarget(b, bookingId, item, start, day, job)) }
+        local.update { it.copy(cog = OvertimeCogTarget(b, bookingId, item, start, day, job, requestLine)) }
     }
 
     /** The sheet's before / after (`overtimeCogPreview`: `{ beforeText, afterText, changed, error }`). */
     override suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject? {
         val p = ready() ?: return null
-        return choices.cogPreview(p, target.booking, start, end, multiplier)
+        return choices.cogPreview(p, target.booking, target.requestLine, start, end, multiplier)
     }
 
-    /** Save on the sheet: the ⚙ choice (iOS `onSave` → `choose` / `overtimeChoiceAfter` on `deciderChoices`). */
+    /**
+     * Save on the sheet: the ⚙ choice (iOS `onSave` → `choose` / `overtimeChoiceAfter` on `deciderChoices`), or the change at
+     * once ([OvertimeWork.DIRECT]). A time the rulebook refuses (quarter hours, 1.167.0) is said in its words first:
+     * `overtimeDirectWrites` answers it with no reason.
+     */
     override fun saveCog(start: String, end: String, multiplier: Double?) {
         val target = local.value.cog ?: return
         local.update { it.copy(cog = null) }
-        if (target.item?.mode == OvertimeWork.DIRECT) {
-            return direct(target.item, JsonObject(mapOf(
-                "action" to JsonPrimitive("edit"), "start" to JsonPrimitive(start), "end" to JsonPrimitive(end),
-                "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
-            )))
-        }
         scope.launch {
+            val stop = choices.cogError(target.booking, target.requestLine, start, end, multiplier) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
+            stop.value?.let { return@launch say(OvertimeMessage.Text(it)) }
+            if (target.item?.mode == OvertimeWork.DIRECT) {
+                return@launch direct(target.item, JsonObject(mapOf(
+                    "action" to JsonPrimitive("edit"), "start" to JsonPrimitive(start), "end" to JsonPrimitive(end),
+                    "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
+                )))
+            }
             marks.withLock {
                 if (target.item != null) {
                     apply(choices.cog(target.item, personChoices.value, start, end, multiplier))
                 } else {
-                    val next = choices.decideCog(deciderChoices.value, target.bookingId, start, end, multiplier)
+                    val next = choices.decideCog(deciderChoices.value, target.bookingId, target.booking, target.requestLine, start, end, multiplier)
                     if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
                 }
             }

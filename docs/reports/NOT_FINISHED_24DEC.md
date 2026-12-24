@@ -35,8 +35,11 @@ The app lets you carry on here and doesn't warn you.
 - Approving, declining or signing off somebody's timesheet without a signal: wait for one; the iPhone keeps it and sends it later (152).
 - The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - A new amount typed as "£12" or "1,250" is refused: type 12 or 1250 (408).
-- The "Line manager adjustments" list on your own timesheet: each changed line shows its old and new amount instead (401).
+- The "Line manager adjustments" list on your own timesheet: once your line manager has signed, each changed
+  line shows its old and new amount instead (401).
 - The dates of every payment run, on Weekly report and in "At a glance": see them on Payment runs & timesheets (506, 794).
+- An amount your line manager changed on your timesheet shows as you entered it until they sign the sheet off; "Changed by your line manager"
+  names the change (777). The iPhone does the same.
 
 ## Schedule and bookings
 - A booking changed without a signal stays where it was, with the change written under it; a new one is only under "Waiting to sync". The

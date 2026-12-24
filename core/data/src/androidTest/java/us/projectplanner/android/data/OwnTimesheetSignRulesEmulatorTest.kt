@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,13 +34,32 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.signedTimesheetBookingRecord
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetBookingDocuments
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
+import us.projectplanner.android.rulebook.timesheetPayrollLines
+import us.projectplanner.android.rulebook.timesheetSignedLiveLines
 import us.projectplanner.android.rulebook.timesheetSubmittedNotice
 import java.time.Instant
+
+/** What a page opened now to sign [request] shows: the sheet stored at [path], and the bookings [request] has. */
+internal suspend fun RulebookEngine.shownNow(db: FirebaseFirestore, path: String, request: OwnSignRequest): SignShown {
+    val zone = WriterRulesRig.ZONE
+    val stored = db.document(path).get().await().takeIf { it.exists() }?.let { FirestoreJson.document(it.data) }
+    val sheet = timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, zone, request.ownerUserIds, System.currentTimeMillis())!!
+    val policy = parsePayrollTimePolicyState(request.inputs.organization, zone)!!
+    val input = OwnTimesheetLabour(this, zone).linesInput(request.inputs, policy, request.startDayKey, request.endDayKey)
+    val lines = timesheetPayrollLines(input)!!.getValue("lines").jsonArray
+    val bookings = timesheetBookingDocuments(input.getValue("bookings").jsonArray, input.getValue("managerSiteBookings").jsonArray, zone)!!
+    return SignShown(sheet, signedTimesheetBookingRecord(timesheetSignedLiveLines(lines)!!, bookings)!!)
+}
 
 /**
  * Signing your own timesheet, whole, against **web's real security rules** on the Firebase emulator (owner answer Q7:
@@ -71,6 +91,8 @@ class OwnTimesheetSignRulesEmulatorTest {
             runBlocking {
                 val r = WriterRulesRig("ownsign")
                 r.organisation()
+                // As an operative meets it once the owner has switched everything on.
+                r.securitySwitchesOn()
                 pat = r.person("pat", "manager")
                 sam = r.person("sam", "operative")
                 ada = r.person("ada", "admin")
@@ -140,15 +162,18 @@ class OwnTimesheetSignRulesEmulatorTest {
         }
     }
 
+    /** What [who]'s page shows when it is opened to sign now: the sheet as stored, and the bookings [request] has. */
+    private suspend fun page(who: WriterRulesRig.Person, request: OwnSignRequest) = engine.shownNow(who.db, path(request.documentId), request)
+
     /** [who] signs as the app does, and the notice has been sent (or refused) by the time this returns. */
-    private suspend fun sign(who: WriterRulesRig.Person, request: OwnSignRequest, drawing: String = "bmV3", replyLost: Boolean = false): SignOutcome {
+    private suspend fun sign(who: WriterRulesRig.Person, request: OwnSignRequest, drawing: String = "bmV3", replyLost: Boolean = false, shown: SignShown? = null): SignOutcome {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val rosters = NoticeRosterSource { roster() }
         val writer = rig().writer(who.db)
         val signer = if (replyLost) FirestoreWriter(engine, LostReply(FirestoreWriteSink(who.db)), PendingWrites()) else writer
         val rows = BookingLeaveNotices(engine, writer, FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
         val saver = OwnTimesheetSaver(engine, signer, OfflineGate(engine), MutableStateFlow(true), scope, TimesheetSubmittedNotifier(engine, rosters, rows, scope))
-        val outcome = saver.sign(rig().session(who), request, drawing)
+        val outcome = saver.sign(rig().session(who), request, shown ?: page(who, request), drawing)
         scope.coroutineContext.job.children.toList().joinAll()
         return outcome
     }
@@ -222,22 +247,44 @@ class OwnTimesheetSignRulesEmulatorTest {
         }
     }
 
-    /** Known issue #575: a sheet kept under a login the person had before is theirs to sign, and stays that login's sheet. */
-    @Test fun aSheetUnderAnOlderLoginIsSignedToo() = runBlocking<Unit> {
-        rig()
-        val old = "old-${sam.uid}"
+    /** Sam's sheet for the pay run from [start] to [end], stored under [old], a login they had before, as the page would hand it over. */
+    private suspend fun olderSheet(old: String, start: String, end: String): OwnSignRequest {
         val person = user(sam, mapOf(
             "assignedManagerUserId" to JsonPrimitive(pat.uid), "assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive(pat.uid))),
             "formerUserIds" to JsonArray(listOf(JsonPrimitive(old))),
         ))
-        val id = engine.timesheetDocumentId(old, "2026-09-01", WriterRulesRig.ZONE)!!
-        rig().seed("organizations/${rig().org}/settings", id, rigObj("userId" to old, "weekStartKey" to "2026-09-01", "weekEndKey" to "2026-09-15"))
-        val own = request(sam, person, "2026-09-01", "2026-09-15", listOf(booking(person, "2026-09-02")))
-        assertEquals(SignOutcome.Signed, sign(sam, own.copy(documentId = id, ownerUserIds = listOf(sam.uid, old))))
+        val id = engine.timesheetDocumentId(old, start, WriterRulesRig.ZONE)!!
+        rig().seed("organizations/${rig().org}/settings", id, rigObj("userId" to old, "weekStartKey" to start, "weekEndKey" to end))
+        return request(sam, person, start, end, listOf(booking(person, start))).copy(documentId = id, ownerUserIds = listOf(sam.uid, old))
+    }
 
-        val saved = fields(sam, id)
+    /**
+     * Known issue #575: a sheet kept under a login the person had before is theirs to sign, and stays that login's sheet.
+     * With private pay on, the rules let them read it while that login still has its `users` document (same email).
+     */
+    @Test fun aSheetUnderAnOlderLoginIsSignedToo() = runBlocking<Unit> {
+        rig()
+        val old = "old-${sam.uid}"
+        rig().seed("users", old, sam.document)
+        val sheet = olderSheet(old, "2026-09-01", "2026-09-15")
+        assertEquals(SignOutcome.Signed, sign(sam, sheet))
+
+        val saved = fields(sam, sheet.documentId)
         assertEquals(listOf(old, "Sam Tester", "bmV3", sam.uid), listOf("userId", "operativeSignedByName", "operativeSignatureImageBase64", "updatedBy").map(saved::get))
-        assertNull(rig().stored(sam.db, path(own.documentId)))
+        assertNull(rig().stored(sam.db, path(engine.timesheetDocumentId(sam.uid, "2026-09-01", WriterRulesRig.ZONE)!!)))
+    }
+
+    /**
+     * Known issue #760 (P750): with private pay on, the rules let nobody but an admin read a sheet whose login no longer has
+     * a `users` document. Signing says it failed, never that it was signed. When web lets the person read it, this
+     * test fails: change it then to expect [SignOutcome.Signed].
+     */
+    @Test fun aSheetUnderALoginThatIsGoneIsNotSaidToBeSigned() = runBlocking<Unit> {
+        rig()
+        val sheet = olderSheet("gone-${sam.uid}", "2026-07-01", "2026-07-15")
+        val outcome = sign(sam, sheet, shown = page(ada, sheet))
+        assertTrue("$outcome", outcome is SignOutcome.Failed)
+        assertNull(rig().stored(ada.db, path(sheet.documentId))!!["operativeSignedAt"])
     }
 
     /** Saved, but the answer was lost and the transaction ran again: signed once, and the notice is one the rules accept. */
@@ -263,12 +310,17 @@ class OwnTimesheetSignRulesEmulatorTest {
         assertTrue("nobody else signs it, so nobody is told", told.isEmpty)
     }
 
-    /** Until the rulebook has a rule (P601), as web and iOS: the signature lands on the sheet as it stands, and what is newer stays. */
-    @Test fun aSheetChangedOnAnotherDeviceIsSignedAsItStands() = runBlocking<Unit> {
+    /**
+     * P601 (1.167.0): an expense from another phone after the page was opened to sign is not signed for. Loaded again, it is,
+     * and what is newer stays as stored.
+     */
+    @Test fun aSheetChangedOnAnotherDeviceIsSignedOnlyOnceItIsShown() = runBlocking<Unit> {
         rig()
         val person = samUser()
         val request = request(sam, person, "2026-10-16", "2026-10-31", listOf(booking(person, "2026-10-19")))
-        // After the page was drawn: a note and an expense from another phone (the entry's shape is the contract's EXP-1).
+        val opened = page(sam, request)
+        assertEquals("nothing on it yet", JsonArray(emptyList()), opened.sheet["expenseEntries"])
+        // After it was opened: a note and an expense from another phone (the entry's shape is the contract's EXP-1).
         rig().seed("organizations/${rig().org}/settings", request.documentId, rigObj(
             "userId" to sam.uid, "weekStartKey" to "2026-10-16", "weekEndKey" to "2026-10-31", "managerNote" to "From another phone",
             "expenseEntries" to listOf(rigObj(
@@ -279,11 +331,33 @@ class OwnTimesheetSignRulesEmulatorTest {
             "priceWorkEntries" to emptyList<Any>(),
         ))
         val newer = fields(sam, request.documentId)
-        assertEquals(SignOutcome.Signed, sign(sam, request))
+        val changed = SignOutcome.Changed("This timesheet changed after you opened it. Check the new figures, then sign.")
+        assertEquals(changed, sign(sam, request, shown = opened))
+        assertEquals("nothing written", newer, fields(sam, request.documentId))
+        // A booking that ends later than the one on the page is not signed for either.
+        val shown = page(sam, request)
+        val longer = request(sam, person, "2026-10-16", "2026-10-31", listOf(booking(person, "2026-10-19", finish = "19:00")))
+        assertEquals(changed, sign(sam, longer, shown = shown))
+        assertEquals("nothing written", newer, fields(sam, request.documentId))
+        assertEquals(SignOutcome.Signed, sign(sam, request, shown = shown))
         val saved = fields(sam, request.documentId)
         assertEquals("bmV3", saved["operativeSignatureImageBase64"])
         assertNotNull(saved["operativeSignedAt"])
         for (field in listOf("managerNote", "expenseEntries", "priceWorkEntries")) assertEquals(field, newer[field], saved[field])
+    }
+
+    /** Nothing stored when it was opened, and a note alone since: signed (no figure changed), and the note is not wiped. */
+    @Test fun aNoteFromAnotherPhoneIsKept() = runBlocking<Unit> {
+        rig()
+        val person = samUser()
+        val request = request(sam, person, "2026-08-01", "2026-08-15", listOf(booking(person, "2026-08-03")))
+        val opened = page(sam, request)
+        rig().seed("organizations/${rig().org}/settings", request.documentId, rigObj(
+            "userId" to sam.uid, "weekStartKey" to "2026-08-01", "weekEndKey" to "2026-08-15", "managerNote" to "From another phone",
+        ))
+        assertEquals(SignOutcome.Signed, sign(sam, request, shown = opened))
+        val saved = fields(sam, request.documentId)
+        assertEquals(listOf("From another phone", "bmV3"), listOf("managerNote", "operativeSignatureImageBase64").map(saved::get))
     }
 
     /** [document] as the seed takes it: its stored times (`{ seconds, nanoseconds }`) as times again. */

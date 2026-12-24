@@ -182,8 +182,8 @@ class ManagerTimesheetRulesEmulatorTest {
         ))
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val saver = OwnTimesheetSaver(engine, rig().writer(sam.db), OfflineGate(engine), MutableStateFlow(true), scope)
-        val request = opens(sam, id, period) { (it.signing?.offer as? SignOffer.Open)?.page?.request }
-        assertEquals(SignOutcome.Signed, saver.sign(session(sam), request, "c2Ft"))
+        val page = opens(sam, id, period) { (it.signing?.offer as? SignOffer.Open)?.page }
+        assertEquals(SignOutcome.Signed, saver.sign(session(sam), page.request, page.shown, "c2Ft"))
         return id
     }
 
