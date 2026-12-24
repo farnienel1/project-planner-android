@@ -263,6 +263,10 @@ internal fun PersonalSiteAuditCreateContent(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("personalAuditCreate.note"),
             )
         }
+        if (words.types.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.site_audit_type), rounded = false) }
+            item { SiteAuditTypeTiles(words.types, ui.draft.type, "personalAuditCreate.type", enabled) { type -> onEdit { it.copy(type = type) } } }
+        }
         item { SectionTitle(stringResource(R.string.personal_audit_details), rounded = false) }
         item {
             PPCard(tag = "personalAuditCreate.details") {
@@ -334,7 +338,7 @@ internal fun PersonalSiteAuditCreateContent(
 }
 
 @Composable
-private fun AuditField(
+internal fun AuditField(
     label: String,
     value: String,
     hint: String?,
@@ -370,7 +374,7 @@ private fun AuditField(
 
 /** The picked photo, drawn small (display only: what is uploaded is the picked file as it is). */
 @Composable
-private fun PhotoPreview(file: File, tag: String) {
+internal fun PhotoPreview(file: File, tag: String) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -396,7 +400,7 @@ private fun PhotoPreview(file: File, tag: String) {
 private const val PREVIEW_EDGE_PX = 1024
 
 @Composable
-private fun LabelledValue(label: String, value: String, tag: String) {
+internal fun LabelledValue(label: String, value: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         Text(value, color = PPInk.Ink)
@@ -405,7 +409,7 @@ private fun LabelledValue(label: String, value: String, tag: String) {
 
 /** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as the claim form). */
 @Composable
-private fun AuditDayField(label: String, dayKey: String, shown: String, tag: String, enabled: Boolean, onPicked: (String) -> Unit) {
+internal fun AuditDayField(label: String, dayKey: String, shown: String, tag: String, enabled: Boolean, onPicked: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
@@ -431,7 +435,7 @@ private fun AuditDayField(label: String, dayKey: String, shown: String, tag: Str
 }
 
 @Composable
-private fun AuditLine(text: String, tag: String, colour: Color) {
+internal fun AuditLine(text: String, tag: String, colour: Color) {
     Text(text, color = PPInk.textFor(colour), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 }
 

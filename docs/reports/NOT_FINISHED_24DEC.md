@@ -49,9 +49,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Site audits and the map
 - Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
-- Creating a site audit on a job, and drafts: use the iPhone or web app. Your own audits can be created on
-  Android, but always of the type "General", and their photos get no date stamp (25, 78).
-- Site audits on jobs, for operatives: use the iPhone or web app (25, 630).
+- Changing or deleting a site audit that is already saved: use the iPhone or web app (694).
+- Hiding a site audit from operatives: every one made on Android can be seen by the operatives on that job; make it on the
+  iPhone or web app to hide it (695).
+- The date printed on the photo itself: Android shows the day each photo was taken in the audit and its PDF (693).
 - The map itself, with a pin for each job: use the iPhone or web app; Android shows a list (25).
 - The small map on a job's Location page: use the Maps button there (171).
 
