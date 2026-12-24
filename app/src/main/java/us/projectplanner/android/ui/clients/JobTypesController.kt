@@ -83,7 +83,7 @@ class JobTypesController(private val editing: JobTypesEditing, private val scope
         scope.launch {
             val result = editing.remove(session, name)
             Feedback.saved(FeedbackOutcomes.jobType(result, adding = false))
-            // Nothing to write: somebody else took it off meanwhile.
+            // Nothing to write: it is not a stored name (a default, or one on a job: known issue #633), or was taken off meanwhile.
             _ui.update { it.copy(busy = false, removeProblem = problem(result, null)) }
         }
     }

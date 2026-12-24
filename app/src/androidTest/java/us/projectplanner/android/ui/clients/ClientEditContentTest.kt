@@ -15,15 +15,21 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
-import us.projectplanner.android.data.JobTypesList
+import us.projectplanner.android.data.ClientSave
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -41,8 +47,29 @@ class ClientEditContentTest {
     private val offline = "Connect to the internet to change this"
     private val row = JsonObject(mapOf("id" to JsonPrimitive("c1"), "name" to JsonPrimitive("Acme Homes")))
     private val acme = ClientUi("c1", "Acme Homes", null, null, null, row)
-    private val types = PageState.Ready(JobTypesList(listOf("CAT A", "Heritage"), setOf("Heritage")))
+    private val types = PageState.Ready(listOf("CAT A", "Heritage"))
     private val editing = ClientEditorUi("c1", row, ClientInput("Acme Homes", "office@acme.test", "020", "1 High St"))
+
+    /** Every delete goes through and is noted. */
+    private class Deleting : ClientEditing {
+        val deleted = mutableListOf<String>()
+        override val connection = MutableStateFlow(true)
+        override suspend fun blocked(): ClientSave? = null
+        override fun newClientId() = "NEW"
+        override suspend fun create(session: Session, user: JsonObject, id: String, input: ClientInput) = error("not here")
+        override suspend fun edit(session: Session, user: JsonObject, opened: JsonObject, input: ClientInput) = error("not here")
+        override suspend fun delete(session: Session, user: JsonObject, id: String): ClientSave { deleted += id; return ClientSave.Saved(id) }
+    }
+
+    private val session = Session(
+        uid = "u1", email = null, organizationId = "org1", organizationName = "Test", timeZone = "Europe/London",
+        permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private fun controller(editing: ClientEditing) =
+        ClientEditorController(editing, CoroutineScope(Dispatchers.Unconfined), session, user = { JsonObject(emptyMap()) })
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("clientEditor.page").performScrollToNode(hasTestTag(tag))
 
     @Test fun newClientOpensFromTheBarAndFromAnEmptyList() {
         var opened = 0
@@ -77,20 +104,54 @@ class ClientEditContentTest {
     }
 
     @Test fun deleteIsThereOnlyForSomebodyWhoMay() {
-        var may by mutableStateOf(true)
+        var gate by mutableStateOf(PageGate.Open)
         var deletes = 0
-        rule.setContent { ClientEditorContent(editing, onDelete = if (may) ({ deletes++ }) else null) }
+        rule.setContent { ClientEditorContent(editing, deleteGate = gate, onDelete = { deletes++ }) }
         rule.onNodeWithText("Edit Client").assertIsDisplayed()
-        rule.onNodeWithTag("clientEditor.page").performScrollToNode(hasTestTag("clientEditor.delete"))
+        scrollTo("clientEditor.delete")
         rule.onNodeWithTag("clientEditor.delete").performClick()
         assertEquals(1, deletes)
-        rule.runOnIdle { may = false }
+        for (closed in listOf(PageGate.Locked, PageGate.Asking)) {
+            rule.runOnIdle { gate = closed }
+            rule.onNodeWithTag("clientEditor.delete").assertDoesNotExist()
+            rule.onNodeWithTag("clientEditor.delete.rulesUnavailable").assertDoesNotExist()
+            rule.onNodeWithText("Save Changes").assertExists()
+        }
+    }
+
+    /** No answer from `canDeleteClient`: the form says so where Delete would be, then has Delete once it answers. */
+    @Test fun noAnswerAboutDeleteSaysSo() {
+        val c = controller(Deleting()).apply { openEdit(row) }
+        var gate by mutableStateOf(PageGate.Unanswered)
+        rule.setContent { ClientDetailPage(PageState.Loading, c, gate, onBack = {}, onJob = {}) }
+        scrollTo("clientEditor.delete.rulesUnavailable")
+        rule.onNodeWithTag("clientEditor.delete.rulesUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("clientEditor.delete").assertDoesNotExist()
-        rule.onNodeWithText("Save Changes").assertExists()
+        rule.runOnIdle { gate = PageGate.Open }
+        rule.onNodeWithTag("clientEditor.delete.rulesUnavailable").assertDoesNotExist()
+        scrollTo("clientEditor.delete")
+        rule.runOnIdle { c.cancel(); c.openNew() }
+        rule.onNodeWithTag("clientEditor.delete").assertDoesNotExist()
+    }
+
+    /** Edit, type another name, Delete: the question names the stored client (iOS `client.name`), and their page closes. */
+    @Test fun deleteAsksAboutTheStoredClientAndClosesThePage() {
+        val deleting = Deleting()
+        val c = controller(deleting)
+        var closed = 0
+        rule.setContent { ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = { closed++ }, onJob = {}) }
+        rule.onNodeWithTag("clientDetails.edit").performClick()
+        rule.onNodeWithTag("clientEditor.name").performTextReplacement("Somebody Else")
+        scrollTo("clientEditor.delete")
+        rule.onNodeWithTag("clientEditor.delete").performClick()
+        assertEquals("not before the answer", emptyList<String>(), deleting.deleted)
+        rule.onNodeWithText("Are you sure you want to delete Acme Homes? This action cannot be undone.").assertIsDisplayed()
+        rule.onNodeWithTag("clientEditor.deleteConfirm.delete").performClick()
+        rule.runOnIdle { assertEquals(listOf("c1") to 1, deleting.deleted to closed) }
     }
 
     @Test fun offlineTheFormSaysWhy() {
-        rule.setContent { ClientEditorContent(editing.copy(blocked = offline), onDelete = {}) }
+        rule.setContent { ClientEditorContent(editing.copy(blocked = offline), deleteGate = PageGate.Open) }
         rule.onNodeWithText(offline).assertIsDisplayed()
         rule.onNodeWithTag("clientEditor.page").performScrollToNode(hasTestTag("clientEditor.save"))
         rule.onNodeWithTag("clientEditor.save").assertIsNotEnabled()
@@ -119,14 +180,15 @@ class ClientEditContentTest {
         assertEquals(1, retries)
     }
 
-    /** iOS: swipe and Delete, no question. A name that would come back (a default, or one on a job) has no "…". */
+    /** iOS: swipe and Delete, no question, on every row: a default or a name on a job too, which then shows again (P566). */
     @Test fun aJobTypeIsDeletedFromItsRow() {
         val removed = mutableListOf<String>()
         rule.setContent { JobTypesContent(types, {}, onRemove = { removed += it }) }
-        rule.onNodeWithTag("jobTypes.more.CAT A").assertDoesNotExist()
-        rule.onNodeWithTag("jobTypes.more.Heritage").performClick()
-        rule.onNodeWithTag("jobTypes.delete.Heritage").performClick()
-        assertEquals(listOf("Heritage"), removed)
+        for (name in listOf("CAT A", "Heritage")) {
+            rule.onNodeWithTag("jobTypes.more.$name").performClick()
+            rule.onNodeWithTag("jobTypes.delete.$name").performClick()
+        }
+        assertEquals(listOf("CAT A", "Heritage"), removed)
     }
 
     @Test fun offlineJobTypesSayWhyAndStayGrey() {
@@ -152,7 +214,8 @@ class ClientEditContentTest {
         var page by mutableStateOf("edit")
         rule.showUnderEachCondition(content = {
             when (page) {
-                "edit" -> ClientEditorContent(editing.copy(blocked = offline), onDelete = {})
+                "edit" -> ClientEditorContent(editing.copy(blocked = offline), deleteGate = PageGate.Open)
+                "unanswered" -> ClientEditorContent(editing, deleteGate = PageGate.Unanswered)
                 "add" -> AddJobTypeContent(JobTypesEditUi(adding = "Roofing", addProblem = JobTypeProblem.AlreadyThere))
                 else -> JobTypesContent(types, {})
             }
@@ -163,6 +226,9 @@ class ClientEditContentTest {
                 rule.onNodeWithTag("clientEditor.$tag").assertUsable()
             }
             rule.textOf("clientEditor.delete").assertTextNotCut()
+            rule.runOnIdle { page = "unanswered" }
+            scrollTo("clientEditor.delete.rulesUnavailable")
+            rule.onNodeWithTag("clientEditor.delete.rulesUnavailable").assertUsable().assertTextNotCut()
             rule.runOnIdle { page = "add" }
             rule.onNodeWithTag("addJobType.done").assertUsable()
             for (tag in listOf("name", "error", "create")) rule.onNodeWithTag("addJobType.$tag").assertUsable()

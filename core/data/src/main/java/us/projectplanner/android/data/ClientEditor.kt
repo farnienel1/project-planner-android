@@ -195,7 +195,7 @@ fun interface ClientCreatedNotices {
 }
 
 /**
- * [ClientCreatedNotices] through the rulebook (P568; iOS `NotificationService.notifyClientCreated`): `clientCreatedNotices`
+ * [ClientCreatedNotices] through the rulebook (P564; iOS `NotificationService.notifyClientCreated`): `clientCreatedNotices`
  * gives every row whole (the admins, never the person who added it) and the notice writer every other notice uses
  * ([NoticeRowWriter]) writes each under its own id, so one sent again is the same notice. Best effort, as both other apps:
  * the client stands, and [log] says what did not go (counts and the reason, no names).
