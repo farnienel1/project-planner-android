@@ -250,6 +250,8 @@ class BookLabourData(
      * books several days. Book labour books [dayKey] alone.
      */
     private val bookDayKeys: List<String> = listOf(dayKey),
+    /** The people a warning named, under any of their ids: listed first (iOS `BookLabourFlowView(focusedUserIds:)`). */
+    private val focusedUserIds: List<String> = emptyList(),
 ) : BookLabourSource {
     private val days: List<String> = if (selfBooking) (bookDayKeys + dayKey).distinct().sorted() else listOf(dayKey)
     private val org = sources.org
@@ -440,8 +442,7 @@ class BookLabourData(
             "scope" to scope,
             "userIdAliases" to aliases,
             "projects" to JsonArray(day.jobs),
-            // The Warnings entry that names people is not built yet (known issue #108): nobody is listed first.
-            "focusedUserIds" to JsonArray(emptyList()),
+            "focusedUserIds" to JsonArray(focusedUserIds.map(::JsonPrimitive)),
             "bankHolidayDayKeys" to JsonArray(day.bankHolidayDayKeys.map(::JsonPrimitive)),
         ))) ?: return null
         if (rows.isEmpty()) return Listed.People(emptyList())

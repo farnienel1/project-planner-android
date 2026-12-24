@@ -19,7 +19,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.withoutDismissedQualificationRows
@@ -57,6 +59,8 @@ data class ClashBooking(
     val time: String,
     /** "3h clashing". */
     val clashing: String,
+    /** Where the booking is stored: `bookings` (labour) or `managerSiteBookings`. */
+    val collection: String = BookingCollection.LABOUR,
 )
 
 /** How long the bookings overlap (`WarningCard.overlap`): "2.5h overlap", "07:30–10:00", and "up to 3 at once" above two. */
@@ -118,6 +122,8 @@ data class ClashCard(
     val dismiss: NoticeDismiss.Ask? = null,
     /** The group's `pairKey`, one per card: which card on the page this is (web's card id). Never written or counted. */
     val cardId: String = key,
+    /** The rule's own `entries`, one per booking of [bookings]: what the drawing of the day takes back. */
+    val entries: List<JsonObject> = emptyList(),
 ) : WarningRow
 
 /** The clash the page calls [cardId] ([ClashCard.cardId], never the key two cards can share), or null. */
@@ -219,6 +225,8 @@ sealed interface WarningsState {
         val waiting: List<String> = emptyList(),
         /** The rulebook's cards for [active]'s rows other than clashes ([WarningCards]), when the page asked for them. */
         val cards: NoticeCards = NoticeCards(),
+        /** What the cards' buttons need ([WarningLinkRules]). */
+        val context: WarningsContext? = null,
     ) : WarningsState
 }
 
@@ -461,14 +469,14 @@ class WarningsData(
             org.leave, bankHolidays,
         )
         val scan = combine(inputs) { it.toList() }
-            .mapLatest { values -> build(direction, values) }
+            .mapLatest { values -> build(direction, values, cards) }
             // A large organisation's scan (hundreds of people over a payment run) stays off the main thread.
             .flowOn(Dispatchers.Default)
             .distinctUntilChanged()
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
             .mapLatest { state -> withCounts(engine, state) }
-            .mapLatest { state -> 
+            .mapLatest { state ->
                 // Off the main thread: a payment run of a large organisation can list a thousand unbooked rows.
                 if (cards && state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { WarningCards.of(engine, state.active) }) else state
             }
@@ -522,7 +530,7 @@ class WarningsData(
      * only when its rule answered: a family with no answer is left out and named in [WarningsState.Ready.skipped].
      * Nothing is ever guessed.
      */
-    private suspend fun build(direction: String, values: List<Any?>): Built {
+    private suspend fun build(direction: String, values: List<Any?>, cards: Boolean): Built {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 8).map { it as Live? }
         val decisions = values[8] as DecisionsState
@@ -595,8 +603,13 @@ class WarningsData(
         val materialInput = (materialReads as? MaterialReads.Ready)?.let { materialInput(orgData, jobs.items, labour.items, it, scope, today) }
         if (materialInput == null) skipped += CHECK_MATERIALS
 
-        fun ready(active: List<WarningRow>, approved: List<ClashCard>) =
-            Built(WarningsState.Ready(active, approved, notice, fromCache, failed, approvals, skipped.toList(), waiting = waiting.toList()), materialInput, all)
+        suspend fun ready(active: List<WarningRow>, approved: List<ClashCard>) = Built(
+            WarningsState.Ready(
+                active, approved, notice, fromCache, failed, approvals, skipped.toList(), waiting = waiting.toList(),
+                context = if (cards) context(read, orgData, rows, active) else null,
+            ),
+            materialInput, all,
+        )
 
         if (detection.flag("detectClashes") == false) {
             val sortedNotices = sorted(notices.map { it to it }, direction) ?: return fail("sortWarningsByDate")
@@ -629,6 +642,30 @@ class WarningsData(
         val sortedApproved = sorted(approved, direction) ?: return fail("sortWarningsByDate")
         return ready(sortedActive, sortedApproved)
     }
+
+    /** What the cards' buttons need, from the lists this scan read: [rows] in [build]'s order. */
+    private suspend fun context(read: ReadViewer, orgData: JsonObject, rows: List<Live.Rows>, active: List<WarningRow>): WarningsContext {
+        val stored = mapOf(BookingCollection.LABOUR to rows[4], BookingCollection.MANAGER_SCHEDULE to rows[5])
+        val bookings = HashMap<Pair<String, String>, JsonObject>()
+        val jobs = HashMap<Pair<String, String>, JsonObject>()
+        for (booking in active.filterIsInstance<ClashCard>().flatMap { it.bookings }) {
+            val key = booking.collection to booking.id
+            val list = stored[booking.collection] ?: continue
+            bookings[key] = list.stored.firstOrNull { it.id == booking.id }?.data ?: continue
+            val jobId = list.items.firstOrNull { it.text("id") == booking.id }?.let { sources.jobIdOf(it, booking.collection)?.value } ?: continue
+            for (job in rows[6].items) if (sources.sameId(job.text("id"), jobId) == true) { jobs[key] = job; break }
+        }
+        return WarningsContext(
+            viewer = read.viewer,
+            viewerIds = (listOf(sources.session.uid) + (read.viewer["ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }).distinct(),
+            organization = orgData, managers = rows[3].items, users = rows[1].items, operatives = rows[2].items,
+            storedOperatives = rows[2].stored, bookings = bookings, bookingJobs = jobs,
+        )
+    }
+
+    /** The accounts as stored, for [WarningLinkRules]. */
+    val storedUsers: Flow<List<StoredDocument>> =
+        sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged()
 
     /** Where the unbooked-labour or annual-leave family stands for one scan. */
     private sealed interface RowFamily {

@@ -64,6 +64,7 @@ import us.projectplanner.android.rulebook.secondBookingPrompt
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.MIDNIGHT_FINISH
 import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.ui.booking.breakdownOf
 import us.projectplanner.android.ui.booking.TimeField
@@ -487,7 +488,10 @@ class BookLabourModel(
             start = draft.start,
             end = draft.end,
             startMinutes = BookingEditorController.minutesOf(wheels.start) ?: return null,
-            endMinutes = BookingEditorController.minutesOf(wheels.end) ?: return null,
+            // The rulebook's last wheel time is 23:45; a finish it gives as 24:00 (an hour after a late booking) stays on
+            // 24:00, which the wheel then offers.
+            endMinutes = BookingEditorController.minutesOf(draft.end)?.takeIf { it == MIDNIGHT_FINISH }
+                ?: BookingEditorController.minutesOf(wheels.end) ?: return null,
             openField = d.clockField,
             showBreakToggle = draft.showBreakToggle,
             breakRemoved = draft.isBreakRemoved,

@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.booklabour
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -211,6 +214,23 @@ class BookLabourContentTest {
         rule.setContent { BookLabourContent(clockReady(clock(openField = TimeField.END)), BookLabourActions(onClockEnd = { moved += it })) }
         on("bookingEditor.clockEnd.minute.45").assertUsable().performClick()
         assertEquals(listOf(15 * 60 + 45), moved)
+    }
+
+    /** 24:00 is on the End wheel only while it is the finish; a minute from there is in the day's last hour. */
+    @Test fun midnightIsOfferedOnlyWhenItIsTheFinish() {
+        var end by mutableStateOf(24 * 60)
+        val moved = mutableListOf<Int>()
+        rule.setContent {
+            BookLabourContent(clockReady(clock(openField = TimeField.END).copy(end = "24:00", endMinutes = end)), BookLabourActions(onClockEnd = { moved += it }))
+        }
+        on("bookingEditor.clockEnd.hour.24").assertIsSelected()
+        on("bookingEditor.clockEnd.minute.0").assertIsSelected()
+        on("bookingEditor.clockEnd.minute.45").performClick()
+        assertEquals(listOf(23 * 60 + 45), moved)
+        end = 23 * 60 + 45
+        rule.waitForIdle()
+        on("bookingEditor.clockEnd.hour.24").assertDoesNotExist()
+        on("bookingEditor.clockEnd.hour.23").assertIsSelected()
     }
 
     @Test fun timesTheRulebookRefusesCannotBeSaved() {

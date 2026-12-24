@@ -67,7 +67,10 @@ object Routes {
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
-    /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
+    /**
+     * Book labour from Daily Overview or a warning (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`) and, from a
+     * warning, `focus` (the ids of the people it names, comma-separated: they are listed first).
+     */
     const val BOOK_LABOUR = "bookLabour"
     /**
      * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): arg `dayKey` (`YYYY-MM-DD`, the first

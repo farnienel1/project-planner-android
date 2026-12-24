@@ -141,9 +141,11 @@ fun BookLabourScreen(
     selfBooking: Boolean = false,
     /** Book yourself in: every day to book ("Book more than one day"), sorted; [dayKey] is the first. */
     dayKeys: List<String> = listOf(dayKey),
+    /** The people a warning named, listed first. */
+    focusedUserIds: List<String> = emptyList(),
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys) }
+    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys, focusedUserIds) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
