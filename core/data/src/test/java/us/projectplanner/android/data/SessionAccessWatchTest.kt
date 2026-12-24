@@ -1,0 +1,354 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
+
+/**
+ * What a change to the open session's own documents does: other access replaces the session, anything else leaves it.
+ * The gate itself is a stand-in for `SessionRepository.reopen` that reads the same documents; the real one, with the
+ * real rulebook, is `SessionRepositoryTest` (emulator). The three answers compared are web's `taskViewerRole`,
+ * `effectivePermissions` and `navigationPages` (lib/canonical) for the people used here.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SessionAccessWatchTest {
+    private val user = SignedInUser("u1", "me@example.test", emailVerified = true)
+    private val account = "users/u1"
+    private val company = "organizations/orgA"
+    private val membership = "users/u1/orgMemberships/orgA"
+
+    private fun json(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to FirestoreJson.of(v) })
+
+    private val manager = json("organizationId" to "orgA", "role" to "manager", "isActive" to true)
+    private val operative = json("organizationId" to "orgA", "role" to "operative", "isActive" to true)
+    private val open = json("name" to "Acme Build", "members" to mapOf("u1" to "manager"))
+
+    /** One flow per listened document; the test says what each snapshot is. */
+    private class FakeListener : PlannedListener {
+        val rows = mutableMapOf<String, MutableStateFlow<PlannedRows?>>()
+        val attached = mutableListOf<String>()
+        val removed = mutableListOf<String>()
+        fun path(path: String) = rows.getOrPut(path) { MutableStateFlow(null) }
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            path(path).filterNotNull().onStart { attached += path }.onCompletion { removed += path }
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+    }
+
+    private val listener = FakeListener()
+
+    /** Documents read, not listened to (another company). */
+    private val serverDocuments = mutableMapOf<String, DocumentRead>()
+    private val reader = object : DocumentReader {
+        override suspend fun serverThenCache(path: String): DocumentRead = error("a cache answer must never be asked for: $path")
+        override suspend fun serverOnly(path: String): DocumentRead = serverDocuments[path] ?: DocumentRead.Failed(Exception("offline"))
+    }
+
+    private fun answer(path: String, document: JsonObject?, fromCache: Boolean = false, failed: Int = 0, pending: Boolean = false) {
+        listener.path(path).value = PlannedRows(
+            listOfNotNull(document?.let { StoredDocument(path.substringAfterLast('/'), it) }), fromCache || pending, failed, pending,
+        )
+    }
+
+    /** The server's first answer for everything the session was opened from. */
+    private fun serverHas(person: JsonObject = manager, organisation: JsonObject = open, member: JsonObject? = null) {
+        answer(account, person)
+        answer(company, organisation)
+        answer(membership, member)
+    }
+
+    private fun role(args: JsonArray) = ((args[0] as JsonObject)["role"] as? JsonPrimitive)?.contentOrNull ?: "manager"
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "taskViewerRole" to { a -> json("isAdmin" to (role(a) == "admin"), "isManager" to (role(a) == "manager"), "isOperativeMode" to (role(a) == "operative")) },
+        "effectivePermissions" to { a ->
+            json("materials" to (role(a) != "operative"), "wholesalersOrderHistory" to ((a[0] as JsonObject)["wholesalersOrderHistory"] == JsonPrimitive(true)))
+        },
+        "navigationPages" to { a ->
+            JsonArray(listOf("home", "projects", "smallWorks", "annualLeave", "settings").plus(if (role(a) == "operative") emptyList() else listOf("help")).map(::JsonPrimitive))
+        },
+    )
+    private var engineAnswers = true
+    private val engine = CannedEngine(rules)
+
+    private fun session(person: JsonObject, organizationId: String = "orgA", level: String? = null) = Session(
+        uid = "u1", email = user.email, organizationId = organizationId, organizationName = "Acme Build", timeZone = "Europe/London",
+        permissionLevel = level ?: (person["role"] as JsonPrimitive).content, user = person, userDocument = person,
+    )
+
+    private val asked = mutableListOf<String?>()
+
+    /** Stand-in for `SessionRepository.reopen`, over the documents it is handed. */
+    private suspend fun reopen(organizationId: String?, documents: DocumentReader): SessionGate {
+        asked += organizationId
+        if (!engineAnswers) return SessionGate.RulesUnavailable
+        val person = FirestoreJson.document((documents.serverThenCache(account) as DocumentRead.Found).data)
+        val id = organizationId ?: (person["organizationId"] as? JsonPrimitive)?.contentOrNull ?: return SessionGate.NoOrganization
+        val organisation = when (val read = documents.serverThenCache("organizations/$id")) {
+            is DocumentRead.Found -> read.data
+            DocumentRead.Missing -> return SessionGate.OrganizationNotFound
+            is DocumentRead.Failed -> return SessionGate.Unreadable
+        }
+        val member = (documents.serverOnly("users/u1/orgMemberships/$id") as? DocumentRead.Found)?.data
+        if (person["isActive"] == JsonPrimitive(false) || member?.get("accountActive") == false) return SessionGate.Deactivated(id)
+        if ((organisation["deletion"] as? Map<*, *>)?.get("status") == "scheduled") return SessionGate.OrganizationDeleted("Acme Build", "deleted", id)
+        if ((organisation["billing"] as? Map<*, *>)?.get("status") == "canceled") return SessionGate.SubscriptionLapsed("lapsed", id)
+        val seen = (member?.get("role") as? String)?.let { JsonObject(person + ("role" to JsonPrimitive(it))) } ?: person
+        return SessionGate.Open(session(seen, id))
+    }
+
+    private fun TestScope.follow(opened: SessionGate): List<SessionGate> {
+        val seen = mutableListOf<SessionGate>()
+        val watch = SessionAccessWatch(engine, listener, reader) { who, id, documents ->
+            assertEquals(user, who)
+            reopen(id, documents)
+        }
+        backgroundScope.launch { watch.gates(user) { opened }.collect { seen += it } }
+        runCurrent()
+        return seen
+    }
+
+    private val shown = SessionGate.Open(session(manager))
+
+    // MARK: - Access that changed
+
+    @Test fun aPersonDeactivatedWhileTheAppIsOpenIsStoppedAtOnce() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        assertEquals("the server agreeing changes nothing", listOf<SessionGate>(shown), seen)
+        answer(account, JsonObject(manager + ("isActive" to JsonPrimitive(false))))
+        runCurrent()
+        assertEquals(listOf(shown, SessionGate.Deactivated("orgA")), seen)
+    }
+
+    @Test fun anAccountMadeActiveAgainOpensWithoutARestart() = runTest {
+        val seen = follow(SessionGate.Deactivated("orgA"))
+        serverHas(person = JsonObject(manager + ("isActive" to JsonPrimitive(false))))
+        runCurrent()
+        assertEquals(1, seen.size)
+        answer(account, manager)
+        runCurrent()
+        assertEquals(shown, seen.last())
+        assertEquals(2, seen.size)
+    }
+
+    @Test fun aManagerMadeAnOperativeGetsTheOperativesSession() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        answer(account, operative)
+        runCurrent()
+        assertEquals(listOf(shown, SessionGate.Open(session(operative))), seen)
+    }
+
+    @Test fun anOperativeMadeAManagerGainsTheirPagesToo() = runTest {
+        val seen = follow(SessionGate.Open(session(operative)))
+        serverHas(person = operative)
+        runCurrent()
+        answer(account, manager)
+        runCurrent()
+        assertEquals("manager", (seen.last() as SessionGate.Open).session.permissionLevel)
+        assertEquals(2, seen.size)
+    }
+
+    @Test fun oneToggleIsEnough() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        val toggled = JsonObject(manager + ("wholesalersOrderHistory" to JsonPrimitive(true)))
+        answer(account, toggled)
+        runCurrent()
+        assertEquals(listOf(shown, SessionGate.Open(session(toggled))), seen)
+    }
+
+    @Test fun aCompanyDeletedOrLapsedStopsThePersonAndOpensAgain() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        answer(company, JsonObject(open + ("billing" to json("status" to "canceled"))))
+        runCurrent()
+        assertEquals(SessionGate.SubscriptionLapsed("lapsed", "orgA"), seen.last())
+        answer(company, open)
+        runCurrent()
+        assertEquals(shown, seen.last())
+        answer(company, JsonObject(open + ("deletion" to json("status" to "scheduled"))))
+        runCurrent()
+        assertEquals(SessionGate.OrganizationDeleted("Acme Build", "deleted", "orgA"), seen.last())
+        assertEquals(4, seen.size)
+    }
+
+    /** In a company that is not the home one, only the membership says so. */
+    @Test fun aVisitorsMembershipDecidesTheirAccess() = runTest {
+        val visitor = JsonObject(manager + ("organizationId" to JsonPrimitive("home")))
+        val seen = follow(SessionGate.Open(session(visitor)))
+        serverHas(person = visitor, member = json("role" to "manager", "accountActive" to true))
+        runCurrent()
+        assertEquals(1, seen.size)
+        answer(membership, json("role" to "operative", "accountActive" to true))
+        runCurrent()
+        assertEquals("operative", (seen.last() as SessionGate.Open).session.permissionLevel)
+        answer(membership, json("role" to "operative", "accountActive" to false))
+        runCurrent()
+        assertEquals(SessionGate.Deactivated("orgA"), seen.last())
+        assertTrue("the open company is always the one asked about", asked.all { it == "orgA" })
+    }
+
+    @Test fun aPersonWithNoCompanyIsLetInWhenTheyAreAddedToOne() = runTest {
+        val seen = follow(SessionGate.NoOrganization)
+        answer(account, json("role" to "operative"))
+        runCurrent()
+        assertEquals(1, seen.size)
+        assertEquals("only the account is followed", listOf(account), listener.attached)
+        answer(account, operative)
+        runCurrent()
+        assertEquals("their company could not be read yet", 1, seen.size)
+        serverDocuments[company] = DocumentRead.Found(mapOf("name" to "Acme Build"), fromCache = false)
+        advanceTimeBy(2_001)
+        assertEquals(SessionGate.Open(session(operative)), seen.last())
+        assertTrue("then that company is followed", listener.attached.containsAll(listOf(company, membership)))
+    }
+
+    // MARK: - Nothing about access changed
+
+    @Test fun fieldsThatDecideNothingLeaveTheSessionAlone() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        for (change in listOf(
+            "lastSeenAt" to json("seconds" to 1_796_000_000L, "nanoseconds" to 0L),
+            "updatedAt" to json("seconds" to 1_796_000_001L, "nanoseconds" to 0L),
+            "fcmTokens" to JsonArray(listOf(JsonPrimitive("token"))),
+            "mobileNumber" to JsonPrimitive("07700 900000"),
+            "displayName" to JsonPrimitive("New name"),
+            "organizationId" to JsonPrimitive("orgB"),
+        )) {
+            answer(account, JsonObject(manager + change))
+            runCurrent()
+        }
+        answer(company, JsonObject(open + ("name" to JsonPrimitive("Acme Build Ltd"))))
+        answer(membership, json("role" to "manager", "lastSeenAt" to 1L))
+        runCurrent()
+        assertEquals(listOf<SessionGate>(shown), seen)
+        assertTrue("the listeners stay", listener.removed.isEmpty())
+    }
+
+    // MARK: - Only the server's answer counts
+
+    private val deactivated get() = JsonObject(manager + ("isActive" to JsonPrimitive(false)))
+
+    @Test fun theCacheAnUnconfirmedWriteAndAFailedReadChangeNothing() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        answer(account, deactivated, fromCache = true)
+        runCurrent()
+        answer(account, deactivated, pending = true)
+        runCurrent()
+        answer(account, deactivated, failed = 1)
+        runCurrent()
+        answer(account, null, fromCache = true, failed = 1)
+        answer(company, null, fromCache = true, failed = 1)
+        answer(membership, null, fromCache = true, failed = 1)
+        runCurrent()
+        assertEquals(listOf<SessionGate>(shown), seen)
+        answer(account, deactivated)
+        runCurrent()
+        assertEquals("the server's own answer counts", SessionGate.Deactivated("orgA"), seen.last())
+    }
+
+    @Test fun theCacheNeverGivesAccessBack() = runTest {
+        val seen = follow(SessionGate.Deactivated("orgA"))
+        serverHas(person = deactivated)
+        runCurrent()
+        answer(account, manager, fromCache = true)
+        runCurrent()
+        assertEquals(1, seen.size)
+    }
+
+    @Test fun nothingIsWorkedOutBeforeTheServerAnsweredForEveryDocument() = runTest {
+        val seen = follow(shown)
+        answer(account, deactivated)
+        answer(company, open)
+        answer(membership, null, fromCache = true)
+        runCurrent()
+        assertTrue(asked.isEmpty())
+        answer(membership, null)
+        runCurrent()
+        assertEquals(SessionGate.Deactivated("orgA"), seen.last())
+    }
+
+    /** As web and iOS; a person deleting their own account also stays on that page. */
+    @Test fun aMissingAccountDocumentChangesNothing() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        answer(account, null)
+        advanceTimeBy(60_000)
+        assertEquals(listOf<SessionGate>(shown), seen)
+    }
+
+    // MARK: - The rulebook does not answer
+
+    @Test fun withoutAnAnswerTheSessionStaysWhileItIsAskedAgain() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        engineAnswers = false
+        answer(account, operative)
+        advanceTimeBy(6_001)
+        assertEquals("asked again, nothing shut", listOf<SessionGate>(shown), seen)
+        engineAnswers = true
+        advanceTimeBy(8_001)
+        assertEquals(SessionGate.Open(session(operative)), seen.last())
+        assertEquals(2, seen.size)
+    }
+
+    @Test fun withNoAnswerAtAllItSaysTheRulesCouldNotBeLoaded() = runTest {
+        val seen = follow(shown)
+        serverHas()
+        runCurrent()
+        engineAnswers = false
+        answer(account, operative)
+        advanceTimeBy(14_001)
+        assertEquals(listOf(shown, SessionGate.RulesUnavailable), seen)
+        assertEquals("that page has its own Try again", listener.attached.toSet(), listener.removed.toSet())
+    }
+
+    /** The gates that wait for Try again are not followed (iOS keeps a company that does not exist). */
+    @Test fun gatesWithTryAgainAreNotFollowed() = runTest {
+        for (gate in listOf(SessionGate.RulesUnavailable, SessionGate.Unreadable, SessionGate.OrganizationNotFound)) {
+            assertEquals(listOf<SessionGate>(gate), follow(gate))
+        }
+        assertTrue(listener.attached.isEmpty())
+    }
+
+    @Test fun acceptingTheTermsOnAnotherPhoneOpensTheApp() = runTest {
+        val seen = follow(SessionGate.LegalTerms(session(manager), isSuperAdmin = false))
+        serverHas()
+        runCurrent()
+        assertEquals(shown, seen.last())
+        assertEquals(2, seen.size)
+    }
+}
