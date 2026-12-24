@@ -11,6 +11,7 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.TimesheetMakeChanges
 import us.projectplanner.android.rulebook.canCreateTimesheetRevision
@@ -619,6 +620,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             val paid = engine.timesheetEntryEffectiveAmount(decision, revised, own) ?: return null
             val money = engine.formatMoneyEach(listOf(own, paid, revised ?: own), currency) ?: return null
             val priceWork = row.text("kind") == TimesheetEntryKinds.PRICE_WORK
+            val (files, receipt) = entryEvidence(engine, row) ?: return null
             ManagerLateExtra(
                 entry = SheetEntry(
                     id = id,
@@ -630,10 +632,12 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                     kind = if (priceWork) TimesheetEntryKinds.PRICE_WORK else TimesheetEntryKinds.EXPENSE,
                     jobNumber = if (priceWork) engine.priceWorkJobNumberText(row.text("jobNumber")) ?: return null else row.text("jobNumber").orEmpty(),
                     agreedManagerName = row.text("agreedManagerName").orEmpty(),
-                    evidenceCount = engine.claimEvidenceCountText((row["evidence"] as? JsonArray)?.size ?: 0) ?: return null,
+                    evidenceCount = engine.claimEvidenceCountText(files.size) ?: return null,
                     decidedAmount = money[1],
                     editAmount = revised ?: own,
                     editAmountText = money[2],
+                    evidence = files,
+                    legacyReceipt = receipt,
                 ),
                 reviewable = reviewable,
                 label = if (reviewable) null else (engine.reviewedLateExtraLabel(state, row.text("lateReason")) ?: return null).value,

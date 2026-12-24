@@ -272,7 +272,18 @@ data class SheetEntry(
      * (`timesheetEntryDeclinedWaiting`, 1.167.0): it pays nothing until it is reviewed again. Null on every other entry.
      */
     val declinedWaiting: String? = null,
+    /** A reviewer's page: each file of the entry (`name`, `path`, `kind`), to open before deciding. */
+    val evidence: List<JsonObject> = emptyList(),
+    /** `CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE` on an older expense that kept only a receipt's name. */
+    val legacyReceipt: String? = null,
 )
+
+/** The files of a timesheet entry's row and, on an older expense with only a receipt's name, the words for it. Null: no rulebook answer. */
+internal suspend fun entryEvidence(engine: RulebookEngine, row: JsonObject): Pair<List<JsonObject>, String?>? {
+    val files = (row["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    if (files.isNotEmpty() || row.text("receiptName").isNullOrEmpty()) return files to null
+    return files to (engine.textConstant("CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE") ?: return null)
+}
 
 /**
  * The reviewer's part of Review Timesheet (parity A67): present only when the viewer reviews this sheet
@@ -1379,6 +1390,7 @@ class PayData(
             val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
             val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
             val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
+            val (files, receipt) = if (ownPage) emptyList<JsonObject>() to null else entryEvidence(engine, row) ?: return null
             val waiting = engine.timesheetEntriesDeclinedWaiting(listOf(row))?.single() ?: return null
             val shown = if (ownPage && amount != null && decided != null) {
                 engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = managerSigned)?.single() ?: return null
@@ -1402,6 +1414,8 @@ class PayData(
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
                 declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
+                evidence = files,
+                legacyReceipt = receipt,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable

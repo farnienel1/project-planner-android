@@ -55,6 +55,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.viewer.FileViewerRequest
 
 /**
  * Review Timesheet (parity A67), the reviewer's view of someone's sheet: iOS `OperativeTimesheetReviewView`
@@ -71,6 +72,8 @@ internal data class SheetReviewActions(
     val onEditing: (String?) -> Unit = {},
     /** Save in the ⚙ box: the entry, the text typed, and what to run once it is saved (the box closes only then). */
     val onEditAmount: (SheetEntry, String, onSaved: () -> Unit) -> Unit = { _, _, _ -> },
+    /** Opens an entry's file ([SheetContent] shows it in the app). */
+    val onOpenFile: (FileViewerRequest) -> Unit = {},
     /** ✓ / ✕ (last, so a trailing lambda stays the decision). */
     val onDecide: (SheetEntry, String) -> Unit = { _, _ -> },
 )
@@ -142,7 +145,7 @@ internal fun withEvidence(base: String, entry: SheetEntry): String = if (entry.e
  * grey and an edited one shows the original struck and the revised amount in blue; otherwise the amount it pays
  * ([SheetEntry.decidedAmount], `timesheetEntryEffectiveAmount`). One its person changed after it was declined pays nothing
  * until it is decided again: it says so, struck through, with neither ✓ nor ✕ chosen (web, RULEBOOK §8 1.167.0). While making
- * changes to a signed-off sheet there is no ✓.
+ * changes to a signed-off sheet there is no ✓. Its files open from under it (iOS `ClaimEvidenceLinks`).
  */
 @Composable
 internal fun ReviewRow(entry: SheetEntry, subtitle: String, buttons: EntryButtons, actions: SheetReviewActions, tag: String) {
@@ -176,6 +179,7 @@ internal fun ReviewRow(entry: SheetEntry, subtitle: String, buttons: EntryButton
                 }
             }
         }
+        EvidenceLinks(entry.evidence, entry.legacyReceipt, "$tag.${entry.id}", actions.onOpenFile)
         if (buttons != EntryButtons.NONE) {
             val busy = actions.ui.busy != null
             val saving = actions.ui.busy == SheetReviewUi.key(entry)

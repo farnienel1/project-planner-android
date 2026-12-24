@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,7 +23,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -294,6 +297,17 @@ class ManagerReviewContentTest {
                 rule.onNode(hasText("Stop making changes"), useUnmergedTree = true).assertStandsOutInDark()
             }
         }
+    }
+
+    /** iOS `ClaimEvidenceLinks`: the files under an entry and a late extra, to open before deciding. */
+    @Test fun theEvidenceOfAnEntryOpensFromUnderIt() {
+        val ticket = Json.parseToJsonElement("""{"name":"Parking ticket","path":"p/1.jpg","kind":"photo"}""").jsonObject
+        val audit = Json.parseToJsonElement("""{"name":"Wall audit","path":"p/2.pdf","kind":"personalSiteAudit"}""").jsonObject
+        val late = listOf(tolls.copy(entry = tolls.entry.copy(evidence = listOf(audit))), wall.copy(entry = wall.entry.copy(legacyReceipt = "Older receipt, not stored")))
+        show(sheet(managed.copy(lateExtras = late)).copy(expenses = listOf(parking.copy(evidence = listOf(ticket)))))
+        onSheet("pay.review.expenses.e1.file.0").assertTextEquals("Parking ticket").assertHasClickAction()
+        onSheet("pay.manager.late.0.file.0").assertTextContains("Wall audit", substring = true).assertHasClickAction()
+        onSheet("pay.manager.late.1.legacyReceipt").assertTextEquals("Older receipt, not stored")
     }
 
     private val drafted = managed.copy(

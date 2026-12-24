@@ -18,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Review Timesheet's labour, totals and sign-off (parity A67, [ManagerSheetBuilder]) with canned rulebook answers. The real
@@ -310,6 +311,17 @@ class ManagerSheetTest {
         for (rule in listOf("timesheetMakeChangesAction", "timesheetCorrectionOption", "timesheetRevisionReviewerMayEditBookings", "timesheetReviewerCancelChangesOffered", "personSignatureName", "timesheetTotals", "timesheetSnapshotReady", "signedTimesheetChangeForPeriod", "signedTimesheetActions", "timesheetLabourLineReviewActions", "timesheetLineAmountShown", "timesheetLateExtrasSummary", "isTimesheetManagerSigned")) {
             assertNull(rule, build(signed, answers() - rule))
         }
+    }
+
+    /** iOS `ClaimEvidenceLinks`: every file of an entry; an older expense that kept only a name says so. */
+    @Test fun theFilesOfAnEntryAreThereToOpen() = runTest {
+        val words = CannedEngine(mapOf("CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE" to { _: JsonArray -> JsonPrimitive("Older receipt, not stored") }))
+        val file = json("""{"name":"Parking ticket","path":"p/1.jpg","kind":"photo"}""")
+        assertEquals(listOf(file) to null, entryEvidence(words, json("""{"id":"e1","receiptName":"old.jpg","evidence":[$file]}""")))
+        assertEquals(emptyList<JsonObject>() to "Older receipt, not stored", entryEvidence(words, json("""{"id":"e1","receiptName":"old.jpg","evidence":[]}""")))
+        val none = CannedEngine(emptyMap())
+        assertEquals("nothing to say, nothing asked", emptyList<JsonObject>() to null, entryEvidence(none, json("""{"id":"e1"}""")))
+        assertNull(entryEvidence(none, json("""{"id":"e1","receiptName":"old.jpg"}""")))
     }
 
     // MARK: - Revisions, and the cards at the top

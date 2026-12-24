@@ -763,6 +763,7 @@ internal fun SheetContent(
     var viewing by rememberFileViewerRequest()
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
+    val reviewing = review.copy(onOpenFile = { viewing = it })
     ready?.let { ReviewAmountEdit(it, review) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
@@ -792,7 +793,7 @@ internal fun SheetContent(
     ) {
         stateItems(state, "pay.sheet") { sheet ->
             sheet.manager?.let { managed ->
-                managerReviewItems(sheet, managed, review, manager)
+                managerReviewItems(sheet, managed, reviewing, manager)
                 return@stateItems
             }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
@@ -815,7 +816,7 @@ internal fun SheetContent(
                 }
             }
             if (sheet.review != null) {
-                reviewEntries(sheet, review)
+                reviewEntries(sheet, reviewing)
                 sheet.managerNote?.let { note ->
                     item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
                     item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }

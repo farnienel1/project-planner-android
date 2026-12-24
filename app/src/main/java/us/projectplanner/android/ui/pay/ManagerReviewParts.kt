@@ -132,7 +132,7 @@ internal fun LazyListScope.managerReviewItems(sheet: SheetDetail, managed: Manag
     reviewEntries(sheet, review)
     if (managed.lateExtras.isNotEmpty()) {
         item { GroupTitle(stringResource(R.string.pay_manager_late_title)) }
-        item { LateExtrasCard(managed, review.ui, actions) }
+        item { LateExtrasCard(managed, review, actions) }
     }
     reviewSignatures(sheet)
     when (val signOff = managed.signOff) {
@@ -366,7 +366,7 @@ private fun SavingText(tag: String) {
 
 /** iOS `reviewLateExtrasCard`: price work and expenses the person added after sign-off, each decided and saved by itself. */
 @Composable
-private fun LateExtrasCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun LateExtrasCard(managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
     PPCard(tag = "pay.manager.late") {
         managed.lateExtrasNote?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.late.note"))
@@ -374,15 +374,16 @@ private fun LateExtrasCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
         }
         managed.lateExtras.forEachIndexed { i, late ->
             if (i > 0) RowDivider()
-            LateExtraRow(late, i, managed, ui, actions)
+            LateExtraRow(late, i, managed, review, actions)
         }
     }
 }
 
 /** iOS `lateExtraReviewRow`: ✓ ✕ ⚙ with nothing chosen while it waits, or where it stands. */
 @Composable
-private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
     val entry = late.entry
+    val ui = review.ui
     val tag = "pay.manager.late.$index"
     val declined = entry.decision == TimesheetEntryDecisions.DECLINED
     val approved = entry.decision == TimesheetEntryDecisions.APPROVED || entry.decision == "edited"
@@ -406,6 +407,7 @@ private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerShe
                 modifier = Modifier.padding(start = 8.dp).testTag("$tag.amount"),
             )
         }
+        EvidenceLinks(entry.evidence, entry.legacyReceipt, tag, review.onOpenFile)
         if (late.reviewable) {
             val free = ui.busy == null
             fun decide(decision: String) =
