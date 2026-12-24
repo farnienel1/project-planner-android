@@ -13,7 +13,9 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.linkedRosterRowFor
 import us.projectplanner.android.rulebook.linkedRosterRowProfileFields
+import us.projectplanner.android.rulebook.parseUserEmailClaim
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.userEmailClaimPath
 
 /** What the stored-row read found (iOS `storedOperativeRow`: the row, nil when gone, or a thrown error). */
 sealed interface StoredRowRead {
@@ -51,21 +53,22 @@ interface LinkedRowReads {
 }
 
 /**
- * The reads through [DocumentReader] (server, else this phone's copy; iOS `getDocument()` does the same). Data reads
- * only: the claim's `userId` text is read as iOS and web read it (the rulebook has no reader for `userEmails`, proposal P61).
+ * The reads through [DocumentReader] (server, else this phone's copy; iOS `getDocument()` does the same). Where a claim is
+ * and whose it is are the rulebook's (`userEmailClaimPath`, `parseUserEmailClaim`).
  */
-class FirestoreLinkedRowReads(private val reader: DocumentReader) : LinkedRowReads {
+class FirestoreLinkedRowReads(private val engine: RulebookEngine, private val reader: DocumentReader) : LinkedRowReads {
     override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims {
         if (organizationId.isBlank() || emails.isEmpty()) return LinkedRowClaims.Read(null)
         val claims = LinkedHashMap<String, String>()
         var readAny = false
         for (email in emails) {
-            // A "/" would make another path; such a claim can't be read, as on iOS where the read throws.
-            if ('/' in email) continue
-            when (val read = reader.serverThenCache("organizations/$organizationId/userEmails/$email")) {
+            val path = engine.userEmailClaimPath(organizationId, email) ?: return LinkedRowClaims.RulesUnavailable
+            // No such claim (a "/" in the email): it can't be read, as on iOS where the read throws.
+            when (val read = reader.serverThenCache(path.value ?: continue)) {
                 is DocumentRead.Found -> {
                     readAny = true
-                    (read.data[USER_ID] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { claims[email] = it }
+                    val owner = engine.parseUserEmailClaim(FirestoreJson.document(read.data)) ?: return LinkedRowClaims.RulesUnavailable
+                    owner.value?.let { claims[email] = it }
                 }
                 DocumentRead.Missing -> readAny = true
                 is DocumentRead.Failed -> Unit
@@ -81,10 +84,6 @@ class FirestoreLinkedRowReads(private val reader: DocumentReader) : LinkedRowRea
             DocumentRead.Missing -> StoredRowRead.Gone
             is DocumentRead.Failed -> StoredRowRead.Failed(read.error.message ?: read.error.toString())
         }
-    }
-
-    private companion object {
-        const val USER_ID = "userId"
     }
 }
 

@@ -251,4 +251,17 @@ class LinkedRosterRowRulesTest {
             engine.profileSaveStepFailedText(ProfileSaveStep.OPERATIVES_RECORD, LinkedRowActor.SELF, null, refused),
         )
     }
+
+    // MARK: - The email claims (1.172.0, P61)
+
+    @Test fun theClaimsPathAndOwner() = runTest {
+        assertEquals(Answered("organizations/ORG-1/userEmails/jo@x.test"), engine.userEmailClaimPath(" ORG-1 ", " Jo@X.test "))
+        for ((organization, email) in listOf("ORG-1" to "", "" to "jo@x.test", "ORG-1" to "a/b@x.test")) {
+            assertEquals("$organization, $email", Answered<String>(null), engine.userEmailClaimPath(organization, email))
+        }
+        assertEquals(Answered("u-Jo"), engine.parseUserEmailClaim(JsonObject(mapOf("userId" to JsonPrimitive(" u-Jo ")))))
+        for (nobody in listOf(null, JsonObject(emptyMap()), JsonObject(mapOf("userId" to JsonPrimitive(" "))))) {
+            assertEquals("$nobody", Answered<String>(null), engine.parseUserEmailClaim(nobody))
+        }
+    }
 }
