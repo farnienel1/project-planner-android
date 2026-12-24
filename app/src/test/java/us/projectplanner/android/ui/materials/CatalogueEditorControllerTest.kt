@@ -112,6 +112,7 @@ class CatalogueEditorControllerTest {
         for (state in states) {
             editing.answers += CatalogueSave.Failed("no")
             c.openNew()
+            advanceUntilIdle()
             c.setCatalogue(state)
             c.change(c.editor.value!!.input.copy(name = "Cable"))
             c.save()
@@ -124,6 +125,7 @@ class CatalogueEditorControllerTest {
         val editing = FakeEditing().apply { answers += CatalogueSave.Duplicate("Add anyway?"); answers += CatalogueSave.Saved }
         val c = CatalogueEditorController(engine(), editing, this, session)
         c.openNew()
+        advanceUntilIdle()
         c.setCatalogue(ReadState.Ready(held))
         c.change(c.editor.value!!.input.copy(name = "Cable"))
         c.save()

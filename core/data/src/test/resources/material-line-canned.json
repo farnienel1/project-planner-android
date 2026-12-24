@@ -1150,6 +1150,15 @@
         }
       ],
       "answer": "\"Glue\" with code \"\" is already in your catalogue. Add anyway?"
+    },
+    {
+      "function": "materialContentError",
+      "args": [
+        "",
+        null,
+        "Reel"
+      ],
+      "answer": null
     }
   ]
 }
