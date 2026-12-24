@@ -1066,12 +1066,17 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_UNTITLED_EXPENSE: () => TIMESHEET_UNTITLED_EXPENSE,
     TIMESHEET_UNTITLED_PRICE_WORK: () => TIMESHEET_UNTITLED_PRICE_WORK,
     TOMBSTONED_BOOKING_COLLECTIONS: () => TOMBSTONED_BOOKING_COLLECTIONS,
+    TOOLBOX_ISSUE_COPY: () => TOOLBOX_ISSUE_COPY,
+    TOOLBOX_ISSUE_REFUSALS: () => TOOLBOX_ISSUE_REFUSALS,
+    TOOLBOX_LIVE_CHIP: () => TOOLBOX_LIVE_CHIP,
+    TOOLBOX_PLATFORM_LIBRARY_DOC_IDS: () => TOOLBOX_PLATFORM_LIBRARY_DOC_IDS,
     TOOLBOX_REMINDER_COPY: () => TOOLBOX_REMINDER_COPY,
     TOOLBOX_REMINDER_DEFAULT_TITLE: () => TOOLBOX_REMINDER_DEFAULT_TITLE,
     TOOLBOX_SCHEDULED_COPY: () => TOOLBOX_SCHEDULED_COPY,
     TOOLBOX_SIGNER_COPY: () => TOOLBOX_SIGNER_COPY,
     TOOLBOX_SIGN_STATE_LABELS: () => TOOLBOX_SIGN_STATE_LABELS,
     TOOLBOX_TALK_DEFAULT_TITLE: () => TOOLBOX_TALK_DEFAULT_TITLE,
+    TOOLBOX_TALK_PICKER_COPY: () => TOOLBOX_TALK_PICKER_COPY,
     TRADE_TYPE_INVENTORY_DOCUMENT_ID: () => TRADE_TYPE_INVENTORY_DOCUMENT_ID,
     TRIAL_BLOCKED_LOGIN_MESSAGE: () => TRIAL_BLOCKED_LOGIN_MESSAGE,
     TimesheetPayrollLinesError: () => TimesheetPayrollLinesError,
@@ -1613,6 +1618,7 @@ var ProjectPlannerCanonical = (() => {
     fileReportWriteFields: () => fileReportWriteFields,
     filterTasks: () => filterTasks,
     findJobActiveUser: () => findJobActiveUser,
+    findTalkForIssue: () => findTalkForIssue,
     foldHealthSafetySignatures: () => foldHealthSafetySignatures,
     formatClockMinutes: () => formatClockMinutes,
     formatMaterialAmount: () => formatMaterialAmount,
@@ -3088,15 +3094,34 @@ var ProjectPlannerCanonical = (() => {
     toolboxIssueIsOverdue: () => toolboxIssueIsOverdue,
     toolboxIssueIsScheduled: () => toolboxIssueIsScheduled,
     toolboxIssueTitle: () => toolboxIssueTitle,
+    toolboxPlatformLibraryTalks: () => toolboxPlatformLibraryTalks,
+    toolboxPublishTimeText: () => toolboxPublishTimeText,
+    toolboxRecipientTrade: () => toolboxRecipientTrade,
+    toolboxRecipientsSelectedText: () => toolboxRecipientsSelectedText,
     toolboxReminderTalkTitle: () => toolboxReminderTalkTitle,
     toolboxRowsStillToSign: () => toolboxRowsStillToSign,
+    toolboxScheduleDefaults: () => toolboxScheduleDefaults,
+    toolboxScheduleTime: () => toolboxScheduleTime,
     toolboxScheduledTalks: () => toolboxScheduledTalks,
+    toolboxTalkAddRecipientsRows: () => toolboxTalkAddRecipientsRows,
+    toolboxTalkAddRecipientsWrite: () => toolboxTalkAddRecipientsWrite,
     toolboxTalkAddedRecipients: () => toolboxTalkAddedRecipients,
     toolboxTalkAwaitingCount: () => toolboxTalkAwaitingCount,
+    toolboxTalkById: () => toolboxTalkById2,
+    toolboxTalkCountText: () => toolboxTalkCountText,
+    toolboxTalkDetailText: () => toolboxTalkDetailText,
+    toolboxTalkIssueRows: () => toolboxTalkIssueRows,
+    toolboxTalkIssueWrite: () => toolboxTalkIssueWrite,
+    toolboxTalkLibrary: () => toolboxTalkLibrary,
+    toolboxTalkPicker: () => toolboxTalkPicker2,
+    toolboxTalkRecipientChoices: () => toolboxTalkRecipientChoices,
+    toolboxTalkRecipientEligible: () => toolboxTalkRecipientEligible,
     toolboxTalkRecipients: () => toolboxTalkRecipients,
+    toolboxTalkReference: () => toolboxTalkReference,
     toolboxTalkReminder: () => toolboxTalkReminder,
     toolboxTalkSignOffTotals: () => toolboxTalkSignOffTotals,
     toolboxTalkTradeText: () => toolboxTalkTradeText,
+    toolboxTalksForJob: () => toolboxTalksForJob2,
     toolboxTalksToSign: () => toolboxTalksToSign,
     tradeTypeInventoryWriteFields: () => tradeTypeInventoryWriteFields,
     trialAccessBlocked: () => trialAccessBlocked,
@@ -3583,8 +3608,8 @@ var ProjectPlannerCanonical = (() => {
     if (typeof value === "number") {
       return Number.isFinite(value) && value >= 0 && value <= 24 * 60 ? Math.round(value) : null;
     }
-    const text98 = String(value ?? "").trim();
-    const match = /^(\d{1,2}):(\d{2})$/.exec(text98);
+    const text99 = String(value ?? "").trim();
+    const match = /^(\d{1,2}):(\d{2})$/.exec(text99);
     if (!match) return null;
     const hours3 = Number(match[1]);
     const minutes = Number(match[2]);
@@ -7290,15 +7315,15 @@ var ProjectPlannerCanonical = (() => {
   }
   var COVERAGE_CLOCK_RE = /^\d{1,2}:\d{2}$/;
   function clockMinutesOf(value) {
-    const text98 = coverageClock(value);
-    if (!text98) return null;
-    const [h4, m] = text98.split(":").map(Number);
+    const text99 = coverageClock(value);
+    if (!text99) return null;
+    const [h4, m] = text99.split(":").map(Number);
     return h4 * 60 + m;
   }
   function coverageClock(value) {
-    const text98 = typeof value === "string" ? value.trim() : "";
-    if (!COVERAGE_CLOCK_RE.test(text98)) return null;
-    const [h4, m] = text98.split(":").map(Number);
+    const text99 = typeof value === "string" ? value.trim() : "";
+    if (!COVERAGE_CLOCK_RE.test(text99)) return null;
+    const [h4, m] = text99.split(":").map(Number);
     return h4 >= 0 && h4 < 24 && m >= 0 && m < 60 ? `${String(h4).padStart(2, "0")}:${String(m).padStart(2, "0")}` : null;
   }
   function parseWeekendCoverage(value, includeWeekends) {
@@ -7655,8 +7680,8 @@ var ProjectPlannerCanonical = (() => {
     const total = plainHoursText(Math.max(0, clock7 * n - brk));
     return roundHundredths(brk) > 0 ? `${multiplied} \u2212 ${plainHoursText(brk)} break = ${total}` : `${multiplied} = ${total}`;
   }
-  function parseMultipliedHoursText(text98) {
-    const match = /(\d+(?:\.\d+)?)h × (\d+(?:\.\d+)?)(?: − (\d+(?:\.\d+)?)h break)? = \d+(?:\.\d+)?h/.exec(String(text98 ?? ""));
+  function parseMultipliedHoursText(text99) {
+    const match = /(\d+(?:\.\d+)?)h × (\d+(?:\.\d+)?)(?: − (\d+(?:\.\d+)?)h break)? = \d+(?:\.\d+)?h/.exec(String(text99 ?? ""));
     if (!match) return null;
     const clockHours = Number(match[1]);
     const multiplier = Number(match[2]);
@@ -7702,9 +7727,9 @@ var ProjectPlannerCanonical = (() => {
     return { standard, overtime, standardText: standard.join(" + "), overtimeText: overtime.join(" + ") };
   }
   function timesheetLineClockText(details) {
-    const text98 = String(details ?? "").trim();
-    const cut = text98.indexOf(" \xB7 OT ");
-    return cut >= 0 ? text98.slice(0, cut).trim() : text98;
+    const text99 = String(details ?? "").trim();
+    const cut = text99.indexOf(" \xB7 OT ");
+    return cut >= 0 ? text99.slice(0, cut).trim() : text99;
   }
   function result(segments, outsideMultiplier) {
     let total = 0;
@@ -8956,8 +8981,8 @@ var ProjectPlannerCanonical = (() => {
   }
   function formatHours(hours3) {
     const rounded = Math.round(hours3 * 4) / 4;
-    const text98 = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "");
-    return `${text98} hour${rounded === 1 ? "" : "s"}`;
+    const text99 = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "");
+    return `${text99} hour${rounded === 1 ? "" : "s"}`;
   }
   function joinRanges(intervals) {
     const labels = intervals.map(rangeLabel);
@@ -12232,8 +12257,8 @@ var ProjectPlannerCanonical = (() => {
     return typeof value === "string" ? value.trim().toLowerCase() : "";
   }
   function dayKeyText(value) {
-    const text98 = typeof value === "string" ? value.trim() : "";
-    return DAY_KEY2.test(text98) ? text98 : null;
+    const text99 = typeof value === "string" ? value.trim() : "";
+    return DAY_KEY2.test(text99) ? text99 : null;
   }
   function compareText(a, b) {
     if (a === b) return 0;
@@ -12361,8 +12386,8 @@ var ProjectPlannerCanonical = (() => {
   function personDayItems(input) {
     const managerIdByKey = /* @__PURE__ */ new Map();
     for (const id2 of input?.managerIds || []) {
-      const text98 = idText2(id2);
-      if (text98) managerIdByKey.set(text98.toLowerCase(), text98);
+      const text99 = idText2(id2);
+      if (text99) managerIdByKey.set(text99.toLowerCase(), text99);
     }
     const people = input?.people || { accounts: [], operatives: [] };
     const managerIdByEmail = /* @__PURE__ */ new Map();
@@ -12465,9 +12490,9 @@ var ProjectPlannerCanonical = (() => {
     return [idText2(bookingAId), idText2(bookingBId)].sort(compareText).join("|");
   }
   function comparableKey(key10) {
-    const text98 = normalizeDocumentId(key10);
-    const parts3 = text98.split("|");
-    return parts3.length === 2 && parts3[0] && parts3[1] ? [...parts3].sort(compareText).join("|") : text98;
+    const text99 = normalizeDocumentId(key10);
+    const parts3 = text99.split("|");
+    return parts3.length === 2 && parts3[0] && parts3[1] ? [...parts3].sort(compareText).join("|") : text99;
   }
   function isClashAccepted(bookingAId, bookingBId, accepted) {
     const a = idKey5(bookingAId);
@@ -16675,9 +16700,9 @@ var ProjectPlannerCanonical = (() => {
     return "apply";
   }
   function offlineDeleteRefusalDecision(code) {
-    const text98 = errorCodeText(code);
-    if (text98 === "not-found" || text98 === "5") return "alreadyGone";
-    if (text98 === "permission-denied" || text98 === "7") return "refusePermission";
+    const text99 = errorCodeText(code);
+    if (text99 === "not-found" || text99 === "5") return "alreadyGone";
+    if (text99 === "permission-denied" || text99 === "7") return "refusePermission";
     return "retry";
   }
   function bookingDeleteSignedTimesheetWarning(dayKey, sheets) {
@@ -17409,12 +17434,12 @@ var ProjectPlannerCanonical = (() => {
     3204031479,
     3329325298
   ]);
-  function utf8Bytes2(text98) {
+  function utf8Bytes2(text99) {
     const out = [];
-    for (let i = 0; i < text98.length; i += 1) {
-      let code = text98.charCodeAt(i);
+    for (let i = 0; i < text99.length; i += 1) {
+      let code = text99.charCodeAt(i);
       if (code >= 55296 && code <= 57343) {
-        const next = i + 1 < text98.length ? text98.charCodeAt(i + 1) : 0;
+        const next = i + 1 < text99.length ? text99.charCodeAt(i + 1) : 0;
         if (code <= 56319 && next >= 56320 && next <= 57343) {
           code = 65536 + (code - 55296 << 10) + (next - 56320);
           i += 1;
@@ -17489,8 +17514,8 @@ var ProjectPlannerCanonical = (() => {
     for (let i = 0; i < 8; i += 1) out.push(h4[i] >>> 24 & 255, h4[i] >>> 16 & 255, h4[i] >>> 8 & 255, h4[i] & 255);
     return out;
   }
-  function sha256Hex(text98) {
-    return sha256Bytes(utf8Bytes2(String(text98 ?? ""))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  function sha256Hex(text99) {
+    return sha256Bytes(utf8Bytes2(String(text99 ?? ""))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
   // lib/canonical/bookingLeaveNotices.ts
@@ -19114,8 +19139,8 @@ var ProjectPlannerCanonical = (() => {
     return Math.round(value * 1e4) / 1e4;
   }
   function basisOf(value) {
-    const text98 = String(value ?? "").trim().toLowerCase();
-    return text98 === "hourly" || text98 === "hour" ? "hourly" : "day";
+    const text99 = String(value ?? "").trim().toLowerCase();
+    return text99 === "hourly" || text99 === "hour" ? "hourly" : "day";
   }
   var PAYROLL_LINE_EDIT_TIMES_MESSAGE = "Enter a start and a finish time that are different.";
   function clockMinutes(value) {
@@ -20939,8 +20964,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.161.0" : "",
-      sha256: true ? "4709d24572b1c2f33af10a255447db288a9767920f016b424bfedf748441688a" : ""
+      version: true ? "1.162.0" : "",
+      sha256: true ? "a9a1c446c5a188a84757f2816a7a6102ed7b80a237713c0c3811dbe5957e7763" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -21717,13 +21742,13 @@ var ProjectPlannerCanonical = (() => {
     if (startsWith(bytes, [208, 207, 17, 224, 161, 177, 26, 225])) return "application/x-ole-storage";
     if (startsWith(bytes, [66, 77])) return "image/bmp";
     if (startsWith(bytes, [73, 73, 42, 0]) || startsWith(bytes, [77, 77, 0, 42])) return "image/tiff";
-    const text98 = ascii(bytes, 0, bytes.length);
-    const lead = text98.replace(/^(\uFEFF|\xEF\xBB\xBF)/, "").trimStart().toLowerCase();
+    const text99 = ascii(bytes, 0, bytes.length);
+    const lead = text99.replace(/^(\uFEFF|\xEF\xBB\xBF)/, "").trimStart().toLowerCase();
     if (lead.startsWith("<")) {
       return lead.includes("<svg") ? "image/svg+xml" : "text/html";
     }
-    const pdfAt = text98.indexOf("%PDF-");
-    if (pdfAt >= 0 && !text98.slice(0, pdfAt).includes("<")) return "application/pdf";
+    const pdfAt = text99.indexOf("%PDF-");
+    if (pdfAt >= 0 && !text99.slice(0, pdfAt).includes("<")) return "application/pdf";
     if (!bytes.includes(0)) {
       if (lead.includes("<svg")) return "image/svg+xml";
       if (lead.includes("<html") || lead.includes("<script")) return "text/html";
@@ -23437,7 +23462,7 @@ var ProjectPlannerCanonical = (() => {
     const user = clean3(userId);
     return issue && user ? `${issue}__${user}` : "";
   }
-  function parseTalk(row4) {
+  function parseHealthSafetyTalk(row4) {
     const id2 = text33(row4.id) || text33(row4.referenceCode) || text33(row4.ref);
     if (!id2) return null;
     const trades = textList2(row4.trades);
@@ -23535,7 +23560,7 @@ var ProjectPlannerCanonical = (() => {
     }
     const byUploaded = (list4) => list4.sort((a, b) => (b.uploadedAtMs ?? 0) - (a.uploadedAtMs ?? 0));
     return {
-      talks: rows2(row4.talks).map(parseTalk).filter((talk) => talk !== null),
+      talks: rows2(row4.talks).map(parseHealthSafetyTalk).filter((talk) => talk !== null),
       issues: rows2(row4.issues).map((entry) => parseIssue(entry, projectId, zone3)).filter((issue) => issue !== null).sort((a, b) => (b.issuedAtMs ?? 0) - (a.issuedAtMs ?? 0)),
       signatures: foldHealthSafetySignatures(signatures2),
       ramsDocuments: byUploaded(
@@ -23620,17 +23645,17 @@ var ProjectPlannerCanonical = (() => {
     for (const field of HEALTH_SAFETY_ARRAY_FIELDS) {
       const list4 = next?.[field];
       if (!Array.isArray(list4)) continue;
-      const storedRows = rows2(before[field]);
-      if (list4.length === 0 && storedRows.length > 0) {
+      const storedRows2 = rows2(before[field]);
+      if (list4.length === 0 && storedRows2.length > 0) {
         const removed = new Set((options?.removedIds?.[field] || []).map(normalizeDocumentId));
         removed.delete("");
-        const everyRowRemoved = storedRows.every((row4) => removed.has(normalizeDocumentId(row4.id)));
+        const everyRowRemoved = storedRows2.every((row4) => removed.has(normalizeDocumentId(row4.id)));
         if (!everyRowRemoved) continue;
         out[field] = [];
         continue;
       }
       const byId2 = /* @__PURE__ */ new Map();
-      for (const row4 of storedRows) {
+      for (const row4 of storedRows2) {
         const key10 = normalizeDocumentId(row4.id);
         if (key10) byId2.set(key10, row4);
       }
@@ -23671,9 +23696,9 @@ var ProjectPlannerCanonical = (() => {
       }
       if (matches(issueId, userId)) removeFieldPaths.push([HS_SIGNATURE_RECORDS_FIELD, key10]);
     }
-    const storedSignatures = rows2(row4.signatures);
-    const keptSignatures = storedSignatures.filter((entry) => !matches(entry.issueId, entry.userId));
-    const signatures2 = keptSignatures.length === storedSignatures.length ? null : keptSignatures;
+    const storedSignatures2 = rows2(row4.signatures);
+    const keptSignatures = storedSignatures2.filter((entry) => !matches(entry.issueId, entry.userId));
+    const signatures2 = keptSignatures.length === storedSignatures2.length ? null : keptSignatures;
     if (removeFieldPaths.length === 0 && !signatures2) return null;
     return { removeFieldPaths, signatures: signatures2 };
   }
@@ -26299,10 +26324,10 @@ var ProjectPlannerCanonical = (() => {
   var WEEKEND_TIME_SLOTS = ["CUSTOM"];
   function isoWeekdayOf(day, timeZone) {
     if (typeof day === "number") return day;
-    const text98 = String(day || "").trim().toLowerCase();
-    if (text98 === "saturday") return 6;
-    if (text98 === "sunday") return 7;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text98)) return isoWeekdayOfDayKey(text98, zoneOrLondon(timeZone));
+    const text99 = String(day || "").trim().toLowerCase();
+    if (text99 === "saturday") return 6;
+    if (text99 === "sunday") return 7;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text99)) return isoWeekdayOfDayKey(text99, zoneOrLondon(timeZone));
     return 0;
   }
   function isWeekendDayKey(dayKey, timeZone) {
@@ -26695,8 +26720,8 @@ var ProjectPlannerCanonical = (() => {
         return "Full day";
     }
   }
-  function spoken(text98) {
-    return text98.replace(/–/g, " to ").replace(/ − /g, " less ").replace(/×(\d+(?:\.\d+)?)/g, "$1 times").replace(/(\d+(?:\.\d+)?)h\b/g, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`);
+  function spoken(text99) {
+    return text99.replace(/–/g, " to ").replace(/ − /g, " less ").replace(/×(\d+(?:\.\d+)?)/g, "$1 times").replace(/(\d+(?:\.\d+)?)h\b/g, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`);
   }
   function row2(kind, label, details, hours3) {
     const value = h2(hours3);
@@ -26863,8 +26888,8 @@ var ProjectPlannerCanonical = (() => {
     return round5(brk) > 0 ? `${h3(clock7)} OT \xD7 ${round5(n)} \u2212 ${h3(brk)} break = ${total}` : `${h3(clock7)} OT \xD7 ${round5(n)} = ${total}`;
   }
   function overtimeIncludedText(input) {
-    const text98 = overtimeTotalText(input);
-    return text98 ? `incl. ${text98}` : "";
+    const text99 = overtimeTotalText(input);
+    return text99 ? `incl. ${text99}` : "";
   }
   function bookedWithOvertimeText(input) {
     const booked = `${h3(Math.max(0, Number(input?.bookedHours) || 0))} booked`;
@@ -27548,7 +27573,7 @@ var ProjectPlannerCanonical = (() => {
   ];
   function pushPayloadFields(row4) {
     const source = row4 || {};
-    const weekStartMs = documentInstantMs(source.deepLinkWeekStart) ?? pushWeekStartMs(source.deepLinkWeekStartMs);
+    const weekStartMs2 = documentInstantMs(source.deepLinkWeekStart) ?? pushWeekStartMs(source.deepLinkWeekStartMs);
     const values = {
       notificationId: text44(source.notificationId) || text44(source.id),
       type: text44(source.type),
@@ -27558,7 +27583,7 @@ var ProjectPlannerCanonical = (() => {
       userId: text44(source.userId),
       organizationId: text44(source.organizationId),
       deepLinkUserId: text44(source.deepLinkUserId),
-      deepLinkWeekStartMs: weekStartMs == null ? "" : String(weekStartMs)
+      deepLinkWeekStartMs: weekStartMs2 == null ? "" : String(weekStartMs2)
     };
     const out = {};
     for (const key10 of PUSH_PAYLOAD_KEYS) if (values[key10]) out[key10] = values[key10];
@@ -30772,7 +30797,7 @@ var ProjectPlannerCanonical = (() => {
         size,
         lineHeight,
         width: round6(nameW),
-        lines: lines.map((text98, index) => ({ text: text98, baseline: round6(firstCentre + index * lineHeight + capHalf) }))
+        lines: lines.map((text99, index) => ({ text: text99, baseline: round6(firstCentre + index * lineHeight + capHalf) }))
       },
       nameRest
     };
@@ -30788,9 +30813,9 @@ var ProjectPlannerCanonical = (() => {
   var SQUARE = { width: 1280, height: 1280 };
   var PANORAMA = { width: 4e3, height: 600 };
   var AT = Date.UTC(2026, 10, 17, 9, 30);
-  var repeat = (text98, length) => {
+  var repeat = (text99, length) => {
     let out = "";
-    while (out.length < length) out += text98;
+    while (out.length < length) out += text99;
     return out.slice(0, length);
   };
   var SITE_AUDIT_REPORT_FIXTURE_INPUTS = [
@@ -31021,7 +31046,7 @@ var ProjectPlannerCanonical = (() => {
   var EXTRA_LATIN = { \u0142: "l", \u0141: "L", \u0111: "d", \u0110: "D", \u0127: "h", \u0126: "H", \u0131: "i", \u00F8: "\xF8", \u00D8: "\xD8" };
   function siteAuditReportText(value) {
     const table = widthTable(false);
-    const drawable = (text98) => text98.length > 0 && Array.from(text98).every((c) => table.has(c.codePointAt(0) ?? 0));
+    const drawable = (text99) => text99.length > 0 && Array.from(text99).every((c) => table.has(c.codePointAt(0) ?? 0));
     const source = String(value ?? "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ");
     let out = "";
     for (const cluster of siteAuditGraphemes(source)) {
@@ -31064,23 +31089,23 @@ var ProjectPlannerCanonical = (() => {
     return out;
   }
   function siteAuditReportFitLine(value, size, maxWidth, bold = false) {
-    const text98 = siteAuditReportText(value).replace(/\n/g, " ");
-    if (siteAuditReportTextWidth(text98, size, bold) <= maxWidth + 0.01) return text98;
-    const chars = Array.from(text98);
+    const text99 = siteAuditReportText(value).replace(/\n/g, " ");
+    if (siteAuditReportTextWidth(text99, size, bold) <= maxWidth + 0.01) return text99;
+    const chars = Array.from(text99);
     while (chars.length > 0 && siteAuditReportTextWidth(chars.join("") + "\u2026", size, bold) > maxWidth + 0.01) chars.pop();
     return chars.join("").trimEnd() + "\u2026";
   }
-  function siteAuditReportTextWidth(text98, size, bold = false) {
+  function siteAuditReportTextWidth(text99, size, bold = false) {
     const table = widthTable(bold);
     let units = 0;
-    for (const ch of Array.from(text98)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
+    for (const ch of Array.from(text99)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
     return units * size / 1e3;
   }
   function wrapSiteAuditReportText(value, size, maxWidth, bold = false) {
-    const text98 = siteAuditReportText(value);
+    const text99 = siteAuditReportText(value);
     const fits = (line) => siteAuditReportTextWidth(line, size, bold) <= maxWidth + 0.01;
     const lines = [];
-    for (const paragraph of text98.split("\n")) {
+    for (const paragraph of text99.split("\n")) {
       const words2 = paragraph.split(" ");
       let line = "";
       for (const word of words2) {
@@ -31187,9 +31212,9 @@ var ProjectPlannerCanonical = (() => {
     });
     return top + lines.length * lineHeight;
   }
-  function flowLine(b, text98, x, size, lineHeight, bold, color) {
+  function flowLine(b, text99, x, size, lineHeight, bold, color) {
     if (b.y + lineHeight > BODY_BOTTOM) b.newPage();
-    textOps(b.ops, [text98], x, b.y, size, lineHeight, bold, color);
+    textOps(b.ops, [text99], x, b.y, size, lineHeight, bold, color);
     b.y += lineHeight;
   }
   var SITE_AUDIT_REPORT_LOGO_PADDING = 6;
@@ -31226,10 +31251,10 @@ var ProjectPlannerCanonical = (() => {
     const headerTextW = contentW;
     const subtitle = `${jobNumber} \xB7 ${str(input.siteAddress) || str(audit.projectName)}`;
     const leftLines = [];
-    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text98, i) => leftLines.push({ text: text98, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
-    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text98, i) => leftLines.push({ text: text98, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
+    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text99, i) => leftLines.push({ text: text99, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
+    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text99, i) => leftLines.push({ text: text99, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
     if (str(audit.customTitle)) {
-      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text98) => leftLines.push({ text: text98, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
+      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text99) => leftLines.push({ text: text99, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
     }
     const linesTop = 24 + brand.height + 10;
     const leftHeight = linesTop + leftLines.reduce((sum, line) => sum + line.gap + line.lh, 0) + 20;
@@ -36178,10 +36203,10 @@ var ProjectPlannerCanonical = (() => {
     if (!isPlainMap(perms)) return false;
     return truthy(get(perms, kind, get(m, kind, false)));
   }
-  function utf8Bytes3(text98) {
+  function utf8Bytes3(text99) {
     let bytes = 0;
-    for (let i = 0; i < text98.length; i += 1) {
-      const code = text98.charCodeAt(i);
+    for (let i = 0; i < text99.length; i += 1) {
+      const code = text99.charCodeAt(i);
       if (code < 128) bytes += 1;
       else if (code < 2048) bytes += 2;
       else if (code >= 55296 && code <= 56319) {
@@ -40531,15 +40556,15 @@ var ProjectPlannerCanonical = (() => {
   };
   function clientErrorMessageKey(message) {
     if (typeof message !== "string") return CLIENT_ERROR_OTHER_MESSAGE_KEY;
-    const text98 = message.trim();
-    for (const [key10, known2] of Object.entries(CLIENT_ERROR_KNOWN_MESSAGES)) if (known2 === text98) return key10;
+    const text99 = message.trim();
+    for (const [key10, known2] of Object.entries(CLIENT_ERROR_KNOWN_MESSAGES)) if (known2 === text99) return key10;
     return CLIENT_ERROR_OTHER_MESSAGE_KEY;
   }
-  function redactClientErrorTokens(text98) {
-    return text98.replace(/[A-Za-z0-9]{16,}/g, "*");
+  function redactClientErrorTokens(text99) {
+    return text99.replace(/[A-Za-z0-9]{16,}/g, "*");
   }
-  function cap(text98, max) {
-    return text98.length <= max ? text98 : text98.slice(0, max);
+  function cap(text99, max) {
+    return text99.length <= max ? text99 : text99.slice(0, max);
   }
   function clientErrorKind(name, code) {
     const t = typeof name === "string" ? name.trim() : "";
@@ -40663,18 +40688,18 @@ var ProjectPlannerCanonical = (() => {
   }
   function parseClientErrorDocument(id2, data) {
     const d = data || {};
-    const text98 = (key10) => typeof d[key10] === "string" ? d[key10] : "";
+    const text99 = (key10) => typeof d[key10] === "string" ? d[key10] : "";
     return {
       id: id2,
-      platform: text98("platform"),
-      source: text98("source"),
-      kind: text98("kind"),
-      where: text98("where"),
-      route: text98("route"),
-      build: text98("build"),
-      messageKey: text98("messageKey") || CLIENT_ERROR_OTHER_MESSAGE_KEY,
-      messageHash: text98("messageHash"),
-      organizationId: text98("organizationId"),
+      platform: text99("platform"),
+      source: text99("source"),
+      kind: text99("kind"),
+      where: text99("where"),
+      route: text99("route"),
+      build: text99("build"),
+      messageKey: text99("messageKey") || CLIENT_ERROR_OTHER_MESSAGE_KEY,
+      messageHash: text99("messageHash"),
+      organizationId: text99("organizationId"),
       createdAtMs: instantMs7(d.createdAt)
     };
   }
@@ -41742,13 +41767,13 @@ var ProjectPlannerCanonical = (() => {
   function deadlineListSavePlan(input) {
     const projectId = text71(input?.projectId);
     const stored = Array.isArray(input?.stored) ? input.stored : [];
-    const storedRows = rowsById(stored, projectId);
+    const storedRows2 = rowsById(stored, projectId);
     const writes = /* @__PURE__ */ new Map();
     for (const item of input.next ?? []) {
       if (rowId(item.id) && !writes.has(rowId(item.id))) writes.set(rowId(item.id), deadlineItemWriteFields(item));
     }
     const nextRows = rowsById([...writes.values()].map((write) => write.item), projectId);
-    const baseRows = input.base ? rowsById(input.base.map((item) => deadlineItemWriteFields(item).item), projectId) : storedRows;
+    const baseRows = input.base ? rowsById(input.base.map((item) => deadlineItemWriteFields(item).item), projectId) : storedRows2;
     const loadedRows = input.loaded ? rowsById(input.loaded, projectId) : baseRows;
     const addOnly = input.addOnly === true;
     let rows3 = stored.map((_, index) => ({ source: "stored", index }));
@@ -41759,13 +41784,13 @@ var ProjectPlannerCanonical = (() => {
       const raw = stored[row4.index];
       return rowId(text71(raw?.id)) === id2;
     });
-    const isLoadedCopy = (id2) => storedRows.get(id2)?.text === loadedRows.get(id2)?.text;
+    const isLoadedCopy = (id2) => storedRows2.get(id2)?.text === loadedRows.get(id2)?.text;
     const refuse = (row4) => notApplied.push({ id: row4.item.id, title: row4.item.title });
     for (const [id2, write] of writes) {
       const want = nextRows.get(id2);
       if (!want) continue;
       const row4 = { source: "next", id: want.item.id, ...write };
-      const storedRow = storedRows.get(id2);
+      const storedRow = storedRows2.get(id2);
       if (!addOnly && baseRows.has(id2)) {
         if (want.text === baseRows.get(id2)?.text) continue;
         if (storedRow?.text === want.text) continue;
@@ -41782,7 +41807,7 @@ var ProjectPlannerCanonical = (() => {
     }
     if (!addOnly) {
       for (const [id2, row4] of [...baseRows].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)) {
-        if (writes.has(id2) || !storedRows.has(id2)) continue;
+        if (writes.has(id2) || !storedRows2.has(id2)) continue;
         if (!isLoadedCopy(id2)) {
           refuse(row4);
           continue;
@@ -42599,8 +42624,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       const multiplied = payrollMultipliedHours(priced);
       if (multiplied && multiplied.clockHours > 0.05) {
         const standard = Math.max(0, priced.totalPaidHours - multiplied.paidHours);
-        const text98 = standard > 5e-3 ? `${formatOverviewHours(standard)}h + ${multiplied.text}` : multiplied.text;
-        return `${range} \xB7 ${text98}`;
+        const text99 = standard > 5e-3 ? `${formatOverviewHours(standard)}h + ${multiplied.text}` : multiplied.text;
+        return `${range} \xB7 ${text99}`;
       }
       return booking.isBreakRemoved === true && unpaidBreakAppliesOnDay(policy, dayKey, timeZone) ? `${range} \xB7 break removed` : range;
     }
@@ -44219,9 +44244,9 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     return UK_POSTCODE_WHOLE.test(postcodeLookalikesToX(value).replace(/\s+/g, ""));
   }
   function formatPostcodeForDisplay(value) {
-    const text98 = postcodeLookalikesToX(String(value ?? "")).trim();
-    if (!text98) return "";
-    return isUkPostcode(text98) ? formatUkPostcode(text98) : text98;
+    const text99 = postcodeLookalikesToX(String(value ?? "")).trim();
+    if (!text99) return "";
+    return isUkPostcode(text99) ? formatUkPostcode(text99) : text99;
   }
   function formatPostcodeForSave(value) {
     return formatPostcodeForDisplay(value);
@@ -44230,8 +44255,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     return postcodeLookalikesToX(value).toUpperCase();
   }
   var UK_POSTCODE_IN_TEXT = /(^|[^A-Za-z0-9×✕✖⨯хХ])([A-Za-z×✕✖⨯хХ]{1,2}\d[A-Za-z\d×✕✖⨯хХ]?\s*\d[A-Za-z×✕✖⨯хХ]{2})(?=$|[^A-Za-z0-9×✕✖⨯хХ])/g;
-  function tidyUkPostcodesInText(text98) {
-    return text98.replace(UK_POSTCODE_IN_TEXT, (_m, before, code) => `${before}${formatUkPostcode(code)}`);
+  function tidyUkPostcodesInText(text99) {
+    return text99.replace(UK_POSTCODE_IN_TEXT, (_m, before, code) => `${before}${formatUkPostcode(code)}`);
   }
   var UNMAPPABLE = ["site location not available", "n/a", "tbc", "tba"];
   function scheduleBookingClientLine(project) {
@@ -44308,8 +44333,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     return placement.kind === "postcodeNotFound" || placement.kind === "lookupFailed" || placement.kind === "noPostcode" || placement.kind === "noAddress";
   }
   var COORDINATE_TEXT = /^\s*\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?\s*$/;
-  function coordinatesFromAddressText(text98) {
-    const match = COORDINATE_TEXT.exec(String(text98 ?? ""));
+  function coordinatesFromAddressText(text99) {
+    const match = COORDINATE_TEXT.exec(String(text99 ?? ""));
     if (!match) return null;
     const latitude = Number(match[1]);
     const longitude = Number(match[2]);
@@ -44348,8 +44373,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     });
     if (stored) return { kind: "stored", coordinates: stored };
     const input = siteAddressInput(site);
-    for (const text98 of [site.siteAddress, site.addressLine1, formatSiteAddress(input)]) {
-      const fromText = coordinatesFromAddressText(text98);
+    for (const text99 of [site.siteAddress, site.addressLine1, formatSiteAddress(input)]) {
+      const fromText = coordinatesFromAddressText(text99);
       if (fromText) return { kind: "addressCoordinates", coordinates: fromText };
     }
     const postcode = siteMapPostcode(site);
@@ -44824,13 +44849,13 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       return forPerson(viewer, "own", operativeRowsForPerson({ person: viewer, operatives, roster }))?.reminders ?? [];
     }
     const viewerIds = new Set(personIdSet(viewer, roster).map(idKey));
-    const rowsOf8 = operativeRowsByPerson({ operatives, roster });
+    const rowsOf9 = operativeRowsByPerson({ operatives, roster });
     const seen = /* @__PURE__ */ new Set();
     const out = [];
     for (const person of people) {
       if (person.isActive === false) continue;
       if (!lineManagerIds(person, roster).some((id2) => viewerIds.has(idKey(id2)))) continue;
-      const report = forPerson(person, "lineManager", rowsOf8(person.id));
+      const report = forPerson(person, "lineManager", rowsOf9(person.id));
       if (!report || seen.has(report.rowsKey)) continue;
       seen.add(report.rowsKey);
       out.push(...report.reminders);
@@ -46613,8 +46638,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     }
     return out;
   }
-  var plainText = (text98) => ({ text: text98, strong: false });
-  var strongText = (text98) => ({ text: text98, strong: true });
+  var plainText = (text99) => ({ text: text99, strong: false });
+  var strongText = (text99) => ({ text: text99, strong: true });
   function card(kind, title, severity, sentence, rest = {}) {
     return {
       kind,
@@ -47758,14 +47783,14 @@ Add: ${secondBookingTimeLabel(request)}?`
       if (saved?.lateExtra !== true || saved.decision !== decided.managerDecision || !found.reviewFingerprint || saved.reviewedFingerprint !== found.reviewFingerprint) return refused2("notReviewable");
     }
     const managerSignedAt = timesheetTimestampMs(next.managerSignedAt ?? next.managerSignedAtMs);
-    const rowsOf8 = (value) => Array.isArray(value) ? value : [];
+    const rowsOf9 = (value) => Array.isArray(value) ? value : [];
     const summary = timesheetLateExtrasSummary(
       { ...next, extraEntryReviews: entryReviews, managerSignedAt },
       {
         exportedAtStored: storedExported2,
         entryFingerprints: {
-          ...timesheetEntryFingerprintMap([...rowsOf8(next.priceWorkEntries), ...rowsOf8(next.expenseEntries)]),
-          ...timesheetLateExtraFingerprintMap(rowsOf8(next.lateExtras))
+          ...timesheetEntryFingerprintMap([...rowsOf9(next.priceWorkEntries), ...rowsOf9(next.expenseEntries)]),
+          ...timesheetLateExtraFingerprintMap(rowsOf9(next.lateExtras))
         }
       }
     );
@@ -47905,12 +47930,12 @@ Add: ${secondBookingTimeLabel(request)}?`
     return late.waitingForLineManager ? "late-extras-waiting" : "stamped";
   }
   function timesheetPaymentRunStamp(startDayKey, endDayKey) {
-    const text98 = (dayKey) => {
+    const text99 = (dayKey) => {
       const day = calendarDayOfDayKey(dayKey);
       if (!day) return "";
       return `${String(day.d).padStart(2, "0")}.${String(day.m).padStart(2, "0")}.${String(day.y).slice(-2)}`;
     };
-    const [start, end] = [text98(startDayKey), text98(endDayKey)];
+    const [start, end] = [text99(startDayKey), text99(endDayKey)];
     return start && end ? `${start} ${end}` : "";
   }
   function timesheetExportFileName(personName, paymentRunStamp) {
@@ -49315,7 +49340,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   var LEAVE_SLOT_WORDS = { "FULL DAY": "Full day", AM: "AM", PM: "PM" };
   function leavePersonRow(record26, timeZone, nonWorking) {
-    const { status, text: text98, tone } = leaveRowStatus(record26);
+    const { status, text: text99, tone } = leaveRowStatus(record26);
     const spanText = leaveSpanText(record26);
     const end = leaveLastDayKey(record26);
     const days = leaveDaysInRange(record26, { startDayKey: record26.startDayKey, endDayKey: end }, timeZone, nonWorking);
@@ -49326,7 +49351,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       days,
       slotText: LEAVE_SLOT_WORDS[normalizeHolidayTimeSlot(record26.timeSlot)],
       status,
-      statusText: text98,
+      statusText: text99,
       tone
     };
   }
@@ -50403,16 +50428,12771 @@ Add: ${secondBookingTimeLabel(request)}?`
     };
   }
 
-  // lib/canonical/subcontractorForms.ts
+  // lib/canonical/toolboxTalkLibrary.ts
+  var TALK_CATEGORY_ORDER = [
+    "General",
+    "Electrical",
+    "Mechanical",
+    "Plumbing & Gas",
+    "Groundworks",
+    "Scaffolding",
+    "Brick & Block",
+    "Joinery",
+    "Drylining",
+    "Painting",
+    "Roofing",
+    "Demolition",
+    "Steel Fixing",
+    "Plant"
+  ];
+  function talkKey(talk) {
+    return (talk.referenceCode || talk.id).trim().toUpperCase();
+  }
+  function canonicalTalkCategory(category) {
+    const trimmed9 = category.trim();
+    if (!trimmed9) return "General";
+    const match = TALK_CATEGORY_ORDER.find((item) => item.toLowerCase() === trimmed9.toLowerCase());
+    if (match) return match;
+    return trimmed9.charAt(0).toUpperCase() + trimmed9.slice(1);
+  }
+  function isGeneralTalk(talk) {
+    const category = canonicalTalkCategory(talk.category);
+    if (category.toLowerCase() === "general") return true;
+    return talk.isGeneral && talk.trades.length === 0;
+  }
+  function talkMatchesFilter(talk, wanted) {
+    if (talk.trades.some((item) => item.trim().toLowerCase() === wanted)) return true;
+    return canonicalTalkCategory(talk.category).toLowerCase() === wanted;
+  }
+  function categoryRank(category) {
+    const index = TALK_CATEGORY_ORDER.findIndex((item) => item.toLowerCase() === category.trim().toLowerCase());
+    return index === -1 ? TALK_CATEGORY_ORDER.length + 1 : index;
+  }
+  function overlayToolboxLibraries(base, extra) {
+    const merged = /* @__PURE__ */ new Map();
+    for (const talk of base) merged.set(talkKey(talk), talk);
+    for (const talk of extra) {
+      const key10 = talkKey(talk);
+      const existing = merged.get(key10);
+      if (!existing) {
+        merged.set(key10, talk);
+        continue;
+      }
+      if (!existing.fileURL && talk.fileURL) merged.set(key10, { ...existing, fileURL: talk.fileURL });
+    }
+    return Array.from(merged.values());
+  }
+  function filterToolboxTalks(talks, search, trade) {
+    const q = search.trim().toLowerCase();
+    const tradeFilter = trade.trim();
+    return talks.filter((talk) => {
+      if (tradeFilter && tradeFilter !== "All") {
+        const wanted = tradeFilter.toLowerCase();
+        if (wanted === "general") {
+          if (!isGeneralTalk(talk)) return false;
+        } else if (!talkMatchesFilter(talk, wanted)) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return talk.title.toLowerCase().includes(q) || talk.purpose.toLowerCase().includes(q) || talk.category.toLowerCase().includes(q) || (talk.referenceCode || "").toLowerCase().includes(q) || talk.trades.some((item) => item.toLowerCase().includes(q));
+    });
+  }
+  function talkTradeFilters(talks) {
+    const trades = /* @__PURE__ */ new Set();
+    let hasGeneral = false;
+    for (const talk of talks) {
+      if (isGeneralTalk(talk)) hasGeneral = true;
+      for (const trade of talk.trades) {
+        if (trade.trim()) trades.add(trade.trim());
+      }
+    }
+    const ordered = TALK_CATEGORY_ORDER.filter((item) => item !== "General" && trades.has(item));
+    const extras = Array.from(trades).filter((item) => !TALK_CATEGORY_ORDER.includes(item)).sort((a, b) => a.localeCompare(b));
+    return ["All", ...hasGeneral ? ["General"] : [], ...ordered, ...extras];
+  }
+  function groupTalksByCategory(talks) {
+    const map = /* @__PURE__ */ new Map();
+    for (const talk of talks) {
+      const category = canonicalTalkCategory(talk.category || "General");
+      const list4 = map.get(category) || [];
+      list4.push(talk);
+      map.set(category, list4);
+    }
+    return Array.from(map.entries()).map(([category, grouped]) => ({
+      category,
+      talks: [...grouped].sort((a, b) => a.title.localeCompare(b.title))
+    })).sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || a.category.localeCompare(b.category));
+  }
+  function repairedLibraryTalk(stored, catalog) {
+    const repaired = {
+      ...stored,
+      source: "library",
+      status: stored.status.trim().toLowerCase() === "draft" ? "draft" : "approved",
+      title: isPlaceholderTalkTitle(stored.title) ? catalog.title : stored.title
+    };
+    const purpose = stored.purpose.trim();
+    if (!purpose || isPlaceholderTalkTitle(purpose)) repaired.purpose = catalog.purpose;
+    if (stored.keyPoints.every((point) => !point.trim())) repaired.keyPoints = catalog.keyPoints;
+    if (stored.trades.length === 0 && catalog.trades.length > 0) {
+      repaired.trades = catalog.trades;
+      repaired.isGeneral = catalog.isGeneral;
+      repaired.category = catalog.category;
+    }
+    if (stored.category !== catalog.category && isPlaceholderTalkTitle(stored.title)) {
+      repaired.category = catalog.category;
+      repaired.isGeneral = catalog.isGeneral;
+    }
+    repaired.title = catalog.title;
+    return repaired;
+  }
+  function withUploadTitle(talk) {
+    const uploaded = { ...talk, source: "uploaded", title: displayTalkTitle(talk.title) };
+    if (isPlaceholderTalkTitle(uploaded.title)) {
+      const hint = talkFileNameHint(uploaded.fileURL);
+      if (hint) uploaded.title = hint;
+    }
+    if (isPlaceholderTalkTitle(uploaded.title)) uploaded.title = TOOLBOX_TALK_DEFAULT_TITLE;
+    return uploaded;
+  }
+  function mergeToolboxTalks(catalog, platform, stored) {
+    const catalogById = /* @__PURE__ */ new Map();
+    for (const talk of catalog) catalogById.set(talk.id, talk);
+    const byId2 = new Map(catalogById);
+    for (const talk of platform) {
+      if (isPlaceholderTalkTitle(talk.title)) continue;
+      if (catalogById.has(talk.id)) continue;
+      byId2.set(talk.id, talk);
+    }
+    const merged = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const talk of stored) {
+      if (seen.has(talk.id)) continue;
+      seen.add(talk.id);
+      const catalogTalk = catalogById.get(talk.id);
+      if (catalogTalk) {
+        merged.push(repairedLibraryTalk(talk, catalogTalk));
+        byId2.delete(talk.id);
+        continue;
+      }
+      const fileURL = (talk.fileURL || "").trim();
+      if (talk.source === "uploaded" || fileURL) {
+        merged.push(withUploadTitle(talk));
+        continue;
+      }
+      const titled = { ...talk, title: displayTalkTitle(talk.title) };
+      if (isPlaceholderTalkTitle(titled.title)) continue;
+      merged.push(titled);
+    }
+    const leftovers = Array.from(byId2.values()).sort((a, b) => a.id.localeCompare(b.id));
+    for (const leftover of leftovers) {
+      if (seen.has(leftover.id)) continue;
+      const catalogTalk = catalogById.get(leftover.id);
+      merged.push(catalogTalk ? { ...leftover, title: catalogTalk.title } : leftover);
+    }
+    return merged;
+  }
+  function talkMatchesId(talk, talkId) {
+    const id2 = talkId.trim().toLowerCase();
+    if (!id2) return false;
+    return talk.id.toLowerCase() === id2 || (talk.referenceCode || "").trim().toLowerCase() === id2;
+  }
+  function findTalkForIssue(issue, libraryTalks, projectTalks) {
+    const fromLibrary = libraryTalks.find((talk) => talkMatchesId(talk, issue.talkId));
+    if (fromLibrary) return fromLibrary;
+    const fromProject = projectTalks.find((talk) => talkMatchesId(talk, issue.talkId));
+    if (fromProject && !isPlaceholderTalkTitle(fromProject.title)) return fromProject;
+    const ref = (fromProject?.referenceCode || issue.talkId).trim();
+    if (!ref) return void 0;
+    return libraryTalks.find((talk) => talkMatchesId(talk, ref)) || projectTalks.find((talk) => talkMatchesId(talk, ref) && !isPlaceholderTalkTitle(talk.title));
+  }
+  var TOOLBOX_PLATFORM_LIBRARY_DOC_IDS = ["toolboxTalkLibrary", "toolboxLibrary", "healthSafetyLibrary"];
+  function toolboxPlatformLibraryTalks(data) {
+    if (!data || typeof data !== "object") return [];
+    const map = data;
+    return readTalks(map.talks ?? map.toolboxTalks ?? map.items);
+  }
+  function readTalks(rows3) {
+    if (!Array.isArray(rows3)) return [];
+    const talks = [];
+    for (const row4 of rows3) {
+      if (!row4 || typeof row4 !== "object") continue;
+      const talk = parseHealthSafetyTalk(row4);
+      if (talk) talks.push({ ...talk, updatedAtMs: talk.updatedAtMs ?? documentInstantMs(row4.updatedAtMs) });
+    }
+    return talks;
+  }
+  var TOOLBOX_TALK_PICKER_COPY = {
+    searchPlaceholder: "Search toolbox talks",
+    emptyText: "No talks match this search."
+  };
+  function toolboxTalkReference(talk) {
+    return (talk.referenceCode ?? "").trim();
+  }
+  function toolboxTalkDetailText(talk) {
+    return [toolboxTalkReference(talk), talk.source, talk.trades.join(", ") || "General"].filter(Boolean).join(" \xB7 ");
+  }
+  function toolboxTalkCountText(count2) {
+    return `${count2} talks`;
+  }
+  function toolboxTalksForJob(input) {
+    const library = [...input.library];
+    const extras = readTalks(input.platformTalks);
+    const platform = extras.length > 0 ? overlayToolboxLibraries(library, extras) : library;
+    return mergeToolboxTalks(library, platform, readTalks(input.storedTalks));
+  }
+  function toolboxTalkPicker(input) {
+    const talks = toolboxTalksForJob(input);
+    const visible = filterToolboxTalks(talks, input.search ?? "", input.trade ?? "");
+    return {
+      total: talks.length,
+      count: visible.length,
+      countText: toolboxTalkCountText(visible.length),
+      trades: talkTradeFilters(talks),
+      groups: groupTalksByCategory(visible).map((group) => ({
+        category: group.category,
+        talks: group.talks.map((talk) => ({
+          id: talk.id,
+          reference: toolboxTalkReference(talk),
+          title: talk.title,
+          detailText: toolboxTalkDetailText(talk),
+          hasFile: Boolean((talk.fileURL ?? "").trim())
+        }))
+      })),
+      searchPlaceholder: TOOLBOX_TALK_PICKER_COPY.searchPlaceholder,
+      emptyText: TOOLBOX_TALK_PICKER_COPY.emptyText
+    };
+  }
+  function toolboxTalkById(input) {
+    return toolboxTalksForJob(input).find((talk) => talkMatchesId(talk, input.talkId)) ?? null;
+  }
+
+  // lib/canonical/toolboxTalkLibrary.json
+  var toolboxTalkLibrary_default = [
+    {
+      id: "TBT-GEN-001",
+      referenceCode: "TBT-GEN-001",
+      title: "Working at Height",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Falls from height are the single biggest cause of fatal and major injury in UK construction.",
+      keyPoints: [
+        "Apply the hierarchy: avoid working at height, then prevent falls with collective protection, then minimise distance and consequences.",
+        "Select the right access equipment for the task and duration \u2014 tower, MEWP, podium or scaffold; never makeshift platforms.",
+        "Inspect ladders and stepladders before use; use only for short-duration light work where a risk assessment allows.",
+        "Ensure guardrails, toe boards and edge protection are fitted to all platforms and leading edges.",
+        "Where collective protection isn't possible use a harness to a suitable anchor, and confirm the rescue plan.",
+        "Keep exclusion zones below overhead work and never overreach from a platform."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-002",
+      referenceCode: "TBT-GEN-002",
+      title: "Working Near Openings, Voids & Risers",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Unprotected floor openings, stairwells and riser shafts cause falls and dropped-object incidents.",
+      keyPoints: [
+        "Identify and protect every opening with fixed, load-rated covers or sturdy edge barriers.",
+        "Covers must be secured, clearly marked and never removed without authorisation and immediate reinstatement.",
+        "Guard riser shafts on every floor and keep them protected throughout the works.",
+        "Report any uncovered or unguarded opening immediately \u2014 do not walk past it.",
+        "Keep materials away from edges to prevent objects falling through openings."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-003",
+      referenceCode: "TBT-GEN-003",
+      title: "Manual Handling",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Musculoskeletal injuries from poor lifting and carrying are among the most common site injuries.",
+      keyPoints: [
+        "Assess the Task, Individual, Load and Environment (TILE) before lifting.",
+        "Use mechanical aids \u2014 trolleys, hoists, vacuum lifters \u2014 wherever possible.",
+        "Keep a stable base, bend the knees not the back, and hold the load close to the body.",
+        "Never twist while carrying; turn with the feet instead.",
+        "Team-lift heavy or awkward loads and plan the route and resting points first."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-004",
+      referenceCode: "TBT-GEN-004",
+      title: "Slips, Trips & Falls on the Level",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Same-level slips and trips are the most frequently reported site injuries.",
+      keyPoints: [
+        "Keep walkways clear and tidy \u2014 clean as you go.",
+        "Manage trailing cables and hoses with covers or routing off the ground.",
+        "Clean up spills immediately and use warning signs.",
+        "Ensure adequate lighting in work and access areas.",
+        "Wear suitable footwear and report damaged flooring or temporary ramps."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-005",
+      referenceCode: "TBT-GEN-005",
+      title: "Personal Protective Equipment (PPE)",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "PPE is the last line of defence and only protects when correct, worn and maintained.",
+      keyPoints: [
+        "Wear site-minimum PPE at all times: hard hat, hi-vis, safety boots and eye protection.",
+        "Use task-specific PPE \u2014 gloves, RPE, hearing protection \u2014 as the risk assessment requires.",
+        "Inspect PPE before use and ensure RPE is face-fit tested.",
+        "Report damaged or defective PPE and replace it; PPE is provided free of charge.",
+        "Store PPE correctly to keep it serviceable."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-006",
+      referenceCode: "TBT-GEN-006",
+      title: "COSHH \u2014 Hazardous Substances",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Many site materials are harmful to health if mishandled \u2014 COSHH controls protect you.",
+      keyPoints: [
+        "Check the COSHH assessment and safety data sheet before using any substance.",
+        "Store and decant substances correctly and keep containers labelled.",
+        "Ensure adequate ventilation and use the RPE/gloves specified.",
+        "Never mix products; know the spill procedure and where the kit is.",
+        "Wash hands before eating, drinking or smoking."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-007",
+      referenceCode: "TBT-GEN-007",
+      title: "Dust & Silica (RCS) Control",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Respirable crystalline silica causes silicosis and lung cancer \u2014 exposure is cumulative and irreversible.",
+      keyPoints: [
+        "Eliminate or substitute high-dust tasks where possible.",
+        "Use on-tool extraction (M-class) or water suppression when cutting, grinding or chasing.",
+        "Never dry-sweep \u2014 use an H or M-class vacuum.",
+        "Wear FFP3 RPE that has been face-fit tested.",
+        "Rotate tasks to reduce individual exposure time."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-008",
+      referenceCode: "TBT-GEN-008",
+      title: "Noise at Work",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Excessive noise causes permanent, irreversible hearing loss and tinnitus.",
+      keyPoints: [
+        "Identify high-noise tasks and equipment, and use quieter alternatives where possible.",
+        "Observe hearing-protection zones and wear the protection provided.",
+        "Limit exposure time and maintain distance from noisy plant.",
+        "Report ringing in the ears or hearing changes early.",
+        "Maintain equipment to keep noise levels down."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-009",
+      referenceCode: "TBT-GEN-009",
+      title: "Hand-Arm Vibration (HAVS)",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Vibrating tools can cause permanent nerve and circulation damage to the hands and arms.",
+      keyPoints: [
+        "Use low-vibration tools and keep cutting consumables sharp.",
+        "Observe trigger-time limits and take breaks from vibrating tools.",
+        "Rotate tasks among the team to reduce exposure.",
+        "Keep hands warm and dry to maintain circulation.",
+        "Report tingling, numbness or blanching fingers promptly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-010",
+      referenceCode: "TBT-GEN-010",
+      title: "Fire Safety & Emergency Procedures",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Fire on site endangers everyone \u2014 prevention and a known escape plan save lives.",
+      keyPoints: [
+        "Know your nearest exits, assembly point and how to raise the alarm.",
+        "Keep escape routes and fire points clear at all times.",
+        "Understand the extinguisher types and their correct use.",
+        "Store combustibles safely and control ignition sources.",
+        "Hot works require a separate permit and fire watch."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-011",
+      referenceCode: "TBT-GEN-011",
+      title: "First Aid, Welfare & Accident Reporting",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Quick reporting and access to first aid reduce harm and meet legal (RIDDOR) duties.",
+      keyPoints: [
+        "Know who the first aiders are and where the kits and welfare facilities are.",
+        "Report ALL accidents and near-misses, however minor.",
+        "Know the site address for a 999 call.",
+        "Use welfare facilities and keep them clean.",
+        "Cooperate with any accident investigation."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-012",
+      referenceCode: "TBT-GEN-012",
+      title: "Site Induction & Site Rules Refresh",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Rules, traffic routes and hazards change as a project progresses \u2014 stay current.",
+      keyPoints: [
+        "Understand site boundaries, one-way systems and segregation.",
+        "Know which areas are permit-controlled.",
+        "Sign in and out so everyone is accounted for in an emergency.",
+        "Observe speed limits and parking rules.",
+        "Be aware of the current high-risk activities on site."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-013",
+      referenceCode: "TBT-GEN-013",
+      title: "Plant & Pedestrian Segregation",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Being struck by a moving vehicle or plant is a leading cause of site fatalities.",
+      keyPoints: [
+        "Keep to designated pedestrian walkways.",
+        "Make eye contact with operators before approaching plant.",
+        "Never walk behind reversing vehicles or into blind spots.",
+        "Observe exclusion zones and obey banksman signals.",
+        "Wear hi-vis at all times in plant areas."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-014",
+      referenceCode: "TBT-GEN-014",
+      title: "Hand & Power Tools",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Everyday tools cause frequent and sometimes serious injuries when misused or poorly maintained.",
+      keyPoints: [
+        "Select the right tool for the job and inspect it before use (including PAT).",
+        "Keep guards in place and never remove safety features.",
+        "Use 110V or battery tools on site, not 230V.",
+        "Disconnect from power before adjusting or changing accessories.",
+        "Quarantine and report defective tools."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-015",
+      referenceCode: "TBT-GEN-015",
+      title: "Adverse Weather",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Heat, cold, rain and wind change the risk profile of most outdoor tasks.",
+      keyPoints: [
+        "Stop work at height in high winds and secure loose materials.",
+        "Stay hydrated and protected from the sun in hot weather.",
+        "Take warm breaks and maintain grip and dexterity in the cold.",
+        "Beware of slippery surfaces in wet or icy conditions.",
+        "Review the forecast at the daily briefing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-016",
+      referenceCode: "TBT-GEN-016",
+      title: "Housekeeping & Waste",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Good housekeeping prevents fires, trips and dropped objects and keeps the job efficient.",
+      keyPoints: [
+        "Clear waste as you go and use the segregated skips provided.",
+        "Keep access routes, stairs and escape routes clear.",
+        "Stack materials safely and within load limits.",
+        "Control combustible waste to reduce fire risk.",
+        "Keep welfare and break areas clean."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-017",
+      referenceCode: "TBT-GEN-017",
+      title: "Mental Health & Fatigue",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Wellbeing and alertness are safety issues \u2014 fatigue and stress increase the risk of error.",
+      keyPoints: [
+        "Recognise the signs of stress and fatigue in yourself and colleagues.",
+        "Speak up and use the support routes available \u2014 it's encouraged.",
+        "Manage working hours and take adequate rest.",
+        "Look out for one another on site.",
+        "Raise concerns early before they escalate."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-018",
+      referenceCode: "TBT-GEN-018",
+      title: "Drugs & Alcohol",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Being unfit for work through drink or drugs endangers you and everyone around you.",
+      keyPoints: [
+        "Never attend site under the influence of drink or drugs.",
+        "Disclose prescription medicines that may affect your work.",
+        "Understand the site testing policy.",
+        "Report concerns about a colleague's fitness for work.",
+        "Seek help through the support routes if you need it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-019",
+      referenceCode: "TBT-GEN-019",
+      title: "Environmental Awareness \u2014 Spills & Pollution",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Preventing pollution protects the environment and avoids prosecution.",
+      keyPoints: [
+        "Store oils and chemicals in bunded areas away from drains.",
+        "Keep spill kits available and know how to use them.",
+        "Never allow any discharge to surface-water drains or watercourses.",
+        "Control dust, mud and noise affecting neighbours.",
+        "Report all spills immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-020",
+      referenceCode: "TBT-GEN-020",
+      title: "Near-Miss Reporting",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Reporting near-misses prevents the accidents that haven't happened yet.",
+      keyPoints: [
+        "Understand what a near-miss is \u2014 an unplanned event that could have caused harm.",
+        "Report near-misses promptly through the site system.",
+        "Reporting is no-blame \u2014 it's about learning, not fault.",
+        "Lessons learned are shared with the whole team.",
+        "Follow up that actions have been closed out."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-021",
+      referenceCode: "TBT-GEN-021",
+      title: "Lone Working",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Working alone increases the consequences of any incident.",
+      keyPoints: [
+        "Get authorisation before any lone working.",
+        "Maintain a check-in regime and a means of raising the alarm.",
+        "Never carry out high-risk tasks alone (live work, confined space, height).",
+        "Keep an emergency contact informed of your location.",
+        "Use a buddy system where possible."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-022",
+      referenceCode: "TBT-GEN-022",
+      title: "Temporary Works Awareness",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Props, supports and falsework hold structures up \u2014 interfering with them risks collapse.",
+      keyPoints: [
+        "Never alter or remove props, supports or scaffold without authorisation.",
+        "Report any movement, damage or deflection immediately.",
+        "Follow the temporary works design and loading sequence.",
+        "Obtain a permit before loading temporary works.",
+        "Respect exclusion zones around temporary works."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-023",
+      referenceCode: "TBT-GEN-023",
+      title: "Asbestos Awareness",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Disturbing asbestos releases lethal fibres; many pre-2000 buildings still contain it.",
+      keyPoints: [
+        "Check the asbestos survey / register before disturbing any material.",
+        "STOP work immediately if you find suspected asbestos.",
+        "Do not disturb or attempt to remove it \u2014 only licensed contractors may.",
+        "Report the discovery and follow the unexpected-discovery procedure.",
+        "Decontaminate if you suspect exposure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-024",
+      referenceCode: "TBT-GEN-024",
+      title: "Confined Spaces Awareness",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Confined spaces carry asphyxiation, engulfment and entrapment risks that kill.",
+      keyPoints: [
+        "Identify confined spaces \u2014 chambers, tanks, risers, voids.",
+        "Never enter without a confined-space permit and gas testing.",
+        "Ensure ventilation, monitoring and a rescue plan are in place.",
+        "Only trained, authorised people may enter.",
+        "Never enter to attempt a rescue without the right equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-025",
+      referenceCode: "TBT-GEN-025",
+      title: "Dropped Objects & Tool Tethering",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "A small tool dropped from height carries enough energy to kill or cause life-changing head injuries.",
+      keyPoints: [
+        "Treat every object at height as a potential dropped object \u2014 tools, offcuts, fixings and debris.",
+        "Tether hand tools and use closed containers or tool bags when working above others.",
+        "Fit toe boards, brick guards, netting or debris sheeting to platforms and edges.",
+        "Establish and respect exclusion zones beneath overhead work; never take a shortcut through one.",
+        "Never carry loose items up or down ladders \u2014 hoist or pass materials properly.",
+        "Report any dropped object, even where nobody was hurt, as a near miss."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-026",
+      referenceCode: "TBT-GEN-026",
+      title: "Permit to Work Systems",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Permits control the highest-risk activities on site by forcing checks before work starts.",
+      keyPoints: [
+        "Know which activities are permit-controlled here: hot works, confined space, excavation, live electrical, roof access.",
+        "Work must not begin until the permit is issued, signed and in your possession.",
+        "Read the conditions \u2014 the permit describes controls that must be in place, not just permission to start.",
+        "A permit is time-limited and area-limited; if the job changes, stop and re-permit.",
+        "Sign the permit back when the work is finished or suspended, and leave the area safe.",
+        "Never sign a permit on someone else's behalf or work under an expired one."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-027",
+      referenceCode: "TBT-GEN-027",
+      title: "Point-of-Work Risk Assessment (Take 5)",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Conditions change through the day; the written risk assessment only describes how the job was expected to be.",
+      keyPoints: [
+        "Pause before you start and check that the task, the area and the controls match the RAMS.",
+        "Look for what has changed since the briefing \u2014 other trades, weather, access, deliveries.",
+        "Identify who could be harmed by your work and who could harm you from above or alongside.",
+        "Confirm you have the right equipment, PPE and competence before the first cut or lift.",
+        "If anything has changed materially, stop and speak to your supervisor \u2014 do not improvise.",
+        "Record the check where the site requires it; it evidences the decision you made."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-028",
+      referenceCode: "TBT-GEN-028",
+      title: "RAMS & Method Statement Briefing",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "The method statement is the agreed safe sequence of work \u2014 being briefed on it is a legal expectation, not paperwork.",
+      keyPoints: [
+        "Every operative must be briefed on the RAMS for their task before starting and must sign the briefing record.",
+        "Ask questions if any step, control or sequence is unclear \u2014 a briefing is a conversation, not a signature hunt.",
+        "Follow the sequence as written; deviating from it removes the controls that were assessed.",
+        "Any change to method, equipment or sequence needs the RAMS revised and re-briefed.",
+        "Know where the current RAMS is kept and check you are working to the latest revision.",
+        "Raise it immediately if the method cannot be followed in practice on the ground."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-029",
+      referenceCode: "TBT-GEN-029",
+      title: "Occupational Skin Health & Dermatitis",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Cement, solvents, resins and constant wet work cause occupational dermatitis, which can end a trade career.",
+      keyPoints: [
+        "Recognise the signs early: dryness, redness, itching, cracking or blistering, usually on the hands and forearms.",
+        "Avoid direct skin contact \u2014 use tools, decanting aids and the gloves specified in the COSHH assessment.",
+        "Change gloves when contaminated inside and never share gloves between operatives.",
+        "Wash with soap and warm water, dry thoroughly, and apply after-work cream.",
+        "Do not use solvents, thinners or fuel to clean skin.",
+        "Report skin changes early; health surveillance exists to catch this before it becomes permanent."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-030",
+      referenceCode: "TBT-GEN-030",
+      title: "Eye Protection & Eye Injuries",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Most site eye injuries are preventable and happen in seconds \u2014 from grinding sparks, dust, splashes and UV.",
+      keyPoints: [
+        "Wear impact-rated eye protection as a site minimum and upgrade for the task.",
+        "Match the protection to the hazard: goggles for dust and splash, face shield for grinding and cutting, filters for welding.",
+        "Check lenses for scratches and pitting before use; damaged lenses reduce protection and vision.",
+        "Use anti-fog or ventilated types rather than lifting glasses to see better.",
+        "Never rub the eye after a foreign body \u2014 irrigate with clean eyewash and get first aid.",
+        "Prescription wearers must use overspecs or prescription safety eyewear, not ordinary glasses."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-031",
+      referenceCode: "TBT-GEN-031",
+      title: "Hand & Finger Injuries \u2014 Glove Selection",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Hand injuries are the most common reportable injury on site and gloves only help when the right type is chosen.",
+      keyPoints: [
+        "Match the glove to the hazard: cut level for blades and sharp edges, chemical resistance for COSHH, grip for handling.",
+        "Gloves are not the first control \u2014 guarding, push sticks, clamps and better tools come first.",
+        "Never wear gloves near rotating machinery where entanglement is a risk.",
+        "Watch for pinch points, line-of-fire and crush zones when handling and landing materials.",
+        "Keep hands out of blind spaces; use a bar or hook rather than fingers to move or align loads.",
+        "Replace gloves as soon as they are cut, worn or contaminated."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-032",
+      referenceCode: "TBT-GEN-032",
+      title: "Sharps, Needles & Biological Hazards",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Refurbishment, strip-out and derelict sites can hide needles, sewage, bird droppings and rodent contamination.",
+      keyPoints: [
+        "Never put hands into voids, gaps, ducts or bin bags you cannot see into \u2014 use a tool or mirror.",
+        "Treat all discarded needles as infectious; do not pick them up by hand.",
+        "Use the sharps procedure and container; report the find to the supervisor.",
+        "Wear appropriate gloves and cover all cuts and grazes with waterproof dressings before starting.",
+        "Know the risks of leptospirosis (Weil's disease) near water and rodents, and of psittacosis from bird guano.",
+        "After any needlestick or contamination, wash, encourage bleeding, report immediately and seek medical advice."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-033",
+      referenceCode: "TBT-GEN-033",
+      title: "Working in Occupied & Live Buildings",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Building users have not been inducted and do not know what your work involves.",
+      keyPoints: [
+        "Segregate the works with robust barriers, screens and clear signage \u2014 not tape alone.",
+        "Maintain occupants' escape routes at all times and never block fire exits or fire doors.",
+        "Agree noisy, dusty and disruptive works with the client and give notice.",
+        "Control dust and fume from spreading into occupied areas; use extraction and negative pressure where needed.",
+        "Keep tools, materials and cables out of circulation routes and secure them when unattended.",
+        "Leave the area clean and safe at the end of every shift, not just at the end of the job."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-034",
+      referenceCode: "TBT-GEN-034",
+      title: "Deliveries, Unloading & Vehicle Marshalling",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Deliveries bring vehicles, lifting and unfamiliar drivers into an active site and are a common cause of serious injury.",
+      keyPoints: [
+        "Book deliveries in and receive them in the designated area, never on the public highway unless agreed.",
+        "Use a trained marshall or banksman for all reversing and unloading.",
+        "Keep clear of the load-fall zone during offloading \u2014 never work under a suspended load.",
+        "Check the load is stable before releasing straps; unstable loads collapse when restraint is removed.",
+        "Brief the driver on site rules, PPE and where they may and may not walk.",
+        "Land materials on firm, level ground and stack within safe heights."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-035",
+      referenceCode: "TBT-GEN-035",
+      title: "Abrasive Wheels & Cut-Off Saws",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "A bursting wheel or a kicking saw causes catastrophic injuries in an instant.",
+      keyPoints: [
+        "Only trained and appointed persons may mount abrasive wheels.",
+        "Check the wheel speed rating against the machine and inspect for cracks before fitting.",
+        "Never exceed the wheel's maximum rpm or use a cutting disc for grinding.",
+        "Keep guards correctly set and never remove or wedge them back.",
+        "Control kickback: secure the workpiece, stand out of the line of the disc and use both hands.",
+        "Combine with dust suppression, eye, face, hearing and respiratory protection every time."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-036",
+      referenceCode: "TBT-GEN-036",
+      title: "Ladders & Stepladders \u2014 Safe Use",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Ladders remain a leading source of falls, usually because they are used for the wrong job or set up badly.",
+      keyPoints: [
+        "Use a ladder only for short-duration, low-risk work where a safer platform is not reasonably practicable.",
+        "Pre-use check every time: stiles, rungs, feet, locking bars and labels.",
+        "Set leaning ladders at a 1:4 angle, on firm level ground, and secure them at the top or foot.",
+        "Maintain three points of contact and keep your body within the stiles \u2014 never overreach.",
+        "Do not carry heavy or bulky items up a ladder, and never stand on the top two steps of a stepladder.",
+        "Keep ladders away from doors, traffic routes and overhead lines."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-037",
+      referenceCode: "TBT-GEN-037",
+      title: "Lifting Operations & Lift Plans (LOLER)",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Every lift must be planned, supervised and carried out by competent people \u2014 LOLER makes this a legal duty.",
+      keyPoints: [
+        "No lift starts without a lift plan appropriate to its complexity and an Appointed Person where required.",
+        "Know the roles on the day: Appointed Person, lift supervisor, operator and slinger/signaller.",
+        "Check accessories for LOLER certification, ID tags and damage before every use, and check the SWL against the load.",
+        "Establish the exclusion zone and keep everyone clear of the load path and out from under the load.",
+        "Agree the communication method \u2014 hand signals or radio \u2014 before the lift, and use one signaller only.",
+        "Carry out a trial lift of 100\u2013200mm to check balance and rigging before the full lift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-038",
+      referenceCode: "TBT-GEN-038",
+      title: "Site Security & Unauthorised Access",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "An insecure site puts children, trespassers and neighbours at risk and puts the company in the dock.",
+      keyPoints: [
+        "Keep hoarding, gates and fencing secure and report any breach or damage immediately.",
+        "Challenge politely anyone on site you do not recognise, or report them to the supervisor.",
+        "Sign visitors in and never allow anyone on site without an induction and escort.",
+        "Make plant, ladders, scaffolds and excavations safe against unauthorised use at the end of each shift.",
+        "Store hazardous substances, gas bottles and tools locked away out of hours.",
+        "Be alert to children playing near the boundary and to attractions such as water, mounds and scaffolds."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-039",
+      referenceCode: "TBT-GEN-039",
+      title: "New Starters, Young Persons & Apprentices",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Workers are most likely to be injured in their first weeks on a site, before they know its hazards.",
+      keyPoints: [
+        "Every new starter gets a full induction before going to the work face \u2014 no exceptions for short visits.",
+        "Young persons under 18 need a specific risk assessment and closer supervision.",
+        "Pair new starters with an experienced buddy for their first period on site.",
+        "Never assume experience elsewhere means familiarity with this site's rules, routes and hazards.",
+        "Encourage questions \u2014 not knowing is safe, guessing is not.",
+        'Check understanding rather than asking "is that clear?"; ask them to explain it back.'
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-040",
+      referenceCode: "TBT-GEN-040",
+      title: "Language, Literacy & Communicating Safely",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Safety-critical information is worthless if the person receiving it does not understand it.",
+      keyPoints: [
+        "Do not assume a signature on a briefing sheet means the content was understood.",
+        "Use pictures, demonstrations and site walkarounds alongside spoken briefings.",
+        "Provide translation or a competent interpreter where operatives do not speak English confidently.",
+        "Keep instructions short and specific; avoid jargon, abbreviations and slang.",
+        "Check understanding by asking open questions and having the method described back.",
+        "Anyone can ask for a briefing to be repeated \u2014 nobody should feel they must pretend to understand."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-041",
+      referenceCode: "TBT-GEN-041",
+      title: "Violence, Aggression & Respect for People",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Abuse, bullying and aggression are safety issues \u2014 they distract, isolate and cause people to take risks.",
+      keyPoints: [
+        "Everyone on this site has the right to work free from harassment, bullying and discrimination.",
+        `Do not tolerate or join in with "banter" that targets a person's race, sex, faith, age or disability.`,
+        "Report aggression from the public, occupants or visitors rather than confronting it.",
+        "Walk away from confrontation and get the supervisor involved.",
+        "Support colleagues who are targeted \u2014 bystanders make the difference.",
+        "Know the reporting and support routes, including anonymous ones."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-042",
+      referenceCode: "TBT-GEN-042",
+      title: "Night, Shift & Out-of-Hours Working",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "The body is least alert at night, while lighting, supervision and rescue cover are all reduced.",
+      keyPoints: [
+        "Plan task lighting to the standard required \u2014 general site lighting is not enough for detailed work.",
+        "Confirm first aid, supervision and emergency arrangements cover the whole shift.",
+        "Manage shift patterns and travel so nobody drives home exhausted.",
+        "Keep hydrated and take proper breaks; avoid heavy meals and excessive caffeine late in the shift.",
+        "Increase hi-vis standards and be extra alert around plant and traffic in the dark.",
+        "Report fatigue rather than pushing through \u2014 errors cluster in the last hours of a shift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-043",
+      referenceCode: "TBT-GEN-043",
+      title: "Rescue Planning & Emergency Recovery",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Calling 999 is not a rescue plan \u2014 suspension trauma and confined-space collapse can kill within minutes.",
+      keyPoints: [
+        "Every high-risk task needs a rescue plan written and rehearsed before work starts.",
+        "Know who performs the rescue, with what equipment, and where that equipment is right now.",
+        "A person suspended in a harness must be recovered in minutes, not hours.",
+        "Never enter a confined space to attempt a rescue without training, equipment and monitoring.",
+        "Make sure someone can direct the emergency services to the exact location on site.",
+        "Test the plan \u2014 a rescue that has never been practised usually fails."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-044",
+      referenceCode: "TBT-GEN-044",
+      title: "Pushing, Pulling & Moving Loads on Wheels",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Mechanical aids reduce lifting injuries but introduce their own crush, trap and runaway risks.",
+      keyPoints: [
+        "Push rather than pull wherever possible so you can see ahead and control the load.",
+        "Check the route first for ramps, kerbs, steps, cables and changes of surface.",
+        "Keep the load stable and within the height that lets you see over or around it.",
+        "Use the brakes whenever the trolley or cage is stationary, especially on any slope.",
+        "Watch for feet, fingers and doorways \u2014 trapped hands are the common injury.",
+        "Get help for heavy, tall or awkward loads and never ride on trolleys or cages."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-045",
+      referenceCode: "TBT-GEN-045",
+      title: "Sun Exposure & Skin Cancer Prevention",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Outdoor workers receive several times the UV dose of indoor workers, and skin cancer is a recognised occupational disease.",
+      keyPoints: [
+        "UV is a risk from spring to autumn and on cloudy days \u2014 not just in bright sunshine.",
+        "Keep shoulders, arms and the back of the neck covered; use a neck flap under the hard hat.",
+        "Apply a high-factor sunscreen to exposed skin and reapply through the day.",
+        "Take breaks in shade where possible, especially between 11am and 3pm.",
+        "Drink water regularly and recognise heat exhaustion: headache, cramps, dizziness, nausea.",
+        "Check moles and skin changes and get anything new or changing looked at."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-046",
+      referenceCode: "TBT-GEN-046",
+      title: "Stop Work Authority & Challenging Unsafe Acts",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Every person on site has the authority to stop work that is unsafe \u2014 using it is expected, not optional.",
+      keyPoints: [
+        "If you believe a task is unsafe, stop it and tell your supervisor \u2014 you will be supported, not penalised.",
+        "Challenge unsafe acts you see, whatever trade or company the person belongs to.",
+        "Challenge the behaviour, not the person, and do it calmly and early.",
+        "Make the area safe before leaving it, and do not restart until the issue is resolved.",
+        "Escalate if the response is inadequate; there is always someone above.",
+        "Record what happened so the cause is fixed, not just the symptom."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-047",
+      referenceCode: "TBT-GEN-047",
+      title: "Fire Doors, Compartmentation & Life Safety Systems",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Cutting through a fire wall or wedging a fire door open removes protection the building depends on.",
+      keyPoints: [
+        "Never wedge, prop or disable a fire door, including during material movements.",
+        "Any penetration through a fire-rated wall, floor or ceiling must be firestopped by a competent installer.",
+        "Do not isolate detection, alarm or sprinkler systems without authorisation and an impairment plan.",
+        "Reinstate temporary protection and firestopping before leaving the area at the end of the shift.",
+        "Report damaged fire doors, seals and missing firestopping \u2014 do not assume another trade will.",
+        "Keep records: life safety work forms part of the building's golden thread of information."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GEN-048",
+      referenceCode: "TBT-GEN-048",
+      title: "Mobile Phones & Distraction on Site",
+      category: "General",
+      isGeneral: true,
+      trades: [],
+      purpose: "Distraction removes the attention that keeps you out of the line of fire around plant, edges and machinery.",
+      keyPoints: [
+        "Do not use a phone while walking in plant or traffic areas, at height or near moving machinery.",
+        "Stop, stand clear in a safe place, and then take the call.",
+        "Never use a handheld phone while operating plant or driving on site.",
+        "Avoid earphones and anything that masks reversing alarms, horns and shouted warnings.",
+        "Respect site rules on photography, especially in secure or client-occupied areas.",
+        "Be aware that personal worries are distracting too \u2014 speak to someone if your head is not in the job."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-001",
+      referenceCode: "TBT-ELE-001",
+      title: "Safe Isolation Procedure",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Working on assumed-dead conductors that are actually live causes electrocution and arc-flash burns.",
+      keyPoints: [
+        "Follow the safe isolation sequence and prove dead with an approved voltage indicator.",
+        "Prove the tester on a known source before and after (prove-test-prove).",
+        "Lock off the isolation and apply caution tags.",
+        "Never rely on a switch position alone.",
+        "Obtain a permit to work where required."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-002",
+      referenceCode: "TBT-ELE-002",
+      title: "Working Near Live Services & Cable Strike",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Hidden cables and live services cause serious burns, electrocution and explosions.",
+      keyPoints: [
+        "Check drawings and scan with CAT & Genny before drilling, chasing or fixing.",
+        "Assume buried and embedded services are live.",
+        "Use safe-digging and safe-fixing practices near services.",
+        "Isolate circuits where possible before work.",
+        "Obtain a permit to break into existing installations."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-003",
+      referenceCode: "TBT-ELE-003",
+      title: "Temporary Electrical Installations",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Site supplies and leads are exposed to damage and weather.",
+      keyPoints: [
+        "Use 110V centre-tapped-earth equipment on site.",
+        "Ensure RCD protection is in place and tested.",
+        "Route leads off the ground and away from traffic and water.",
+        "Inspect connectors and never daisy-chain extensions.",
+        "Report and quarantine damaged equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-004",
+      referenceCode: "TBT-ELE-004",
+      title: "Working in Risers & Confined Electrical Spaces",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Restricted spaces add isolation, access and emergency-egress risks.",
+      keyPoints: [
+        "Protect floor openings at every riser level.",
+        "Maintain strict isolation discipline.",
+        "Provide adequate task lighting.",
+        "Handle heavy cable drums with mechanical aids.",
+        "Keep a clear means of escape."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-005",
+      referenceCode: "TBT-ELE-005",
+      title: "Live Working (Prohibited / Exceptional)",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Live working is dangerous and only permitted in rare, justified circumstances.",
+      keyPoints: [
+        "Live work must be avoided wherever reasonably practicable.",
+        "Only proceed with a specific risk assessment and written authorisation.",
+        "Use insulated tools, mats and appropriate PPE.",
+        "Only competent, authorised persons may work live.",
+        "Have an accompanying person and rescue arrangements."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-006",
+      referenceCode: "TBT-ELE-006",
+      title: "Use of Test Instruments (GS38)",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Faulty or wrongly-rated test leads cause arc-flash and shock.",
+      keyPoints: [
+        "Use GS38-compliant test leads and probes with finger guards.",
+        "Check instruments are calibrated and undamaged.",
+        "Select the correct measurement category for the system.",
+        "Inspect leads before every use.",
+        "Replace damaged equipment, don't repair improvised."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-007",
+      referenceCode: "TBT-ELE-007",
+      title: "Cable Tray & Containment at Height",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Installing containment combines height work with sharp materials and handling.",
+      keyPoints: [
+        "Select suitable access \u2014 tower, MEWP or podium.",
+        "Control dropped objects and tether tools.",
+        "Protect against sharp cut edges with gloves and deburring.",
+        "Handle long lengths with a second person.",
+        "Coordinate with trades working below."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-008",
+      referenceCode: "TBT-ELE-008",
+      title: "Battery, Solar PV & Stored Energy",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "DC systems and batteries can't simply be switched off and carry arc and chemical risks.",
+      keyPoints: [
+        "Understand that PV arrays remain live in daylight.",
+        "Isolate DC correctly and lock off.",
+        "Beware arc-flash energy in battery systems.",
+        "Handle batteries with correct PPE for acid/chemicals.",
+        "Only competent persons should work on stored-energy systems."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-009",
+      referenceCode: "TBT-ELE-009",
+      title: "Cable Pulling & Handling",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Pulling cables involves manual handling, trip and entanglement risks.",
+      keyPoints: [
+        "Plan the pull and clear the route.",
+        "Use rollers and pulling aids to reduce strain.",
+        "Coordinate signals between team members.",
+        "Watch for trapped fingers and snatch loads.",
+        "Keep the area clear of other trades during the pull."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-010",
+      referenceCode: "TBT-ELE-010",
+      title: "Working in Ceiling Voids & Above Ceilings",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Confined, dusty voids with limited access and hidden services.",
+      keyPoints: [
+        "Check for asbestos and live services before entry.",
+        "Use suitable access platforms, not ceiling grids.",
+        "Provide lighting and ventilation.",
+        "Beware fragile ceiling tiles and openings.",
+        "Limit time and rotate due to awkward postures."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-011",
+      referenceCode: "TBT-ELE-011",
+      title: "Portable Appliance & Equipment Inspection",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Damaged portable equipment is a major cause of electric shock and fire.",
+      keyPoints: [
+        "Carry out user checks before each use.",
+        "Ensure PAT testing is in date.",
+        "Look for damaged leads, plugs and casings.",
+        "Remove and label defective equipment.",
+        "Never use taped-up or improvised repairs."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-012",
+      referenceCode: "TBT-ELE-012",
+      title: "Working Near Overhead Power Lines",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Contact with or arcing from overhead lines is frequently fatal.",
+      keyPoints: [
+        "Identify overhead lines and establish exclusion zones.",
+        "Use goal posts and barriers to control plant.",
+        "Lower jibs and tipping bodies before moving.",
+        "Assume lines are live.",
+        "Follow GS6 clearance distances."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-013",
+      referenceCode: "TBT-ELE-013",
+      title: "Electric Shock & Emergency Response",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Knowing how to respond to a shock can save a life.",
+      keyPoints: [
+        "Do not touch a casualty still in contact with a live source.",
+        "Isolate the supply before approaching.",
+        "Call for help and first aid immediately.",
+        "Start CPR if trained and the casualty is unresponsive.",
+        "Report and investigate the incident."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-014",
+      referenceCode: "TBT-ELE-014",
+      title: "Generators & Temporary Power",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Generators bring fuel, fumes and earthing hazards.",
+      keyPoints: [
+        "Site generators in ventilated areas away from occupied spaces.",
+        "Ensure correct earthing and RCD protection.",
+        "Refuel with the engine off and control spills.",
+        "Keep combustibles away from hot exhausts.",
+        "Guard against carbon-monoxide build-up."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-015",
+      referenceCode: "TBT-ELE-015",
+      title: "Fire Alarm & Emergency Lighting Works",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Disabling life-safety systems during installation creates serious risk.",
+      keyPoints: [
+        "Notify the principal contractor before isolating any system.",
+        "Use impairment procedures and a fire watch when systems are down.",
+        "Restore and test systems before leaving site.",
+        "Coordinate with other trades and occupants.",
+        "Document isolations and restorations."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-016",
+      referenceCode: "TBT-ELE-016",
+      title: "EV Charger Installation",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "High-current DC/AC equipment with earthing and load considerations.",
+      keyPoints: [
+        "Verify supply capacity and earthing arrangement.",
+        "Isolate and prove dead before work.",
+        "Follow manufacturer and IET Code of Practice guidance.",
+        "Protect cabling routes and provide RCD/RDC-DD protection.",
+        "Commission and test before energising."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-017",
+      referenceCode: "TBT-ELE-017",
+      title: "Working in Plant Rooms & Switch Rooms",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Concentrated electrical risk with restricted egress.",
+      keyPoints: [
+        "Maintain isolation discipline and lock-off.",
+        "Keep the room tidy and exits clear.",
+        "Beware arc-flash from switchgear.",
+        "Use appropriate PPE.",
+        "Never work alone on high-risk equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-018",
+      referenceCode: "TBT-ELE-018",
+      title: "Drilling, Chasing & Fixing",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Penetrations risk striking cables, pipes and structure.",
+      keyPoints: [
+        "Scan before drilling or chasing into walls and slabs.",
+        "Control silica dust with extraction.",
+        "Check for structural or post-tensioned elements.",
+        "Wear eye and hearing protection.",
+        "Maintain safe access for overhead fixing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-019",
+      referenceCode: "TBT-ELE-019",
+      title: "Lighting Installation at Height",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Repetitive overhead work with handling and dropped-object risk.",
+      keyPoints: [
+        "Use appropriate access equipment for the height and duration.",
+        "Tether tools and control dropped objects.",
+        "Manage awkward postures with rotation.",
+        "Isolate circuits before work.",
+        "Coordinate with other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-020",
+      referenceCode: "TBT-ELE-020",
+      title: "Hand Tools for Electricians",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Cutters, strippers and screwdrivers cause frequent cuts and punctures.",
+      keyPoints: [
+        "Use insulated tools rated for the task.",
+        "Keep blades sharp and cut away from the body.",
+        "Inspect insulation on tools before use.",
+        "Store tools safely to prevent injury and damage.",
+        "Replace damaged tools."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-021",
+      referenceCode: "TBT-ELE-021",
+      title: "Arc Flash Awareness & Protection",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "An arc flash releases intense heat, light and pressure in milliseconds and causes severe burns even without contact.",
+      keyPoints: [
+        "Understand that arc energy rises with fault level \u2014 switchrooms and incomers carry the highest risk.",
+        "Work dead wherever reasonably practicable; arc flash is largely a live-working hazard.",
+        "Wear arc-rated clothing, face protection and gloves where live work is unavoidably authorised.",
+        "Avoid loose conductive items \u2014 watches, chains, metal tape measures and rings.",
+        "Keep the enclosure closed where possible and stand to the side when operating switchgear.",
+        "Never work alone on equipment with significant arc-flash potential."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-022",
+      referenceCode: "TBT-ELE-022",
+      title: "Lock-Off, Tag-Out & Key Control",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Most electrocutions during maintenance happen when someone re-energises a circuit another person is working on.",
+      keyPoints: [
+        "Apply your own personal lock and tag \u2014 one lock per person, one key per lock.",
+        "Use a multi-lock hasp where several people work on the same isolation.",
+        "Never remove another person's lock or tag, for any reason, without the formal override procedure.",
+        "Tag with your name, date, contact number and the reason for isolation.",
+        "Verify the isolation by proving dead after locking off, not before.",
+        "Remove your lock only when your work is complete, the circuit is safe and you have told the permit holder."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-023",
+      referenceCode: "TBT-ELE-023",
+      title: "Initial Verification & Dead Testing",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Testing an installation places you in contact with conductors and equipment whose condition is unknown.",
+      keyPoints: [
+        "Carry out dead tests \u2014 continuity, insulation resistance, polarity \u2014 before energising anything.",
+        "Isolate and lock off, and confirm nobody else can reconnect during the test.",
+        "Disconnect or protect sensitive equipment before applying insulation resistance test voltages.",
+        "Warn others in the area that testing is in progress and post notices.",
+        "Never leave test leads connected and unattended.",
+        "Record results as you go and investigate anomalies before moving to live tests."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-024",
+      referenceCode: "TBT-ELE-024",
+      title: "Thermal Imaging & Live Panel Surveys",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Thermographic surveys are done on energised equipment and open enclosures, which is inherently live working.",
+      keyPoints: [
+        "A live survey requires a specific risk assessment, authorisation and arc-rated PPE.",
+        "Only a competent person may open and close the enclosure; the surveyor works at a safe distance.",
+        "Use insulated tools and avoid contact with any internal part.",
+        "Keep the number of people in the room to a minimum and control access.",
+        "Stop the survey if any equipment shows signs of damage, arcing or overheating \u2014 isolate instead.",
+        "Close and secure all panels before leaving the area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-025",
+      referenceCode: "TBT-ELE-025",
+      title: "Distribution Boards & Consumer Unit Changes",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Working in boards means working close to live incoming terminals that are often not isolated.",
+      keyPoints: [
+        "Identify the point of isolation upstream and confirm it before opening the board.",
+        "Remember the incoming tails and meter side may remain live after the main switch is off.",
+        "Involve the supply company or meter operator where cutting-out fuses must be pulled.",
+        "Shroud or insulate any live parts that must remain exposed.",
+        "Label circuits accurately and complete the schedule before handover.",
+        "Prove dead with a proved voltage indicator at every point you intend to touch."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-026",
+      referenceCode: "TBT-ELE-026",
+      title: "Data, Fibre Optic & Comms Cabling",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Low voltage does not mean low risk \u2014 fibre shards, laser light and shared containment create real hazards.",
+      keyPoints: [
+        "Never look directly into a fibre end or an active transmitter; use a power meter, not your eye.",
+        "Dispose of fibre offcuts in a dedicated sharps container \u2014 glass shards embed in skin and fingers.",
+        "Keep food and drink away from splicing areas and wash hands afterwards.",
+        "Treat cleaving solvents and cleaners as COSHH substances and ventilate.",
+        "Segregate data from power containment and never assume a shared tray is dead.",
+        "Support and route cables properly; overloaded baskets fail without warning."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-027",
+      referenceCode: "TBT-ELE-027",
+      title: "Laser Levels & Optical Radiation",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Construction lasers can damage the retina and are easily misaligned into other people's eye level.",
+      keyPoints: [
+        "Use the lowest class of laser adequate for the job and check the class marking.",
+        "Set the beam above or below head height and never align it at eye level.",
+        "Post warning signs at the boundary of the laser area and tell adjacent trades.",
+        "Never look into the beam or view it with optical instruments.",
+        "Switch off and cover the unit when not in use, and secure it against being knocked.",
+        "Remove reflective surfaces from the beam path where practicable."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-028",
+      referenceCode: "TBT-ELE-028",
+      title: "Cable Drums \u2014 Storage, De-reeling & Handling",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Drums are heavy, roll easily and cause crush injuries when they move unexpectedly.",
+      keyPoints: [
+        "Store drums on firm level ground and chock them to prevent rolling.",
+        "Never roll a drum down a slope or attempt to control it by hand.",
+        "Use a drum stand, jacks and spindle to de-reel; never pull cable off a drum lying on its side.",
+        "Keep hands, feet and clothing clear of the rotating drum and the running cable.",
+        "Use mechanical handling for moving drums, not muscle.",
+        "Protect projecting nails and staples on wooden drums and dispose of them safely."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-029",
+      referenceCode: "TBT-ELE-029",
+      title: "Trunking, Basket & Swarf \u2014 Sharp Edges",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Cut containment leaves razor edges and hot swarf that cause lacerations and eye injuries.",
+      keyPoints: [
+        "Deburr and file all cut edges immediately after cutting, before installation.",
+        "Fit end caps and edge protection to open ends at head and hand height.",
+        "Wear cut-resistant gloves and eye protection when cutting and handling.",
+        "Control swarf \u2014 it embeds in skin, contaminates the area and shorts live equipment.",
+        "Use the correct tool for the cut, secured in a vice or stand rather than held by hand.",
+        "Clear offcuts as you go rather than leaving sharps on floors and platforms."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-030",
+      referenceCode: "TBT-ELE-030",
+      title: "Electrical Work in Wet & Damp Environments",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Water dramatically lowers body resistance and turns a survivable shock into a fatal one.",
+      keyPoints: [
+        "Do not work on or near electrical equipment in standing water or heavy rain without controls.",
+        "Use RCD protection and keep connections, joints and transformers out of wet areas and off the ground.",
+        "Use IP-rated enclosures and connectors suited to the environment.",
+        "Keep hands, gloves and boots dry and change wet PPE.",
+        "Beware of condensation and leaks in plant rooms, basements and external cabinets.",
+        "Isolate and dry out flooded equipment before energising; never assume it has recovered."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-031",
+      referenceCode: "TBT-ELE-031",
+      title: "Earthing & Bonding Works",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Disconnecting an earth or bond removes the protection that makes a fault survivable.",
+      keyPoints: [
+        "Never break a main earthing conductor or bond without a temporary continuity bond in place.",
+        "Confirm the earthing arrangement of the installation before altering anything.",
+        "Treat exposed metalwork as potentially live when earthing is disturbed.",
+        "Test continuity after any alteration and record the results.",
+        "Label and protect earth conductors so other trades do not cut them.",
+        "Be aware of rising earth potential near substations and lightning protection systems."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-032",
+      referenceCode: "TBT-ELE-032",
+      title: "Temporary Site Lighting Installation",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Temporary lighting is installed early, damaged often, and relied on for safe movement around site.",
+      keyPoints: [
+        "Use reduced low voltage or suitably protected 230V festoon with RCD protection.",
+        "Install lighting to cover access routes, stairs, excavations and work faces, not just work areas.",
+        "Fix fittings securely; never hang them from cables, scaffold tubes or services.",
+        "Keep leads off the ground and clear of water, plant routes and sharp edges.",
+        "Provide emergency and escape-route lighting where the site requires it.",
+        "Inspect and replace damaged fittings promptly rather than working in gloom."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-033",
+      referenceCode: "TBT-ELE-033",
+      title: "Working on Existing & Legacy Installations",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Old installations hide undocumented circuits, obsolete wiring colours and unsafe previous work.",
+      keyPoints: [
+        "Never trust existing labelling \u2014 trace and prove every circuit for yourself.",
+        "Be aware of old wiring colours, rubber and lead-sheathed cable and asbestos-containing components.",
+        "Expect back-feeds, borrowed neutrals and unexpected interconnections between boards.",
+        "Isolate wider than you think necessary and prove dead at every point of work.",
+        "Stop and report any material you suspect contains asbestos.",
+        "Record what you find and update the schedules for whoever comes next."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-034",
+      referenceCode: "TBT-ELE-034",
+      title: "Switchgear Racking & Breaker Operation",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Racking a breaker in or out releases stored mechanical and electrical energy at close range.",
+      keyPoints: [
+        "Only authorised, competent persons may rack or operate switchgear.",
+        "Use remote racking where available and stand to the side of the panel.",
+        "Wear arc-rated PPE and confirm the operating sequence before you start.",
+        "Never force a mechanism \u2014 interlocks exist for a reason.",
+        "Confirm indication and position after every operation rather than assuming.",
+        "Restrict access to the room and keep the escape route behind you clear."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-035",
+      referenceCode: "TBT-ELE-035",
+      title: "HV & Substation Awareness",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "High voltage can arc across air \u2014 you do not have to touch anything to be killed.",
+      keyPoints: [
+        "Never enter an HV substation or enclosure without authorisation and an HV permit.",
+        "Observe barriers, signage and minimum approach distances at all times.",
+        "Assume all HV equipment is live, including after switching, until earths are applied.",
+        "Only an Authorised Person may switch, earth or issue permits on HV systems.",
+        "Keep ladders, scaffold tubes and long items well clear of HV enclosures.",
+        "Report unlocked or damaged HV enclosures immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-036",
+      referenceCode: "TBT-ELE-036",
+      title: "UPS & Standby Power Systems",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "UPS and standby systems energise circuits automatically, even when the mains supply is isolated.",
+      keyPoints: [
+        "Isolating the mains does not make a UPS-fed circuit dead \u2014 isolate the UPS output too.",
+        "Battery strings remain live at all times and carry very high fault currents.",
+        "Follow the manufacturer's shutdown and bypass sequence exactly.",
+        "Beware auto-start generators \u2014 inhibit the start signal and lock it off.",
+        "Wear appropriate PPE for battery electrolyte and observe ventilation requirements.",
+        "Prove dead at the point of work after every isolation step."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-037",
+      referenceCode: "TBT-ELE-037",
+      title: "Commissioning, Energisation & Handover",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Energising an installation changes it from a construction area to a live electrical system in one moment.",
+      keyPoints: [
+        "Confirm all dead testing is complete and recorded before applying power.",
+        "Notify everyone working in or near the installation and clear the area of other trades.",
+        "Post live warning notices and secure panels and enclosures.",
+        "Energise in a planned sequence, section by section, checking as you go.",
+        "Do not leave partially commissioned equipment live and unattended without protection.",
+        "Hand over formally with certificates, schedules and as-installed information."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-038",
+      referenceCode: "TBT-ELE-038",
+      title: "Core & Diamond Drilling for Electrical Routes",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Coring combines water, electricity, silica dust, structural risk and heavy falling cores.",
+      keyPoints: [
+        "Obtain permission and a permit before coring any structural element.",
+        "Scan for reinforcement, post-tensioning and buried services before drilling.",
+        "Control the water supply and slurry so it cannot reach live equipment or floors below.",
+        "Secure the rig, and catch or support the core so it cannot fall through.",
+        "Protect and barrier the area below the drilling point.",
+        "Make good and firestop the penetration before leaving."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-039",
+      referenceCode: "TBT-ELE-039",
+      title: "Fire Stopping Around Electrical Penetrations",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "An unsealed cable penetration lets fire and smoke pass through a compartment wall in minutes.",
+      keyPoints: [
+        "Every penetration through a fire-rated element must be sealed with a tested, compatible system.",
+        "Use the correct product for the substrate, cable type and fire rating \u2014 do not improvise with foam.",
+        "Do not overfill a penetration with cables beyond the tested configuration.",
+        "Seal temporarily at the end of each shift where the permanent seal is not yet possible.",
+        "Photograph and record each seal \u2014 it forms part of the building safety record.",
+        "Report any penetration you find unsealed, whoever made it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ELE-040",
+      referenceCode: "TBT-ELE-040",
+      title: "Site Accommodation & Welfare Unit Electrics",
+      category: "Electrical",
+      isGeneral: false,
+      trades: [
+        "Electrical"
+      ],
+      purpose: "Cabins are lived in all day and their electrics are frequently overloaded and abused.",
+      keyPoints: [
+        "Ensure the supply, RCD protection and earthing to cabins are installed and tested by a competent person.",
+        "Do not overload sockets with extension leads, heaters and kettles.",
+        "Inspect and PAT test appliances in welfare areas as for any other site equipment.",
+        "Route and protect the supply cable so vehicles and plant cannot damage it.",
+        "Check smoke detection and emergency lighting in cabins are working.",
+        "Report and remove damaged appliances, sockets and leads immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-001",
+      referenceCode: "TBT-MEC-001",
+      title: "Hot Works \u2014 Welding, Brazing & Cutting",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Hot works are a leading cause of construction fires.",
+      keyPoints: [
+        "Obtain a hot works permit before starting.",
+        "Remove or protect combustibles within the work zone.",
+        "Maintain a fire watch during and for at least 60 minutes after.",
+        "Use local exhaust ventilation for fume.",
+        "Use screens and store gas bottles correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-002",
+      referenceCode: "TBT-MEC-002",
+      title: "Pressure Testing of Pipework",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Stored energy in pressurised systems can release violently.",
+      keyPoints: [
+        "Follow the test procedure and pressure limits.",
+        "Establish an exclusion zone during testing.",
+        "Use calibrated, in-date gauges.",
+        "Pressurise gradually and never leave under test unattended.",
+        "Depressurise fully before adjusting."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-003",
+      referenceCode: "TBT-MEC-003",
+      title: "Ductwork Installation at Height",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Large, awkward components installed overhead.",
+      keyPoints: [
+        "Use MEWPs or towers suited to the load and height.",
+        "Control dropped objects and tether tools.",
+        "Team-lift large duct sections.",
+        "Coordinate with trades working below.",
+        "Manage sharp edges with gloves."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-004",
+      referenceCode: "TBT-MEC-004",
+      title: "Lifting & Rigging of Plant",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Lifting AHUs, chillers and heavy plant involves serious load risks.",
+      keyPoints: [
+        "Work to a lift plan with an appointed person.",
+        "Use LOLER-inspected lifting gear.",
+        "Establish exclusion zones and use tag lines.",
+        "Never stand under a suspended load.",
+        "Observe weather limits for lifting."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-005",
+      referenceCode: "TBT-MEC-005",
+      title: "Refrigerants & F-Gas Handling",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Refrigerants can asphyxiate and cause cold burns; some are flammable.",
+      keyPoints: [
+        "Only F-Gas competent persons may handle refrigerants.",
+        "Ensure ventilation and beware oxygen displacement.",
+        "Use leak detection.",
+        "Recover refrigerant safely \u2014 never vent to atmosphere.",
+        "Wear correct PPE for cold burns."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-006",
+      referenceCode: "TBT-MEC-006",
+      title: "Commissioning Rotating Plant",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Test-running pumps, fans and motors creates entanglement and energy risks.",
+      keyPoints: [
+        "Fit and check guarding before running.",
+        "Lock off before accessing moving parts.",
+        "Beware entanglement with loose clothing and tools.",
+        "Maintain isolation discipline.",
+        "Run controlled tests with clear communication."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-007",
+      referenceCode: "TBT-MEC-007",
+      title: "Insulation & Lagging",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Mineral fibres irritate skin and lungs; old lagging may contain asbestos.",
+      keyPoints: [
+        "Wear RPE and skin protection for fibre work.",
+        "Treat legacy lagging as possible asbestos \u2014 stop and report.",
+        "Control dust and offcuts.",
+        "Use sharp knives safely, cutting away from the body.",
+        "Keep the area tidy."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-008",
+      referenceCode: "TBT-MEC-008",
+      title: "Plant Room Working",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Concentrated services, noise, heat and restricted space.",
+      keyPoints: [
+        "Beware hot surfaces and pipework.",
+        "Maintain isolation of services before work.",
+        "Manage noise with hearing protection.",
+        "Keep the room tidy and exits clear.",
+        "Use mechanical aids for heavy items."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-009",
+      referenceCode: "TBT-MEC-009",
+      title: "Working with Compressed Gases",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Cylinders are high-pressure hazards that can become missiles.",
+      keyPoints: [
+        "Secure cylinders upright and transport with trolleys.",
+        "Keep oxygen away from oils and greases.",
+        "Use flashback arrestors on fuel gases.",
+        "Store full and empty cylinders separately and ventilated.",
+        "Check hoses and regulators before use."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-010",
+      referenceCode: "TBT-MEC-010",
+      title: "Steam & High-Temperature Systems",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Steam and hot fluids cause severe burns and scalds.",
+      keyPoints: [
+        "Isolate, drain and confirm cool before work.",
+        "Beware residual pressure and trapped condensate.",
+        "Use appropriate PPE for hot surfaces.",
+        "Establish exclusion zones during commissioning.",
+        "Follow permit requirements."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-011",
+      referenceCode: "TBT-MEC-011",
+      title: "Mechanical First & Second Fix at Height",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Repetitive overhead pipe and component installation.",
+      keyPoints: [
+        "Use suitable access for the task and duration.",
+        "Tether tools and control dropped objects.",
+        "Handle long pipework with two people.",
+        "Rotate to manage awkward postures.",
+        "Coordinate with other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-012",
+      referenceCode: "TBT-MEC-012",
+      title: "Pipe Freezing & Hot/Cold Work",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Pipe-freezing and live system work bring cold-burn and release risks.",
+      keyPoints: [
+        "Follow the procedure and manufacturer guidance.",
+        "Wear PPE for cold burns.",
+        "Manage water release and protect finishes.",
+        "Confirm isolation points.",
+        "Have a contingency for freeze failure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-013",
+      referenceCode: "TBT-MEC-013",
+      title: "Mechanical Lifting Aids & Hoists",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Chain blocks and hoists used in tight spaces.",
+      keyPoints: [
+        "Inspect lifting equipment before use (LOLER).",
+        "Confirm the safe working load.",
+        "Rig to suitable anchor points only.",
+        "Keep clear of suspended loads.",
+        "Use tag lines to control the load."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-014",
+      referenceCode: "TBT-MEC-014",
+      title: "Working with Heavy Valves & Fittings",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Large valves and fittings cause crush and handling injuries.",
+      keyPoints: [
+        "Use mechanical aids and team lifts.",
+        "Beware trapped fingers and pinch points.",
+        "Support components during installation.",
+        "Plan the route and resting points.",
+        "Wear gloves and toe protection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-015",
+      referenceCode: "TBT-MEC-015",
+      title: "BMS & Controls Installation",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Combines electrical, height and coordination risks.",
+      keyPoints: [
+        "Isolate associated electrical circuits.",
+        "Use suitable access for ceiling/high-level work.",
+        "Coordinate with electrical and other trades.",
+        "Protect cabling and control panels.",
+        "Test safely before handover."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-016",
+      referenceCode: "TBT-MEC-016",
+      title: "Soldering & Brazing Fume",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Fume from fluxes and filler metals harms the lungs.",
+      keyPoints: [
+        "Use local exhaust ventilation or work in ventilated areas.",
+        "Wear suitable RPE where needed.",
+        "Control hot works with a permit and fire watch.",
+        "Protect surrounding combustibles.",
+        "Allow joints to cool safely."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-017",
+      referenceCode: "TBT-MEC-017",
+      title: "Working in Ceiling & Floor Voids",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Confined, dusty access with hidden services.",
+      keyPoints: [
+        "Check for asbestos and live services first.",
+        "Use crawl boards over fragile surfaces.",
+        "Provide lighting and ventilation.",
+        "Limit time due to awkward postures.",
+        "Beware openings and edges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-018",
+      referenceCode: "TBT-MEC-018",
+      title: "Drainage & Soil Pipe Installation",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Below-ground and in-building drainage with biological and handling risks.",
+      keyPoints: [
+        "Maintain hygiene and cover cuts (Weil's disease).",
+        "Apply excavation controls below ground.",
+        "Handle long pipe with care for the back.",
+        "Control solvent-weld fumes.",
+        "Beware confined-space chambers."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-019",
+      referenceCode: "TBT-MEC-019",
+      title: "Mechanical Plant Commissioning Coordination",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Multiple systems energised together raise cross-trade risks.",
+      keyPoints: [
+        "Coordinate energisation with all trades.",
+        "Use permits for high-risk commissioning.",
+        "Communicate clearly before starting plant.",
+        "Keep exclusion zones around running plant.",
+        "Restore safety systems after testing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-020",
+      referenceCode: "TBT-MEC-020",
+      title: "Working with Chilled & LTHW Systems",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Large water systems bring flooding, weight and commissioning risks.",
+      keyPoints: [
+        "Confirm isolation and drain-down before breaking in.",
+        "Manage water release and protect finishes.",
+        "Handle heavy headers and pumps with aids.",
+        "Vent and fill systems safely.",
+        "Beware pressure during commissioning."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-021",
+      referenceCode: "TBT-MEC-021",
+      title: "Ductwork Cleaning & Access Panels",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Cleaning ductwork combines confined space, contamination and working at height in one task.",
+      keyPoints: [
+        "Isolate and lock off fans and dampers before opening any access panel.",
+        "Treat accumulated dust and grease as a health and fire hazard; use RPE and avoid dry brushing.",
+        "Assess whether the duct is a confined space before entry and permit it accordingly.",
+        "Support and refit access panels correctly \u2014 loose panels fall and cut.",
+        "Beware sharp internal edges, fixings and insulation fibres.",
+        "Restore fire dampers and controls to service and record the work."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-022",
+      referenceCode: "TBT-MEC-022",
+      title: "Air Handling Unit Assembly & Internal Access",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "AHUs are built in confined plant rooms from heavy sections with trapping and crush points.",
+      keyPoints: [
+        "Plan the assembly sequence and the lifting method before the first section arrives.",
+        "Keep hands clear of mating faces when sections are being drawn together.",
+        "Isolate and lock off fans before entering any section; impellers freewheel and can start remotely.",
+        "Use proper access, not the unit frame, to reach high sections.",
+        "Watch for sharp panel edges, insulation and exposed fixings.",
+        "Fit and secure all panels, guards and interlocks before commissioning."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-023",
+      referenceCode: "TBT-MEC-023",
+      title: "Fan, Belt & Machinery Guarding",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Rotating machinery removes fingers and hands instantly, and most incidents involve a missing guard.",
+      keyPoints: [
+        "Never run machinery with a guard removed, wedged or defeated.",
+        "Isolate, lock off and prove zero energy before removing any guard for maintenance.",
+        "Wait for rotating parts to come to a complete stop \u2014 inertia can last minutes.",
+        "Keep loose clothing, gloves, lanyards and long hair away from rotating parts.",
+        "Refit guards fully before restoring power, even for a quick test.",
+        "Report and quarantine machinery with damaged or missing guarding."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-024",
+      referenceCode: "TBT-MEC-024",
+      title: "Chemical Cleaning & System Flushing",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Flushing chemicals are corrosive, and flushing rigs contain pressure and hot water.",
+      keyPoints: [
+        "Read the safety data sheet and COSHH assessment for every chemical used.",
+        "Wear the specified gloves, goggles or face shield and chemical-resistant clothing.",
+        "Never mix chemicals and always add chemical to water, not water to chemical.",
+        "Contain and neutralise the discharge; never release to surface water drains.",
+        "Secure hoses and connections against whip and check pressure ratings.",
+        "Know where the eyewash and emergency shower are before you open a drum."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-025",
+      referenceCode: "TBT-MEC-025",
+      title: "Water Treatment Chemicals (COSHH)",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Biocides, inhibitors and glycols used in building services are hazardous to skin, eyes and lungs.",
+      keyPoints: [
+        "Store chemicals in a locked, bunded, ventilated area away from incompatible substances.",
+        "Decant with a pump or funnel, never by pouring from a height or by mouth siphon.",
+        "Keep labels intact and never transfer chemicals into drinks containers.",
+        "Ventilate enclosed plant rooms when dosing and use the RPE specified.",
+        "Have a spill kit available and know the neutralisation procedure.",
+        "Wash before eating and change contaminated clothing immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-026",
+      referenceCode: "TBT-MEC-026",
+      title: "Working on Roof-Mounted Plant",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Roof plant combines fall risk, fragile surfaces, wind and isolation from help.",
+      keyPoints: [
+        "Confirm safe roof access and the fall protection arrangement before going up.",
+        "Identify fragile rooflights, skylights and ducts and keep clear or cover them.",
+        "Check wind conditions \u2014 roof work with panels and covers is dangerous in gusts.",
+        "Isolate and lock off plant before opening it; roof units often restart automatically.",
+        "Secure tools, covers and small components against being blown or dropped.",
+        "Agree a means of communication and a rescue plan for the roof."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-027",
+      referenceCode: "TBT-MEC-027",
+      title: "Pipe Supports & Bracketry Installation",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Bracketry work means overhead drilling, sharp steel and heavy components at height.",
+      keyPoints: [
+        "Select suitable access for the height and duration; do not work off pipes or fittings.",
+        "Scan before drilling into slabs and walls for services and post-tensioning.",
+        "Control silica dust with on-tool extraction and wear FFP3 RPE.",
+        "Deburr cut threaded rod and channel, and cap projecting ends at head height.",
+        "Verify the fixing type and load rating against the design before installation.",
+        "Manage overhead posture with rotation and breaks."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-028",
+      referenceCode: "TBT-MEC-028",
+      title: "Threading, Grooving & Roll-Grooving Machines",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Pipe machines are powerful, unguarded at the workpiece and cause severe entanglement injuries.",
+      keyPoints: [
+        "Only trained operatives may set up and use threading and grooving machines.",
+        "Never wear gloves, loose sleeves, rings or lanyards near the rotating pipe.",
+        "Use the foot switch and keep it clear so you can stop instantly.",
+        "Support long pipe lengths on stands to stop whip and rotation.",
+        "Keep the machine and floor clear of cutting oil to prevent slips.",
+        "Isolate before changing dies, cleaning swarf or clearing a jam."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-029",
+      referenceCode: "TBT-MEC-029",
+      title: "Press-Fit Systems & Battery Press Tools",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Press tools exert tonnes of force at a point where fingers are usually placed.",
+      keyPoints: [
+        "Keep fingers well clear of the jaw and the pipe during the press cycle.",
+        "Use the correct jaw for the material and diameter and check it is fully engaged.",
+        "Inspect jaws and tool for cracks and wear before use.",
+        "Deburr and mark insertion depth before pressing; incomplete joints fail under pressure.",
+        "Support the pipe so the tool does not swing or drop when the cycle completes.",
+        "Charge and store lithium batteries per the manufacturer's instructions and away from combustibles."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-030",
+      referenceCode: "TBT-MEC-030",
+      title: "Sharp Sheet Metal & Stainless Steel Edges",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Cut duct and sheet edges are as sharp as blades and cause deep, slow-healing lacerations.",
+      keyPoints: [
+        "Wear cut-resistant gloves rated for the task whenever handling sheet metal.",
+        "Deburr and fold edges as soon as they are cut.",
+        "Carry sheets vertically with two people rather than flat and alone.",
+        "Beware wind catching sheet material, particularly at height and externally.",
+        "Store offcuts in a bin, not leaning against walls or laid on the floor.",
+        "Clean and dress every cut promptly \u2014 metalwork cuts infect readily."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-031",
+      referenceCode: "TBT-MEC-031",
+      title: "Hot Surfaces & Burn Prevention",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Flues, steam lines, pumps and freshly brazed joints hold enough heat to cause deep burns long after work stops.",
+      keyPoints: [
+        "Assume pipework and plant are hot until proven otherwise; use a thermometer, not your hand.",
+        "Allow brazed and welded joints to cool before handling, and mark them as hot.",
+        "Wear heat-resistant gloves and long sleeves when working near hot surfaces.",
+        "Isolate, drain and allow systems to cool before breaking into them.",
+        "Fit insulation and guards to hot surfaces in accessible locations.",
+        "Cool any burn with running water for at least 20 minutes and get first aid."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-032",
+      referenceCode: "TBT-MEC-032",
+      title: "Fire Dampers & Firestopping to Services",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "A missing damper or unsealed service penetration defeats the building's fire compartmentation.",
+      keyPoints: [
+        "Install fire dampers exactly per the tested detail \u2014 position, fixing and frame all matter.",
+        "Do not cut new openings through fire-rated construction without authorisation.",
+        "Seal penetrations with a tested system compatible with the pipe, insulation and substrate.",
+        "Keep access to dampers so they can be inspected and tested later.",
+        "Photograph and record each installation for the building safety record.",
+        "Report any damper or seal you find damaged, missing or painted shut."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-033",
+      referenceCode: "TBT-MEC-033",
+      title: "Confined Space Entry \u2014 Tanks, AHUs & Ductwork",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Tanks and plant enclosures can hold oxygen-deficient or toxic atmospheres that give no warning.",
+      keyPoints: [
+        "Never enter without a confined space permit, gas testing and a standby person.",
+        "Isolate, lock off and drain all services into the space, including fans and dampers.",
+        "Test the atmosphere before entry and monitor continuously throughout.",
+        "Ensure forced ventilation and adequate low-voltage lighting.",
+        "Have a rescue plan and equipment at the entry point before anyone enters.",
+        "Never attempt an unaided rescue \u2014 most confined space deaths are would-be rescuers."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-034",
+      referenceCode: "TBT-MEC-034",
+      title: "Working Near Live Building Services",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "In refurbishment the systems around you are often still running and serving occupants.",
+      keyPoints: [
+        "Identify which systems are live before opening ceilings, risers or plant rooms.",
+        "Never break into a live system without an isolation, a permit and agreement from the building operator.",
+        "Beware pressurised, hot or chemically dosed systems that discharge when cut.",
+        "Label your own temporary isolations clearly so nobody restores them early.",
+        "Protect live cables, pipes and controls from damage by your works.",
+        "Restore and test services before leaving, and tell the building operator what changed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-035",
+      referenceCode: "TBT-MEC-035",
+      title: "Valve Isolation & System Draining",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "A system thought to be drained can still hold hot water, pressure or chemicals behind a closed valve.",
+      keyPoints: [
+        "Identify and physically verify every isolation point, not just the valve schedule.",
+        "Lock off and tag valves and confirm zero pressure at a vent before breaking any joint.",
+        "Crack joints slowly with a drip tray and stand clear of the likely spray direction.",
+        "Beware trapped pressure and thermal expansion between two closed valves.",
+        "Control and contain drained water and treatment chemicals away from drains.",
+        "Refill, vent and recommission in a planned sequence."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-036",
+      referenceCode: "TBT-MEC-036",
+      title: "Flue & Exhaust System Installation",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "A badly installed flue carries combustion products, including carbon monoxide, back into occupied space.",
+      keyPoints: [
+        "Install flues strictly to the manufacturer's instructions and the required clearances to combustibles.",
+        "Support the flue independently and never rely on the appliance to carry the weight.",
+        "Seal joints correctly and ensure the correct fall and termination position.",
+        "Beware working at height and on roofs when installing terminals.",
+        "Never run flues through voids without the required fire protection and inspection access.",
+        "Test for spillage and integrity before handover."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-037",
+      referenceCode: "TBT-MEC-037",
+      title: "Glycol & Chilled Water Chemical Handling",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Glycol mixtures are slippery, harmful if swallowed and damaging if released to the environment.",
+      keyPoints: [
+        "Use only the specified glycol type and concentration; food grade and industrial grades differ.",
+        "Wear gloves and eye protection when decanting and dosing.",
+        "Contain spills immediately \u2014 glycol creates an extreme slip hazard on hard floors.",
+        "Never allow glycol to enter surface water drains; it is highly polluting.",
+        "Store drums in bunds away from heat and label all decanted containers.",
+        "Wash thoroughly after handling and never eat or drink in the dosing area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-038",
+      referenceCode: "TBT-MEC-038",
+      title: "Working at Height in Mechanical Risers",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Risers are tall, narrow and full of services, with fall and dropped-object risk at every level.",
+      keyPoints: [
+        "Protect the riser opening at every floor before work starts and reinstate before leaving.",
+        "Use a proprietary access system designed for risers, not improvised platforms.",
+        "Never climb on installed pipework, brackets or containment.",
+        "Control dropped objects rigorously \u2014 anything dropped falls the full height of the building.",
+        "Provide task lighting and keep the escape route clear.",
+        "Agree communication between levels before starting lifts and pulls."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-039",
+      referenceCode: "TBT-MEC-039",
+      title: "Positioning Heavy Plant \u2014 Skates & Rollers",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Moving heavy plant into position by hand is where crush and trap injuries happen.",
+      keyPoints: [
+        "Plan the route and check floor loading, door widths, thresholds and levels beforehand.",
+        "Use skates, rollers, pallet trucks and machine dollies rated for the load.",
+        "Keep hands and feet out from under the load and use bars, not fingers, to adjust.",
+        "Control movement on any slope \u2014 heavy loads accelerate quickly and cannot be stopped by hand.",
+        "Chock the load whenever it is stationary and before anyone works near it.",
+        "Appoint one person to direct the move and to call stop."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-MEC-040",
+      referenceCode: "TBT-MEC-040",
+      title: "Temporary Heating & Drying Equipment",
+      category: "Mechanical",
+      isGeneral: false,
+      trades: [
+        "Mechanical"
+      ],
+      purpose: "Temporary heaters are a common cause of site fires and carbon monoxide incidents.",
+      keyPoints: [
+        "Use only approved heater types for the location; avoid LPG heaters in enclosed occupied areas.",
+        "Keep the required clearance from combustibles, sheeting and stored materials.",
+        "Ensure adequate ventilation and fit CO monitoring where fuel-burning heaters are used.",
+        "Secure heaters against being knocked over and fit them with tilt cut-outs.",
+        "Store fuel and cylinders outside in a secure, ventilated location.",
+        "Switch heaters off and check the area at the end of every shift unless a fire watch is in place."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-001",
+      referenceCode: "TBT-PLG-001",
+      title: "Gas Safe Working & Purging",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Gas work carries fire, explosion and asphyxiation risks \u2014 only Gas Safe operatives may work on gas.",
+      keyPoints: [
+        "Confirm Gas Safe registration for the work.",
+        "Carry out tightness testing.",
+        "Purge and vent safely to a safe location.",
+        "Control all ignition sources.",
+        "Use gas detection and know the emergency procedure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-002",
+      referenceCode: "TBT-PLG-002",
+      title: "Hot Works on Pipework \u2014 Soldering & Brazing",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Naked flame near combustibles in occupied or fit-out areas causes fires.",
+      keyPoints: [
+        "Obtain a hot works permit.",
+        "Use heat-resistant mats and protect timber and insulation.",
+        "Maintain a fire watch during and after.",
+        "Keep an extinguisher to hand.",
+        "Ensure adequate ventilation."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-003",
+      referenceCode: "TBT-PLG-003",
+      title: "Legionella & Water System Hygiene",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Poorly managed water systems can harbour Legionella bacteria.",
+      keyPoints: [
+        "Follow the flushing regime and keep records.",
+        "Avoid dead-legs in the pipework.",
+        "Maintain correct hot and cold temperatures.",
+        "Disinfect systems as specified.",
+        "Wear PPE when handling chemicals."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-004",
+      referenceCode: "TBT-PLG-004",
+      title: "Below-Ground Drainage Connections",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Drainage work crosses into excavation and biological-hazard risk.",
+      keyPoints: [
+        "Apply excavation safety controls and support.",
+        "Maintain hygiene and cover cuts (Weil's disease).",
+        "Treat chambers as confined spaces.",
+        "Handle pipework safely for the back.",
+        "Locate services before digging."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-005",
+      referenceCode: "TBT-PLG-005",
+      title: "Soil & Waste Installation at Height",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Long pipe runs installed overhead with handling and fume risk.",
+      keyPoints: [
+        "Use suitable access equipment.",
+        "Handle long lengths with two people.",
+        "Control solvent-weld fumes with ventilation.",
+        "Tether tools and control dropped objects.",
+        "Coordinate with trades below."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-006",
+      referenceCode: "TBT-PLG-006",
+      title: "Solvent Cements & Adhesives",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Plumbing adhesives are flammable and give off harmful vapours.",
+      keyPoints: [
+        "Work in ventilated areas and use RPE if needed.",
+        "Keep away from ignition sources.",
+        "Protect skin and eyes.",
+        "Store and seal containers correctly.",
+        "Follow the COSHH assessment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-007",
+      referenceCode: "TBT-PLG-007",
+      title: "Carbon Monoxide Awareness",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "CO is a colourless, odourless killer produced by faulty combustion appliances.",
+      keyPoints: [
+        "Check flues and ventilation before commissioning.",
+        "Recognise the symptoms of CO poisoning.",
+        "Use CO alarms where appropriate.",
+        "Never use or leave a faulty appliance in service.",
+        "Ventilate and evacuate if CO is suspected."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-008",
+      referenceCode: "TBT-PLG-008",
+      title: "Water Bursts & Flood Control",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Uncontrolled water damages property and creates slip and electrical risks.",
+      keyPoints: [
+        "Know the isolation points and stop-cock locations.",
+        "Act fast to isolate and contain.",
+        "Protect finishes and electrical equipment.",
+        "Pump out and dry affected areas.",
+        "Report and record the incident."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-009",
+      referenceCode: "TBT-PLG-009",
+      title: "Working in Bathrooms & Wet Areas",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Confined, wet spaces with electrical and slip risks.",
+      keyPoints: [
+        "Beware electrical risk in wet areas.",
+        "Manage slips with housekeeping.",
+        "Ventilate when using adhesives and sealants.",
+        "Handle heavy sanitaryware with care.",
+        "Protect finished surfaces."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-010",
+      referenceCode: "TBT-PLG-010",
+      title: "Pipe Threading & Cutting Machines",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Powered threading machines cause entanglement and crush injuries.",
+      keyPoints: [
+        "Never wear gloves or loose clothing near rotating parts.",
+        "Use guards and keep hands clear.",
+        "Secure the workpiece.",
+        "Manage cutting oil and slips.",
+        "Isolate before clearing or adjusting."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-011",
+      referenceCode: "TBT-PLG-011",
+      title: "Manual Handling of Boilers & Cylinders",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Heavy appliances cause back and crush injuries.",
+      keyPoints: [
+        "Use mechanical aids and team lifts.",
+        "Plan the route and resting points.",
+        "Secure loads on stairs.",
+        "Beware trapped fingers.",
+        "Wear gloves and toe protection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-012",
+      referenceCode: "TBT-PLG-012",
+      title: "Working at Height for Plumbing",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "First-fix and tank work often at height in voids and roof spaces.",
+      keyPoints: [
+        "Use podiums and towers, not stepladders for sustained work.",
+        "Beware fragile surfaces and openings in roof spaces.",
+        "Provide lighting in voids.",
+        "Tether tools.",
+        "Coordinate with other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-013",
+      referenceCode: "TBT-PLG-013",
+      title: "Underfloor Heating Installation",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Repetitive low-level work with manual handling and screed interaction.",
+      keyPoints: [
+        "Manage kneeling and posture with knee pads and rotation.",
+        "Handle manifolds and pipe coils safely.",
+        "Coordinate with screeding works.",
+        "Pressure-test safely.",
+        "Protect installed pipework."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-014",
+      referenceCode: "TBT-PLG-014",
+      title: "Drain Clearance & Jetting",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "High-pressure jetting and foul water bring injury and biological risks.",
+      keyPoints: [
+        "Use correct PPE including face protection.",
+        "Maintain hygiene against Weil's disease.",
+        "Control high-pressure hoses and reaction forces.",
+        "Beware confined-space chambers.",
+        "Isolate and sign the work area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-015",
+      referenceCode: "TBT-PLG-015",
+      title: "Rainwater & Guttering at Height",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "External height work exposed to weather.",
+      keyPoints: [
+        "Use suitable access \u2014 tower or MEWP.",
+        "Stop work in high winds.",
+        "Control dropped objects below.",
+        "Handle long lengths with two people.",
+        "Beware fragile roof edges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-016",
+      referenceCode: "TBT-PLG-016",
+      title: "Sealants & Silicones",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Skin and eye irritation and confined-space fume.",
+      keyPoints: [
+        "Ventilate when applying in enclosed areas.",
+        "Protect skin and eyes.",
+        "Follow COSHH guidance.",
+        "Dispose of cartridges correctly.",
+        "Store away from heat."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-017",
+      referenceCode: "TBT-PLG-017",
+      title: "Working with Lead & Legacy Materials",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Lead and old materials present toxic and handling risks.",
+      keyPoints: [
+        "Wear gloves and wash hands after handling lead.",
+        "Avoid creating lead dust or fume.",
+        "Treat unknown legacy materials with caution.",
+        "Follow COSHH controls.",
+        "Dispose of waste correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-018",
+      referenceCode: "TBT-PLG-018",
+      title: "Commissioning Heating Systems",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Hot water and pressure during commissioning cause burns and releases.",
+      keyPoints: [
+        "Beware hot surfaces and scalding water.",
+        "Manage system pressure during fill and test.",
+        "Bleed and vent safely.",
+        "Check for leaks methodically.",
+        "Follow manufacturer procedures."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-019",
+      referenceCode: "TBT-PLG-019",
+      title: "Mains Water Connections",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Working on live mains brings flooding and pressure risk.",
+      keyPoints: [
+        "Confirm isolation with the supplier where needed.",
+        "Control water release and flooding.",
+        "Beware pressure when breaking into mains.",
+        "Maintain hygiene standards.",
+        "Reinstate and test before handover."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-020",
+      referenceCode: "TBT-PLG-020",
+      title: "Tank & Cylinder Installation in Lofts",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Heavy tanks installed in awkward roof spaces.",
+      keyPoints: [
+        "Use crawl boards over joists.",
+        "Beware fragile surfaces and openings.",
+        "Team-lift tanks and cylinders.",
+        "Provide loft lighting.",
+        "Secure tanks correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-021",
+      referenceCode: "TBT-PLG-021",
+      title: "Gas Escape & Emergency Procedure",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "A gas escape can fill a building and ignite from any spark \u2014 the first minutes decide the outcome.",
+      keyPoints: [
+        "If you smell gas, do not operate switches, phones or doorbells inside the building.",
+        "Turn off the emergency control valve if it is safe to reach and open doors and windows.",
+        "Evacuate the building and keep people away from the area.",
+        "Call the National Gas Emergency Service on 0800 111 999 from outside.",
+        "Never attempt repairs unless you are Gas Safe registered for that work.",
+        "Report the incident to the site team and record what was found and done."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-022",
+      referenceCode: "TBT-PLG-022",
+      title: "LPG Cylinders & Bulk Storage",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "LPG is heavier than air, pools in low areas and forms an explosive mixture.",
+      keyPoints: [
+        "Store cylinders upright, secured, outdoors in a ventilated cage away from drains and basements.",
+        "Never take LPG cylinders into excavations, basements or confined spaces.",
+        "Check hoses, regulators and connections for damage and use leak detection fluid, never a flame.",
+        "Close the cylinder valve at the end of every shift, not just the appliance tap.",
+        "Keep the required separation from ignition sources, oxygen cylinders and combustibles.",
+        "Move cylinders with a trolley and never by rolling or dragging."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-023",
+      referenceCode: "TBT-PLG-023",
+      title: "Unvented Hot Water Systems (Building Regs G3)",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "An unvented cylinder is a pressure vessel \u2014 failure of the safety devices can cause explosion and scalding.",
+      keyPoints: [
+        "Only operatives holding the relevant G3 competence may install or service unvented systems.",
+        "Never adjust, bypass or remove the expansion vessel, pressure relief or temperature relief devices.",
+        "Terminate discharge pipework safely and visibly so a discharge cannot scald anyone.",
+        "Check the expansion vessel charge and the incoming pressure against the design.",
+        "Isolate, depressurise and allow to cool before working on any part of the system.",
+        "Commission, label and record the installation and leave the user instructions."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-024",
+      referenceCode: "TBT-PLG-024",
+      title: "Loft & Roof Space Access for Plumbers",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Lofts combine fragile ceilings, poor lighting, awkward access and hidden hazards.",
+      keyPoints: [
+        "Never step between joists \u2014 use crawl boards and a proper working platform.",
+        "Secure the loft ladder or use a tower; the hatch opening itself is a fall risk.",
+        "Provide task lighting rather than relying on a torch held in the mouth.",
+        "Check for asbestos, wiring, wasp nests and vermin contamination before entering.",
+        "Mind insulation fibres and wear suitable gloves, RPE and eye protection.",
+        "Keep the hatch guarded while open and never drop tools or materials through it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-025",
+      referenceCode: "TBT-PLG-025",
+      title: "Press-Fit & Crimping Tools",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Crimping tools close with tonnes of force exactly where fingers naturally sit.",
+      keyPoints: [
+        "Keep fingers and gloves clear of the jaw throughout the press cycle.",
+        "Select the correct jaw and profile for the fitting and confirm it locks fully in place.",
+        "Inspect tool and jaws for cracks before use and withdraw damaged ones.",
+        "Mark insertion depth and deburr pipe ends; a partly inserted fitting will fail under pressure.",
+        "Support the pipework so the tool cannot drop or swing when the cycle ends.",
+        "Store and charge batteries safely away from combustible materials."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-026",
+      referenceCode: "TBT-PLG-026",
+      title: "Chlorination & Disinfection of Water Systems",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Disinfection chemicals are strongly oxidising and dangerous to eyes, skin and lungs.",
+      keyPoints: [
+        "Work to the COSHH assessment and safety data sheet for the specific product.",
+        "Wear goggles or a face shield, chemical gloves and protective clothing when dosing.",
+        "Ventilate the area \u2014 chlorine-based products release irritant gas in confined plant rooms.",
+        "Never mix disinfection chemicals with acids or other cleaning products.",
+        "Sign and lock off outlets so nobody can draw dosed water during the process.",
+        "Neutralise and dispose of the discharge in agreement with the water authority."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-027",
+      referenceCode: "TBT-PLG-027",
+      title: "Backflow Prevention & Contamination Risk",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Backflow can draw contaminated water into the wholesome supply and make people seriously ill.",
+      keyPoints: [
+        "Identify the fluid category of the installation and fit the correct protection device.",
+        "Never make a cross-connection between potable and non-potable systems.",
+        "Keep hoses out of tanks, buckets and drains where back-siphonage can occur.",
+        "Protect open ends and store pipework and fittings capped and clean.",
+        "Sanitise tools and hands before working on potable systems.",
+        "Report and correct any unprotected connection you find, however old."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-028",
+      referenceCode: "TBT-PLG-028",
+      title: "Working in Occupied Homes",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "In someone's home there are no barriers, no inductions and often children, pets and vulnerable people.",
+      keyPoints: [
+        "Agree the working area with the occupier and screen or barrier it off.",
+        "Never leave tools, blades, hot pipework or open holes unattended.",
+        "Isolate services with the occupier's knowledge and tell them when water or heat will be off.",
+        "Manage dust with extraction and sheeting and clean up before leaving each day.",
+        "Be alert to vulnerable occupiers and follow the company's safeguarding procedure.",
+        "Park considerately, protect floors and coverings, and keep escape routes clear."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-029",
+      referenceCode: "TBT-PLG-029",
+      title: "Bathroom Pods & Modular Installations",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Pods are heavy, tall, unstable units that must be lifted and slid into tight openings.",
+      keyPoints: [
+        "Follow the lift plan and use the designed lifting points only.",
+        "Keep out of the load path and never guide a suspended pod by hand \u2014 use tag lines.",
+        "Check the route, floor loading and openings before the lift starts.",
+        "Beware of crush points as the pod is landed and slid into position.",
+        "Brace or restrain the pod until it is fixed; unrestrained pods topple.",
+        "Protect the finished unit and control access once installed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-030",
+      referenceCode: "TBT-PLG-030",
+      title: "Macerators, Pumps & Foul Water",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Foul water carries bacteria and viruses, and macerator blades cause serious injury.",
+      keyPoints: [
+        "Isolate and lock off electrically before opening any macerator or pump.",
+        "Assume the unit still holds foul water and pressure; drain it under control.",
+        "Wear waterproof gloves, eye protection and coveralls; cover cuts beforehand.",
+        "Never put hands into the cutting chamber \u2014 use a tool to clear blockages.",
+        "Bag and dispose of contaminated waste properly and disinfect the area.",
+        "Wash thoroughly before eating, drinking or smoking, and report any illness afterwards."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-031",
+      referenceCode: "TBT-PLG-031",
+      title: "Air Source Heat Pump Installation",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Heat pumps combine heavy outdoor units, electrical supply, refrigerant and working at height.",
+      keyPoints: [
+        "Plan the lift and positioning of the unit; they are heavier and more awkward than they look.",
+        "Ensure the base or bracket is designed for the load and the wall can carry it.",
+        "Isolate and prove dead before connecting or working on the electrical supply.",
+        "Only F-Gas certified operatives may work on the refrigerant circuit.",
+        "Beware of fan blades, sharp fins and stored energy when opening the casing.",
+        "Commission, test and record the installation before handover."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-032",
+      referenceCode: "TBT-PLG-032",
+      title: "F-Gas & Refrigerant Awareness for Plumbers",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Refrigerants can asphyxiate in enclosed spaces, cause cold burns and, with some newer gases, ignite.",
+      keyPoints: [
+        "Never vent refrigerant to atmosphere \u2014 it is a criminal offence as well as a hazard.",
+        "Only F-Gas certified persons may break into, charge or recover from a refrigerant circuit.",
+        "Understand the flammability class of the refrigerant present, particularly A2L gases.",
+        "Ventilate the area and avoid working in enclosed spaces where gas could accumulate.",
+        "Wear gloves and eye protection \u2014 liquid refrigerant causes immediate cold burns.",
+        "Keep ignition sources away and use leak detection appropriate to the gas."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-033",
+      referenceCode: "TBT-PLG-033",
+      title: "Boiler Flue Routes & External Access",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Flue installation puts plumbers on ladders and roofs, often at the end of a long day.",
+      keyPoints: [
+        "Assess the flue route before starting and choose the access equipment for the whole task.",
+        "Never work off a ladder to make flue connections requiring both hands.",
+        "Check terminal positions against the required clearances from openings and boundaries.",
+        "Core drilling through walls needs scanning, dust control and protection of the area below.",
+        "Ensure flues in voids have the required inspection hatches and fire protection.",
+        "Test for spillage and complete the commissioning record."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-034",
+      referenceCode: "TBT-PLG-034",
+      title: "Live Electrics in Plumbing Works",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Plumbers regularly meet live wiring at boilers, pumps, controls and immersion heaters.",
+      keyPoints: [
+        "Isolate at the correct point, lock off and prove dead before touching any wiring.",
+        "Remember boilers can be fed from more than one circuit and controls may be permanently live.",
+        "Never work on electrics beyond your competence \u2014 call the electrician.",
+        "Beware water and electricity together, especially in cylinder cupboards and under floors.",
+        "Scan before drilling or fixing near existing cables.",
+        "Reinstate covers, glands and earthing before energising."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-035",
+      referenceCode: "TBT-PLG-035",
+      title: "Cutting & Grinding Pipework \u2014 Sparks & Swarf",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Cutting pipe in situ throws sparks and hot swarf into voids, insulation and other trades' work.",
+      keyPoints: [
+        "Obtain a hot works permit where grinding or cutting creates sparks.",
+        "Remove or protect combustibles and screen the work area.",
+        "Maintain a fire watch during and after the work as the permit requires.",
+        "Confirm the pipe is drained and depressurised, and check what it contained.",
+        "Wear eye, face and hand protection; hot swarf goes straight through ordinary clothing.",
+        "Deburr cut ends and clear swarf before it is walked through the building."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-036",
+      referenceCode: "TBT-PLG-036",
+      title: "Basements, Plant Rooms & Restricted Spaces",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Below-ground plumbing spaces have poor ventilation, single exits and gas accumulation risk.",
+      keyPoints: [
+        "Assess whether the space is a confined space and permit it if so.",
+        "Never take LPG cylinders below ground level.",
+        "Ensure ventilation, lighting and a clear, unobstructed means of escape.",
+        "Watch for sumps, open channels and standing water.",
+        "Keep a means of raising the alarm and tell someone where you are.",
+        "Beware of build-up from fumes, solvents and engine exhausts in enclosed rooms."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-037",
+      referenceCode: "TBT-PLG-037",
+      title: "Pressure Testing Water Systems",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Water under pressure stores energy and a failed joint or fitting can release it violently.",
+      keyPoints: [
+        "Test to the specified pressure only, using calibrated and in-date gauges.",
+        "Brace and support pipework and blank ends before pressurising.",
+        "Raise pressure gradually and keep people clear during the test.",
+        "Never use compressed air or gas to test a system designed for water testing.",
+        "Post signs, barrier the area and never leave a system under test unattended.",
+        "Depressurise fully before breaking any joint or removing a blank."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-038",
+      referenceCode: "TBT-PLG-038",
+      title: "Service Pipe Trenches & Mains Laying",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Trenches for water and gas services carry collapse, service strike and confined-space risks.",
+      keyPoints: [
+        "Check service records and scan with CAT and Genny before breaking ground.",
+        "Support, batter or box any trench where collapse is possible, regardless of depth.",
+        "Provide safe access and edge protection and keep spoil back from the edge.",
+        "Beware of striking existing gas, water and electricity services when digging near buildings.",
+        "Never enter an unsupported trench to make a connection.",
+        "Backfill, compact and reinstate correctly and protect the trench overnight."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-039",
+      referenceCode: "TBT-PLG-039",
+      title: "Manual Handling of Radiators & Pipework",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Radiators, cylinders and pipe bundles are awkward, sharp-edged and often carried up stairs.",
+      keyPoints: [
+        "Assess the load and route first; plan the rest points before lifting.",
+        "Use two people for radiators, cylinders and long pipe lengths.",
+        "Keep loads close to the body and avoid twisting, particularly on stairs and landings.",
+        "Mind fingers on brackets, valves and pipe ends and wear suitable gloves.",
+        "Use trolleys, stair-climbers and sack barrows wherever access allows.",
+        "Drain radiators before removal \u2014 a full radiator is far heavier and will spill dirty water."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLG-040",
+      referenceCode: "TBT-PLG-040",
+      title: "Water on Floors \u2014 Slips During Plumbing Works",
+      category: "Plumbing & Gas",
+      isGeneral: false,
+      trades: [
+        "Plumbing & Gas"
+      ],
+      purpose: "Plumbing creates wet floors in exactly the areas people walk through.",
+      keyPoints: [
+        "Have a bucket, drip tray and absorbent materials ready before breaking any joint.",
+        "Clean up spills immediately and dry the surface rather than leaving it to evaporate.",
+        "Use warning signs while a floor is wet, and remove them once it is dry.",
+        "Beware of newly wetted smooth floors, tiles and painted screed \u2014 they become extremely slippery.",
+        "Keep hoses and temporary drainage out of walkways.",
+        "Protect finished floors and report leaks that could reach electrical equipment below."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-001",
+      referenceCode: "TBT-GRD-001",
+      title: "Excavations \u2014 Collapse & Access",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Excavation collapse can bury and kill in seconds.",
+      keyPoints: [
+        "Support or batter excavations as designed.",
+        "Inspect excavations daily and after any event.",
+        "Keep spoil and plant set back from the edge.",
+        "Provide safe ladder access and edge barriers.",
+        "Locate services before digging and obtain a permit."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-002",
+      referenceCode: "TBT-GRD-002",
+      title: "Underground Services Avoidance",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Striking buried electric, gas, water or comms is potentially fatal.",
+      keyPoints: [
+        "Check utility drawings and scan with CAT & Genny.",
+        "Dig trial holes and hand-dig near services.",
+        "Assume all buried services are live.",
+        "Work within safe-dig zones.",
+        "Know the emergency procedure for a strike."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-003",
+      referenceCode: "TBT-GRD-003",
+      title: "Confined Spaces \u2014 Chambers & Manholes",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Confined spaces carry asphyxiation, gas and engulfment risks.",
+      keyPoints: [
+        "Work only under a confined-space permit.",
+        "Test and monitor the atmosphere continuously.",
+        "Provide forced ventilation.",
+        "Have a rescue plan and equipment ready.",
+        "Never enter to rescue without proper equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-004",
+      referenceCode: "TBT-GRD-004",
+      title: "Plant on Groundworks",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Excavators and dumpers create the highest plant-pedestrian risk.",
+      keyPoints: [
+        "Segregate plant from people.",
+        "Use a banksman and obey signals.",
+        "Check quick-hitches are engaged.",
+        "Never use plant to lift or carry people.",
+        "Refuel safely with the engine off."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-005",
+      referenceCode: "TBT-GRD-005",
+      title: "Concrete & Wet Pours",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Wet concrete burns skin and pump lines can whip dangerously.",
+      keyPoints: [
+        "Wear PPE \u2014 wet concrete causes burns and dermatitis.",
+        "Control pump-line whip and never overreach.",
+        "Establish exclusion zones around pours.",
+        "Keep wash stations available.",
+        "Communicate clearly with the pump operator."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-006",
+      referenceCode: "TBT-GRD-006",
+      title: "Working Near Water & Flooding",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Excavations and sites near water risk drowning and Weil's disease.",
+      keyPoints: [
+        "Provide edge protection and rescue equipment.",
+        "Manage water with sumps and pumps.",
+        "Monitor weather and rising water.",
+        "Maintain hygiene against Weil's disease.",
+        "Wear buoyancy aids where required."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-007",
+      referenceCode: "TBT-GRD-007",
+      title: "Reduced Level Dig & Battering",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Bulk dig and sloping faces can fail without control.",
+      keyPoints: [
+        "Batter slopes to a safe angle for the ground.",
+        "Assess ground conditions and water.",
+        "Keep surcharge loads (plant, spoil) back from edges.",
+        "Inspect faces regularly.",
+        "Re-assess after rain."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-008",
+      referenceCode: "TBT-GRD-008",
+      title: "Piling Operations",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Piling rigs are large, powerful and unstable on poor ground.",
+      keyPoints: [
+        "Establish exclusion zones around the rig.",
+        "Ensure rig stability on prepared platforms.",
+        "Manage noise and vibration.",
+        "Handle spoil and arisings safely.",
+        "Check for overhead and underground services."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-009",
+      referenceCode: "TBT-GRD-009",
+      title: "Drainage Laying & Bedding",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Repetitive work in trenches with handling and collapse risk.",
+      keyPoints: [
+        "Apply trench support and access controls.",
+        "Use mechanical aids for pipes and bedding.",
+        "Maintain hygiene around foul drainage.",
+        "Keep the trench edge clear.",
+        "Inspect the excavation regularly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-010",
+      referenceCode: "TBT-GRD-010",
+      title: "Kerbing & Paving",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Heavy units and repetitive handling cause MSDs.",
+      keyPoints: [
+        "Use mechanical lifters for heavy kerbs and flags.",
+        "Observe two-person and weight limits.",
+        "Manage posture and rotation.",
+        "Cut with water suppression for silica.",
+        "Beware passing traffic on highways works."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-011",
+      referenceCode: "TBT-GRD-011",
+      title: "Road & Highway Works",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Live traffic is a major hazard on or near the highway.",
+      keyPoints: [
+        "Set out traffic management to the approved plan.",
+        "Wear hi-vis and maintain a safe zone from traffic.",
+        "Beware vehicles entering the works.",
+        "Light and sign the works at night.",
+        "Never work outside the protected area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-012",
+      referenceCode: "TBT-GRD-012",
+      title: "Compaction Plant & Rollers",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Vibrating rollers and plates cause HAVS, noise and crush risks.",
+      keyPoints: [
+        "Keep clear of moving compaction plant.",
+        "Manage HAVS with trigger-time limits on plates.",
+        "Wear hearing protection.",
+        "Beware reversing rollers and blind spots.",
+        "Maintain segregation."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-013",
+      referenceCode: "TBT-GRD-013",
+      title: "Working with Geotextiles & Membranes",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Handling large rolls and working on slopes.",
+      keyPoints: [
+        "Handle heavy rolls with mechanical aids or teams.",
+        "Beware slips on membranes.",
+        "Secure materials against wind.",
+        "Use sharp knives safely.",
+        "Maintain footing on slopes."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-014",
+      referenceCode: "TBT-GRD-014",
+      title: "Dewatering & Pumping",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Managing groundwater brings electrical, slip and discharge risks.",
+      keyPoints: [
+        "Use RCD-protected pumps and route cables safely.",
+        "Control discharge \u2014 no pollution to drains/watercourses.",
+        "Manage slips around wet areas.",
+        "Maintain pumps and check regularly.",
+        "Beware confined-space sumps."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-015",
+      referenceCode: "TBT-GRD-015",
+      title: "Setting Out & Surveying",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Surveyors move around live plant and excavation areas.",
+      keyPoints: [
+        "Wear hi-vis and stay alert to plant.",
+        "Beware excavation edges and openings.",
+        "Coordinate with plant operators.",
+        "Protect against weather for long periods outside.",
+        "Keep equipment cables and tripods tidy."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-016",
+      referenceCode: "TBT-GRD-016",
+      title: "Muck Away & Spoil Removal",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Loading and hauling spoil involves plant and traffic risks.",
+      keyPoints: [
+        "Segregate loading operations from people.",
+        "Use a banksman for reversing wagons.",
+        "Sheet loads to prevent spillage.",
+        "Control mud on the highway.",
+        "Beware overhead lines during tipping."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-017",
+      referenceCode: "TBT-GRD-017",
+      title: "Service Trench Reinstatement",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Backfilling and compacting trenches with services present.",
+      keyPoints: [
+        "Protect newly-laid services during backfill.",
+        "Compact in layers to avoid over-stressing.",
+        "Manage HAVS from compaction plant.",
+        "Keep the trench supported until backfilled.",
+        "Reinstate surfaces safely near traffic."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-018",
+      referenceCode: "TBT-GRD-018",
+      title: "Ground Contamination Awareness",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Contaminated ground exposes workers to chemical and biological hazards.",
+      keyPoints: [
+        "Check the site investigation/contamination report.",
+        "Wear the specified PPE and RPE.",
+        "Maintain hygiene and decontamination.",
+        "Control dust and run-off.",
+        "Report unexpected contamination."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-019",
+      referenceCode: "TBT-GRD-019",
+      title: "Temporary Works in Excavations",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Trench boxes and shoring must be used and handled correctly.",
+      keyPoints: [
+        "Install and remove support to the design sequence.",
+        "Never enter an unsupported excavation.",
+        "Handle trench boxes with suitable plant.",
+        "Inspect support systems regularly.",
+        "Report any movement immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-020",
+      referenceCode: "TBT-GRD-020",
+      title: "Site Establishment & Welfare Setup",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Setting up compounds involves plant, services and handling.",
+      keyPoints: [
+        "Locate services before setting cabins.",
+        "Use plant safely to position units.",
+        "Provide safe access and steps.",
+        "Connect services by competent persons.",
+        "Segregate the compound from works."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-021",
+      referenceCode: "TBT-GRD-021",
+      title: "Trench Support \u2014 Boxes, Shoring & Sheet Piles",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "A cubic metre of soil weighs over a tonne; an unsupported face gives no warning before it collapses.",
+      keyPoints: [
+        "Install support as the excavation proceeds \u2014 never dig deep and support afterwards.",
+        "Use the support system specified in the temporary works design, not what is on the wagon.",
+        "Install and remove trench boxes from outside the excavation using the excavator.",
+        "Never work outside the protected zone of the box or below an unsupported overhang.",
+        "Check supports at the start of every shift and after rain, frost or plant movement.",
+        "Remove support only in the sequence set out in the design as backfill proceeds."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-022",
+      referenceCode: "TBT-GRD-022",
+      title: "Service Strike \u2014 Emergency Response",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "What happens in the ten seconds after a strike determines whether it becomes a fatality.",
+      keyPoints: [
+        "Stop work, keep everyone clear and do not touch plant that may be in contact with a cable.",
+        "For an electricity strike, stay in the cab if safe, or jump clear without touching machine and ground together.",
+        "For a gas strike, evacuate upwind, prohibit ignition sources and call 0800 111 999.",
+        "For a water strike, isolate if possible and control flooding and undermining.",
+        "Call the emergency services and the utility immediately and cordon the area.",
+        "Report and investigate every strike, including glancing damage to ducts and sheathing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-023",
+      referenceCode: "TBT-GRD-023",
+      title: "CAT & Genny \u2014 Use and Limitations",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "A locator is a tool, not a guarantee \u2014 most strikes happen where someone trusted the box completely.",
+      keyPoints: [
+        "Only trained operatives should use locating equipment, and it must be in calibration.",
+        "Use all modes \u2014 power, radio and genny \u2014 and scan in two directions across the area.",
+        "Understand the limits: plastic pipes, deep services and ducts may not be detected.",
+        "Always combine location with drawings, trial holes and safe hand-digging.",
+        "Mark up the ground and refresh the marks as they wear away.",
+        "Re-scan whenever the work moves or the ground level changes."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-024",
+      referenceCode: "TBT-GRD-024",
+      title: "Excavation Inspection & Records",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Excavations must be inspected by a competent person at set intervals and the record is a legal document.",
+      keyPoints: [
+        "Inspect at the start of every shift, after any event likely to affect stability, and after accidental fall of material.",
+        "Record inspections and make the record available on site.",
+        "Look for movement, cracking, seepage, undermining, loose material and damaged supports.",
+        "Check edge protection, access ladders, barriers and lighting at the same time.",
+        "Do not allow entry where the inspection has raised a defect until it is put right.",
+        "Anybody can report a concern between inspections \u2014 do not wait for the next one."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-025",
+      referenceCode: "TBT-GRD-025",
+      title: "Spoil Heaps & Surcharge Loading",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Material stored at the edge adds load that the excavation face was never designed to carry.",
+      keyPoints: [
+        "Keep spoil, materials and plant back from the edge by the distance in the design.",
+        "Never store pipes, kerbs or fittings where they can roll into the excavation.",
+        "Watch for plant tracking close to the edge and surcharging it.",
+        "Batter spoil heaps and keep them stable; do not undercut them.",
+        "Remove arisings promptly rather than letting heaps grow through the shift.",
+        "Barrier the crest and keep pedestrians away from the edge."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-026",
+      referenceCode: "TBT-GRD-026",
+      title: "Underpinning & Working Near Structures",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Excavating next to a foundation removes the support the building relies on.",
+      keyPoints: [
+        "Work strictly to the underpinning sequence and bay widths in the temporary works design.",
+        "Never open more bays than the design allows or leave bays open overnight without approval.",
+        "Monitor the structure for movement, cracking or distress and report it immediately.",
+        "Provide support and propping before entering any bay.",
+        "Check for party wall agreements and neighbouring notices before starting.",
+        "Backfill, pin and ram up each bay fully before moving on."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-027",
+      referenceCode: "TBT-GRD-027",
+      title: "Groundwater, Springs & Running Sand",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Water changes soil behaviour completely and can liquefy a face that looked stable.",
+      keyPoints: [
+        "Expect groundwater where the ground investigation predicted it, and where it did not.",
+        "Stop work and re-assess if water enters the excavation or the face begins to run.",
+        "Never rely on pumping alone to hold an unstable face.",
+        "Watch for washing out behind sheeting and undermining of supports.",
+        "Beware of the sudden collapse risk in fine sands and silts.",
+        "Escalate to the temporary works coordinator rather than adapting the method on the ground."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-028",
+      referenceCode: "TBT-GRD-028",
+      title: "Manholes, Chambers & Cover Handling",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Covers are heavy and seized, and the hole beneath them is a confined space.",
+      keyPoints: [
+        "Use proper lifting keys and cover lifters; never lever with a bar and bare hands.",
+        "Two people minimum for heavy covers, and keep feet and fingers clear as it lands.",
+        "Guard the open chamber immediately \u2014 never leave it open and unattended.",
+        "Treat every chamber as a confined space: test the atmosphere and permit entry.",
+        "Beware of Weil's disease and sewage contamination; cover cuts and wash afterwards.",
+        "Reseat covers correctly and check they are fully bedded before leaving."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-029",
+      referenceCode: "TBT-GRD-029",
+      title: "Concrete Deliveries & Wagon Movements",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Concrete wagons are heavy, reverse frequently and often work close to excavation edges.",
+      keyPoints: [
+        "Plan and mark the delivery route and standing position before the wagon arrives.",
+        "Use a trained banksman for all reversing and discharge positioning.",
+        "Keep the wagon back from excavation edges by the distance in the design, with stop blocks.",
+        "Stand clear of the chute and never put hands or tools near a moving chute.",
+        "Beware of wet concrete splash \u2014 protect skin and eyes and wash off immediately.",
+        "Wash out only in the designated area and never to drains or watercourses."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-030",
+      referenceCode: "TBT-GRD-030",
+      title: "Blinding, Formwork & Ground Slabs",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Slab work means kneeling, wet concrete, protruding fixings and constant plant movement.",
+      keyPoints: [
+        "Cap or cover starter bars and projecting fixings before anyone works around them.",
+        "Use knee pads and rotate kneeling tasks to protect joints.",
+        "Keep formwork pins, nails and offcuts cleared as you go.",
+        "Protect skin fully from wet concrete and know the burn symptoms.",
+        "Keep clear of pour zones, pump lines and skips.",
+        "Maintain safe access across reinforcement using proper walkways, not by walking the bars."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-031",
+      referenceCode: "TBT-GRD-031",
+      title: "Service Ducts & Draw Pits",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Duct runs and draw pits create open holes, trip hazards and confined spaces across the site.",
+      keyPoints: [
+        "Cover or barrier every open pit and duct end as soon as it is formed.",
+        "Cap duct ends to keep out water, vermin and debris.",
+        "Treat draw pits as confined spaces and permit any entry.",
+        "Beware of cable pulling forces, snatch and entanglement during draw-in.",
+        "Bed and surround ducts to the specification so they do not collapse under later loading.",
+        "Mark duct positions accurately for the record before backfilling."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-032",
+      referenceCode: "TBT-GRD-032",
+      title: "Hydraulic Breakers & Excavator Attachments",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Breakers throw debris, transmit vibration and can penetrate the machine cab or a person.",
+      keyPoints: [
+        "Only trained operators may use breaker attachments and they must fit the machine.",
+        "Establish and enforce an exclusion zone against flying debris.",
+        "Check the attachment, pins and quick hitch security before every use.",
+        "Never break with the tool at an angle or use it to lever or lift.",
+        "Manage noise and hand-arm and whole-body vibration exposure through rotation.",
+        "Depressurise and isolate before changing or servicing an attachment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-033",
+      referenceCode: "TBT-GRD-033",
+      title: "Landscaping, Topsoil & Planting",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Soft landscaping is late in the programme when everyone is rushing and plant is moving amongst people.",
+      keyPoints: [
+        "Keep pedestrian routes separate from muck shifting and topsoil placement.",
+        "Beware of buried services close to the surface and previously installed ducts and drainage.",
+        "Assess soil and compost for contamination and biological hazards; cover cuts and wash hands.",
+        "Use mechanical aids for trees, turf rolls and paving \u2014 they are heavier than they look.",
+        "Watch footing on soft, uneven and sloping ground.",
+        "Protect completed drainage, kerbs and services from plant damage."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-034",
+      referenceCode: "TBT-GRD-034",
+      title: "Retaining Walls & Gabion Baskets",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Retaining structures are only stable when built and backfilled exactly as designed.",
+      keyPoints: [
+        "Follow the design for backfill, drainage and compaction sequence \u2014 do not backfill early or in deep lifts.",
+        "Never surcharge a new wall with plant or spoil before it has gained strength or been drained.",
+        "Keep people clear of the face during filling and compaction.",
+        "Handle gabion mesh with cut-resistant gloves and eye protection.",
+        "Watch for trapped fingers when placing stone and closing baskets.",
+        "Report bulging, leaning or seepage in any retaining structure immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-035",
+      referenceCode: "TBT-GRD-035",
+      title: "Haul Routes, Site Roads & Wheel Wash",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Poor haul routes cause overturns, collisions and mud on the public highway.",
+      keyPoints: [
+        "Keep haul routes well formed, drained, graded and free of standing water.",
+        "Maintain separation between plant routes and pedestrian walkways with physical barriers.",
+        "Observe site speed limits and one-way systems; most site collisions happen at low speed.",
+        "Keep the wheel wash working and use it \u2014 mud on the road is an offence and a hazard.",
+        "Repair potholes and ruts promptly; they cause load shifts and back injuries.",
+        "Provide lighting, signage and reflective markers for use in the dark."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-036",
+      referenceCode: "TBT-GRD-036",
+      title: "Working Adjacent to Live Traffic (Chapter 8)",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Passing traffic is the biggest hazard on any highway-adjacent job.",
+      keyPoints: [
+        "Set out signing, lighting and guarding to the approved Chapter 8 layout before work starts.",
+        "Wear the correct class of high-visibility clothing for the road type.",
+        "Never step outside the coned area or work with your back to live traffic.",
+        "Install and remove traffic management in the correct sequence, from the safe side.",
+        "Keep materials, plant and parking inside the works area.",
+        "Stop and re-assess if cones are struck, displaced or visibility deteriorates."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-037",
+      referenceCode: "TBT-GRD-037",
+      title: "Trial Holes & Hand Digging",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Hand digging is the last defence against a service strike, and only works if done properly.",
+      keyPoints: [
+        "Dig trial holes to prove the position and depth of every service before machine excavation.",
+        "Use insulated tools and dig alongside a service, never directly over it.",
+        "Loosen ground with a spade or trowel rather than driving a fork or pick down.",
+        "Never use a machine to break ground within the safe distance of a known service.",
+        "Expose and support services before excavating beneath them.",
+        "Record what is found and mark it up for everyone working in the area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-038",
+      referenceCode: "TBT-GRD-038",
+      title: "Whole-Body Vibration in Groundworks",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Long hours on rough ground in plant cause back pain and long-term spinal damage.",
+      keyPoints: [
+        "Keep haul routes maintained \u2014 the ground surface is the main cause of exposure.",
+        "Adjust the suspension seat to your weight and keep it serviceable.",
+        "Drive at a speed suited to the surface rather than the schedule.",
+        "Take regular breaks out of the machine and rotate operators on rough ground.",
+        "Report seat and suspension defects and back symptoms early.",
+        "Avoid twisting in the seat; use mirrors, cameras and turn the whole body."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-039",
+      referenceCode: "TBT-GRD-039",
+      title: "Japanese Knotweed & Invasive Species",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Spreading invasive species is a criminal offence and can make soil a controlled waste.",
+      keyPoints: [
+        "Learn to recognise Japanese knotweed, giant hogweed and ragwort on site.",
+        "Stop work and report a suspected find rather than digging or cutting it.",
+        "Never move contaminated soil or track plant through a stand \u2014 a fragment can start a new colony.",
+        "Beware of giant hogweed sap, which causes severe burns and blistering in sunlight.",
+        "Clean plant, boots and tools before leaving a treatment area.",
+        "Follow the specialist management plan for removal and disposal."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-GRD-040",
+      referenceCode: "TBT-GRD-040",
+      title: "Archaeology, UXO & Unexpected Finds",
+      category: "Groundworks",
+      isGeneral: false,
+      trades: [
+        "Groundworks"
+      ],
+      purpose: "Unexploded ordnance, burials and contamination stop a job instantly and can kill if mishandled.",
+      keyPoints: [
+        "Know the site's UXO risk assessment and whether magnetometer survey has been done.",
+        "Stop work immediately on any suspicious object, bone, drum or unexpected material.",
+        "Do not touch, move or attempt to identify the find.",
+        "Withdraw to a safe distance, cordon the area and inform the site manager.",
+        "Follow the unexpected finds procedure; the police, EOD or archaeologist will attend as required.",
+        "Do not resume work in the area until formally authorised."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-001",
+      referenceCode: "TBT-SCA-001",
+      title: "Scaffold Erection & Dismantle (SG4)",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Erectors work at height while collective protection is incomplete.",
+      keyPoints: [
+        "Work to SG4 using advance guardrail systems.",
+        "Clip on with a harness during erection and dismantle.",
+        "Establish exclusion zones below.",
+        "Inspect components before use.",
+        "Only CISRS-competent operatives may erect."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-002",
+      referenceCode: "TBT-SCA-002",
+      title: "Scaffold Inspection & Tagging",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Users must only access inspected, tagged scaffolds.",
+      keyPoints: [
+        "Check the scaffold tag before every use.",
+        "Never use an untagged or incomplete scaffold.",
+        "Inspections every 7 days and after any event.",
+        "Report alterations or damage.",
+        "Do not modify scaffold without authorisation."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-003",
+      referenceCode: "TBT-SCA-003",
+      title: "Loading & Dropped Objects",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Overloading and falling materials endanger people below.",
+      keyPoints: [
+        "Observe loading bay limits and SWL.",
+        "Fit toe boards and brick guards.",
+        "Use netting and fans where required.",
+        "Control and tether materials and tools.",
+        "Load evenly and as designed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-004",
+      referenceCode: "TBT-SCA-004",
+      title: "Mobile Towers (PASMA)",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Towers collapse or cause falls if mis-built or moved occupied.",
+      keyPoints: [
+        "Build using 3T or advance-guardrail method.",
+        "Lock all castors before use.",
+        "Never move a tower while occupied.",
+        "Observe height-to-base ratios.",
+        "Only PASMA-trained operatives may build."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-005",
+      referenceCode: "TBT-SCA-005",
+      title: "Ties, Bracing & Stability",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Removing ties or bracing can collapse a scaffold.",
+      keyPoints: [
+        "Never remove ties or bracing without authorisation.",
+        "Report missing or damaged components.",
+        "Use sole boards and base plates on firm ground.",
+        "Check stability in high winds.",
+        "Maintain the scaffold as designed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-006",
+      referenceCode: "TBT-SCA-006",
+      title: "Working Platforms & Boarding",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Gaps and trap-ends cause falls and trips.",
+      keyPoints: [
+        "Fully board working platforms with no gaps.",
+        "Secure boards against displacement.",
+        "Maintain double guardrails and toe boards.",
+        "Keep platforms clear of debris.",
+        "Beware trap-end boards."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-007",
+      referenceCode: "TBT-SCA-007",
+      title: "Manual Handling of Scaffold Materials",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Tubes, boards and fittings cause MSDs and impact injuries.",
+      keyPoints: [
+        "Team-lift long tubes and boards.",
+        "Use gloves to protect hands.",
+        "Pass materials safely, not throw.",
+        "Plan lifting routes.",
+        "Rotate to manage repetitive strain."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-008",
+      referenceCode: "TBT-SCA-008",
+      title: "Edge Protection Systems",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Temporary edge protection must be correctly installed.",
+      keyPoints: [
+        "Install to manufacturer/design specification.",
+        "Check posts and rails are secure.",
+        "Never remove without reinstatement.",
+        "Inspect after any impact.",
+        "Report damage immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-009",
+      referenceCode: "TBT-SCA-009",
+      title: "Loading Bays & Hoists",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Material movement points concentrate risk.",
+      keyPoints: [
+        "Use gates and barriers at loading bays.",
+        "Observe SWL on hoists and bays.",
+        "Keep the bay clear when not loading.",
+        "Communicate during loading operations.",
+        "Guard against falls at open edges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-010",
+      referenceCode: "TBT-SCA-010",
+      title: "Public Protection & Pavement Scaffolds",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Scaffolds over public areas must protect passers-by.",
+      keyPoints: [
+        "Provide fans, netting and protected walkways.",
+        "Light and sign the scaffold for the public.",
+        "Prevent dropped objects onto the public.",
+        "Maintain safe headroom and access.",
+        "Inspect public-facing protection regularly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-011",
+      referenceCode: "TBT-SCA-011",
+      title: "Weather & High Winds",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Wind and weather affect scaffold work and stability.",
+      keyPoints: [
+        "Stop erection/dismantle in high winds.",
+        "Secure loose materials and sheeting.",
+        "Check ties and stability after storms.",
+        "Beware ice on platforms.",
+        "Re-inspect after severe weather."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-012",
+      referenceCode: "TBT-SCA-012",
+      title: "Sheeting & Netting",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Wind loading on sheeted scaffolds increases forces.",
+      keyPoints: [
+        "Ensure additional ties for sheeted scaffolds.",
+        "Fix sheeting and netting securely.",
+        "Inspect for tears and flapping.",
+        "Account for wind loading in the design.",
+        "Remove damaged sheeting promptly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-013",
+      referenceCode: "TBT-SCA-013",
+      title: "Access & Egress on Scaffolds",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Safe ways on and off prevent falls.",
+      keyPoints: [
+        "Use proper ladder access or stair towers.",
+        "Maintain ladder tie-offs and landing gates.",
+        "Keep access points clear.",
+        "Three points of contact on ladders.",
+        "Never climb the scaffold frame."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-014",
+      referenceCode: "TBT-SCA-014",
+      title: "Cantilever & Complex Scaffolds",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Non-standard scaffolds need design and competence.",
+      keyPoints: [
+        "Build only to a specific design.",
+        "Verify the design and loadings.",
+        "Use competent advanced scaffolders.",
+        "Inspect thoroughly before handover.",
+        "Tag clearly with limitations."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-015",
+      referenceCode: "TBT-SCA-015",
+      title: "Scaffold Adaptations",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Unauthorised changes compromise safety.",
+      keyPoints: [
+        "Only competent scaffolders may adapt scaffolds.",
+        "Re-inspect and re-tag after changes.",
+        "Record adaptations.",
+        "Never remove components to gain access.",
+        "Report and reinstate any interference."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-016",
+      referenceCode: "TBT-SCA-016",
+      title: "Hoisting Materials by Hand (Gin Wheels)",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Manual hoisting drops loads and strains backs.",
+      keyPoints: [
+        "Check the gin wheel and rope condition and SWL.",
+        "Secure loads before hoisting.",
+        "Keep the area below clear.",
+        "Use good lifting technique.",
+        "Communicate during the lift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-017",
+      referenceCode: "TBT-SCA-017",
+      title: "Birdcage & Internal Scaffolds",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Internal access scaffolds in occupied/fit-out areas.",
+      keyPoints: [
+        "Protect floors and finishes.",
+        "Maintain clear escape routes.",
+        "Fully board and guard platforms.",
+        "Coordinate with other trades.",
+        "Light the work area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-018",
+      referenceCode: "TBT-SCA-018",
+      title: "Scaffold Foundations & Ground",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Poor ground causes settlement and collapse.",
+      keyPoints: [
+        "Use sole boards and base plates on firm, level ground.",
+        "Assess ground bearing capacity.",
+        "Beware excavations and voids beneath.",
+        "Monitor for settlement.",
+        "Re-level if movement occurs."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-019",
+      referenceCode: "TBT-SCA-019",
+      title: "Falling Object Prevention",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Tools and materials falling from scaffolds injure those below.",
+      keyPoints: [
+        "Use toe boards, brick guards and nets.",
+        "Tether tools at height.",
+        "Keep platforms tidy.",
+        "Establish exclusion zones.",
+        "Wear head protection below scaffolds."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-020",
+      referenceCode: "TBT-SCA-020",
+      title: "Manual Tasks & Repetitive Strain",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Scaffolding is physically demanding and repetitive.",
+      keyPoints: [
+        "Warm up and rotate tasks.",
+        "Use correct lifting techniques.",
+        "Take breaks to manage fatigue.",
+        "Stay hydrated.",
+        "Report aches and strains early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-021",
+      referenceCode: "TBT-SCA-021",
+      title: "TG20 Compliance & Design Briefs",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "A scaffold outside the TG20 compliant scope needs a bespoke design, and building it by eye is how scaffolds fail.",
+      keyPoints: [
+        "Confirm before erection whether the scaffold is TG20 compliant or requires a bespoke design.",
+        "Keep the compliance sheet or design drawing on site and build strictly to it.",
+        "Do not change tie patterns, bay lengths, lift heights or bracing without going back to the designer.",
+        "Check the intended duty class against how the scaffold will actually be loaded.",
+        "Raise it if the ground, structure or obstructions prevent building to the drawing.",
+        "Record any approved variation before the scaffold is handed over."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-022",
+      referenceCode: "TBT-SCA-022",
+      title: "Handover Certificates & Scaffold Handover",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "A scaffold is not in service until it is complete, inspected and formally handed over.",
+      keyPoints: [
+        "Never allow other trades onto an incomplete scaffold, even for a quick job.",
+        "Tag the scaffold red or use a physical barrier until it is complete and inspected.",
+        "Issue the handover certificate stating the duty class, loading limits and any restrictions.",
+        "Brief the receiving contractor on what the scaffold may and may not be used for.",
+        "Record the inspection and keep the register on site and up to date.",
+        "Re-inspect and re-tag after any alteration before returning it to service."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-023",
+      referenceCode: "TBT-SCA-023",
+      title: "Temporary Roofs & Temporary Buildings",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Temporary roofs create huge sail areas and place heavy loads on the scaffold below.",
+      keyPoints: [
+        "Build only to the specific design; temporary roofs are never TG20 compliant standard work.",
+        "Check that the supporting scaffold, ties and foundations are designed for the additional loads.",
+        "Sequence sheeting so wind loading is not applied before the structure is complete and tied.",
+        "Monitor wind speeds and stop work at the limit stated in the design.",
+        "Inspect sheeting, fixings and ties after every period of high wind.",
+        "Manage the additional fall and dropped-object risk of working at roof level."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-024",
+      referenceCode: "TBT-SCA-024",
+      title: "System Scaffold Assembly",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "System scaffold assembles quickly, which makes it easy to leave out components and move on.",
+      keyPoints: [
+        "Use only matched components from a single system \u2014 never mix manufacturers.",
+        "Check every ledger, transom and brace is fully engaged and wedged or locked.",
+        "Inspect components for damage, distortion and corrosion before they go up.",
+        "Build to the manufacturer's user guide and the approved configuration.",
+        "Do not substitute tube and fitting into a system scaffold without design approval.",
+        "Segregate damaged components so they cannot be reused."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-025",
+      referenceCode: "TBT-SCA-025",
+      title: "Advance Guardrail Systems",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Advance guardrails give collective protection to the scaffolder building the lift above.",
+      keyPoints: [
+        "Use advance guardrails as the primary control wherever the system allows it.",
+        "Install the guardrail from the lift below before anyone steps onto the new lift.",
+        "Check the guardrail is engaged and locked before relying on it.",
+        "Maintain the harness as the backup, not the substitute, where SG4 requires it.",
+        "Remove advance guardrails only as the permanent guardrails are installed.",
+        "Report missing or damaged advance guardrail components before starting the lift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-026",
+      referenceCode: "TBT-SCA-026",
+      title: "Harness & Lanyard Inspection for Scaffolders",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "A harness only works if it is undamaged, correctly fitted and attached to something that will hold.",
+      keyPoints: [
+        "Carry out a pre-use check every day: webbing, stitching, D-rings, buckles, energy absorber and connectors.",
+        "Check the formal inspection is in date and the equipment is within its service life.",
+        "Fit the harness correctly \u2014 loose leg straps cause severe injury in a fall.",
+        "Attach only to an anchor capable of taking the load, and keep the lanyard short to limit fall distance.",
+        "Consider the clearance below: a fall arrest lanyard needs room to deploy.",
+        "Quarantine any harness or lanyard that has arrested a fall or shows damage."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-027",
+      referenceCode: "TBT-SCA-027",
+      title: "Unauthorised Alteration by Other Trades",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Removing a single tie or board to get access has collapsed scaffolds and killed people.",
+      keyPoints: [
+        "Only trained scaffolders may alter, add to or remove any part of a scaffold.",
+        "Never remove ties, braces, boards, guardrails or toe boards to make access easier.",
+        "Report any alteration or missing component you find, whoever made it.",
+        "Check the scaffold tag before using any scaffold; a missing or red tag means do not use.",
+        "Alterations must be inspected and re-tagged before the scaffold goes back into service.",
+        "Raise a request with the scaffold contractor instead of adapting it yourself."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-028",
+      referenceCode: "TBT-SCA-028",
+      title: "Beams, Bridging & Heavy Components",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Beams and bridging units are heavy, long and awkward to place at height.",
+      keyPoints: [
+        "Plan the lift \u2014 use a hoist, crane or gin wheel rather than manhandling beams up the scaffold.",
+        "Use enough people and agree who calls the move before lifting starts.",
+        "Secure and pin beams immediately; an unsecured beam can roll or slide off the bearing.",
+        "Keep clear of the beam ends and never work beneath a beam being positioned.",
+        "Check bearing lengths, fixings and support standards against the design.",
+        "Watch for pinch points when landing and levelling heavy components."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-029",
+      referenceCode: "TBT-SCA-029",
+      title: "Scaffolds on Occupied Buildings",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Scaffolding an occupied building puts residents, staff and the public directly beneath the works.",
+      keyPoints: [
+        "Agree working hours, access and protection with the building occupier before starting.",
+        "Fit fans, netting and brick guards to protect people below.",
+        "Maintain occupiers' escape routes and never obstruct fire exits or fire escape windows.",
+        "Consider security \u2014 scaffolds give access to windows, so fit alarms or anti-climb where required.",
+        "Keep noise and disruption to the agreed times and give notice of noisy operations.",
+        "Screen and light the scaffold so occupants are not put at risk after dark."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-030",
+      referenceCode: "TBT-SCA-030",
+      title: "Scaffolding Near Overhead Power Lines",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Scaffold tube conducts, and a tube raised near a line can kill without contact.",
+      keyPoints: [
+        "Identify overhead lines during survey and record them in the design brief.",
+        "Arrange isolation or diversion with the network operator where possible.",
+        "Where lines remain live, observe the GS6 clearance distances and use barriers and goal posts.",
+        "Never raise tube, boards or beams vertically near a line \u2014 carry them horizontally.",
+        "Treat all lines as live regardless of appearance.",
+        "Stop work in high winds where tubes or sheeting could move toward the line."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-031",
+      referenceCode: "TBT-SCA-031",
+      title: "Fall Restraint vs Fall Arrest",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Restraint stops you reaching the edge; arrest catches you after you fall \u2014 they are not interchangeable.",
+      keyPoints: [
+        "Prefer collective protection first; restraint before arrest where personal protection is needed.",
+        "Restraint lanyards must be short enough that you cannot physically reach the fall edge.",
+        "Fall arrest requires an energy absorber, a rated anchor and sufficient clearance below.",
+        "Calculate the total fall distance including lanyard, absorber deployment and body length.",
+        "Beware pendulum swing when anchored to one side of the work position.",
+        "Always have a rescue plan in place before anyone clips on."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-032",
+      referenceCode: "TBT-SCA-032",
+      title: "Loading & Offloading Scaffold Vehicles",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Offloading is where scaffolders are crushed by falling tube and boards.",
+      keyPoints: [
+        "Offload on firm, level ground in a segregated area away from other trades.",
+        "Never stand on the bed or between the load and the body while releasing restraints.",
+        "Expect the load to have shifted in transit; release straps from the safe side.",
+        "Use mechanical offloading where the load is heavy or unstable.",
+        "Stack tube, boards and fittings in dedicated stillages and within safe heights.",
+        "Keep the working area clear as materials come off \u2014 do not build a trip hazard."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-033",
+      referenceCode: "TBT-SCA-033",
+      title: "Rubbish Chutes & Debris Removal",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Chutes concentrate falling material and generate dust at both ends.",
+      keyPoints: [
+        "Fit chutes to the manufacturer's instructions with the designed support and ties.",
+        "Enclose and barrier the bottom of the chute and never let anyone work beside the skip.",
+        "Do not overload the chute or force oversized material into it.",
+        "Suppress dust at the top and bottom and wear RPE where dust cannot be controlled.",
+        "Keep the hopper guarded so nobody can fall into it.",
+        "Inspect the chute and its fixings regularly, particularly after high winds."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-034",
+      referenceCode: "TBT-SCA-034",
+      title: "Mast Climbers & Suspended Platforms",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Powered access platforms carry the risk of uncontrolled descent, overload and entrapment.",
+      keyPoints: [
+        "Only trained and authorised operatives may operate mast climbers and cradles.",
+        "Check the daily pre-use inspection and the thorough examination certificate.",
+        "Never exceed the rated load or distribute it unevenly on the platform.",
+        "Keep the mast, ties and the base area clear and inspected.",
+        "Maintain guardrails and never climb on them or use ladders on the platform.",
+        "Know the emergency lowering procedure and the rescue plan before going up."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-035",
+      referenceCode: "TBT-SCA-035",
+      title: "Scaffolding Over Water & Restricted Sites",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Water adds drowning risk to every fall and makes rescue far harder.",
+      keyPoints: [
+        "Provide edge protection, buoyancy aids and throw lines where work is over or near water.",
+        "Have a rescue craft or trained rescue arrangement in place before work begins.",
+        "Never work alone over water and maintain a means of raising the alarm.",
+        "Check tidal and flow conditions and stop work when they exceed the plan.",
+        "Beware of unstable riverbeds, soft ground and scour affecting scaffold foundations.",
+        "Consider Weil's disease risk: cover cuts, wash hands and report flu-like symptoms."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-036",
+      referenceCode: "TBT-SCA-036",
+      title: "Gaps, Traps & Incomplete Scaffold",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Most falls from scaffolds are through gaps, not over guardrails.",
+      keyPoints: [
+        "Board out platforms fully with no traps, gaps or unsupported board ends.",
+        "Check board overhang and support spacing \u2014 a trap board tips when stepped on.",
+        "Fill gaps at returns, corners and around the building face.",
+        "Never leave a partly boarded lift accessible at the end of a shift.",
+        "Fit guardrails and toe boards to all open edges including internal gaps over 300mm.",
+        "Report and correct any gap you find rather than stepping around it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-037",
+      referenceCode: "TBT-SCA-037",
+      title: "Lighting & Low-Visibility Scaffold Work",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Poor light hides gaps, edges and obstructions on a structure where every step matters.",
+      keyPoints: [
+        "Provide adequate task and access lighting before starting any work in the dark.",
+        "Light the access routes, ladder bays and landing points, not just the work face.",
+        "Use head torches as a supplement, never as the main lighting.",
+        "Increase hi-vis standards and be aware of reduced visibility to plant operators.",
+        "Beware glare and shadow that make board gaps invisible.",
+        "Consider stopping work rather than continuing in inadequate light."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-038",
+      referenceCode: "TBT-SCA-038",
+      title: "Third-Party Damage & Vehicle Impact",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "A struck standard or a removed tie can compromise a whole scaffold without anyone noticing.",
+      keyPoints: [
+        "Protect scaffolds near traffic routes with barriers, bollards and high-visibility marking.",
+        "Report any vehicle or plant impact immediately, however minor it looks.",
+        "Take the scaffold out of use, tag it red and have it inspected before reuse.",
+        "Inspect after high winds, impacts and any event likely to affect stability.",
+        "Look for bent standards, sprung fittings, displaced boards and pulled ties.",
+        "Record the damage and the remedial work in the inspection register."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-039",
+      referenceCode: "TBT-SCA-039",
+      title: "Ice, Contamination & Slippery Boards",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Scaffold boards become treacherous with ice, algae, mud, frost and spilled materials.",
+      keyPoints: [
+        "Check platforms for ice and frost before starting and treat or clear them.",
+        "Clear mud, mortar, resin and algae from boards rather than working around them.",
+        "Wear boots with good tread and clean them before climbing.",
+        "Take extra care on ladder rungs and access points in wet and cold weather.",
+        "Delay the start of work rather than climbing onto frozen platforms.",
+        "Report contaminated or damaged boards for replacement."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-SCA-040",
+      referenceCode: "TBT-SCA-040",
+      title: "Communication & Signalling in Scaffold Gangs",
+      category: "Scaffolding",
+      isGeneral: false,
+      trades: [
+        "Scaffolding"
+      ],
+      purpose: "Scaffolding is a team operation carried out at height where a misunderstanding causes a drop.",
+      keyPoints: [
+        "Brief the gang on the sequence and everyone's role before starting each lift.",
+        "Agree clear calls for lifting, lowering and stopping, and use one voice at a time.",
+        "Confirm each handover of a component verbally \u2014 never let go until the other person has it.",
+        "Keep noise, radios and phones from masking instructions.",
+        "Anyone may call a stop at any point without explanation.",
+        "Re-brief whenever the gang, the sequence or the conditions change."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-001",
+      referenceCode: "TBT-BRK-001",
+      title: "Silica Dust from Cutting Blocks & Bricks",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Cutting masonry is a major source of lung-damaging silica dust.",
+      keyPoints: [
+        "Use water suppression or on-tool extraction when cutting.",
+        "Wear face-fit-tested FFP3 RPE.",
+        "Cut outside or in well-ventilated areas.",
+        "Never dry-sweep \u2014 use an M-class vacuum.",
+        "Rotate tasks to limit exposure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-002",
+      referenceCode: "TBT-BRK-002",
+      title: "Manual Handling of Blocks",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Heavy and repetitive block-laying causes back injuries.",
+      keyPoints: [
+        "Use lighter blocks or mechanical aids where possible.",
+        "Two-person lift heavy blocks.",
+        "Set spot boards at working height.",
+        "Rotate tasks and take breaks.",
+        "Keep the load close and avoid twisting."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-003",
+      referenceCode: "TBT-BRK-003",
+      title: "Working Platforms for Brickwork",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Brickwork is sustained height work needing stable platforms.",
+      keyPoints: [
+        "Use proprietary towers or hop-ups, not makeshift platforms.",
+        "Raise platforms in correct lift heights.",
+        "Maintain guardrails.",
+        "Never overload the platform.",
+        "Keep platforms tidy."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-004",
+      referenceCode: "TBT-BRK-004",
+      title: "Cement & Mortar \u2014 Dermatitis & Burns",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Wet cement is corrosive and causes burns and dermatitis.",
+      keyPoints: [
+        "Wear waterproof gloves.",
+        "Avoid skin contact and wash off promptly.",
+        "Check skin regularly for damage.",
+        "Manage mixing dust with RPE.",
+        "Keep wash stations available."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-005",
+      referenceCode: "TBT-BRK-005",
+      title: "Cutting Stations & Bench Saws",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Masonry saws cause cuts, silica and noise hazards.",
+      keyPoints: [
+        "Use guards and water feed.",
+        "Wear eye, hearing and respiratory protection.",
+        "Secure the workpiece.",
+        "Only trained users operate saws.",
+        "Isolate before clearing or adjusting."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-006",
+      referenceCode: "TBT-BRK-006",
+      title: "Mortar Silos & Mixers",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Silos and mixers bring entanglement, dust and collapse risks.",
+      keyPoints: [
+        "Isolate mixers before clearing.",
+        "Beware entanglement with moving parts.",
+        "Control silica dust from dry mortar.",
+        "Check silo stability and access.",
+        "Wear RPE and eye protection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-007",
+      referenceCode: "TBT-BRK-007",
+      title: "Scaffold Use for Bricklayers",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Bricklayers rely on others' scaffolds \u2014 use them correctly.",
+      keyPoints: [
+        "Check the scaffold tag before use.",
+        "Never overload with bricks and blocks.",
+        "Report damage or missing components.",
+        "Keep loading within bay limits.",
+        "Maintain toe boards and guardrails."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-008",
+      referenceCode: "TBT-BRK-008",
+      title: "Lifting Materials to Height",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Getting bricks and mortar up safely.",
+      keyPoints: [
+        "Use hoists or telehandlers, not manual throwing.",
+        "Observe SWL and loading bays.",
+        "Control dropped objects.",
+        "Communicate during lifting.",
+        "Stack safely at height."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-009",
+      referenceCode: "TBT-BRK-009",
+      title: "Manual Handling of Lintels & Beams",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Heavy structural units cause crush and back injuries.",
+      keyPoints: [
+        "Use mechanical lifting for heavy lintels.",
+        "Team-lift and plan the route.",
+        "Beware trapped fingers during placement.",
+        "Support until fixed.",
+        "Wear gloves and toe protection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-010",
+      referenceCode: "TBT-BRK-010",
+      title: "Hot Weather & Mortar Work",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Heat affects both workers and the work.",
+      keyPoints: [
+        "Stay hydrated and protected from the sun.",
+        "Manage cement burns made worse by sweat.",
+        "Take breaks in shade.",
+        "Protect fresh work from rapid drying.",
+        "Watch for heat stress."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-011",
+      referenceCode: "TBT-BRK-011",
+      title: "Pointing & Repointing",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Repetitive close work with dust and posture issues.",
+      keyPoints: [
+        "Control silica dust when raking out.",
+        "Manage posture and rotate.",
+        "Use suitable access for height.",
+        "Wear eye and respiratory protection.",
+        "Keep tools sharp and in good order."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-012",
+      referenceCode: "TBT-BRK-012",
+      title: "Brick & Block Deliveries",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Offloading heavy packs creates crush and plant risks.",
+      keyPoints: [
+        "Use mechanical offloading.",
+        "Segregate from pedestrians.",
+        "Stack packs on firm, level ground.",
+        "Beware unstable or banded packs.",
+        "Use a banksman for plant."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-013",
+      referenceCode: "TBT-BRK-013",
+      title: "Working at Leading Edges",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Building up to open edges risks falls.",
+      keyPoints: [
+        "Provide edge protection at open edges.",
+        "Use platforms with guardrails.",
+        "Beware reaching over edges.",
+        "Coordinate with scaffolders.",
+        "Maintain exclusion zones below."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-014",
+      referenceCode: "TBT-BRK-014",
+      title: "Hand Tools for Bricklayers",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Trowels, bolsters and hammers cause cuts and impact injuries.",
+      keyPoints: [
+        "Keep tools in good condition.",
+        "Wear eye protection when cutting with bolsters.",
+        "Cut and strike away from the body.",
+        "Store tools safely.",
+        "Replace damaged tools."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-015",
+      referenceCode: "TBT-BRK-015",
+      title: "Cavity Wall Insulation Handling",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Insulation fibres and boards irritate and need handling care.",
+      keyPoints: [
+        "Wear gloves and RPE for fibre insulation.",
+        "Handle boards to avoid back strain.",
+        "Cut with sharp knives safely.",
+        "Keep the area tidy.",
+        "Avoid skin and eye contact."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-016",
+      referenceCode: "TBT-BRK-016",
+      title: "Concrete Blockwork Stability",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Freshly-laid blockwork can be unstable.",
+      keyPoints: [
+        "Prop tall or freestanding walls until cured.",
+        "Beware wind loading on new walls.",
+        "Do not overload fresh work.",
+        "Follow temporary works requirements.",
+        "Inspect for stability."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-017",
+      referenceCode: "TBT-BRK-017",
+      title: "Wall Ties & Restraint Fixings",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Drilling and fixing into masonry and structure.",
+      keyPoints: [
+        "Scan before drilling into structure.",
+        "Control silica dust.",
+        "Wear eye and hand protection.",
+        "Use the correct fixings.",
+        "Maintain safe access for high-level fixing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-018",
+      referenceCode: "TBT-BRK-018",
+      title: "Mixing & COSHH for Bricklayers",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Additives and cements are hazardous substances.",
+      keyPoints: [
+        "Follow COSHH assessments for additives.",
+        "Control mixing dust with RPE.",
+        "Protect skin and eyes.",
+        "Store materials correctly.",
+        "Wash before eating."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-019",
+      referenceCode: "TBT-BRK-019",
+      title: "Repetitive Strain & Posture",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Block-laying is highly repetitive.",
+      keyPoints: [
+        "Set work at the right height with spot boards.",
+        "Rotate tasks across the day.",
+        "Warm up and stretch.",
+        "Use mechanical aids.",
+        "Report strains early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-020",
+      referenceCode: "TBT-BRK-020",
+      title: "Banker Masonry & Stone Cutting",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Cutting and dressing stone produces high silica dust.",
+      keyPoints: [
+        "Use water suppression and extraction.",
+        "Wear FFP3 RPE.",
+        "Beware sharp tools and flying chips.",
+        "Manage posture at the banker.",
+        "Keep the area tidy."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-021",
+      referenceCode: "TBT-BRK-021",
+      title: "Thin-Joint & Aircrete Systems",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Aircrete cuts and sands easily, which means high dust generation and large, awkward units.",
+      keyPoints: [
+        "Cut aircrete with a handsaw or with on-tool extraction \u2014 never dry-cut with a disc cutter.",
+        "Wear FFP3 RPE and eye protection; aircrete dust contains respirable silica.",
+        "Handle large-format blocks with two people or a mechanical aid \u2014 they are bulky, not light.",
+        "Mix thin-joint mortar to the instructions and protect skin from the cement content.",
+        "Watch stability: thin-joint walls gain strength quickly but are vulnerable when freshly built.",
+        "Keep the cutting station away from other trades and clear dust with an M-class vacuum."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-022",
+      referenceCode: "TBT-BRK-022",
+      title: "Mast Climbing Work Platforms for Brickwork",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Mast climbers carry bricklayers and heavy materials and fail badly when overloaded.",
+      keyPoints: [
+        "Only trained and authorised operatives may operate the platform.",
+        "Check the pre-use inspection and the thorough examination certificate before use.",
+        "Never exceed the rated load and distribute materials evenly along the platform.",
+        "Keep the mast, ties and base area clear and inspected, especially after deliveries.",
+        "Maintain the guardrails and gap between platform and wall; never climb on the rails.",
+        "Know the emergency lowering and rescue procedure before going up."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-023",
+      referenceCode: "TBT-BRK-023",
+      title: "Chasing & Cutting Existing Masonry",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Chasing generates high silica dust and regularly strikes buried cables and pipes.",
+      keyPoints: [
+        "Scan for services before chasing and isolate circuits where possible.",
+        "Use a wall chaser with on-tool extraction, never an unguarded grinder.",
+        "Wear FFP3 RPE that has been face-fit tested, plus eye, face and hearing protection.",
+        "Check for asbestos in older buildings before disturbing any material.",
+        "Do not chase structural elements or exceed the permitted depth without approval.",
+        "Clean up with an M-class vacuum, never by dry sweeping or blowing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-024",
+      referenceCode: "TBT-BRK-024",
+      title: "Natural & Reconstituted Stone Handling",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Stone units are dense, heavy and slippery when wet, with high crush potential.",
+      keyPoints: [
+        "Never lift stone units by hand beyond the safe weight \u2014 use a lifting aid or two people.",
+        "Check for cracks and flaws before lifting; stone can break in the hands.",
+        "Use vacuum lifters or slings rated for the load and keep hands out from under it.",
+        "Chock and stack stone flat and stable, never on edge against a wall.",
+        "Cut stone wet with proper suppression; reconstituted stone is high in silica.",
+        "Protect feet and hands with the right PPE for the weight and edges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-025",
+      referenceCode: "TBT-BRK-025",
+      title: "Lime Mortar & Heritage Masonry",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Hot and hydraulic limes burn skin and eyes more aggressively than cement.",
+      keyPoints: [
+        "Treat quicklime and hot-mixed lime as corrosive; slaking generates heat and splashes.",
+        "Wear goggles, gauntlets and full skin cover when mixing or handling lime.",
+        "Never allow lime to get inside gloves or boots \u2014 remove and wash immediately.",
+        "Irrigate any eye contact for at least 20 minutes and seek medical attention.",
+        "Work on heritage structures only with the agreed method; old masonry may be unstable.",
+        "Beware lead paint, asbestos and bird contamination in historic buildings."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-026",
+      referenceCode: "TBT-BRK-026",
+      title: "DPCs, Cavity Trays & Cavity Cleanliness",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Working in the cavity means sharp edges, awkward reach and dropped debris on those below.",
+      keyPoints: [
+        "Keep the cavity clean as you build; dropped mortar bridges the cavity and causes damp.",
+        "Use a cavity batten and lift it carefully to avoid showering debris down the wall.",
+        "Beware sharp DPC and tray edges and use suitable gloves.",
+        "Avoid over-reaching into the cavity from a platform; move the platform instead.",
+        "Check no one is working below when clearing cavity debris.",
+        "Follow the detail \u2014 trays and DPCs are part of the building's weather and fire performance."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-027",
+      referenceCode: "TBT-BRK-027",
+      title: "Profiles, Lines & Trip Hazards",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Lines, pins, profiles and spot boards turn a working platform into an obstacle course.",
+      keyPoints: [
+        "Set profiles and lines so they do not cross walking routes at shin or neck height.",
+        "Flag lines and pins so they are visible, particularly in poor light.",
+        "Keep spot boards, tubs and materials in a consistent position away from the walkway.",
+        "Clear tools, offcuts and mortar droppings from the platform as you go.",
+        "Secure profiles properly; a falling profile is a dropped object.",
+        "Remove lines and pins as soon as the work is complete."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-028",
+      referenceCode: "TBT-BRK-028",
+      title: "Winter Working & Frost Protection",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Cold weather affects both the operative and the masonry, and frost damage can bring walls down.",
+      keyPoints: [
+        "Do not lay masonry when the temperature is below the specified minimum or falling.",
+        "Protect new work with frost blankets and hessian and secure them against wind.",
+        "Keep hands warm and dry to maintain grip and reduce vibration injury risk.",
+        "Watch for ice on scaffold boards, ladders and access routes.",
+        "Take regular warm breaks and watch colleagues for signs of cold stress.",
+        "Never use antifreeze additives unless specified by the designer."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-029",
+      referenceCode: "TBT-BRK-029",
+      title: "Working Below Other Trades on Scaffold",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Bricklayers spend the day under the lift above and are exposed to everything dropped from it.",
+      keyPoints: [
+        "Check what is happening on the lifts above before starting work below.",
+        "Insist on toe boards, brick guards and netting where work is going on overhead.",
+        "Wear a hard hat correctly at all times \u2014 chin straps where there is a risk of it being knocked off.",
+        "Agree exclusion zones and sequencing with the trades above rather than working through.",
+        "Report anything dropped, including near misses with no injury.",
+        "Never store or stack materials where they can be knocked off a lift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-030",
+      referenceCode: "TBT-BRK-030",
+      title: "Angle Grinders on Masonry",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Grinders cause the most severe hand and face injuries on site and generate huge dust clouds.",
+      keyPoints: [
+        "Never dry-cut masonry \u2014 use water suppression or on-tool extraction as standard.",
+        "Only appointed persons may change abrasive wheels and discs.",
+        "Check the disc rating against the machine speed and inspect for cracks.",
+        "Keep the guard fitted and positioned between you and the disc.",
+        "Secure the work; never hold a small block in one hand and cut with the other.",
+        "Wear face shield, eye protection, hearing protection and FFP3 RPE every time."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-031",
+      referenceCode: "TBT-BRK-031",
+      title: "Feature Brickwork, Arches & Formers",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Arch centring and feature work involve temporary support that must not be struck too early.",
+      keyPoints: [
+        "Use a former or centring designed for the load and support it properly.",
+        "Never strike centring until the mortar has gained adequate strength and it is authorised.",
+        "Support heavy feature units until the surrounding brickwork is complete.",
+        "Beware of working in awkward positions when setting soldiers, corbels and bands.",
+        "Cut special shapes at the cutting station with suppression, not in position on the wall.",
+        "Check the stability of freestanding feature panels against wind loading."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-032",
+      referenceCode: "TBT-BRK-032",
+      title: "Telehandler & Forklift Interface for Bricklayers",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Most bricklayers work within metres of a telehandler placing packs all day.",
+      keyPoints: [
+        "Never stand beneath or alongside a raised load being landed on a scaffold or platform.",
+        "Agree a landing sequence and signals with the operator before the lift.",
+        "Check the scaffold or platform is designed for the load being placed on it.",
+        "Keep clear of the machine's slew, reach and reversing path; make eye contact before approaching.",
+        "Land packs squarely and remove banding only once the pack is stable and clear of the forks.",
+        "Report damaged pallets, banding and packs rather than working with them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-033",
+      referenceCode: "TBT-BRK-033",
+      title: "Cement Burns \u2014 Recognition & First Aid",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Wet cement causes chemical burns that develop slowly and can need skin grafts.",
+      keyPoints: [
+        "Wet cement and mortar are highly alkaline and burn on prolonged contact, often without pain at first.",
+        "Never kneel or stand in wet mortar or let it get inside boots and gloves.",
+        "Change contaminated clothing immediately rather than working on in it.",
+        "Wash affected skin with clean water immediately and keep washing.",
+        "Get medical advice for any reddening, blistering or burning sensation.",
+        "Report every cement burn \u2014 they are RIDDOR reportable when serious."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-034",
+      referenceCode: "TBT-BRK-034",
+      title: "Wind Loading on Freestanding & New Walls",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Newly built freestanding walls have collapsed in wind and killed bystanders.",
+      keyPoints: [
+        "Follow the temporary works design for maximum unsupported heights and propping.",
+        "Prop or brace freestanding and gable walls before leaving them at the end of a shift.",
+        "Reduce lift heights in exposed positions and in windy conditions.",
+        "Never rely on new mortar for stability \u2014 it has almost no strength for the first day.",
+        "Barrier off the area both sides of a freestanding wall.",
+        "Stop work and make safe when wind speeds reach the limit in the method statement."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-035",
+      referenceCode: "TBT-BRK-035",
+      title: "Chimneys & High-Level Masonry",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Chimney work is at the highest, most exposed point of a building with fragile roof below.",
+      keyPoints: [
+        "Provide a proper scaffold with edge protection at chimney level \u2014 never work off a roof ladder alone.",
+        "Assess the stability of the existing stack before working on or dismantling it.",
+        "Lower materials, never throw them, and protect the area below.",
+        "Beware of fragile roof coverings, rooflights and rotten timbers around the stack.",
+        "Check for flue gases, birds' nests and asbestos-containing flue liners.",
+        "Stop work in high winds \u2014 exposure at stack level is far greater than at ground."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-036",
+      referenceCode: "TBT-BRK-036",
+      title: "Movement Joints & Sealants",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Sealant work adds COSHH exposure and awkward postures to the masonry trade.",
+      keyPoints: [
+        "Read the safety data sheet; many sealants and primers contain isocyanates and solvents.",
+        "Ventilate the work area and wear the gloves and RPE specified.",
+        "Avoid skin contact with uncured sealant and never clean hands with solvent.",
+        "Use a proper gun and technique to reduce repetitive strain on the hand and wrist.",
+        "Install joint fillers and backer rods to the design so the joint performs.",
+        "Dispose of cartridges and offcuts as hazardous waste where required."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-037",
+      referenceCode: "TBT-BRK-037",
+      title: "Brick Slips & Cladding Systems",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Slip systems combine adhesives, cutting, height work and fire performance requirements.",
+      keyPoints: [
+        "Use only the tested system components; substitutions can invalidate fire performance.",
+        "Cut slips at a suppressed cutting station, never dry in position.",
+        "Follow COSHH controls for adhesives, primers and resins.",
+        "Check mechanical fixings and rail alignment against the design before bonding.",
+        "Work from a suitable platform and control dropped slips and tools.",
+        "Record the installation for the building safety information where required."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-038",
+      referenceCode: "TBT-BRK-038",
+      title: "Spot Boards, Boards & Housekeeping on Lifts",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "A bricklayer's platform fills with mortar, offcuts and packaging within an hour.",
+      keyPoints: [
+        "Keep a clear walking route along the lift at all times.",
+        "Clear mortar droppings before they set and become trip hazards.",
+        "Bag banding, shrink wrap and packaging immediately \u2014 wind takes them over the edge.",
+        "Keep offcuts in a bin, never stacked on the toe board or guardrail.",
+        "Do not overload the lift with materials beyond its duty class.",
+        "Leave the platform clean and safe at the end of every shift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-039",
+      referenceCode: "TBT-BRK-039",
+      title: "Hearing Protection During Masonry Cutting",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Cutting and breaking masonry routinely exceeds the noise levels that cause permanent hearing damage.",
+      keyPoints: [
+        "Recognise that disc cutters, breakers and mixers all exceed the upper exposure action value.",
+        "Wear the hearing protection provided in designated zones and during noisy tasks.",
+        "Choose protection that attenuates enough without cutting you off from warnings and alarms.",
+        "Fit plugs correctly and keep muffs sealed against the head \u2014 a gap destroys the protection.",
+        "Rotate noisy tasks and use quieter methods where they exist.",
+        "Report ringing, muffled hearing or difficulty following conversation."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-BRK-040",
+      referenceCode: "TBT-BRK-040",
+      title: "Scaffold Ties Through Brickwork",
+      category: "Brick & Block",
+      isGeneral: false,
+      trades: [
+        "Brick & Block"
+      ],
+      purpose: "Ties passing through the wall affect both the scaffold's stability and the masonry's integrity.",
+      keyPoints: [
+        "Never remove or reposition a scaffold tie to continue building \u2014 request a scaffold alteration.",
+        "Do not build tight around a tie in a way that traps it or prevents later removal.",
+        "Report ties that are loose, pulled or bearing on unsupported masonry.",
+        "Make good tie holes correctly once the scaffold is struck.",
+        "Check that new or green masonry can take tie loads before the scaffold relies on it.",
+        "Coordinate tie positions with the scaffold contractor before building the lift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-001",
+      referenceCode: "TBT-JOI-001",
+      title: "Woodworking Machinery & Saws",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Saws, routers and planers cause severe lacerations and amputations.",
+      keyPoints: [
+        "Keep guards and riving knives in place.",
+        "Use push sticks and never wear gloves near rotating tools.",
+        "Only trained users operate machinery.",
+        "Use LEV for dust.",
+        "Isolate before changing blades or clearing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-002",
+      referenceCode: "TBT-JOI-002",
+      title: "Wood Dust (Carcinogen)",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Hardwood and softwood dust cause respiratory disease and cancer.",
+      keyPoints: [
+        "Use LEV and on-tool extraction.",
+        "Wear suitable RPE.",
+        "Clean with an H/M-class vacuum, not a brush.",
+        "Ventilate enclosed work areas.",
+        "Minimise dust at source."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-003",
+      referenceCode: "TBT-JOI-003",
+      title: "Nail Guns & Cartridge Tools",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "High-energy fixing tools cause serious puncture injuries.",
+      keyPoints: [
+        "Never bypass the safety tip or contact trip.",
+        "Keep the free hand clear of the firing line.",
+        "Disconnect when not in use or clearing jams.",
+        "Wear eye protection.",
+        "Only trained users operate them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-004",
+      referenceCode: "TBT-JOI-004",
+      title: "First Fix at Height & Access",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "First-fix carpentry often involves height and long materials.",
+      keyPoints: [
+        "Use podiums and towers for sustained height work.",
+        "Handle long timber with two people.",
+        "Control dropped objects.",
+        "Maintain tidy access routes.",
+        "Coordinate with other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-005",
+      referenceCode: "TBT-JOI-005",
+      title: "Adhesives, Sealants & Solvents",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Joinery adhesives are flammable and give off vapours.",
+      keyPoints: [
+        "Ventilate the work area.",
+        "Use RPE where needed.",
+        "Keep away from ignition sources.",
+        "Protect skin and eyes.",
+        "Store and seal correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-006",
+      referenceCode: "TBT-JOI-006",
+      title: "Manual Handling of Sheet Materials",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Large boards are heavy, awkward and have sharp edges.",
+      keyPoints: [
+        "Use panel lifters or two-person lifts.",
+        "Beware sharp edges and splinters.",
+        "Watch for pinch points.",
+        "Keep routes clear.",
+        "Store sheets safely to prevent toppling."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-007",
+      referenceCode: "TBT-JOI-007",
+      title: "Hand Tools for Joiners",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Chisels, knives and saws cause frequent cuts.",
+      keyPoints: [
+        "Keep blades sharp and cut away from the body.",
+        "Use the correct tool for the task.",
+        "Store sharp tools safely.",
+        "Inspect handles and blades.",
+        "Wear cut-resistant gloves where suitable."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-008",
+      referenceCode: "TBT-JOI-008",
+      title: "Second Fix & Finishing",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Detailed work with repetitive tasks and finishing products.",
+      keyPoints: [
+        "Manage posture and rotate tasks.",
+        "Ventilate when using finishing products.",
+        "Protect finished surfaces.",
+        "Control dust from sanding.",
+        "Keep the area tidy."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-009",
+      referenceCode: "TBT-JOI-009",
+      title: "Door & Frame Installation",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Heavy doors and frames cause crush and handling injuries.",
+      keyPoints: [
+        "Team-lift heavy doors and frames.",
+        "Support during installation.",
+        "Beware trapped fingers.",
+        "Use wedges and props safely.",
+        "Protect glazed doors."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-010",
+      referenceCode: "TBT-JOI-010",
+      title: "Staircase Installation",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Awkward heavy components fitted around openings.",
+      keyPoints: [
+        "Protect floor openings during install.",
+        "Team-lift staircases.",
+        "Provide temporary edge protection.",
+        "Beware falls at the opening.",
+        "Secure components during fixing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-011",
+      referenceCode: "TBT-JOI-011",
+      title: "Kitchen & Worktop Fitting",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Heavy units and worktops with cutting hazards.",
+      keyPoints: [
+        "Team-lift worktops and units.",
+        "Control silica/stone dust when cutting stone worktops.",
+        "Beware sharp edges.",
+        "Use suitable access for wall units.",
+        "Protect finishes and appliances."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-012",
+      referenceCode: "TBT-JOI-012",
+      title: "Bench & Site Saw Use",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Site saws cause cuts, kickback and dust.",
+      keyPoints: [
+        "Use guards, riving knife and push sticks.",
+        "Beware kickback \u2014 stand to one side.",
+        "Extract or suppress dust.",
+        "Secure the workpiece.",
+        "Isolate to clear or adjust."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-013",
+      referenceCode: "TBT-JOI-013",
+      title: "Routers & Trimmers",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "High-speed cutters cause cuts and eye injuries.",
+      keyPoints: [
+        "Secure the workpiece and keep hands clear.",
+        "Wear eye and hearing protection.",
+        "Let the tool stop before setting down.",
+        "Extract dust.",
+        "Inspect cutters before use."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-014",
+      referenceCode: "TBT-JOI-014",
+      title: "Working with MDF & Treated Timber",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Engineered and treated timbers carry chemical dust risks.",
+      keyPoints: [
+        "Control MDF dust (contains resins) with extraction.",
+        "Wear RPE when cutting MDF.",
+        "Beware preservatives in treated timber.",
+        "Wash hands before eating.",
+        "Dispose of offcuts correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-015",
+      referenceCode: "TBT-JOI-015",
+      title: "Floor Laying & Kneeling Work",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Repetitive low-level work causes knee and back strain.",
+      keyPoints: [
+        "Use knee pads and rotate tasks.",
+        "Manage posture and take breaks.",
+        "Ventilate when using adhesives.",
+        "Beware trip hazards from materials.",
+        "Handle flooring packs with care."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-016",
+      referenceCode: "TBT-JOI-016",
+      title: "Temporary Protection & Hoarding",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Joiners build site protection and hoardings.",
+      keyPoints: [
+        "Build hoardings to withstand wind loading.",
+        "Secure against collapse.",
+        "Maintain safe access during build.",
+        "Control dropped objects.",
+        "Light and sign public-facing hoardings."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-017",
+      referenceCode: "TBT-JOI-017",
+      title: "Glue & Resin Systems",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Two-part resins and glues are hazardous.",
+      keyPoints: [
+        "Follow COSHH for two-part systems.",
+        "Ventilate and use RPE.",
+        "Protect skin and eyes.",
+        "Manage exotherm/heat from curing.",
+        "Store and mix safely."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-018",
+      referenceCode: "TBT-JOI-018",
+      title: "Site Carpentry Around Openings",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Working near floor and stair openings.",
+      keyPoints: [
+        "Maintain opening protection.",
+        "Use edge protection and covers.",
+        "Beware falls while measuring and fixing.",
+        "Coordinate with other trades.",
+        "Reinstate any protection removed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-019",
+      referenceCode: "TBT-JOI-019",
+      title: "Repetitive Tasks & Vibration",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Sanders and powered tools cause HAVS and strain.",
+      keyPoints: [
+        "Manage vibration trigger-times.",
+        "Rotate repetitive tasks.",
+        "Use anti-vibration tools.",
+        "Take breaks.",
+        "Report symptoms early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-020",
+      referenceCode: "TBT-JOI-020",
+      title: "Bench Joinery & Workshop Safety",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Workshop machines and benches concentrate hazards.",
+      keyPoints: [
+        "Guard all machines and use extraction.",
+        "Keep the workshop tidy.",
+        "Store tools and materials safely.",
+        "Manage noise and dust.",
+        "Only trained users operate machines."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-021",
+      referenceCode: "TBT-JOI-021",
+      title: "Circular Saws & Kickback",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Kickback throws the saw or the workpiece back at the operator faster than anyone can react.",
+      keyPoints: [
+        "Set the blade depth just proud of the material and keep the riving knife fitted and aligned.",
+        "Never remove or wedge the retracting lower guard.",
+        "Support the workpiece so the cut cannot close and pinch the blade.",
+        "Stand to the side of the blade line, not directly behind the saw.",
+        "Let the blade reach full speed before cutting and stop before lifting the saw.",
+        "Isolate before changing the blade and check the blade is the right type and sharp."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-022",
+      referenceCode: "TBT-JOI-022",
+      title: "Chop Saws & Mitre Saws",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Chop saws are used constantly, often on an improvised bench, with the blade close to the hands.",
+      keyPoints: [
+        "Set the saw on a stable, level bench at a safe working height with material support both sides.",
+        "Keep hands outside the marked no-hands zone and never cross your arm over the blade.",
+        "Clamp small or short pieces rather than holding them by hand.",
+        "Wait for the blade to stop before lifting the head or clearing offcuts.",
+        "Fit dust extraction and wear eye, hearing and respiratory protection.",
+        "Position the saw so the discharge of dust and offcuts is away from walkways and other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-023",
+      referenceCode: "TBT-JOI-023",
+      title: "Planers, Thicknessers & Spindle Moulders",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "These machines cause some of the most severe amputations in woodworking.",
+      keyPoints: [
+        "Only trained and authorised operatives may use these machines.",
+        "Keep bridge guards and all guarding correctly set for every cut.",
+        "Always use push blocks, push sticks and a false fence \u2014 never hands near the cutter.",
+        "Never remove workpieces or clear shavings while the cutter is turning.",
+        "Isolate and lock off before changing cutters, and check cutter security afterwards.",
+        "Run the extraction and keep the floor clear of shavings around the machine."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-024",
+      referenceCode: "TBT-JOI-024",
+      title: "Knives, Blades & Cutting Injuries",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Utility knives cause more injuries on site than almost any other tool.",
+      keyPoints: [
+        "Use a safety knife with a retracting or self-retracting blade wherever possible.",
+        "Always cut away from the body and never towards a supporting hand.",
+        "Change blades when they start to drag; blunt blades need force and slip.",
+        "Retract or sheath the blade the moment you finish the cut.",
+        "Dispose of used blades in a sharps container, never loose in a bin or pocket.",
+        "Wear cut-resistant gloves appropriate to the task."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-025",
+      referenceCode: "TBT-JOI-025",
+      title: "Timber Deliveries & Stacking",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Timber packs are heavy, roll easily and collapse when badly stacked.",
+      keyPoints: [
+        "Offload with mechanical means onto firm, level ground and never stand beneath the load.",
+        "Release banding from the safe side and expect the pack to spring or shift.",
+        "Stack timber level, on bearers, within safe heights and chocked against rolling.",
+        "Keep stacks clear of walkways, escape routes and scaffold edges.",
+        "Sheet and secure stacks against wind and weather.",
+        "Take from the top of a stack, never pull from the middle or bottom."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-026",
+      referenceCode: "TBT-JOI-026",
+      title: "Joists, Trusses & Open Floors",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Working on open joists is one of the highest fall risks in carpentry.",
+      keyPoints: [
+        "Never walk the joists \u2014 use a fully boarded platform or proprietary decking.",
+        "Install temporary edge protection and cover openings before work starts.",
+        "Brace and restrain trusses to the design as they are erected; unbraced trusses topple.",
+        "Use safety netting or airbags beneath open floor work where specified.",
+        "Plan the lifting of trusses and beams; do not manhandle them into position at height.",
+        "Keep the area below clear and barriered against dropped tools and materials."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-027",
+      referenceCode: "TBT-JOI-027",
+      title: "Fire Doors & Fire-Rated Joinery",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "A fire door only performs if the door, frame, seals and ironmongery are installed as tested.",
+      keyPoints: [
+        "Install to the certified specification \u2014 do not substitute ironmongery, seals or packing.",
+        "Maintain the specified gaps and do not trim beyond the permitted amount.",
+        "Fit intumescent seals, smoke seals and closers exactly as the certification requires.",
+        "Never wedge, prop or remove a fire door during construction works.",
+        "Label, photograph and record each installation for the building safety record.",
+        "Report damaged doors, missing seals and failed closers rather than making do."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-028",
+      referenceCode: "TBT-JOI-028",
+      title: "Glass & Glazing Handling",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Glass fails suddenly and causes deep, life-threatening cuts.",
+      keyPoints: [
+        "Plan every glass move; use suction lifters, trolleys and enough people.",
+        "Carry glass on edge, never flat, and keep it vertical and under control.",
+        "Wear cut-resistant gauntlets, arm protection and eye protection.",
+        "Check for chips and edge damage before lifting \u2014 damaged glass breaks in the hands.",
+        "Store glass in racks, never leaning free against a wall, and mark it clearly.",
+        "Beware wind catching glazed units, especially at height or in openings."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-029",
+      referenceCode: "TBT-JOI-029",
+      title: "External Timber Cladding",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Cladding means working at height with long boards in the wind and using treated timber.",
+      keyPoints: [
+        "Use a scaffold or MEWP giving safe access to the full face \u2014 not ladders.",
+        "Two people minimum for long boards; the wind turns a board into a sail.",
+        "Cut treated timber with extraction and RPE; preservative dust is harmful.",
+        "Never cut or sand treated timber in enclosed areas or burn the offcuts.",
+        "Control dropped boards, fixings and offcuts with toe boards and exclusion zones.",
+        "Check cavity barriers and fire performance requirements before fixing."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-030",
+      referenceCode: "TBT-JOI-030",
+      title: "Dust Extraction on Woodworking Machines",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Hardwood and composite dusts are carcinogens, and the control is only as good as the extraction.",
+      keyPoints: [
+        "Never run a woodworking machine without its extraction connected and working.",
+        "Check hoods, hoses and filters daily for blockages, splits and detachment.",
+        "Use an M-class or better vacuum for cleaning up; never dry-sweep or blow down with air.",
+        "Empty and change bags and filters carefully, wearing RPE, in a ventilated area.",
+        "Ensure LEV has a current thorough examination and report any loss of suction.",
+        "Wear FFP3 RPE in addition to extraction for high-dust operations."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-031",
+      referenceCode: "TBT-JOI-031",
+      title: "Cordless Tools & Lithium Battery Safety",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Lithium batteries have caused serious site and van fires that develop in seconds.",
+      keyPoints: [
+        "Charge batteries on a hard, non-combustible surface away from materials and escape routes.",
+        "Use only the manufacturer's charger and never leave batteries charging unattended overnight.",
+        "Withdraw any battery that is swollen, damaged, hot or has been dropped hard.",
+        "Do not charge or store batteries in extreme heat or cold, or in a sealed van in summer.",
+        "Keep loose batteries away from metal objects that can short the terminals.",
+        "Know that a lithium fire cannot be simply smothered \u2014 evacuate and raise the alarm."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-032",
+      referenceCode: "TBT-JOI-032",
+      title: "Loft Hatches & Access Openings",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Every opening a joiner forms is a fall risk until it is protected.",
+      keyPoints: [
+        "Guard or cover any opening you form immediately, before moving on.",
+        "Never leave an opening unprotected at the end of a shift or during a break.",
+        "Mark and secure covers so they cannot be removed accidentally or blown off.",
+        "Use proper access to and through the opening, not the frame or ladder edge.",
+        "Check the area below before cutting and barrier it against falling debris.",
+        "Reinstate protection after any other trade has used the opening."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-033",
+      referenceCode: "TBT-JOI-033",
+      title: "Formwork & Temporary Works Carpentry",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Formwork carries enormous loads and failure during a pour is sudden and catastrophic.",
+      keyPoints: [
+        "Build strictly to the temporary works design \u2014 do not substitute timber sizes or fixing centres.",
+        "Check props, ties and bracing are complete and tightened before any pour.",
+        "Have the formwork inspected and signed off by the temporary works coordinator.",
+        "Keep clear of the formwork during the pour except at designated safe positions.",
+        "Never strike formwork or props without written authorisation.",
+        "Clear nails, ties and offcuts as formwork is struck to prevent puncture injuries."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-034",
+      referenceCode: "TBT-JOI-034",
+      title: "Handrails, Balustrades & Guarding",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Temporary and permanent guarding is what stops people falling on a site full of edges.",
+      keyPoints: [
+        "Install permanent handrails and balustrades as early as the programme allows.",
+        "Never remove temporary edge protection until the permanent guarding is fixed and complete.",
+        "Check fixings are into sound substrate and can take the required loading.",
+        "Verify heights, gaps and infill against Building Regulations before signing off.",
+        "Protect open stair flights and landings while working on them.",
+        "Report and reinstate any guarding removed by other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-035",
+      referenceCode: "TBT-JOI-035",
+      title: "Stud & Partition Carpentry",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Studwork means repetitive nailing, overhead fixing and working near services.",
+      keyPoints: [
+        "Scan or check drawings before fixing into walls, floors and ceilings.",
+        "Use suitable access for head and sole plates \u2014 not buckets, boards or hop-ups improvised on site.",
+        "Keep nail gun safety contacts working and never disable sequential trip mechanisms.",
+        "Brace partitions until they are fixed both ends; freestanding studwork falls easily.",
+        "Manage repetitive strain with task rotation and correct tool selection.",
+        "Clear offcuts and protruding fixings as you go."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-036",
+      referenceCode: "TBT-JOI-036",
+      title: "Joinery in Occupied Properties",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "In an occupied building the public are the people most likely to be hurt by your work.",
+      keyPoints: [
+        "Screen and barrier the work area and keep tools and offcuts inside it.",
+        "Never leave power tools, blades or nail guns unattended where children can reach them.",
+        "Control dust with on-tool extraction and protect floors and furnishings.",
+        "Keep fire doors, escape routes and corridors clear and functional at all times.",
+        "Agree noisy work times with the occupier and give notice.",
+        "Leave the area clean, secure and free of hazards at the end of every day."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-037",
+      referenceCode: "TBT-JOI-037",
+      title: "Nails, Splinters & Puncture Wounds",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "A nail through a boot or a deep splinter can cause tetanus and serious infection.",
+      keyPoints: [
+        "De-nail or bend over protruding nails in stripped timber immediately.",
+        "Never leave timber with nails up on floors, platforms or walkways.",
+        "Wear midsole-protected footwear where puncture risk exists.",
+        "Remove splinters promptly and clean the wound; report any that cannot be removed.",
+        "Report deep puncture wounds \u2014 tetanus status matters.",
+        "Bag and remove nailed offcuts rather than stacking them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-038",
+      referenceCode: "TBT-JOI-038",
+      title: "Site Workshop Set-Up & Power Supply",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "A well-set-up workshop prevents most of the injuries that happen in a badly improvised one.",
+      keyPoints: [
+        "Site the workshop on level ground with space around each machine for infeed and outfeed.",
+        "Provide adequate lighting, extraction and a clear escape route.",
+        "Use 110V supply, RCD protection and route leads off the floor.",
+        "Fit emergency stops and make sure everyone knows where they are.",
+        "Keep floors clear of offcuts and shavings; sweep with a vacuum, not a brush.",
+        "Control access so only trained operatives enter and use the machines."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-039",
+      referenceCode: "TBT-JOI-039",
+      title: "Timber Frame Erection",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Timber frame goes up fast, at height, with panels acting as sails and fire risk while unclad.",
+      keyPoints: [
+        "Follow the erection sequence and temporary bracing design exactly.",
+        "Never release a crane hook until the panel is braced and secure.",
+        "Use tag lines and never guide panels by hand in wind.",
+        "Stop erection when wind speeds reach the limit in the method statement.",
+        "Manage the very high fire risk of an unclad frame: no hot works, controlled ignition sources, fire points in place.",
+        "Install edge protection and floor decking as the frame rises, not afterwards."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-JOI-040",
+      referenceCode: "TBT-JOI-040",
+      title: "Protecting & Storing Finished Joinery",
+      category: "Joinery",
+      isGeneral: false,
+      trades: [
+        "Joinery"
+      ],
+      purpose: "Moving and protecting finished joinery causes manual handling injuries and damage claims late in a job.",
+      keyPoints: [
+        "Store joinery flat or racked in a dry, secure area away from traffic routes.",
+        "Never lean doors and panels against walls where they can slide or fall on someone.",
+        "Use two people and trolleys for doors, worktops and large units.",
+        "Apply protection materials that do not create slip or fire hazards.",
+        "Keep protected areas clear of hot works and ignition sources.",
+        "Check for concealed damage before lifting \u2014 a split unit can fail in the hands."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-001",
+      referenceCode: "TBT-DRY-001",
+      title: "Board Handling & Working at Height",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Large plasterboards combine handling and height risk.",
+      keyPoints: [
+        "Use board lifters or two-person handling.",
+        "Use podium steps, not trestles, for height.",
+        "Wear head protection for overhead fixing.",
+        "Plan routes and resting points.",
+        "Beware sharp edges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-002",
+      referenceCode: "TBT-DRY-002",
+      title: "Dust from Sanding & Mixing",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Joint and plaster dust harms the lungs.",
+      keyPoints: [
+        "Use dust-reducing sanders with extraction.",
+        "Wear RPE.",
+        "Use wet methods where possible.",
+        "Ventilate the area.",
+        "Vacuum, don't sweep."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-003",
+      referenceCode: "TBT-DRY-003",
+      title: "Stilts Policy & Use",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Stilts are high-risk and often prohibited.",
+      keyPoints: [
+        "Follow the site stilts policy and competence requirements.",
+        "Keep floors clear of obstructions and trip hazards.",
+        "Consider podiums as a safer alternative.",
+        "Never use damaged stilts.",
+        "Work within capability."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-004",
+      referenceCode: "TBT-DRY-004",
+      title: "Plaster & Lime \u2014 Skin & Eye Hazards",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Plasters and limes are corrosive and irritant.",
+      keyPoints: [
+        "Wear gloves and eye protection.",
+        "Wash off splashes promptly.",
+        "Beware burns from lime.",
+        "Keep wash stations available.",
+        "Follow COSHH guidance."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-005",
+      referenceCode: "TBT-DRY-005",
+      title: "Metal Stud Partition Erection",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Sharp metal track and studs with handling risks.",
+      keyPoints: [
+        "Wear cut-resistant gloves for metal track.",
+        "Handle long lengths with care.",
+        "Control fixings and dropped objects.",
+        "Maintain access for high fixing.",
+        "Keep the area tidy."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-006",
+      referenceCode: "TBT-DRY-006",
+      title: "Suspended Ceiling Installation",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Sustained overhead work with handling and access risk.",
+      keyPoints: [
+        "Use podiums/towers for ceiling work.",
+        "Manage awkward overhead postures with rotation.",
+        "Control dropped grid and tiles.",
+        "Beware existing openings.",
+        "Coordinate with services trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-007",
+      referenceCode: "TBT-DRY-007",
+      title: "Tape & Joint Work",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Repetitive finishing with dust and posture issues.",
+      keyPoints: [
+        "Control sanding dust with extraction.",
+        "Manage posture and rotate.",
+        "Use suitable access.",
+        "Wear RPE for dry sanding.",
+        "Ventilate the area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-008",
+      referenceCode: "TBT-DRY-008",
+      title: "Drywall Cutting & Silica",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Some boards and backing contain silica.",
+      keyPoints: [
+        "Score and snap rather than power-cut where possible.",
+        "Use extraction when power-cutting.",
+        "Wear RPE.",
+        "Avoid dry-sweeping.",
+        "Ventilate."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-009",
+      referenceCode: "TBT-DRY-009",
+      title: "Manual Handling of Plaster Bags",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Heavy bags cause back injuries.",
+      keyPoints: [
+        "Use mechanical aids or team lifts.",
+        "Lift with good technique.",
+        "Store bags safely.",
+        "Rotate tasks.",
+        "Keep routes clear."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-010",
+      referenceCode: "TBT-DRY-010",
+      title: "Fire-Rated & Acoustic Systems",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Compliance and detailing affect life-safety performance.",
+      keyPoints: [
+        "Install to the tested system specification.",
+        "Use correct fixings and spacings.",
+        "Seal penetrations correctly.",
+        "Do not substitute materials.",
+        "Record and protect completed work."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-011",
+      referenceCode: "TBT-DRY-011",
+      title: "Working at Height for Ceilings",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Ceiling work is sustained overhead at height.",
+      keyPoints: [
+        "Use stable platforms with guardrails.",
+        "Beware overreaching.",
+        "Rotate to manage neck/shoulder strain.",
+        "Control dropped objects.",
+        "Maintain tidy access."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-012",
+      referenceCode: "TBT-DRY-012",
+      title: "Adhesives & Bonding Compounds",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Dot-and-dab and adhesives bring COSHH and handling risks.",
+      keyPoints: [
+        "Follow COSHH for adhesives.",
+        "Control mixing dust.",
+        "Protect skin and eyes.",
+        "Ventilate.",
+        "Handle heavy boards with aids."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-013",
+      referenceCode: "TBT-DRY-013",
+      title: "External Render & EWI",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "External rendering at height with weather exposure.",
+      keyPoints: [
+        "Use suitable access and stop in high winds.",
+        "Manage silica and cement hazards.",
+        "Protect skin from render.",
+        "Secure materials against wind.",
+        "Coordinate with scaffolders."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-014",
+      referenceCode: "TBT-DRY-014",
+      title: "Sanding & RPE",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Final sanding generates fine respirable dust.",
+      keyPoints: [
+        "Always use extraction or wet sanding.",
+        "Wear face-fit-tested RPE.",
+        "Ventilate and isolate the area.",
+        "Clean with a vacuum.",
+        "Limit exposure time."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-015",
+      referenceCode: "TBT-DRY-015",
+      title: "Coving & Decorative Work",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Detailed overhead finishing.",
+      keyPoints: [
+        "Use suitable access.",
+        "Manage adhesives and COSHH.",
+        "Handle long lengths with care.",
+        "Protect finished surfaces.",
+        "Rotate repetitive tasks."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-016",
+      referenceCode: "TBT-DRY-016",
+      title: "Partition Demolition & Strip-Out",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Removing old partitions exposes hidden hazards.",
+      keyPoints: [
+        "Check for asbestos and services first.",
+        "Control dust during strip-out.",
+        "Manage sharp edges and fixings.",
+        "Provide safe waste routes.",
+        "Wear appropriate PPE."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-017",
+      referenceCode: "TBT-DRY-017",
+      title: "Site Logistics & Material Storage",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Boards and bags need safe storage.",
+      keyPoints: [
+        "Store boards flat and secured against toppling.",
+        "Keep routes and exits clear.",
+        "Stack within safe heights.",
+        "Protect from damp.",
+        "Manage manual handling from storage."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-018",
+      referenceCode: "TBT-DRY-018",
+      title: "Repetitive Strain Management",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Drylining is physically repetitive overhead work.",
+      keyPoints: [
+        "Rotate tasks and take breaks.",
+        "Use mechanical aids.",
+        "Warm up and stretch.",
+        "Set work at suitable heights.",
+        "Report strains early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-019",
+      referenceCode: "TBT-DRY-019",
+      title: "Render Pumps & Spray Application",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Powered render application brings pressure and dust risks.",
+      keyPoints: [
+        "Manage pump pressure and blockages.",
+        "Wear RPE and eye protection.",
+        "Control overspray.",
+        "Beware slips from spilled render.",
+        "Clean equipment safely."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-020",
+      referenceCode: "TBT-DRY-020",
+      title: "Beading & Edge Trims",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Sharp metal beads cause cuts.",
+      keyPoints: [
+        "Wear cut-resistant gloves.",
+        "Handle long beads with care.",
+        "Cut and fix safely.",
+        "Store offcuts tidily.",
+        "Beware sharp edges at low level."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-021",
+      referenceCode: "TBT-DRY-021",
+      title: "Board Lifters & Panel Hoists",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Board lifters remove the worst of the manual handling but introduce crush and toppling risks.",
+      keyPoints: [
+        "Use a board lifter for ceiling boarding as the default, not as a last resort.",
+        "Set up on firm, level ground and lock the wheels before loading.",
+        "Keep hands clear of the cradle, mast and winch mechanism during raising and lowering.",
+        "Never overload the lifter or use it to lift people or other materials.",
+        "Control the board when releasing it; an unrestrained board slides off fast.",
+        "Inspect the winch, cable and frame before use and report defects."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-022",
+      referenceCode: "TBT-DRY-022",
+      title: "Firestopping & Service Penetrations",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Linings form the fire compartments \u2014 a hole left unsealed defeats the whole system.",
+      keyPoints: [
+        "Seal every penetration through a fire-rated lining with a tested, compatible system.",
+        "Do not cut new openings in fire-rated construction without authorisation.",
+        "Use the correct board type, thickness, layers and fixing centres for the rating.",
+        "Fill and tape joints as the tested system requires \u2014 a missed joint is a failed wall.",
+        "Photograph and record firestopping before it is covered up.",
+        "Report unsealed penetrations made by other trades rather than boarding over them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-023",
+      referenceCode: "TBT-DRY-023",
+      title: "Shaft Walls & Lift Shaft Linings",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Lining a shaft means working on the edge of a full-height void.",
+      keyPoints: [
+        "Protect the shaft opening at every level before work starts and never remove protection to gain access.",
+        "Use a designed access platform or shaft deck; never lean into the void from the floor edge.",
+        "Wear fall protection where collective protection cannot fully cover the edge.",
+        "Control dropped objects absolutely \u2014 anything dropped falls the whole height of the shaft.",
+        "Handle long boards with two people; they swing and catch easily in confined shafts.",
+        "Provide task lighting and keep the escape route clear."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-024",
+      referenceCode: "TBT-DRY-024",
+      title: "Board Stacking & Leaning Board Collapse",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Stacks of plasterboard have fallen and killed; a leaning stack topples without warning.",
+      keyPoints: [
+        "Stack boards flat on bearers on a floor confirmed as able to carry the load.",
+        "Never lean boards free against a wall or stud partition.",
+        "Keep stacks away from walkways, doorways, escape routes and open edges.",
+        "Take boards from the top of the stack, never drag from the middle.",
+        "Watch for the stack sliding as boards are removed unevenly.",
+        "Distribute loads across the floor rather than concentrating packs in one place."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-025",
+      referenceCode: "TBT-DRY-025",
+      title: "Encapsulation, Boxing In & Bulkheads",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Boxing in puts operatives into awkward positions around live services and structure.",
+      keyPoints: [
+        "Confirm services are isolated or protected before framing around them.",
+        "Maintain required access and inspection panels \u2014 do not box in valves, dampers or joints.",
+        "Check for asbestos before fixing into or encapsulating existing structure.",
+        "Use suitable access for high-level bulkheads rather than reaching from below.",
+        "Watch for sharp edges on metal framing and cut board.",
+        "Confirm fire and acoustic requirements for the enclosure before building it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-026",
+      referenceCode: "TBT-DRY-026",
+      title: "Wet Plastering & Skimming",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Plastering is wet, overhead, repetitive work with real chemical and slip risks.",
+      keyPoints: [
+        "Protect skin from plaster and cement; prolonged contact causes dermatitis and burns.",
+        "Wear eye protection when working overhead \u2014 plaster in the eye is alkaline and damaging.",
+        "Keep floors clear of spilled plaster and clean it before it sets.",
+        "Use hop-ups and podiums of the right height rather than over-reaching.",
+        "Rotate overhead work to manage shoulder and neck strain.",
+        "Wash thoroughly and apply after-work cream at the end of each shift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-027",
+      referenceCode: "TBT-DRY-027",
+      title: "Overhead Work \u2014 Neck & Shoulder Strain",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Ceiling work sustained over years causes chronic shoulder, neck and back injury.",
+      keyPoints: [
+        "Set the working platform height so the work is at or just above shoulder level, not above the head.",
+        "Rotate operatives between ceiling and wall tasks through the shift.",
+        "Use lifting aids and support props rather than holding boards up by hand.",
+        "Take short, frequent breaks rather than long continuous overhead periods.",
+        "Use lightweight and low-vibration tools for overhead work.",
+        "Report shoulder, neck or arm pain early rather than working through it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-028",
+      referenceCode: "TBT-DRY-028",
+      title: "Hop-Ups, Podiums & Access for Drylining",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Most drylining falls are short falls from improvised access onto hard floors.",
+      keyPoints: [
+        "Use purpose-made podiums and hop-ups; never stand on buckets, boards, stacks or radiators.",
+        "Check the access equipment is inspected, undamaged and set on level ground.",
+        "Keep guardrails and gates closed on podium steps.",
+        "Do not move a platform while standing on it.",
+        "Keep the platform clear of tools and offcuts to avoid trips at height.",
+        "Choose the height that avoids overreaching rather than stretching from a lower one."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-029",
+      referenceCode: "TBT-DRY-029",
+      title: "Screw Guns & Collated Screw Systems",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Repetitive screw fixing causes hand and wrist injury and drives screws into hidden services.",
+      keyPoints: [
+        "Check for cables and pipes behind the board line before fixing.",
+        "Set the depth stop correctly to avoid over-driving and breaking the paper face.",
+        "Keep the non-working hand away from the screw path.",
+        "Use the collated extension for floor work rather than kneeling and reaching.",
+        "Manage vibration and repetitive strain with rotation and correct grip.",
+        "Isolate before clearing a jam in a collated magazine."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-030",
+      referenceCode: "TBT-DRY-030",
+      title: "Cutting Boards \u2014 Knives & Blades",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Board cutting is the single most frequent cause of cuts in drylining.",
+      keyPoints: [
+        "Use a retractable or safety knife and keep the blade sharp.",
+        "Score away from the body and never towards the supporting hand.",
+        "Retract the blade immediately after every cut, including when moving between boards.",
+        "Support the board properly so it does not move mid-cut.",
+        "Wear cut-resistant gloves and dispose of blades in a sharps container.",
+        "Snap boards away from you and control the offcut as it falls."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-031",
+      referenceCode: "TBT-DRY-031",
+      title: "Mineral Fibre & Acoustic Insulation Handling",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Mineral wool irritates skin, eyes and airways, particularly when installed overhead.",
+      keyPoints: [
+        "Wear coveralls with cuffs closed, gloves, eye protection and RPE when handling insulation.",
+        "Cut insulation with a knife or saw rather than tearing it to reduce fibre release.",
+        "Ventilate the area and avoid working in enclosed spaces without air movement.",
+        "Do not use compressed air to clean clothing or skin.",
+        "Wash in cool water first to close pores, and change clothing before travelling home.",
+        "Bag offcuts immediately rather than leaving them to be walked through."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-032",
+      referenceCode: "TBT-DRY-032",
+      title: "Working Near Electrical & Mechanical Services",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Drylining closes walls and ceilings around live services that cannot be seen once boarded.",
+      keyPoints: [
+        "Scan or check drawings before drilling, screwing or fixing track.",
+        "Assume cables in existing walls are live and in unpredictable positions.",
+        "Do not compress or damage cables and pipes when packing out or insulating.",
+        "Leave the required access panels and do not board over isolation valves or junction boxes.",
+        "Report any damage to a service immediately, even if it appears superficial.",
+        "Coordinate with M&E before closing up so first fix is signed off."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-033",
+      referenceCode: "TBT-DRY-033",
+      title: "Lime Plaster & Heritage Plastering",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Lime is more caustic than gypsum and heritage buildings hold unexpected hazards.",
+      keyPoints: [
+        "Treat lime as corrosive: goggles, gauntlets and full skin cover when mixing and applying.",
+        "Never allow lime to sit inside gloves, boots or clothing.",
+        "Irrigate eye contact for at least 20 minutes and get medical attention.",
+        "Check for asbestos, lead paint and animal hair binders before stripping old plaster.",
+        "Assess the stability of laths, ceilings and substrates before working beneath them.",
+        "Control dust from stripping with suppression and RPE."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-034",
+      referenceCode: "TBT-DRY-034",
+      title: "Bagged Materials & Silo Deliveries",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Bagged plaster is heavy and dusty and silos bring pressure, height and delivery vehicles.",
+      keyPoints: [
+        "Use trolleys and mechanical aids; 25kg bags handled all day cause back injuries.",
+        "Cut bags cleanly and tip at low level to reduce dust release.",
+        "Site silos on a designed base with the required clearances from overhead lines and traffic.",
+        "Keep clear during silo filling \u2014 blow-back and dust release are hazards.",
+        "Never climb on or under a silo, and check the safety devices are in place.",
+        "Wear RPE and eye protection when mixing and store bags out of the weather."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-035",
+      referenceCode: "TBT-DRY-035",
+      title: "Access Panels & Openings in Linings",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Every opening formed in a lining is a hazard until it is made safe.",
+      keyPoints: [
+        "Check what is behind before cutting any opening \u2014 services, voids, shafts or other trades.",
+        "Guard openings in ceilings and walls immediately after forming them.",
+        "Never cut openings in fire-rated linings without an approved, rated access panel.",
+        "Keep cut-outs and offcuts collected rather than dropped into voids.",
+        "Verify the panel rating matches the wall or ceiling it sits in.",
+        "Record fire-rated panel installations for the building safety information."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-036",
+      referenceCode: "TBT-DRY-036",
+      title: "Working in Corridors & Escape Routes",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Corridors are both the work area and the escape route for everyone else on the floor.",
+      keyPoints: [
+        "Never fully block a corridor; maintain a clear route past the works at all times.",
+        "Keep board stacks, trestles and lifters to one side and clearly marked.",
+        "Do not obstruct or disable fire doors, call points or exit signage.",
+        "Light the route properly when working with temporary lighting.",
+        "Clear the corridor completely at the end of every shift.",
+        "Coordinate with other trades so two jobs do not close the route between them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-037",
+      referenceCode: "TBT-DRY-037",
+      title: "Drying Out & Temporary Heating",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Drying out combines fire risk, fumes and humidity in an enclosed building.",
+      keyPoints: [
+        "Use approved heater types and keep the specified clearance from combustibles and sheeting.",
+        "Never use LPG heaters in enclosed or poorly ventilated areas without CO monitoring.",
+        "Ventilate to remove moisture rather than sealing the building up.",
+        "Secure heaters and dehumidifiers against being knocked and route cables safely.",
+        "Turn heaters off at the end of the shift unless a fire watch is in place.",
+        "Watch for condensation creating slip hazards on floors and stairs."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-038",
+      referenceCode: "TBT-DRY-038",
+      title: "Mechanical Fixings into Concrete & Steel",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Fixing into hard substrates brings silica dust, hand-arm vibration and structural risk.",
+      keyPoints: [
+        "Check the substrate and fixing type against the design before drilling.",
+        "Scan for reinforcement, post-tensioning and services before any drilling into structure.",
+        "Use on-tool extraction and FFP3 RPE for all drilling into concrete and masonry.",
+        "Manage hand-arm vibration with trigger-time limits, sharp bits and rotation.",
+        "Never fire cartridge tools without training, authorisation and area control.",
+        "Achieve the specified embedment depth and torque; under-fixed track fails later."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-039",
+      referenceCode: "TBT-DRY-039",
+      title: "Waste Board Disposal & Housekeeping",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Plasterboard waste must be segregated by law and creates dust, trips and fire load if left.",
+      keyPoints: [
+        "Segregate plasterboard from general waste \u2014 gypsum must not go to general landfill.",
+        "Clear offcuts to the skip as you go rather than at the end of the day.",
+        "Keep waste out of corridors, stairs, escape routes and behind doors.",
+        "Bag dusty waste to prevent re-release when it is moved.",
+        "Do not overfill skips or allow board to overhang.",
+        "Sweep with an M-class vacuum, never a brush."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DRY-040",
+      referenceCode: "TBT-DRY-040",
+      title: "Laser Levels & Setting Out",
+      category: "Drylining",
+      isGeneral: false,
+      trades: [
+        "Drylining"
+      ],
+      purpose: "Lasers speed up setting out but can damage eyes when set at head height.",
+      keyPoints: [
+        "Use the lowest laser class suitable for the job and check the class marking.",
+        "Position the beam above or below eye level and never point it at another person.",
+        "Post warning signage and tell adjacent trades a laser is in use.",
+        "Never view the beam with optical aids and avoid reflective surfaces in the path.",
+        "Secure the tripod so it cannot be knocked into a walkway or off a platform.",
+        "Switch off and cover the instrument when not in use."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-001",
+      referenceCode: "TBT-PNT-001",
+      title: "Solvents & Isocyanates (COSHH)",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Paints and coatings emit harmful, sometimes sensitising, vapours.",
+      keyPoints: [
+        "Check the SDS and COSHH assessment.",
+        "Ventilate the work area.",
+        "Use appropriate RPE, especially for 2-pack/isocyanate products.",
+        "Protect skin and eyes.",
+        "Eliminate ignition sources."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-002",
+      referenceCode: "TBT-PNT-002",
+      title: "Access for Decorating",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Decorating is sustained low- and high-level access work.",
+      keyPoints: [
+        "Use podiums and towers, not overreaching from ladders.",
+        "Keep footing stable.",
+        "Maintain tidy access.",
+        "Beware wet, slippery surfaces.",
+        "Coordinate with other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-003",
+      referenceCode: "TBT-PNT-003",
+      title: "Spray Painting",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Spraying creates flammable mists and inhalation risk.",
+      keyPoints: [
+        "Control overspray and ventilate.",
+        "Use the correct RPE for spraying.",
+        "Manage flammable atmospheres and ignition.",
+        "Mask and protect adjacent areas.",
+        "Follow COSHH and manufacturer guidance."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-004",
+      referenceCode: "TBT-PNT-004",
+      title: "Surface Prep, Sanding & Lead Paint",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Pre-1980 paint may contain lead; sanding creates hazardous dust.",
+      keyPoints: [
+        "Assume pre-1980 coatings may contain lead.",
+        "Do not dry-sand suspect coatings.",
+        "Use dust control and RPE.",
+        "Maintain hygiene and wash before eating.",
+        "Dispose of waste correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-005",
+      referenceCode: "TBT-PNT-005",
+      title: "Working at Height for Decorators",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "High-level painting needs safe access.",
+      keyPoints: [
+        "Use towers/MEWPs for high work.",
+        "Stop external work in high winds.",
+        "Beware overreaching.",
+        "Control dropped tools and tins.",
+        "Coordinate with scaffolders."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-006",
+      referenceCode: "TBT-PNT-006",
+      title: "Manual Handling of Paint & Materials",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Tins, drums and equipment cause back and handling strain.",
+      keyPoints: [
+        "Use mechanical aids for drums.",
+        "Decant into smaller containers.",
+        "Lift with good technique.",
+        "Store materials safely.",
+        "Keep routes clear."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-007",
+      referenceCode: "TBT-PNT-007",
+      title: "Flammable Materials Storage",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Paints and thinners are fire hazards.",
+      keyPoints: [
+        "Store in designated, ventilated areas.",
+        "Keep away from ignition and heat.",
+        "Control quantities on site.",
+        "Manage waste and rags (spontaneous combustion).",
+        "Keep extinguishers nearby."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-008",
+      referenceCode: "TBT-PNT-008",
+      title: "Dust & Decorating in Occupied Areas",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Working around occupants needs extra control.",
+      keyPoints: [
+        "Segregate and protect occupied areas.",
+        "Control dust and fumes.",
+        "Maintain escape routes.",
+        "Use low-odour products where possible.",
+        "Communicate with occupants."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-009",
+      referenceCode: "TBT-PNT-009",
+      title: "Wallpapering & Adhesives",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Pastes and steam strippers bring slip, electrical and COSHH risks.",
+      keyPoints: [
+        "Manage water and slips with steam strippers.",
+        "Beware electrical risk near wet surfaces.",
+        "Ventilate when using adhesives.",
+        "Use suitable access.",
+        "Follow COSHH."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-010",
+      referenceCode: "TBT-PNT-010",
+      title: "External Decorating & Weather",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Outdoor work exposed to weather and height.",
+      keyPoints: [
+        "Stop work in high winds and rain.",
+        "Use suitable access.",
+        "Protect against UV and sun.",
+        "Secure materials against wind.",
+        "Beware fragile surfaces."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-011",
+      referenceCode: "TBT-PNT-011",
+      title: "Floor Coatings & Resins",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Resin floor coatings are hazardous and slippery when wet.",
+      keyPoints: [
+        "Follow COSHH for resins and hardeners.",
+        "Ventilate enclosed areas.",
+        "Manage slips on wet coatings.",
+        "Protect skin and eyes.",
+        "Control ignition sources."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-012",
+      referenceCode: "TBT-PNT-012",
+      title: "Intumescent & Fire Coatings",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Specialist coatings with compliance and COSHH needs.",
+      keyPoints: [
+        "Apply to the specified thickness/system.",
+        "Follow COSHH for the products.",
+        "Ventilate and use RPE.",
+        "Record coverage and DFT.",
+        "Do not substitute products."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-013",
+      referenceCode: "TBT-PNT-013",
+      title: "Sanding Machines & Dust",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Powered sanders generate fine dust.",
+      keyPoints: [
+        "Use extraction with sanders.",
+        "Wear RPE.",
+        "Ventilate and isolate the area.",
+        "Vacuum, don't sweep.",
+        "Limit exposure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-014",
+      referenceCode: "TBT-PNT-014",
+      title: "Working with Strong Cleaners & Strippers",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Chemical strippers and cleaners are corrosive.",
+      keyPoints: [
+        "Follow COSHH and wear PPE.",
+        "Ventilate and avoid skin/eye contact.",
+        "Beware fumes in enclosed spaces.",
+        "Store and dispose correctly.",
+        "Have eyewash available."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-015",
+      referenceCode: "TBT-PNT-015",
+      title: "Hand Tools for Decorators",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Scrapers and knives cause cuts.",
+      keyPoints: [
+        "Cut and scrape away from the body.",
+        "Keep blades controlled and stored.",
+        "Inspect tools.",
+        "Wear gloves where suitable.",
+        "Dispose of blades safely."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-016",
+      referenceCode: "TBT-PNT-016",
+      title: "Lone & Out-of-Hours Decorating",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Decorators often work alone or out of hours.",
+      keyPoints: [
+        "Follow lone-working procedures.",
+        "Maintain check-ins.",
+        "Ensure ventilation when alone with solvents.",
+        "Know emergency arrangements.",
+        "Avoid high-risk tasks alone."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-017",
+      referenceCode: "TBT-PNT-017",
+      title: "Protecting & Masking",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Masking materials create trip and fire considerations.",
+      keyPoints: [
+        "Keep masking clear of escape routes.",
+        "Control trip hazards from sheeting.",
+        "Beware flammable masking near hot works.",
+        "Remove redundant protection.",
+        "Maintain housekeeping."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-018",
+      referenceCode: "TBT-PNT-018",
+      title: "Skin Care & Dermatitis",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Frequent contact with paints and solvents harms skin.",
+      keyPoints: [
+        "Wear gloves and use barrier creams.",
+        "Wash and moisturise hands.",
+        "Avoid solvent skin cleaning.",
+        "Check skin regularly.",
+        "Report dermatitis early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-019",
+      referenceCode: "TBT-PNT-019",
+      title: "Airless Spray Equipment",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Airless sprayers inject paint under extreme pressure \u2014 injection injuries are serious.",
+      keyPoints: [
+        "Never point the gun at anyone \u2014 injection injuries need urgent surgery.",
+        "Engage the trigger lock when not spraying.",
+        "Relieve pressure before maintenance.",
+        "Wear PPE and ventilate.",
+        "Only trained operators."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-020",
+      referenceCode: "TBT-PNT-020",
+      title: "Ladder Use for Decorators",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Short-duration ladder work still causes falls.",
+      keyPoints: [
+        "Use ladders only for short, light tasks.",
+        "Maintain three points of contact.",
+        "Secure or foot the ladder.",
+        "Avoid overreaching.",
+        "Consider podiums instead."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-021",
+      referenceCode: "TBT-PNT-021",
+      title: "Confined Space Painting & Ventilation",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Solvent vapour is heavier than air, displaces oxygen and forms an explosive atmosphere in enclosed spaces.",
+      keyPoints: [
+        "Treat tanks, ducts, pits and unventilated rooms as confined spaces and permit the work.",
+        "Provide forced ventilation and continuous atmosphere monitoring throughout.",
+        "Use air-fed breathing apparatus where solvent concentrations cannot be controlled.",
+        "Eliminate all ignition sources \u2014 use intrinsically safe lighting and equipment.",
+        "Never work alone; have a standby person and a rescue plan at the entry point.",
+        "Limit exposure time and rotate operatives out of the space."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-022",
+      referenceCode: "TBT-PNT-022",
+      title: "Two-Pack & Epoxy Coatings",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Two-pack products contain isocyanates and hardeners that cause occupational asthma and severe sensitisation.",
+      keyPoints: [
+        "Read the COSHH assessment and safety data sheet for both components before opening them.",
+        "Once sensitised to isocyanates, even tiny future exposures cause reactions \u2014 prevention is the only control.",
+        "Use air-fed RPE for spraying and face-fit tested RPE for brush and roller application.",
+        "Wear chemical-resistant gloves and protect all exposed skin.",
+        "Mix only in a well-ventilated area and never mix more than will be used.",
+        "Attend health surveillance and report breathlessness, wheezing or chest tightness."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-023",
+      referenceCode: "TBT-PNT-023",
+      title: "Shot Blasting & Abrasive Surface Prep",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Blasting generates extreme dust, noise and projectile energy.",
+      keyPoints: [
+        "Never use silica sand as an abrasive \u2014 use approved low-silica media.",
+        "Fully enclose or screen the blasting area and exclude everyone not involved.",
+        "Use air-fed blast helmets, not filter masks, and protective clothing.",
+        "Check hoses, couplings and deadman controls before every use; a whipping hose kills.",
+        "Beware of lead and other hazardous coatings being removed from the substrate.",
+        "Manage noise exposure and monitor the surrounding area for dust escape."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-024",
+      referenceCode: "TBT-PNT-024",
+      title: "Working in Stairwells & Atriums",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Stairwells combine the fall risk of an open void with the difficulty of setting up access.",
+      keyPoints: [
+        "Use a purpose-built stairwell tower or platform, never ladders spanning flights.",
+        "Protect the void and stair edges before setting up and keep protection in place.",
+        "Check the floor and stair loading before positioning towers and staging.",
+        "Keep the stair usable as an escape route or agree an alternative with the site team.",
+        "Control dropped tools and materials \u2014 they fall the full height of the well.",
+        "Provide adequate lighting; stairwells are often the darkest part of the building."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-025",
+      referenceCode: "TBT-PNT-025",
+      title: "Mobile Towers for Decorators",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Decorators use towers constantly and move them constantly, which is where falls happen.",
+      keyPoints: [
+        "Only PASMA-trained operatives may erect, alter or dismantle a tower.",
+        "Build to the manufacturer's instruction manual including all braces and stabilisers.",
+        "Never move a tower with a person, tools or materials on it.",
+        "Lock the castors on level ground and check the tower is plumb before climbing.",
+        "Access the platform through the internal trapdoor, never by climbing the outside.",
+        "Inspect the tower before each use and after any alteration or event."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-026",
+      referenceCode: "TBT-PNT-026",
+      title: "Anti-Graffiti & Specialist Coatings",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Specialist coatings often contain strong solvents and require higher application temperatures.",
+      keyPoints: [
+        "Check the safety data sheet \u2014 specialist products are rarely water-based.",
+        "Ventilate thoroughly and use the specified RPE, gloves and eye protection.",
+        "Control overspray and drift onto vehicles, the public and adjacent property.",
+        "Beware flammability and keep ignition sources away from application and drying areas.",
+        "Store and dispose of these products as hazardous waste.",
+        "Allow the specified cure time and keep the area controlled while it cures."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-027",
+      referenceCode: "TBT-PNT-027",
+      title: "Line Marking & Road Paints",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Line marking is done next to live traffic with hot or solvent-based materials.",
+      keyPoints: [
+        "Set out traffic management to the approved layout before any work starts.",
+        "Wear the correct class of high-visibility clothing and never work with your back to traffic.",
+        "Treat thermoplastic as a burn hazard \u2014 it is applied hot and sticks to skin.",
+        "Use the specified RPE for solvent and MMA-based products.",
+        "Keep the public and other operatives clear of wet markings and hot equipment.",
+        "Control fuel, gas bottles and burners used with thermoplastic equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-028",
+      referenceCode: "TBT-PNT-028",
+      title: "Paint Waste & Environmental Disposal",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Paint, solvents and washings are hazardous waste and must never reach a drain.",
+      keyPoints: [
+        "Never wash brushes, rollers or spray equipment into drains, gullies or watercourses.",
+        "Use a designated washout area with containment and dispose of washings properly.",
+        "Keep solvent, paint and water-based waste segregated and labelled.",
+        "Store waste containers closed, bunded and away from ignition sources.",
+        "Use consignment notes where required and keep the records.",
+        "Report any spill immediately and use the spill kit before it spreads."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-029",
+      referenceCode: "TBT-PNT-029",
+      title: "Steel Painting & Corrosion Protection",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Painting structural steel means working at height around sharp edges with high-solvent products.",
+      keyPoints: [
+        "Plan access for the whole element \u2014 steel is awkward to reach safely.",
+        "Beware of existing coatings containing lead, chromate or isocyanates when preparing.",
+        "Use the RPE specified for both the preparation and the coating stages.",
+        "Watch for sharp edges, bolt heads and trip hazards on steelwork.",
+        "Control overspray and drips onto areas and equipment below.",
+        "Apply within the specified temperature and humidity range or the coating will fail."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-030",
+      referenceCode: "TBT-PNT-030",
+      title: "Silica & Cement Dust in Prep Work",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Preparing masonry, render and concrete before decorating releases respirable crystalline silica.",
+      keyPoints: [
+        "Use on-tool extraction or water suppression for all grinding, sanding and raking out.",
+        "Never dry-sand or grind masonry without control measures.",
+        "Wear FFP3 RPE that has been face-fit tested, plus eye protection.",
+        "Clean up with an M-class vacuum, never a brush or compressed air.",
+        "Warn and screen off adjacent trades from the dust.",
+        "Rotate tasks to reduce individual exposure time."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-031",
+      referenceCode: "TBT-PNT-031",
+      title: "Working from Cradles & Rope Access",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Suspended access puts decorators over a drop with weather and equipment failure risk.",
+      keyPoints: [
+        "Only trained and certificated operatives may use cradles or rope access systems.",
+        "Check the thorough examination certificate and carry out a pre-use inspection.",
+        "Attach to an independent fall arrest line as well as the working platform.",
+        "Never exceed the rated load or ride a cradle with excess materials.",
+        "Stop work and descend when wind speeds exceed the operating limit.",
+        "Have the rescue plan and equipment in place before anyone goes over the edge."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-032",
+      referenceCode: "TBT-PNT-032",
+      title: "Heat Guns & Hot Air Strippers",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Hot air strippers reach temperatures that ignite timber and dust and release lead fume.",
+      keyPoints: [
+        "Obtain a hot works permit where the site requires one and maintain a fire watch.",
+        "Never use a heat gun on paint that may contain lead \u2014 heat releases toxic fume.",
+        "Keep the gun moving and away from voids where hot air can ignite concealed dust and debris.",
+        "Never put a hot gun down on a combustible surface; use the stand.",
+        "Ventilate and wear RPE appropriate to the fumes produced.",
+        "Check the area for smouldering before leaving and again an hour later."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-033",
+      referenceCode: "TBT-PNT-033",
+      title: "Wet Edges, Wet Floors & Slips",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Freshly coated floors and spilled paint create some of the most slippery surfaces on site.",
+      keyPoints: [
+        "Barrier and sign wet floor coatings and control access until fully cured.",
+        "Clean spills immediately \u2014 paint on a smooth floor is treacherous.",
+        "Plan the application sequence so nobody has to walk over wet work.",
+        "Watch for wet paint transferring to boot soles and being carried onto stairs.",
+        "Keep dust sheets flat and taped; rucked sheets are a major trip hazard.",
+        "Remove and dispose of contaminated sheets rather than reusing them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-034",
+      referenceCode: "TBT-PNT-034",
+      title: "Task Lighting & Temporary Power for Decorators",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Decorators work in unlit shells and rely on temporary lighting and leads that create their own hazards.",
+      keyPoints: [
+        "Use 110V or battery lighting with RCD protection and keep leads off the floor.",
+        "Position lights to avoid glare and shadow where the work is judged by eye.",
+        "Never use halogen lamps near sheeting, paper or solvent vapour.",
+        "Use intrinsically safe lighting where flammable vapours are present.",
+        "Keep leads out of wet areas and away from spray and washing zones.",
+        "Check leads and fittings daily and remove damaged equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-035",
+      referenceCode: "TBT-PNT-035",
+      title: "Asbestos in Textured Coatings",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Textured coatings applied before 2000 frequently contain asbestos, and sanding releases fibres.",
+      keyPoints: [
+        "Never sand, scrape or dry-remove a textured coating without checking the asbestos survey.",
+        "Stop work immediately and report if you disturb a suspect coating.",
+        "Treat any pre-2000 textured ceiling or wall coating as suspect until tested.",
+        "Removal requires a trained contractor with the correct controls, even for non-licensed work.",
+        "Overcoating may be acceptable, but only with the correct assessment and method.",
+        "Decontaminate and report if you believe you have been exposed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-036",
+      referenceCode: "TBT-PNT-036",
+      title: "Mould, Damp & Biocidal Washes",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Mould spores and the chemicals used to kill them both affect the airways.",
+      keyPoints: [
+        "Identify the cause of the damp before decorating; painting over it solves nothing.",
+        "Wear RPE, gloves and eye protection when disturbing mould growth.",
+        "Ventilate and avoid dry brushing that puts spores into the air.",
+        "Never mix biocidal washes with other cleaning chemicals, especially bleach and acids.",
+        "Follow the contact time and dilution on the product label.",
+        "Be aware of the health risk to occupants and report severe damp to the site team."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-037",
+      referenceCode: "TBT-PNT-037",
+      title: "Respiratory Protection & Face Fit for Sprayers",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "RPE that does not seal gives no protection at all, whatever it costs.",
+      keyPoints: [
+        "Every tight-fitting mask must be face-fit tested to the individual wearing it.",
+        "Be clean shaven where the mask seals \u2014 stubble breaks the seal completely.",
+        "Carry out a fit check every time you put the mask on.",
+        "Use air-fed RPE for two-pack and isocyanate spraying; filters are not sufficient.",
+        "Store RPE clean, dry and protected, and change filters to schedule.",
+        "Report damaged masks and never share a mask between operatives."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-038",
+      referenceCode: "TBT-PNT-038",
+      title: "Scaffolding & Sheeting for Decorators",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Decorators work from scaffolds sheeted for weather protection, which changes how the scaffold behaves.",
+      keyPoints: [
+        "Never alter, remove or cut sheeting or netting to improve access or light.",
+        "Check the scaffold tag before use; do not use an untagged or red-tagged scaffold.",
+        "Be aware that sheeting increases wind load \u2014 report any movement or flapping.",
+        "Keep materials and equipment within the scaffold's duty class.",
+        "Watch for condensation and solvent vapour building up inside sheeted areas.",
+        "Ventilate sheeted work areas when using solvent-based products."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-039",
+      referenceCode: "TBT-PNT-039",
+      title: "Vehicle Loading & Transporting Paint",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Paint and solvents in a van are a fire risk and a load that shifts.",
+      keyPoints: [
+        "Secure all containers so they cannot topple or slide in transit.",
+        "Keep lids tight and store solvents upright; check quantities against carriage limits.",
+        "Never carry open containers or store solvents in the cab.",
+        "Ventilate the van before entering after transporting solvent products.",
+        "Keep no ignition sources in the load area and carry a suitable extinguisher.",
+        "Unload with mechanical aids and avoid carrying multiple tins in one hand."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PNT-040",
+      referenceCode: "TBT-PNT-040",
+      title: "Working Near the Public \u2014 Overspray & Drift",
+      category: "Painting",
+      isGeneral: false,
+      trades: [
+        "Painting"
+      ],
+      purpose: "Overspray travels far further than expected and damages vehicles, property and people.",
+      keyPoints: [
+        "Assess wind direction and speed before spraying and stop when drift cannot be controlled.",
+        "Screen and mask the work area fully and extend the exclusion zone downwind.",
+        "Give notice to neighbours and move or cover vehicles before starting.",
+        "Consider brush or roller application where the public cannot be excluded.",
+        "Barrier pavements and provide a safe route past the works.",
+        "Stop immediately if members of the public enter the spray zone."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-001",
+      referenceCode: "TBT-ROO-001",
+      title: "Roof Edge Protection & Fragile Surfaces",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Roof falls and fragile-surface failures are frequently fatal.",
+      keyPoints: [
+        "Provide edge protection or guardrails.",
+        "Identify and cover fragile surfaces and rooflights.",
+        "Use nets or airbags as collective protection.",
+        "Use a harness to an anchor where needed.",
+        "Observe weather limits."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-002",
+      referenceCode: "TBT-ROO-002",
+      title: "Hot Works on Roofs (Torch-On)",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Torch-on systems are a major cause of roof fires.",
+      keyPoints: [
+        "Obtain a hot works permit.",
+        "Use gas safely and store cylinders correctly.",
+        "Maintain a fire watch during and after.",
+        "Keep extinguishers to hand.",
+        "Separate work from combustibles."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-003",
+      referenceCode: "TBT-ROO-003",
+      title: "Material Handling to Roof Level",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Getting materials up safely.",
+      keyPoints: [
+        "Use hoists or telehandlers, not manual carrying up ladders.",
+        "Control dropped objects with exclusion zones.",
+        "Handle long/heavy materials with teams.",
+        "Beware weather affecting lifts.",
+        "Stack safely on the roof."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-004",
+      referenceCode: "TBT-ROO-004",
+      title: "Working on Pitched Roofs",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Pitch increases fall and slip risk.",
+      keyPoints: [
+        "Use roof ladders and crawl boards.",
+        "Use harnesses and anchors.",
+        "Stop work in poor weather.",
+        "Provide safe access to the roof.",
+        "Beware fragile or mossy surfaces."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-005",
+      referenceCode: "TBT-ROO-005",
+      title: "Flat Roof Work",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Open flat roofs have unprotected edges.",
+      keyPoints: [
+        "Provide edge protection to all open edges.",
+        "Protect rooflights and openings.",
+        "Manage materials and trip hazards.",
+        "Beware standing water and slips.",
+        "Control access to the roof."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-006",
+      referenceCode: "TBT-ROO-006",
+      title: "Working Near Skylights & Rooflights",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Rooflights are often fragile and easily missed.",
+      keyPoints: [
+        "Cover or barrier all rooflights.",
+        "Never step on rooflights.",
+        "Mark and sign fragile areas.",
+        "Use nets below where appropriate.",
+        "Maintain protection throughout."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-007",
+      referenceCode: "TBT-ROO-007",
+      title: "Weather & Wind on Roofs",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Wind and weather dramatically increase roof risk.",
+      keyPoints: [
+        "Stop work in high winds.",
+        "Secure loose materials and sheets.",
+        "Beware wet, icy or mossy surfaces.",
+        "Monitor the forecast.",
+        "Re-inspect after storms."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-008",
+      referenceCode: "TBT-ROO-008",
+      title: "Bitumen Boilers & Hot Bitumen",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Hot bitumen causes severe burns and fire.",
+      keyPoints: [
+        "Site boilers safely away from combustibles.",
+        "Wear heat-resistant PPE.",
+        "Manage hot bitumen handling and transport.",
+        "Maintain a fire watch.",
+        "Beware fumes \u2014 ventilate."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-009",
+      referenceCode: "TBT-ROO-009",
+      title: "Manual Handling of Roofing Materials",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Tiles, membranes and sheets are heavy and awkward.",
+      keyPoints: [
+        "Use mechanical aids and team lifts.",
+        "Beware sharp edges on metal sheets.",
+        "Plan lifting routes.",
+        "Rotate repetitive tasks.",
+        "Stack safely against wind."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-010",
+      referenceCode: "TBT-ROO-010",
+      title: "Roof Access & Ladders",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Getting on and off the roof safely.",
+      keyPoints: [
+        "Secure and tie off access ladders.",
+        "Maintain three points of contact.",
+        "Use landing platforms where possible.",
+        "Keep access points clear.",
+        "Inspect ladders before use."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-011",
+      referenceCode: "TBT-ROO-011",
+      title: "Slating & Tiling at Height",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Repetitive height work with dropped-object risk.",
+      keyPoints: [
+        "Control dropped tiles and tools.",
+        "Use edge protection.",
+        "Manage posture and rotation.",
+        "Cut tiles with dust control.",
+        "Beware fragile areas."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-012",
+      referenceCode: "TBT-ROO-012",
+      title: "Sheet Metal & Cladding",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Sharp, large sheets with wind and cut hazards.",
+      keyPoints: [
+        "Wear cut-resistant gloves.",
+        "Control sheets in wind.",
+        "Use mechanical handling for large sheets.",
+        "Beware sharp edges and swarf.",
+        "Provide edge protection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-013",
+      referenceCode: "TBT-ROO-013",
+      title: "Liquid Roofing Systems & COSHH",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Liquid systems involve hazardous chemicals.",
+      keyPoints: [
+        "Follow COSHH for resins and primers.",
+        "Ventilate and use RPE.",
+        "Manage slips on wet coatings.",
+        "Control ignition sources.",
+        "Protect skin and eyes."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-014",
+      referenceCode: "TBT-ROO-014",
+      title: "Rope Access & Specialist Work",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Specialist access needs specific competence.",
+      keyPoints: [
+        "Only IRATA/competent persons use rope access.",
+        "Inspect equipment before use.",
+        "Have rescue arrangements.",
+        "Establish exclusion zones below.",
+        "Follow the access plan."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-015",
+      referenceCode: "TBT-ROO-015",
+      title: "Lightning Protection & Metalwork",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Working with conductive metalwork at height.",
+      keyPoints: [
+        "Beware overhead lines and lightning risk.",
+        "Stop work in electrical storms.",
+        "Handle long metal lengths safely.",
+        "Use suitable access.",
+        "Control dropped objects."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-016",
+      referenceCode: "TBT-ROO-016",
+      title: "Solar PV on Roofs",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Combines roof, electrical and handling risks.",
+      keyPoints: [
+        "Provide roof edge protection.",
+        "Beware live DC in daylight.",
+        "Handle panels with teams.",
+        "Control dropped objects.",
+        "Coordinate roof and electrical works."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-017",
+      referenceCode: "TBT-ROO-017",
+      title: "Gutters, Fascias & Soffits at Height",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Edge work with access and weather exposure.",
+      keyPoints: [
+        "Use suitable access \u2014 tower or MEWP.",
+        "Stop in high winds.",
+        "Control dropped objects.",
+        "Handle long lengths with two people.",
+        "Beware fragile roof edges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-018",
+      referenceCode: "TBT-ROO-018",
+      title: "Roof Inspections & Surveys",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Surveyors access roofs with full fall risk.",
+      keyPoints: [
+        "Plan safe access before going on the roof.",
+        "Use fall protection.",
+        "Beware fragile surfaces.",
+        "Never survey alone without arrangements.",
+        "Stop in poor weather."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-019",
+      referenceCode: "TBT-ROO-019",
+      title: "Roof Edge Loading & Storage",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Storing materials at roof edges risks overload and falls.",
+      keyPoints: [
+        "Keep materials back from edges.",
+        "Distribute loads to avoid overstress.",
+        "Secure against wind.",
+        "Maintain edge protection.",
+        "Control dropped objects."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-020",
+      referenceCode: "TBT-ROO-020",
+      title: "Working Around Roof Plant",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Rooftop plant adds electrical and access hazards.",
+      keyPoints: [
+        "Beware live rooftop plant and services.",
+        "Maintain access around plant.",
+        "Isolate where working on plant.",
+        "Provide edge protection.",
+        "Coordinate with M&E trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-021",
+      referenceCode: "TBT-ROO-021",
+      title: "Man-Safe Systems & Anchor Points",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "A fall arrest system is only as good as the anchor, and many roof anchors have never been tested.",
+      keyPoints: [
+        "Check the anchor or line has a current test and inspection certificate before clipping on.",
+        "Confirm the anchor is rated for the number of users and the direction of loading.",
+        "Use restraint where possible so a fall cannot occur, rather than relying on arrest.",
+        "Calculate the clearance below and beware of pendulum swing toward edges and openings.",
+        "Inspect harness, lanyard and connectors before every use.",
+        "Have a rescue plan and the equipment on the roof before anyone attaches."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-022",
+      referenceCode: "TBT-ROO-022",
+      title: "Single Ply Membrane Installation",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Single ply work involves hot air welding, large loose sheets and slippery membranes.",
+      keyPoints: [
+        "Check whether hot air welding requires a hot works permit on this site.",
+        "Keep the welding gun in its stand and never lay it on the membrane or insulation.",
+        "Control sheets in wind \u2014 an unrestrained membrane can lift an operative off their feet.",
+        "Beware of the slip risk on wet or frosty membrane, especially near edges.",
+        "Maintain edge protection at all times during laying and welding.",
+        "Weight and secure loose material at the end of every shift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-023",
+      referenceCode: "TBT-ROO-023",
+      title: "Green & Blue Roof Systems",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Green and blue roofs bring heavy loads, standing water and maintenance access risks.",
+      keyPoints: [
+        "Confirm the roof loading capacity before landing substrate, ballast or water.",
+        "Plan the lift and distribution of bulk materials; do not concentrate loads in one area.",
+        "Beware of the slip and trip risk on uneven substrate and vegetation.",
+        "Maintain edge protection \u2014 planted roofs hide the edge and change the perceived boundary.",
+        "Treat standing water on blue roofs as a drowning and slip hazard, especially for lone workers.",
+        "Manage biological hazards in soil and compost: cover cuts and wash hands."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-024",
+      referenceCode: "TBT-ROO-024",
+      title: "Roof Ladders & Crawling Boards",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Roof ladders spread load on a surface that will not take a person's weight directly.",
+      keyPoints: [
+        "Use a properly hooked roof ladder that bears on the ridge, not on the tiles or gutter.",
+        "Never rely on a roof ladder as the only fall protection \u2014 edge protection is still required.",
+        "Check the ridge, tiles and battens are sound enough to take the ladder.",
+        "Use crawling boards on fragile surfaces and never step off them.",
+        "Secure ladders against sliding and displacement in wind.",
+        "Inspect roof ladders before every use and withdraw damaged ones."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-025",
+      referenceCode: "TBT-ROO-025",
+      title: "Asbestos Cement Roof Sheets",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Asbestos cement sheets are both a fragile surface and an asbestos-containing material.",
+      keyPoints: [
+        "Treat all cement roof sheets on pre-2000 buildings as asbestos-containing until proven otherwise.",
+        "Never walk on asbestos cement sheets \u2014 they are fragile and have caused many fatalities.",
+        "Use crawling boards, staging and edge protection with a full access plan.",
+        "Do not break, drill, cut or power-wash the sheets; removal must be controlled.",
+        "Stop work and report immediately if sheets are broken or damaged.",
+        "Follow decontamination procedures if you suspect exposure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-026",
+      referenceCode: "TBT-ROO-026",
+      title: "Cut Roofs, Rafters & Open Structures",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "An open roof structure is all edges and holes with nothing to stand on.",
+      keyPoints: [
+        "Install safety netting or a proprietary fall protection system before working on open rafters.",
+        "Never walk or balance on rafters, purlins or wall plates.",
+        "Provide a boarded working platform or use a MEWP where the structure allows.",
+        "Brace and restrain new roof structure as it is erected.",
+        "Protect the area below against dropped tools, timber and fixings.",
+        "Stop work in high winds when handling roof timbers."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-027",
+      referenceCode: "TBT-ROO-027",
+      title: "Leadwork & Lead Welding",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Lead welding is hot work on a roof with molten metal and fume at close range.",
+      keyPoints: [
+        "Obtain a hot works permit and maintain a fire watch during and after the work.",
+        "Remove or protect combustibles, especially old roof timbers and bird nesting material.",
+        "Use oxy-acetylene equipment correctly with flashback arrestors and secure bottles.",
+        "Wear eye protection suited to the process and heat-resistant gloves.",
+        "Ventilate the position and keep your head out of the fume plume.",
+        "Allow lead to cool before handling and never leave hot material unattended."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-028",
+      referenceCode: "TBT-ROO-028",
+      title: "Lead Exposure, Hygiene & Health Surveillance",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Lead is absorbed by ingestion and fume inhalation and accumulates in the body.",
+      keyPoints: [
+        "Never eat, drink or smoke where lead is handled, and wash hands thoroughly before breaks.",
+        "Avoid generating fume, dust and swarf; hot-cut only with ventilation and RPE.",
+        "Keep work clothing separate from personal clothing and do not take it home to wash.",
+        "Attend health surveillance and blood monitoring where the work requires it.",
+        "Be aware of the specific risk to pregnant workers and young persons.",
+        "Collect and store lead offcuts securely \u2014 they are valuable and a theft target."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-029",
+      referenceCode: "TBT-ROO-029",
+      title: "Roof Strip & Tear-Off",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Stripping a roof removes the structure's protection and fills the area with falling debris.",
+      keyPoints: [
+        "Establish edge protection and exclusion zones below before stripping starts.",
+        "Use a chute or hoist; never throw material off the roof.",
+        "Check the structure's stability as loads are removed and the roof is opened up.",
+        "Watch for hidden hazards \u2014 asbestos, bird guano, live services and rotten timber.",
+        "Strip only the area that can be made weathertight before the end of the shift.",
+        "Control dust and clear debris promptly to keep the working surface safe."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-030",
+      referenceCode: "TBT-ROO-030",
+      title: "Safety Nets & Soft Landing Systems",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Nets provide collective protection but only when rigged and maintained by competent riggers.",
+      keyPoints: [
+        "Only trained net riggers may install, alter or remove safety netting.",
+        "Check the net has a current test tag and inspect for damage and debris before working above it.",
+        "Ensure the net is rigged as close beneath the work as possible to limit fall distance.",
+        "Check the clearance below the net so a falling person does not strike the floor.",
+        "Never use a net as a working platform or store materials on it.",
+        "Report any fall into or damage to a net immediately \u2014 it must be inspected before reuse."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-031",
+      referenceCode: "TBT-ROO-031",
+      title: "Scaffold Interface for Roofers",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Roofers rely on the scaffold being right for roof work, not just for the walls.",
+      keyPoints: [
+        "Check the scaffold tag and that the top lift is set at the correct height for the roof.",
+        "Ensure guardrails are at the right height above the eaves for the work being done.",
+        "Never alter, remove or step over scaffold components to reach the roof.",
+        "Confirm the scaffold's duty class allows the materials you intend to load.",
+        "Report gaps between the scaffold and the building at eaves level.",
+        "Request a scaffold alteration through the scaffold contractor rather than adapting it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-032",
+      referenceCode: "TBT-ROO-032",
+      title: "Roof Deliveries & Telehandler Placement",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Landing heavy packs on a roof or scaffold can overload both the structure and the people below.",
+      keyPoints: [
+        "Confirm the roof or platform can carry the load and where it may be placed.",
+        "Agree the lift sequence and signals with the operator before it starts.",
+        "Never stand beneath a suspended load or guide it by hand \u2014 use tag lines.",
+        "Distribute packs rather than concentrating them in one position.",
+        "Secure and band materials against wind as soon as they are landed.",
+        "Check ground conditions and overhead lines at the telehandler position."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-033",
+      referenceCode: "TBT-ROO-033",
+      title: "Cold-Applied & Self-Adhesive Systems",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Cold-applied systems avoid naked flame but bring solvent and adhesive exposure.",
+      keyPoints: [
+        "Read the safety data sheet \u2014 many primers and adhesives are highly flammable.",
+        "Ventilate the work area and keep ignition sources well away.",
+        "Wear the specified gloves, RPE and eye protection for the product.",
+        "Beware the slip risk of release films and offcuts on the roof surface.",
+        "Collect and bag release paper immediately; it blows away and is very slippery.",
+        "Store containers closed, upright and out of direct sun."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-034",
+      referenceCode: "TBT-ROO-034",
+      title: "Insulation Boards & Wind Uplift",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Insulation boards are large, light and act as sails, pulling operatives towards the edge.",
+      keyPoints: [
+        "Stop handling boards when the wind exceeds the limit in the method statement.",
+        "Never carry a board single-handed in wind or near an unprotected edge.",
+        "Weight or mechanically fix boards as they are laid; do not leave loose boards on the roof.",
+        "Band and weight stacks and check them after every period of high wind.",
+        "Beware of walking on unfixed boards \u2014 they slide on the vapour barrier.",
+        "Keep the edge protection intact and stand inside it when handling boards."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-035",
+      referenceCode: "TBT-ROO-035",
+      title: "Valleys, Hips & Ridge Work",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Detail work puts roofers in the most awkward and exposed positions on the roof.",
+      keyPoints: [
+        "Plan access to detail areas so you are never reaching beyond a safe working position.",
+        "Use a roof ladder or staging rather than kneeling on the slope.",
+        "Keep materials and tools contained \u2014 offcuts slide down a valley and off the eaves.",
+        "Beware slips on wet slates, tiles and metal flashings.",
+        "Watch for awkward postures and rotate detail work to manage strain.",
+        "Check that edge protection covers the full working area including hips and verges."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-036",
+      referenceCode: "TBT-ROO-036",
+      title: "Roof Openings, Smoke Vents & Hatches",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Openings in a roof are falls waiting to happen and are often hidden by materials.",
+      keyPoints: [
+        "Identify and mark every opening, rooflight and smoke vent before work starts.",
+        "Cover openings with load-rated, secured covers or install guardrails around them.",
+        "Never remove or stand on a cover, and reinstate it immediately after access.",
+        "Beware of automatic opening vents that operate without warning \u2014 isolate them.",
+        "Keep materials from being stacked over an opening where the cover cannot be seen.",
+        "Check covers again at the start of every shift."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-037",
+      referenceCode: "TBT-ROO-037",
+      title: "Temporary Weather Protection & Tarpaulins",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Sheeting a roof creates huge wind loads and a false floor that will not take weight.",
+      keyPoints: [
+        "Never walk on a tarpaulin or sheet covering an opening \u2014 it hides the hole beneath.",
+        "Secure temporary coverings against wind with proper fixings, not loose ballast.",
+        "Check the structure can carry the additional wind load of the covering.",
+        "Inspect and re-secure coverings after every period of high wind or rain.",
+        "Keep the covering clear of flues, vents and hot equipment.",
+        "Plan the sequence so only the area that can be covered before the end of shift is opened."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-038",
+      referenceCode: "TBT-ROO-038",
+      title: "Roof Drainage, Outlets & Ponding",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Blocked outlets cause ponding, which adds weight the roof may not be designed to carry.",
+      keyPoints: [
+        "Keep outlets and gutters clear of debris, offcuts and packaging throughout the works.",
+        "Report ponding \u2014 standing water is heavy and indicates a drainage or falls problem.",
+        "Treat gutters and parapets as edges, not as working platforms.",
+        "Beware of biological contamination in gutters and standing water.",
+        "Fit and protect outlet guards and do not allow site debris into the system.",
+        "Check drainage performance before handover and after heavy rain."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-039",
+      referenceCode: "TBT-ROO-039",
+      title: "Working Over Occupied Buildings",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "People below have no idea what is happening above them and no protection.",
+      keyPoints: [
+        "Establish exclusion zones, fans and netting over entrances and circulation routes below.",
+        "Agree working hours and noisy operations with the building occupier.",
+        "Never drop or throw material \u2014 use chutes, hoists and bags.",
+        "Protect openings, rooflights and smoke vents that open into occupied space.",
+        "Manage dust, fume and hot works so they do not enter occupied areas or trigger alarms.",
+        "Keep the occupier's escape routes clear at all times."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-ROO-040",
+      referenceCode: "TBT-ROO-040",
+      title: "Heat, Glare & Dehydration on Roofs",
+      category: "Roofing",
+      isGeneral: false,
+      trades: [
+        "Roofing"
+      ],
+      purpose: "Roof surfaces reflect and radiate heat, pushing working temperatures far above ground level.",
+      keyPoints: [
+        "Recognise heat exhaustion early: headache, cramps, dizziness, nausea, confusion.",
+        "Drink water regularly through the shift, not just at breaks.",
+        "Schedule the heaviest work for cooler parts of the day where possible.",
+        "Use shade, rotate operatives and take breaks off the roof.",
+        "Protect skin from UV and glare; membranes and metal reflect strongly.",
+        "Watch colleagues for signs of heat stress \u2014 they may not notice it themselves."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-001",
+      referenceCode: "TBT-DEM-001",
+      title: "Asbestos & Unexpected Discovery",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Disturbing asbestos releases lethal fibres \u2014 common in demolition.",
+      keyPoints: [
+        "Check the asbestos survey/R&D before work.",
+        "STOP if suspect material is found.",
+        "Do not disturb \u2014 report immediately.",
+        "Only licensed contractors remove asbestos.",
+        "Decontaminate if exposure is suspected."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-002",
+      referenceCode: "TBT-DEM-002",
+      title: "Structural Stability During Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Uncontrolled collapse endangers workers and the public.",
+      keyPoints: [
+        "Follow the demolition sequence and method statement.",
+        "Never freelance the sequence.",
+        "Establish exclusion zones.",
+        "Provide competent supervision.",
+        "Monitor for instability."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-003",
+      referenceCode: "TBT-DEM-003",
+      title: "Dust, Noise & Vibration in Strip-Out",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolition generates high levels of dust, noise and vibration.",
+      keyPoints: [
+        "Suppress dust with water.",
+        "Wear RPE and hearing protection.",
+        "Manage HAVS from breakers.",
+        "Rotate tasks.",
+        "Control silica dust."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-004",
+      referenceCode: "TBT-DEM-004",
+      title: "Manual Strip-Out & Sharps",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Soft strip exposes sharps, fixings and biological hazards.",
+      keyPoints: [
+        "Beware protruding nails and fixings.",
+        "Maintain safe waste routes.",
+        "Manage hygiene and biological hazards.",
+        "Wear appropriate PPE.",
+        "Light the work area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-005",
+      referenceCode: "TBT-DEM-005",
+      title: "Plant in Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Excavators with attachments demolish at scale.",
+      keyPoints: [
+        "Establish large exclusion zones.",
+        "Segregate plant from people.",
+        "Use trained operators and banksmen.",
+        "Beware falling debris.",
+        "Suppress dust during machine demolition."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-006",
+      referenceCode: "TBT-DEM-006",
+      title: "Working with Breakers & Power Tools",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Breakers cause HAVS, noise and silica exposure.",
+      keyPoints: [
+        "Manage HAVS trigger-times.",
+        "Wear hearing and respiratory protection.",
+        "Suppress silica dust.",
+        "Rotate tasks.",
+        "Inspect tools before use."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-007",
+      referenceCode: "TBT-DEM-007",
+      title: "Falling Materials & Debris",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolition creates significant dropped-object risk.",
+      keyPoints: [
+        "Establish exclusion zones below.",
+        "Use chutes for debris.",
+        "Wear head protection.",
+        "Control the direction of collapse.",
+        "Keep the public protected."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-008",
+      referenceCode: "TBT-DEM-008",
+      title: "Hazardous Materials in Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Old buildings contain many hazards beyond asbestos.",
+      keyPoints: [
+        "Survey for lead, PCBs, refrigerants and contamination.",
+        "Isolate and make safe services first.",
+        "Follow removal procedures.",
+        "Wear appropriate PPE.",
+        "Dispose of hazardous waste correctly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-009",
+      referenceCode: "TBT-DEM-009",
+      title: "Service Isolation Before Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Live services during demolition are deadly.",
+      keyPoints: [
+        "Confirm all services are isolated and capped.",
+        "Obtain disconnection certificates.",
+        "Scan for hidden services.",
+        "Never assume services are dead.",
+        "Permit-control any breaking-in."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-010",
+      referenceCode: "TBT-DEM-010",
+      title: "Confined Spaces in Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Basements, tanks and voids present confined-space risk.",
+      keyPoints: [
+        "Apply confined-space permits.",
+        "Test and monitor the atmosphere.",
+        "Ventilate.",
+        "Have rescue arrangements.",
+        "Only trained entrants."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-011",
+      referenceCode: "TBT-DEM-011",
+      title: "Working at Height in Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolishing upper floors and roofs at height.",
+      keyPoints: [
+        "Provide edge protection or fall arrest.",
+        "Beware unstable structures.",
+        "Use safe access.",
+        "Control debris.",
+        "Stop in poor weather."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-012",
+      referenceCode: "TBT-DEM-012",
+      title: "Fire Risk During Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Hot works and combustible materials raise fire risk.",
+      keyPoints: [
+        "Permit-control hot works.",
+        "Maintain fire watches.",
+        "Manage combustible waste.",
+        "Keep extinguishers available.",
+        "Maintain escape routes."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-013",
+      referenceCode: "TBT-DEM-013",
+      title: "Public & Site Boundary Protection",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolition near the public needs robust protection.",
+      keyPoints: [
+        "Provide hoarding and fans.",
+        "Control dust and debris reaching the public.",
+        "Sign and secure the boundary.",
+        "Manage vehicle movements.",
+        "Maintain protection at all times."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-014",
+      referenceCode: "TBT-DEM-014",
+      title: "Crusher & Processing Plant",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "On-site crushing brings dust, noise and machinery risk.",
+      keyPoints: [
+        "Keep clear of the crusher and conveyors.",
+        "Suppress dust.",
+        "Wear hearing protection.",
+        "Isolate before clearing blockages.",
+        "Only trained operators."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-015",
+      referenceCode: "TBT-DEM-015",
+      title: "Waste Segregation & Removal",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Handling and hauling demolition waste.",
+      keyPoints: [
+        "Segregate waste types including hazardous.",
+        "Use mechanical handling.",
+        "Sheet loads and control mud.",
+        "Beware sharps in waste.",
+        "Use banksmen for wagons."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-016",
+      referenceCode: "TBT-DEM-016",
+      title: "Temporary Propping & Support",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Partial demolition needs temporary support.",
+      keyPoints: [
+        "Install propping to the temporary works design.",
+        "Never remove support without authorisation.",
+        "Monitor for movement.",
+        "Beware overloading.",
+        "Follow the sequence."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-017",
+      referenceCode: "TBT-DEM-017",
+      title: "Soft Strip in Occupied Buildings",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Strip-out near occupants or live areas.",
+      keyPoints: [
+        "Segregate and protect occupied areas.",
+        "Control dust and noise.",
+        "Maintain escape routes.",
+        "Isolate services in the work area.",
+        "Communicate with occupants."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-018",
+      referenceCode: "TBT-DEM-018",
+      title: "Manual Handling of Debris",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Repetitive lifting of heavy, awkward debris.",
+      keyPoints: [
+        "Use mechanical aids and chutes.",
+        "Team-lift heavy items.",
+        "Beware sharps and unstable loads.",
+        "Plan routes.",
+        "Rotate tasks."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-019",
+      referenceCode: "TBT-DEM-019",
+      title: "Pre-Demolition Surveys",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Surveying buildings before demolition exposes surveyors to many hazards.",
+      keyPoints: [
+        "Assess structural stability before entry.",
+        "Check for asbestos and contamination.",
+        "Beware fragile floors and openings.",
+        "Never survey alone without arrangements.",
+        "Wear appropriate PPE."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-020",
+      referenceCode: "TBT-DEM-020",
+      title: "Mechanical vs Manual Demolition Planning",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Choosing the method affects everyone's safety.",
+      keyPoints: [
+        "Follow the demolition method statement.",
+        "Establish exclusion zones for machine work.",
+        "Coordinate manual and machine activities.",
+        "Suppress dust.",
+        "Supervise competently."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-021",
+      referenceCode: "TBT-DEM-021",
+      title: "Deconstruction Sequence & Engineer's Brief",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolition sequence is engineered \u2014 taking elements out of order causes uncontrolled collapse.",
+      keyPoints: [
+        "Work strictly to the demolition method statement and the engineer's sequence.",
+        "Never remove a structural element out of sequence, however convenient it looks.",
+        "Understand which elements are load-bearing, which are propping and which are ties.",
+        "Stop and consult the engineer if the structure behaves differently from expectation.",
+        "Re-brief the gang whenever the sequence or the structure changes.",
+        "Record progress against the sequence so the next shift knows exactly where it stands."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-022",
+      referenceCode: "TBT-DEM-022",
+      title: "High-Reach Demolition Machines",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "High-reach machines bring material down from great height into an area that must be empty.",
+      keyPoints: [
+        "Establish and enforce the exclusion zone based on the machine's reach and the structure's height.",
+        "Nobody enters the exclusion zone while the machine is operating \u2014 no exceptions.",
+        "Check ground bearing, level and stability at the machine position every shift.",
+        "Watch for material falling outside the predicted zone as the structure breaks up.",
+        "Maintain clear communication between the operator and the supervisor.",
+        "Use water suppression to control dust and to keep visibility for the operator."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-023",
+      referenceCode: "TBT-DEM-023",
+      title: "Remote Controlled Demolition Robots",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Remote machines keep the operator out of danger but only if the exclusion zone holds.",
+      keyPoints: [
+        "Only trained operators may use remote demolition machines.",
+        "Maintain line of sight and a safe operating distance from the working area at all times.",
+        "Check floor loading before working on suspended slabs.",
+        "Beware of the machine's stability on slopes, debris and uneven ground.",
+        "Keep the exclusion zone clear; the operator's attention is on the machine, not on people.",
+        "Shut down and isolate before approaching the machine for any reason."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-024",
+      referenceCode: "TBT-DEM-024",
+      title: "Explosive Demolition Awareness",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Explosive demolition involves total site clearance and an exclusion zone measured in hundreds of metres.",
+      keyPoints: [
+        "Only licensed explosives engineers may handle, place or initiate charges.",
+        "Understand the exclusion zone, the signals and the all-clear procedure before the day.",
+        "Comply absolutely with evacuation instructions and marshalling arrangements.",
+        "Never re-enter the exclusion zone until the all-clear is formally given.",
+        "Report any misfire or unexploded charge and keep everyone away.",
+        "Expect dust, noise, vibration and debris well beyond the structure's footprint."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-025",
+      referenceCode: "TBT-DEM-025",
+      title: "Water Suppression & Dust Boom Systems",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolition dust contains silica, asbestos fibres and hazardous particulates.",
+      keyPoints: [
+        "Run suppression continuously during breaking, crushing and pulling operations.",
+        "Position booms and hoses to wet the material at the point of release, not just the air.",
+        "Manage water run-off so it does not undermine excavations or enter drains untreated.",
+        "Beware of ice from suppression water in cold weather.",
+        "Wear FFP3 RPE in addition to suppression where dust cannot be fully controlled.",
+        "Monitor dust at the boundary and stop work if it is escaping the site."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-026",
+      referenceCode: "TBT-DEM-026",
+      title: "Fa\xE7ade Retention Systems",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "A retained fa\xE7ade is held up entirely by temporary steelwork that must never be disturbed.",
+      keyPoints: [
+        "Never cut, alter or remove any part of the retention structure without the engineer's authorisation.",
+        "Report any movement, cracking, distortion or loosening of ties immediately.",
+        "Keep the retention system's load path clear \u2014 do not stack material against it.",
+        "Follow the monitoring regime and check the instrumentation readings.",
+        "Beware of wind loading on a free-standing fa\xE7ade and stop work at the design limit.",
+        "Maintain exclusion zones both sides of the fa\xE7ade."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-027",
+      referenceCode: "TBT-DEM-027",
+      title: "Contaminated Dust & Lead Paint",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Old buildings are coated in lead paint and contaminated with decades of industrial residue.",
+      keyPoints: [
+        "Assume pre-1992 paint contains lead and do not burn, sand or grind it uncontrolled.",
+        "Use wet methods, extraction and FFP3 RPE when disturbing coated surfaces.",
+        "Never eat, drink or smoke in the work area and wash thoroughly before breaks.",
+        "Keep contaminated work clothing separate and do not take it home.",
+        "Attend health surveillance where lead exposure is significant.",
+        "Bag and dispose of contaminated waste as hazardous waste."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-028",
+      referenceCode: "TBT-DEM-028",
+      title: "Rodent, Bird & Biological Hazards",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Derelict buildings carry leptospirosis, psittacosis, histoplasmosis and tetanus risks.",
+      keyPoints: [
+        "Treat bird guano, rodent droppings and stagnant water as biologically hazardous.",
+        "Never dry-sweep or disturb guano \u2014 wet it down and use RPE, coveralls and gloves.",
+        "Cover all cuts and grazes with waterproof dressings before entering.",
+        "Wash hands thoroughly before eating, drinking or smoking.",
+        "Report flu-like symptoms after working in contaminated areas and tell the doctor where you worked.",
+        "Check tetanus vaccination status is current."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-029",
+      referenceCode: "TBT-DEM-029",
+      title: "Floor Loading & Debris Accumulation",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Debris left on a suspended floor can overload a structure already weakened by demolition.",
+      keyPoints: [
+        "Know the permitted floor loading and never allow debris to accumulate beyond it.",
+        "Clear debris progressively rather than at the end of the job.",
+        "Keep plant, skips and material stacks off suspended floors unless the engineer allows it.",
+        "Watch for deflection, cracking and sagging in floors and report it immediately.",
+        "Use chutes and hoists to remove debris rather than piling it up.",
+        "Do not work beneath floors carrying accumulated debris."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-030",
+      referenceCode: "TBT-DEM-030",
+      title: "Scaffold & Access in Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Scaffold on a structure being demolished is tied to something that is being taken away.",
+      keyPoints: [
+        "Confirm the scaffold design accounts for demolition loading and the removal of tie points.",
+        "Never remove a tie or a structural element the scaffold depends on without the designer's approval.",
+        "Re-inspect the scaffold after every significant demolition operation and re-tag it.",
+        "Protect the scaffold from impact and falling debris.",
+        "Keep access routes and ladder bays clear of rubble.",
+        "Take the scaffold out of use immediately if the supporting structure is disturbed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-031",
+      referenceCode: "TBT-DEM-031",
+      title: "Fuel, Oil & Tank Removal",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Old tanks hold flammable vapour and residue long after they appear empty.",
+      keyPoints: [
+        "Never cut into a tank until it has been emptied, cleaned, purged and gas-freed by specialists.",
+        "Treat tank interiors as confined spaces with permit, testing and rescue arrangements.",
+        "Eliminate all hot works and ignition sources near tanks and their vent pipes.",
+        "Contain and dispose of residues as hazardous waste; never to ground or drains.",
+        "Watch for tanks becoming buoyant in groundwater during excavation.",
+        "Check for buried tanks the survey may have missed before excavating."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-032",
+      referenceCode: "TBT-DEM-032",
+      title: "Glass Removal & Deglazing",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Removing glazing from a building being stripped is where severe lacerations happen.",
+      keyPoints: [
+        "Deglaze before mechanical demolition wherever possible rather than smashing it out.",
+        "Wear cut-resistant gauntlets, arm protection, eye and face protection.",
+        "Assume old glazing is unstable, cracked or loose in the frame.",
+        "Control the pane at all times and never let it fall outward into a public area.",
+        "Clear broken glass promptly into dedicated containers, not general skips.",
+        "Beware of glazing containing wired glass, laminates and asbestos-containing putty."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-033",
+      referenceCode: "TBT-DEM-033",
+      title: "Salvage & Reclamation Handling",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Salvage work is manual, in a partly demolished building, with tempting but heavy materials.",
+      keyPoints: [
+        "Confirm the structure is stable and the area is released for manual work before entering.",
+        "Use mechanical handling for heavy items \u2014 flagstones, beams, radiators and stonework.",
+        "Check for asbestos, lead and contamination before handling any reclaimed material.",
+        "Watch for nails, glass, sharp edges and hidden voids.",
+        "Stack salvaged materials stably in a designated area, not in access routes.",
+        "Do not take unauthorised material from site."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-034",
+      referenceCode: "TBT-DEM-034",
+      title: "Cutting Structural Steel & Hot Works",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Cutting steel releases both fire risk and the load the steel was carrying.",
+      keyPoints: [
+        "Obtain a hot works permit and maintain a fire watch during and after cutting.",
+        "Confirm with the engineer that the member can be cut and in what sequence.",
+        "Support or restrain the member before the final cut so it cannot fall or swing.",
+        "Check for coatings containing lead, zinc or asbestos before applying heat.",
+        "Use local exhaust ventilation and suitable RPE for welding and cutting fume.",
+        "Secure gas bottles, use flashback arrestors and store them safely at shift end."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-035",
+      referenceCode: "TBT-DEM-035",
+      title: "Basement & Below-Ground Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Basements combine confined space, contamination, collapse and restricted access.",
+      keyPoints: [
+        "Test the atmosphere before entry; basements accumulate fumes, gas and oxygen-deficient air.",
+        "Never take petrol or LPG plant below ground without ventilation and monitoring.",
+        "Provide two means of escape wherever practicable and keep them clear.",
+        "Support retained walls and check for surcharge from adjacent ground and structures.",
+        "Manage water ingress and pumping so the excavation is not undermined.",
+        "Provide adequate lighting and communication to the surface."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-036",
+      referenceCode: "TBT-DEM-036",
+      title: "Party Walls & Adjoining Owners",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Demolition next to someone else's building can bring their property down.",
+      keyPoints: [
+        "Check the party wall award and its conditions before starting work at the boundary.",
+        "Never remove support to an adjoining structure without the designed temporary works in place.",
+        "Weatherproof and make good exposed party walls as demolition proceeds.",
+        "Monitor the adjoining building for movement and cracking and record it.",
+        "Report any damage to the adjoining property immediately.",
+        "Keep noise, dust and vibration within the agreed limits and hours."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-037",
+      referenceCode: "TBT-DEM-037",
+      title: "Vibration & Neighbouring Structures",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "Breaking and crushing transmits vibration that can damage structures and services nearby.",
+      keyPoints: [
+        "Follow the vibration monitoring regime and observe the trigger levels.",
+        "Stop work and report if monitors exceed the alert threshold.",
+        "Be aware of sensitive neighbours: hospitals, listed buildings, laboratories and services.",
+        "Use lower-vibration methods close to boundaries and sensitive structures.",
+        "Watch for cracking, movement and dislodged material in nearby buildings.",
+        "Manage operatives' own hand-arm and whole-body vibration exposure at the same time."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-038",
+      referenceCode: "TBT-DEM-038",
+      title: "Demolition Exclusion Zones & Banksmen",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "The exclusion zone is the single control that keeps people away from collapsing structure.",
+      keyPoints: [
+        "Set the exclusion zone from the method statement and mark it physically, not with tape alone.",
+        "Nobody enters while demolition is in progress; work stops before anyone crosses the line.",
+        "Use a dedicated banksman who watches people, not the machine.",
+        "Review the zone as the structure changes height and shape through the job.",
+        "Keep visitors, deliveries and other trades briefed on the boundary.",
+        "Anyone can call a stop if they see someone entering the zone."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-039",
+      referenceCode: "TBT-DEM-039",
+      title: "Emergency Stop & Rescue in Demolition",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "A demolition site is the hardest place to reach and extract a casualty.",
+      keyPoints: [
+        "Know the emergency stop procedure and the signal that stops all plant immediately.",
+        "Keep an emergency access route into the site clear for the ambulance and fire service.",
+        "Maintain a rescue plan for confined spaces, height and entrapment before those works start.",
+        "Know the site address, grid reference and nearest access point for a 999 call.",
+        "Never attempt to move a casualty trapped under debris without the emergency services.",
+        "Account for everyone on site immediately after any incident."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-DEM-040",
+      referenceCode: "TBT-DEM-040",
+      title: "Site Clearance & Final Reinstatement",
+      category: "Demolition",
+      isGeneral: false,
+      trades: [
+        "Demolition"
+      ],
+      purpose: "The end of a demolition job leaves voids, obstructions and services in unpredictable states.",
+      keyPoints: [
+        "Cap, seal and record all redundant services before the site is left.",
+        "Fill or barrier every void, basement and excavation before demobilising.",
+        "Remove or make safe all projecting reinforcement, fixings and sharp debris.",
+        "Leave the site secured against unauthorised access, especially children.",
+        "Confirm the ground is stable and correctly compacted for the next stage.",
+        "Complete the records of what was removed, found and left in place."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-001",
+      referenceCode: "TBT-STL-001",
+      title: "Rebar Handling & Protruding Bar",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Reinforcement bar causes impalement and handling injuries.",
+      keyPoints: [
+        "Cap all protruding bar to prevent impalement.",
+        "Use mechanical aids for heavy bar.",
+        "Beware sharp cut ends.",
+        "Team-lift long lengths.",
+        "Maintain clear routes."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-002",
+      referenceCode: "TBT-STL-002",
+      title: "Working at Height on Rebar Mats",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Falls through or onto rebar mats are severe.",
+      keyPoints: [
+        "Provide access platforms over mats.",
+        "Use edge protection.",
+        "Beware foot placement on mats.",
+        "Cap bar below.",
+        "Use fall protection where needed."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-003",
+      referenceCode: "TBT-STL-003",
+      title: "Concrete Pours & Pump Lines",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Stored energy in pump lines and wet-concrete burns.",
+      keyPoints: [
+        "Control pump-line whip and blockages.",
+        "Establish exclusion zones.",
+        "Wear PPE for wet-concrete burns.",
+        "Never overreach.",
+        "Communicate with the pump operator."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-004",
+      referenceCode: "TBT-STL-004",
+      title: "Vibrating Poker & HAVS",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Concrete vibration tools cause HAVS.",
+      keyPoints: [
+        "Manage trigger-time on pokers.",
+        "Maintain grip and keep hands warm.",
+        "Rotate tasks.",
+        "Report symptoms.",
+        "Inspect equipment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-005",
+      referenceCode: "TBT-STL-005",
+      title: "Formwork & Falsework",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Formwork holds wet concrete loads \u2014 failure is catastrophic.",
+      keyPoints: [
+        "Never alter formwork/falsework without authorisation.",
+        "Follow the loading sequence and striking times.",
+        "Get temporary works coordinator sign-off.",
+        "Inspect before pours.",
+        "Report any movement."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-006",
+      referenceCode: "TBT-STL-006",
+      title: "Steel Erection & Connections",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Erecting structural steel at height with heavy loads.",
+      keyPoints: [
+        "Use fall protection during erection.",
+        "Follow the lift and erection plan.",
+        "Beware swinging loads.",
+        "Bolt up and stabilise as you go.",
+        "Establish exclusion zones."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-007",
+      referenceCode: "TBT-STL-007",
+      title: "Lifting Operations for Steel",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Heavy steel lifts need rigorous planning.",
+      keyPoints: [
+        "Work to a lift plan with an appointed person.",
+        "Use LOLER-inspected gear.",
+        "Use tag lines and never stand under loads.",
+        "Observe weather limits.",
+        "Communicate clearly."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-008",
+      referenceCode: "TBT-STL-008",
+      title: "Cutting & Grinding Steel",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Hot works and metal dust/sparks.",
+      keyPoints: [
+        "Permit-control hot cutting.",
+        "Wear eye, face and respiratory protection.",
+        "Control sparks and combustibles.",
+        "Beware hot metal.",
+        "Use guards on grinders."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-009",
+      referenceCode: "TBT-STL-009",
+      title: "Bar Bending & Cutting Machines",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Powered bar machines cause crush and amputation.",
+      keyPoints: [
+        "Keep hands clear of cutting/bending points.",
+        "Use guards.",
+        "Isolate before clearing.",
+        "Only trained operators.",
+        "Secure the bar."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-010",
+      referenceCode: "TBT-STL-010",
+      title: "Working Over Edges & Voids",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Steel and concrete frames have many open edges.",
+      keyPoints: [
+        "Maintain edge protection.",
+        "Cover voids and openings.",
+        "Use fall protection.",
+        "Control dropped objects.",
+        "Coordinate with other trades."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-011",
+      referenceCode: "TBT-STL-011",
+      title: "Wet Concrete & Dermatitis",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Prolonged skin contact with concrete burns.",
+      keyPoints: [
+        "Wear waterproof gloves and boots.",
+        "Wash off splashes promptly.",
+        "Check skin for damage.",
+        "Keep wash stations available.",
+        "Avoid kneeling in wet concrete."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-012",
+      referenceCode: "TBT-STL-012",
+      title: "Precast Concrete Handling",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Heavy precast units with crush and lifting risk.",
+      keyPoints: [
+        "Use lifting plans and certified anchors.",
+        "Never stand under suspended units.",
+        "Use tag lines.",
+        "Brace units until fixed.",
+        "Beware trapped fingers."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-013",
+      referenceCode: "TBT-STL-013",
+      title: "Post-Tensioning Awareness",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Tensioned cables store huge energy.",
+      keyPoints: [
+        "Never drill/cut into post-tensioned slabs.",
+        "Identify PT zones from drawings.",
+        "Keep clear during stressing.",
+        "Only competent persons stress tendons.",
+        "Establish exclusion zones."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-014",
+      referenceCode: "TBT-STL-014",
+      title: "Reinforcement Fixing Posture",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Repetitive bending and tying causes MSDs.",
+      keyPoints: [
+        "Use tying tools to reduce strain.",
+        "Rotate tasks.",
+        "Manage posture.",
+        "Take breaks.",
+        "Report strains early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-015",
+      referenceCode: "TBT-STL-015",
+      title: "Concrete Finishing & Power Floats",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Power floats cause entanglement and slips.",
+      keyPoints: [
+        "Keep clear of the float blades.",
+        "Beware wet, slippery surfaces.",
+        "Manage HAVS/noise.",
+        "Isolate before clearing.",
+        "Only trained operators."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-016",
+      referenceCode: "TBT-STL-016",
+      title: "Slab Edge & Mesh Work",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Working at slab edges with mesh and bar.",
+      keyPoints: [
+        "Provide edge protection at slab edges.",
+        "Cap protruding mesh and bar.",
+        "Beware trips on mesh.",
+        "Handle mesh sheets with care.",
+        "Control dropped objects."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-017",
+      referenceCode: "TBT-STL-017",
+      title: "Crane-Supported Steelwork",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Crane lifts dominate steel erection safety.",
+      keyPoints: [
+        "Follow the lift plan and exclusion zones.",
+        "Use trained slingers/signallers.",
+        "Never walk under loads.",
+        "Check gear before each lift.",
+        "Stop lifting in high winds."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-018",
+      referenceCode: "TBT-STL-018",
+      title: "Site Welding & Fume",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Welding fume harms the lungs and eyes.",
+      keyPoints: [
+        "Use LEV for welding fume.",
+        "Wear correct eye/face protection.",
+        "Permit-control hot works.",
+        "Screen others from arc flash.",
+        "Ventilate enclosed areas."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-019",
+      referenceCode: "TBT-STL-019",
+      title: "Mesh & Fabric Reinforcement Handling",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Sheets of mesh are heavy, springy and sharp.",
+      keyPoints: [
+        "Team-lift mesh sheets.",
+        "Beware springy, sharp ends.",
+        "Cap protruding ends.",
+        "Store flat and secured.",
+        "Wear gloves and eye protection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-020",
+      referenceCode: "TBT-STL-020",
+      title: "Grouting & Non-Shrink Products",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Grouts and additives are hazardous and dusty.",
+      keyPoints: [
+        "Follow COSHH for grouts and additives.",
+        "Control mixing dust.",
+        "Protect skin and eyes.",
+        "Ventilate.",
+        "Wash before eating."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-021",
+      referenceCode: "TBT-STL-021",
+      title: "Rebar Cages \u2014 Stability During Assembly",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "A part-built reinforcement cage is unstable and has collapsed onto the fixers building it.",
+      keyPoints: [
+        "Prop, brace and tie cages progressively as they are assembled \u2014 never leave them freestanding.",
+        "Follow the temporary stability arrangement in the design; do not rely on the tying wire.",
+        "Beware of wind loading on tall cages and walls of reinforcement.",
+        "Never climb a cage that is not designed and braced as an access structure.",
+        "Keep clear of a cage being lifted and use tag lines to control it.",
+        "Stop and report any movement, leaning or deflection immediately."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-022",
+      referenceCode: "TBT-STL-022",
+      title: "Couplers, Threaded Bar & Mechanical Splices",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Couplers put projecting threaded ends at body height and rely on correct installation for strength.",
+      keyPoints: [
+        "Cap all projecting threaded ends \u2014 they cause the same impalement risk as plain bar.",
+        "Cut and thread bar at a proper station with guarding, not held by hand.",
+        "Achieve the specified engagement and torque; a partly engaged coupler fails under load.",
+        "Keep swarf and cutting oil cleared to prevent slips and contamination.",
+        "Protect threads from damage and corrosion before assembly.",
+        "Never substitute coupler types or sizes without the engineer's approval."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-023",
+      referenceCode: "TBT-STL-023",
+      title: "Tying Wire, Nippers & Hand Injuries",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Tying is thousands of repetitions a day with sharp wire ends at hand height.",
+      keyPoints: [
+        "Use a power tying tool where available to reduce repetitive strain and hand injury.",
+        "Cut wire ends short and turn them inward, away from where people work and walk.",
+        "Wear gloves suited to wire handling and check them for wear.",
+        "Keep offcut wire collected \u2014 loose ends puncture boots, tyres and skin.",
+        "Rotate tying tasks and stretch to manage wrist and forearm strain.",
+        "Report tingling, numbness or persistent wrist pain early."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-024",
+      referenceCode: "TBT-STL-024",
+      title: "Column & Wall Formwork Erection",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Tall formwork panels are heavy, top-loaded and unstable until fully braced.",
+      keyPoints: [
+        "Erect strictly to the temporary works design including all props, ties and kickers.",
+        "Never release the crane hook until the panel is fully braced and secured.",
+        "Use the built-in access platforms and ladders, not the formwork frame.",
+        "Keep clear of panels being landed and use tag lines to control them.",
+        "Check tie rods, wedges and clamps are complete and tight before any pour.",
+        "Watch for wind loading on large panels during erection."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-025",
+      referenceCode: "TBT-STL-025",
+      title: "Striking Formwork & Falsework",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Striking too early or out of sequence causes structural collapse.",
+      keyPoints: [
+        "Never strike formwork or props without written authorisation from the temporary works coordinator.",
+        "Confirm the concrete has reached the specified strength, not just an expected number of days.",
+        "Follow the striking sequence exactly; back-propping may be required.",
+        "Lower panels under control \u2014 do not drop or pull them away.",
+        "Keep the area below clear and barriered during striking.",
+        "De-nail, clean and stack struck formwork safely rather than leaving it loose."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-026",
+      referenceCode: "TBT-STL-026",
+      title: "Slipform & Jumpform Systems",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Climbing formwork is a continuously moving workplace at height with hydraulic power.",
+      keyPoints: [
+        "Only trained operatives may work on or operate climbing formwork systems.",
+        "Check all anchors, brackets and shoes before every climb.",
+        "Nobody may be in an unauthorised position during a climb; follow the climb procedure exactly.",
+        "Maintain edge protection on every platform level and close all trapdoors after use.",
+        "Control dropped objects rigorously \u2014 the fall height is the full building.",
+        "Stop climbing operations in high winds and follow the weather limits in the plan."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-027",
+      referenceCode: "TBT-STL-027",
+      title: "Concrete Skips & Crane-Placed Concrete",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "A full skip is a heavy suspended load moving over people working in reinforcement.",
+      keyPoints: [
+        "Follow the lift plan and keep the load path away from people wherever possible.",
+        "Never stand under or reach beneath a suspended skip.",
+        "Check the skip, its gate mechanism and lifting eyes before use.",
+        "Use tag lines to control the skip and keep hands off the underside of the gate.",
+        "Agree signals between the slinger and the crane operator before starting.",
+        "Watch footing on reinforcement while positioning to receive the skip."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-028",
+      referenceCode: "TBT-STL-028",
+      title: "Admixtures, Curing Compounds & Release Oils",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Concrete chemicals are irritant, some are corrosive, and release oils create slip hazards.",
+      keyPoints: [
+        "Check the COSHH assessment and safety data sheet before using any concrete chemical.",
+        "Wear gloves, eye protection and skin cover; admixtures and retarders burn on contact.",
+        "Apply release agents sparingly and contain overspray \u2014 oiled formwork and floors are lethally slippery.",
+        "Ventilate when spraying curing compounds in enclosed areas and use the specified RPE.",
+        "Store products bunded and labelled, away from drains.",
+        "Never allow chemicals or washings to reach surface water drains."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-029",
+      referenceCode: "TBT-STL-029",
+      title: "Concrete Cutting & Diamond Sawing",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Cutting concrete combines silica dust, water, electricity, heavy blades and structural risk.",
+      keyPoints: [
+        "Obtain approval from the engineer before cutting any structural element.",
+        "Scan for reinforcement, post-tensioning and services before cutting.",
+        "Use water suppression and check the slurry cannot reach live equipment or floors below.",
+        "Support the cut section so it cannot drop; plan and control the removal of the piece.",
+        "Barrier the area above and below the cut.",
+        "Wear eye, face, hearing protection and FFP3 RPE, and check blade condition before use."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-030",
+      referenceCode: "TBT-STL-030",
+      title: "Concrete Repair & Hydrodemolition",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "High-pressure water jetting cuts through concrete and will cut through a person instantly.",
+      keyPoints: [
+        "Only trained, certificated operatives may use high-pressure jetting equipment.",
+        "Never place any part of the body in line with the jet, even momentarily.",
+        "Use a dead-man control and check hoses, lances and couplings before every use.",
+        "Establish a strict exclusion zone \u2014 the jet and debris travel a long way.",
+        "Wear the full jetting PPE specified, including protection against injection injury.",
+        "Any jetting injury, however small it looks, is a medical emergency \u2014 say it was a water jet."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-031",
+      referenceCode: "TBT-STL-031",
+      title: "Shear Studs & Through-Deck Welding",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Stud welding is high-current hot work carried out on an open metal deck.",
+      keyPoints: [
+        "Obtain a hot works permit and control combustibles below the deck.",
+        "Ensure the deck is dry \u2014 moisture causes violent expulsion of molten metal.",
+        "Wear welding gloves, eye protection and flame-resistant clothing.",
+        "Keep leads and equipment clear of walkways and out of standing water.",
+        "Beware of the fume and ventilate the area, especially in enclosed bays.",
+        "Maintain edge protection and deck fixing before working across the deck."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-032",
+      referenceCode: "TBT-STL-032",
+      title: "Metal Decking Installation",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Decking is laid at height on open steel frame with unfixed sheets underfoot.",
+      keyPoints: [
+        "Never step onto decking that has not been fixed down \u2014 unfixed sheets slide.",
+        "Install safety netting beneath the decking operation before it starts.",
+        "Handle bundles with the crane; do not drag or carry sheets in wind.",
+        "Wear cut-resistant gloves \u2014 deck edges are extremely sharp.",
+        "Fix edge protection at the leading edge and to the perimeter as the deck advances.",
+        "Stop work when wind speeds reach the limit; deck sheets act as sails."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-033",
+      referenceCode: "TBT-STL-033",
+      title: "Bolting Up & Access on Steel Frames",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Bolting up puts steel erectors in exposed positions on narrow members at height.",
+      keyPoints: [
+        "Use MEWPs or designed access platforms as the primary means of access, not climbing the steel.",
+        "Where climbing is unavoidable, use a fall arrest system with a suitable anchor and rescue plan.",
+        "Never release the crane hook until the member is adequately bolted and stable.",
+        "Tether spanners, podgers and bolts to prevent dropped objects.",
+        "Install temporary bracing and fit safety wires as the frame goes up.",
+        "Stop erection in wind, ice or poor visibility beyond the method statement limits."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-034",
+      referenceCode: "TBT-STL-034",
+      title: "Safety Netting Beneath Steelwork",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Netting is the collective protection that makes steel erection survivable.",
+      keyPoints: [
+        "Only trained net riggers may install, alter or remove nets.",
+        "Check the net has a current test tag and is free of damage, debris and burns.",
+        "Rig the net as close beneath the work as possible and check the clearance below it.",
+        "Never store materials or offcuts on a net or use it as a platform.",
+        "Protect nets from hot works \u2014 sparks and slag destroy the fibres.",
+        "Report and quarantine any net that has arrested a fall."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-035",
+      referenceCode: "TBT-STL-035",
+      title: "Fire Watch During Structural Hot Works",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Most construction fires start during hot works and are discovered after the crew has left.",
+      keyPoints: [
+        "Maintain a dedicated fire watch during the work and for at least 60 minutes after.",
+        "Check below, behind and inside the structure \u2014 sparks travel a long way through voids.",
+        "Remove or protect combustibles within the work zone before starting.",
+        "Have the right extinguisher immediately to hand and know how to use it.",
+        "Never leave hot works unattended or hand the watch over informally.",
+        "Sign off the permit only after the final check confirms no smouldering."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-036",
+      referenceCode: "TBT-STL-036",
+      title: "Slinger & Signaller Duties for Steel Loads",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "The slinger controls the load and the signaller controls the crane \u2014 both hold the lift in their hands.",
+      keyPoints: [
+        "Only trained and appointed slingers and signallers may perform these roles.",
+        "Check accessories for certification, tags and damage, and check the SWL against the load.",
+        "Assess the centre of gravity and use the correct sling angle \u2014 angles multiply the load.",
+        "Use one signaller only, in a position where they can see the load and be seen.",
+        "Keep everyone out of the load path and never guide a load by hand \u2014 use tag lines.",
+        "Carry out a trial lift and stop immediately if the load is unstable."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-037",
+      referenceCode: "TBT-STL-037",
+      title: "Temperature Effects on Concrete Operations",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Heat and cold change how concrete sets and how safe the operation is.",
+      keyPoints: [
+        "Do not pour onto frozen ground or frozen reinforcement.",
+        "Protect fresh concrete from frost with insulation and monitor the temperature.",
+        "In hot weather, plan for rapid set: shorter pours, more people, earlier starts.",
+        "Beware of steam and heat from accelerators and thermal blankets.",
+        "Confirm strength gain before striking or loading, using cube results and not the calendar.",
+        "Manage the workforce for heat and cold stress during long pours."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-038",
+      referenceCode: "TBT-STL-038",
+      title: "Leading Edge Work on Steel Frames",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "The leading edge is the point where protection has not yet been installed.",
+      keyPoints: [
+        "Plan the erection sequence so the leading edge is protected before anyone works at it.",
+        "Install perimeter edge protection and netting as the frame advances, not afterwards.",
+        "Use fall arrest with a suitable anchor while working at an unprotected edge.",
+        "Keep the number of people at the leading edge to the minimum required.",
+        "Watch for the pendulum swing risk when anchored to one side.",
+        "Stop work at the edge in high winds, rain or poor visibility."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-039",
+      referenceCode: "TBT-STL-039",
+      title: "Rebar Deliveries & Bundle Handling",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Bundles of bar are heavy, spring when cut and roll without warning.",
+      keyPoints: [
+        "Offload mechanically onto firm, level ground and never stand beneath the load.",
+        "Cut banding from the safe side and expect the bundle to spring open.",
+        "Chock bundles to prevent rolling and stack them stable and low.",
+        "Use a crane or telehandler to distribute bar; do not carry long bars by hand where avoidable.",
+        "Carry long bars with two people and be aware of the ends near others and near overhead lines.",
+        "Cap the ends of stored bar in walkways and working areas."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-STL-040",
+      referenceCode: "TBT-STL-040",
+      title: "Concrete Sampling, Cubes & Testing",
+      category: "Steel Fixing",
+      isGeneral: false,
+      trades: [
+        "Steel Fixing"
+      ],
+      purpose: "Sampling puts people close to the pour, the pump and the wet concrete.",
+      keyPoints: [
+        "Take samples from an agreed safe position, clear of the discharge and pump line.",
+        "Wear gloves, eye protection and waterproofs; wet concrete burns on prolonged contact.",
+        "Handle cube moulds and filled cubes with care \u2014 they are heavier than they look.",
+        "Keep the sampling area clear of traffic and plant movements.",
+        "Store cubes in the curing tank safely and use the correct lifting technique.",
+        "Wash off any concrete contact immediately and report reddening or burning."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-001",
+      referenceCode: "TBT-PLA-001",
+      title: "Operator Competence & Daily Checks",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Untrained operation and unchecked plant cause failures and injuries.",
+      keyPoints: [
+        "Hold a valid CPCS/NPORS card for the machine.",
+        "Carry out and record pre-use inspections.",
+        "Report and quarantine defects.",
+        "Wear the seatbelt.",
+        "Never operate unauthorised plant."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-002",
+      referenceCode: "TBT-PLA-002",
+      title: "MEWP Safe Use & Rescue",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "MEWPs risk entrapment, overturn and falls.",
+      keyPoints: [
+        "Be IPAF-trained for the machine type.",
+        "Assess the ground before use.",
+        "Wear a harness in boom-type MEWPs.",
+        "Establish exclusion zones.",
+        "Have a rescue plan."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-003",
+      referenceCode: "TBT-PLA-003",
+      title: "Telehandler & Forklift Operations",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Material handlers cause tip-overs and pedestrian strikes.",
+      keyPoints: [
+        "Observe load charts and SWL.",
+        "Maintain visibility or use a banksman.",
+        "Use the correct attachments.",
+        "Beware tip-over on slopes.",
+        "Exclude pedestrians from the area."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-004",
+      referenceCode: "TBT-PLA-004",
+      title: "Excavator Operations",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Excavators are versatile but high-risk machines.",
+      keyPoints: [
+        "Check quick-hitches are engaged.",
+        "Segregate from pedestrians.",
+        "Use a banksman near services.",
+        "Never lift or carry people.",
+        "Beware overhead and underground services."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-005",
+      referenceCode: "TBT-PLA-005",
+      title: "Dumpers & Site Vehicles",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Dumpers overturn and strike pedestrians.",
+      keyPoints: [
+        "Wear the seatbelt.",
+        "Never overload or obscure visibility.",
+        "Beware edges and slopes.",
+        "Use a banksman when reversing.",
+        "Maintain segregation."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-006",
+      referenceCode: "TBT-PLA-006",
+      title: "Refuelling & Battery/EV Plant",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Fuel and batteries bring fire and chemical risks.",
+      keyPoints: [
+        "Refuel with the engine off and control spills.",
+        "Keep ignition sources away.",
+        "Follow EV charging and isolation procedures.",
+        "Handle batteries with correct PPE.",
+        "Store fuels safely."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-007",
+      referenceCode: "TBT-PLA-007",
+      title: "Plant Maintenance & Isolation",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Maintenance exposes workers to stored energy and moving parts.",
+      keyPoints: [
+        "Isolate and lock off before maintenance.",
+        "Release stored energy/pressure.",
+        "Use props for raised components.",
+        "Only competent persons maintain plant.",
+        "Follow safe systems of work."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-008",
+      referenceCode: "TBT-PLA-008",
+      title: "Working Near Cranes",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Mobile and tower cranes dominate site lifting risk.",
+      keyPoints: [
+        "Stay out of exclusion zones.",
+        "Never walk under suspended loads.",
+        "Obey signallers.",
+        "Beware slewing counterweights.",
+        "Report unsafe lifts."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-009",
+      referenceCode: "TBT-PLA-009",
+      title: "Lifting Accessories & LOLER",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Chains, slings and shackles must be inspected.",
+      keyPoints: [
+        "Inspect accessories before use.",
+        "Check SWL markings.",
+        "Use the correct accessory for the load.",
+        "Quarantine damaged gear.",
+        "Maintain inspection records."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-010",
+      referenceCode: "TBT-PLA-010",
+      title: "Ground Conditions for Plant",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Plant overturns on poor or unprepared ground.",
+      keyPoints: [
+        "Assess ground bearing capacity.",
+        "Use mats and prepared platforms.",
+        "Beware excavations and voids.",
+        "Keep plant back from edges.",
+        "Re-assess after rain."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-011",
+      referenceCode: "TBT-PLA-011",
+      title: "Plant Movements & Loading",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Loading plant onto transport is high-risk.",
+      keyPoints: [
+        "Use suitable ramps and firm ground.",
+        "Beware tip-over during loading.",
+        "Secure loads for transport.",
+        "Segregate people from loading.",
+        "Use a banksman."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-012",
+      referenceCode: "TBT-PLA-012",
+      title: "Quick-Hitch Safety",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Quick-hitch failures drop attachments.",
+      keyPoints: [
+        "Verify the quick-hitch is fully engaged.",
+        "Carry out the check procedure.",
+        "Beware semi-automatic hitch risks.",
+        "Inspect before use.",
+        "Report defects."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-013",
+      referenceCode: "TBT-PLA-013",
+      title: "Reversing & Blind Spots",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Reversing plant strikes pedestrians.",
+      keyPoints: [
+        "Use banksmen and reversing aids.",
+        "Minimise reversing with one-way systems.",
+        "Maintain eye contact.",
+        "Fit and use cameras/sensors.",
+        "Keep pedestrians clear."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-014",
+      referenceCode: "TBT-PLA-014",
+      title: "Noise & Vibration from Plant",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Operators face noise and whole-body vibration.",
+      keyPoints: [
+        "Maintain seats and cabs.",
+        "Limit exposure and take breaks.",
+        "Wear hearing protection where needed.",
+        "Maintain plant to reduce noise.",
+        "Report excessive vibration."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-015",
+      referenceCode: "TBT-PLA-015",
+      title: "Crushing & Trapping Hazards",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Plant creates serious crush and trap points.",
+      keyPoints: [
+        "Stay clear of slewing and articulation zones.",
+        "Beware pinch points.",
+        "Maintain segregation.",
+        "Use exclusion zones.",
+        "Never position yourself between plant and a fixed object."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-016",
+      referenceCode: "TBT-PLA-016",
+      title: "Plant on Public Highways",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Plant near the public and traffic.",
+      keyPoints: [
+        "Follow traffic management plans.",
+        "Use banksmen and signage.",
+        "Control mud on the road.",
+        "Beware pedestrians and cyclists.",
+        "Maintain exclusion zones."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-017",
+      referenceCode: "TBT-PLA-017",
+      title: "Concrete Pumps",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Booms and lines store energy and reach high.",
+      keyPoints: [
+        "Set up on firm, level ground with outriggers.",
+        "Beware overhead lines with the boom.",
+        "Control line whip and blockages.",
+        "Establish exclusion zones.",
+        "Communicate with the team."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-018",
+      referenceCode: "TBT-PLA-018",
+      title: "Site Dumper Tipping",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Tipping near edges and excavations risks overturn.",
+      keyPoints: [
+        "Never tip too close to edges.",
+        "Use stop blocks.",
+        "Tip on firm, level ground.",
+        "Beware sticky loads raising the centre of gravity.",
+        "Wear the seatbelt."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-019",
+      referenceCode: "TBT-PLA-019",
+      title: "Abnormal & Wide Loads",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Moving large plant and loads on site and road.",
+      keyPoints: [
+        "Plan routes and check clearances.",
+        "Use escorts and banksmen.",
+        "Secure loads correctly.",
+        "Beware overhead lines and structures.",
+        "Communicate movements."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-020",
+      referenceCode: "TBT-PLA-020",
+      title: "Plant Theft & Out-of-Hours Security",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Securing plant protects people and property.",
+      keyPoints: [
+        "Immobilise and secure plant when not in use.",
+        "Remove keys and lock cabs.",
+        "Store attachments safely.",
+        "Report suspicious activity.",
+        "Follow site security procedures."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-021",
+      referenceCode: "TBT-PLA-021",
+      title: "Tower Crane Operations & Exclusion Zones",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "A tower crane slews over the whole site, and everything beneath it is in the drop zone.",
+      keyPoints: [
+        "Never walk under a suspended load or stand in the load path.",
+        "Observe exclusion zones around lifting and landing areas and around the crane base.",
+        "Do not enter the crane base or climb the tower without authorisation.",
+        "Report any dropped object, load swing or near miss involving the crane immediately.",
+        "Be aware of the out-of-service slew radius and keep materials clear of it.",
+        "Stop lifting operations in wind, lightning or poor visibility per the crane's limits."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-022",
+      referenceCode: "TBT-PLA-022",
+      title: "Mobile Crane Set-Up, Outriggers & Ground Bearing",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Most mobile crane overturns are caused by inadequate ground beneath an outrigger.",
+      keyPoints: [
+        "Confirm ground bearing capacity and the outrigger mat sizes from the lift plan.",
+        "Check for voids, drains, basements, cellars and backfilled trenches beneath the set-up position.",
+        "Fully extend and set all outriggers and level the crane before lifting.",
+        "Keep everyone clear of the outrigger sweep during set-up and stowing.",
+        "Re-check levels and mats during the shift; ground settles under load.",
+        "Stop and reassess if the crane shows any sign of settlement or list."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-023",
+      referenceCode: "TBT-PLA-023",
+      title: "Lift Plans & the Appointed Person",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Every lift needs a plan proportionate to its risk, produced by a competent Appointed Person.",
+      keyPoints: [
+        "No lift proceeds without an appropriate lift plan and a briefing to everyone involved.",
+        "Know the roles on the day: Appointed Person, lift supervisor, operator, slinger and signaller.",
+        "Check the load weight, centre of gravity, radius and the crane's capacity at that radius.",
+        "Complex, tandem and blind lifts require a specific plan, never a generic one.",
+        "Stop the lift if anything differs from the plan \u2014 weight, ground, weather or people.",
+        "Re-plan rather than adapt on the day."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-024",
+      referenceCode: "TBT-PLA-024",
+      title: "Telehandler Attachments & Load Charts",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "A telehandler's capacity falls dramatically as the boom extends, and the chart is the only guide.",
+      keyPoints: [
+        "Read the load chart for the attachment fitted \u2014 each attachment has its own chart.",
+        "Never exceed the rated capacity at the working radius; capacity is not a single number.",
+        "Confirm the attachment is correctly fitted, pinned and, where applicable, hydraulically locked.",
+        "Keep the load low and close when travelling, and travel with the boom retracted.",
+        "Never use a telehandler to lift people unless fitted with an approved man platform and using the correct mode.",
+        "Check ground conditions and slopes before lifting or travelling with a load."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-025",
+      referenceCode: "TBT-PLA-025",
+      title: "Skid Steer & Compact Track Loaders",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Compact loaders are highly manoeuvrable, work close to people and have serious blind spots.",
+      keyPoints: [
+        "Only trained operators may use skid steers, and the restraint bar must be in place.",
+        "Never enter or leave the cab over a raised loader arm or with the engine running.",
+        "Support raised arms with the approved locks before any work beneath them.",
+        "Keep pedestrians well clear; the machine pivots on the spot with no warning.",
+        "Beware of tipping on slopes \u2014 travel with the load uphill.",
+        "Lower the attachment to the ground, engage the brake and remove the key before dismounting."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-026",
+      referenceCode: "TBT-PLA-026",
+      title: "Tracked Plant Movement & Transport on Site",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Tracked machines move slowly but have huge blind spots and damage surfaces and services.",
+      keyPoints: [
+        "Use a banksman for tracking in congested areas and near excavations.",
+        "Check the route for buried services, ducts, drainage and soft ground before tracking.",
+        "Protect completed drainage, kerbs and slabs with running mats or plates.",
+        "Keep everyone out of the slew and track path; tracks crush without the operator feeling it.",
+        "Track up and down slopes, not across, and with the heavy end uphill.",
+        "Park on level ground with attachments grounded and the machine secured."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-027",
+      referenceCode: "TBT-PLA-027",
+      title: "Operator Fatigue, Cab Comfort & Visibility",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "An operator's alertness and sightlines are the last line of defence for everyone on foot.",
+      keyPoints: [
+        "Clean windows, mirrors and camera lenses at the start of every shift.",
+        "Adjust seat, mirrors and controls before starting work, not while moving.",
+        "Take regular breaks out of the cab; long periods of repetitive operation cause lapses.",
+        "Report fatigue rather than continuing \u2014 an operator who nods off kills someone.",
+        "Keep the cab free of loose items that can roll under the controls.",
+        "Stop and reposition rather than operating from a position where you cannot see."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-028",
+      referenceCode: "TBT-PLA-028",
+      title: "Seat Belts & Rollover Protection (ROPS/FOPS)",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "In an overturn the seat belt keeps you inside the protective structure, which is what saves you.",
+      keyPoints: [
+        "Wear the seat belt whenever the machine is moving or operating \u2014 this is not optional.",
+        "Never operate a machine with damaged, modified or missing ROPS or FOPS.",
+        "Do not attempt to jump clear during an overturn; stay belted inside the cab.",
+        "Check the belt, mountings and cab structure during the pre-use inspection.",
+        "Report any impact, overturn or structural damage to the cab immediately.",
+        "Never carry passengers unless there is a designed, belted seat for them."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-029",
+      referenceCode: "TBT-PLA-029",
+      title: "Thorough Examination & Plant Records",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Statutory examination catches the failures that daily checks cannot see.",
+      keyPoints: [
+        "Check the thorough examination is in date before using any lifting equipment or MEWP.",
+        "Lifting equipment for people requires examination every 6 months, other lifting equipment every 12.",
+        "Keep daily and weekly inspection records up to date and available on site.",
+        "Never use plant with an expired certificate or an outstanding defect.",
+        "Record defects when you find them; a verbal report disappears at shift change.",
+        "Quarantine and label defective plant so nobody else starts it."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-030",
+      referenceCode: "TBT-PLA-030",
+      title: "Hydraulic Fluid Injection Injuries",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "A pinhole leak at high pressure injects fluid through skin and causes amputation if not treated fast.",
+      keyPoints: [
+        "Never search for a hydraulic leak with your hand \u2014 use cardboard or paper.",
+        "Depressurise and isolate the system before working on any hydraulic component.",
+        "Beware of stored pressure in accumulators and raised attachments.",
+        "Wear gloves and eye protection when working on hydraulics.",
+        "Any suspected injection injury is a surgical emergency \u2014 go to A&E immediately and say it was hydraulic fluid.",
+        "Report and replace weeping and chafed hoses rather than running them on."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-031",
+      referenceCode: "TBT-PLA-031",
+      title: "Bucket & Attachment Changeover",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Changeover is when people are closest to a machine with an attachment that can drop.",
+      keyPoints: [
+        "Carry out changeovers on firm, level ground with the machine shut down and isolated where possible.",
+        "Only the person doing the change is near the machine, with clear communication to the operator.",
+        "Follow the quick-hitch procedure exactly and fit the safety pin every time.",
+        "Visually and physically check the attachment is fully engaged before use.",
+        "Test the attachment by crowding it against the ground before working with it.",
+        "Never stand under or reach beneath a raised attachment."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-032",
+      referenceCode: "TBT-PLA-032",
+      title: "Plant Emissions & Air Quality (NRMM)",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Diesel engine exhaust emissions are a known carcinogen and accumulate in enclosed areas.",
+      keyPoints: [
+        "Never run combustion engines inside buildings, basements or enclosed spaces without extraction.",
+        "Use electric or battery plant where available, especially indoors.",
+        "Check the machine meets the emissions stage required in low emission zones.",
+        "Position generators and compressors so exhaust is not drawn into work or welfare areas.",
+        "Switch engines off rather than idling.",
+        "Fit and monitor CO detection where engines run in partly enclosed areas."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-033",
+      referenceCode: "TBT-PLA-033",
+      title: "Goods & Passenger Hoists",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Hoists move people and materials up the outside of a building on a mast that must be maintained.",
+      keyPoints: [
+        "Only trained and authorised operators may use the hoist.",
+        "Never exceed the rated load or the maximum number of passengers.",
+        "Keep gates and barriers closed; never reach into the hoistway or ride on a goods-only hoist.",
+        "Load evenly, secure the load and never allow anything to protrude beyond the cage.",
+        "Check the daily inspection and thorough examination are current.",
+        "Know the emergency lowering and evacuation procedure."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-034",
+      referenceCode: "TBT-PLA-034",
+      title: "Site Speed Limits & Traffic Management Plans",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Most site vehicle injuries happen at low speed in areas that were supposed to be segregated.",
+      keyPoints: [
+        "Observe the site speed limit and the one-way system at all times.",
+        "Keep vehicles to designated routes and out of pedestrian areas.",
+        "Use designated crossing points and make eye contact with drivers before crossing.",
+        "Keep the traffic management plan up to date as the site changes and re-brief everyone.",
+        "Maintain signage, barriers and lighting on routes, particularly in winter.",
+        "Report near misses between vehicles and pedestrians; they predict the next injury."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-035",
+      referenceCode: "TBT-PLA-035",
+      title: "Loading & Securing Plant on Trailers",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Loading plant onto a trailer involves ramps, slopes and heavy machines close to people.",
+      keyPoints: [
+        "Load on firm, level ground with the trailer braked and, where fitted, the tractor unit connected.",
+        "Keep everyone clear of the ramps and the machine during loading.",
+        "Position the machine centrally and lower attachments onto the bed before securing.",
+        "Use rated chains and binders at the designed lashing points; check the securing standard.",
+        "Re-check the securing after a short distance and at each stop.",
+        "Check the overall height and route clearances before leaving site."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-036",
+      referenceCode: "TBT-PLA-036",
+      title: "Electric & Hybrid Plant Charging",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Electric plant removes exhaust emissions but adds high-voltage and battery fire risks.",
+      keyPoints: [
+        "Only trained persons may work on high-voltage traction systems; treat them as live.",
+        "Charge from a suitably rated, RCD-protected supply on a designated hard standing.",
+        "Keep charging areas clear of combustibles and provide ventilation.",
+        "Inspect charging cables and connectors before every use and route them away from traffic.",
+        "Withdraw and isolate any machine with a damaged, swollen or hot battery pack.",
+        "Know that a lithium battery fire needs evacuation and the fire service \u2014 not an extinguisher alone."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-037",
+      referenceCode: "TBT-PLA-037",
+      title: "Jacking, Chocking & Working Under Plant",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Machines have crushed fitters when a jack, prop or raised attachment failed.",
+      keyPoints: [
+        "Never rely on a jack or hydraulics alone to support a machine you are working under.",
+        "Use rated axle stands, props or the machine's own locking devices.",
+        "Isolate the machine, remove the key and apply a lock and tag before starting.",
+        "Chock wheels and tracks and work on firm, level ground.",
+        "Release stored energy in hydraulics, springs and accumulators first.",
+        "Never work alone under a machine."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-038",
+      referenceCode: "TBT-PLA-038",
+      title: "Vacuum Excavation Units",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Vacuum excavation reduces service strikes but brings high-pressure air, water and suction hazards.",
+      keyPoints: [
+        "Only trained operatives may use vacuum excavation equipment.",
+        "Keep hands, feet and clothing away from the suction nozzle and the air lance.",
+        "Treat the air lance as capable of penetrating skin and causing air embolism.",
+        "Wear the full PPE specified including eye, face and hand protection.",
+        "Manage the spoil tank discharge safely and away from people and drains.",
+        "Continue to use CAT and Genny and trial holes \u2014 vacuum excavation is not a substitute for locating."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-039",
+      referenceCode: "TBT-PLA-039",
+      title: "Banksman & Signaller Duties",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "The banksman is the operator's eyes, and standing in the wrong place makes them the casualty.",
+      keyPoints: [
+        "Only trained banksmen may direct plant, and one banksman controls one machine at a time.",
+        "Stand where you can see the hazard and the operator can see you \u2014 never in the path of travel.",
+        "Use agreed, standard hand signals and keep them clear and unhurried.",
+        "Wear the correct high-visibility clothing and make yourself distinguishable.",
+        "If you lose sight of the operator, or they lose sight of you, stop the movement.",
+        "Anyone can signal stop; only the banksman signals go."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    },
+    {
+      id: "TBT-PLA-040",
+      referenceCode: "TBT-PLA-040",
+      title: "Plant Clearance Under Structures & Services",
+      category: "Plant",
+      isGeneral: false,
+      trades: [
+        "Plant"
+      ],
+      purpose: "Machines strike overhead lines, gantries, canopies and soffits because nobody checked the height.",
+      keyPoints: [
+        "Survey the route for overhead lines, pipe bridges, canopies and low structures before moving plant.",
+        "Fit and observe goal posts, height restriction barriers and warning signage.",
+        "Lower booms, jibs and tipping bodies fully before travelling.",
+        "Treat all overhead lines as live and observe GS6 clearance distances.",
+        "Use a banksman where clearances are tight and never guess a gap.",
+        "Stop and report immediately if any part of the machine contacts a structure or line."
+      ],
+      source: "library",
+      status: "approved",
+      version: 1
+    }
+  ];
+
+  // lib/canonical/toolboxTalkLibraryPacked.ts
+  function toolboxTalkLibrary() {
+    return toolboxTalkLibrary_default.map((talk) => ({ ...talk, trades: [...talk.trades], keyPoints: [...talk.keyPoints] }));
+  }
+  function toolboxTalksForJob2(input = {}) {
+    return toolboxTalksForJob({ ...input, library: input.library ?? toolboxTalkLibrary_default });
+  }
+  function toolboxTalkPicker2(input = {}) {
+    return toolboxTalkPicker({ ...input, library: input.library ?? toolboxTalkLibrary_default });
+  }
+  function toolboxTalkById2(input) {
+    return toolboxTalkById({ ...input, library: input.library ?? toolboxTalkLibrary_default });
+  }
+
+  // lib/canonical/toolboxTalkIssuing.ts
+  var TOOLBOX_ISSUE_COPY = {
+    issueTitle: "Issue toolbox talk",
+    scheduleTitle: "Schedule toolbox talk",
+    issueNow: "Issue now",
+    scheduleTalk: "Schedule talk",
+    /** The Schedule button while the chosen time has already passed: the talk is issued straight away, never refused. */
+    issueNowPast: "Issue now (time is in the past)",
+    addTitle: "Send to further operatives",
+    addHeading: "People who have not received this talk yet",
+    addRecipients: "Add recipients",
+    signAsIssuer: "Sign as issuer",
+    searchPeople: "Search people or trade",
+    noPeople: "No people match this search.",
+    selectAll: "Select all",
+    clearGroup: "Clear"
+  };
+  var TOOLBOX_ISSUE_REFUSALS = {
+    noTalk: "Choose a toolbox talk.",
+    noRecipients: "Select at least one recipient.",
+    noPublishTime: "Choose the date and time this talk goes live.",
+    missingIssue: EDIT_OF_MISSING_DOCUMENT_MESSAGE
+  };
+  var TOOLBOX_LIVE_CHIP = "Live";
+  var TOOLBOX_GENERAL_TRADE = "General";
+  var TOOLBOX_ALL_CHIP = "All";
   var text95 = (value) => value == null ? "" : String(value).trim();
+  var idKey13 = (value) => normalizeDocumentId(value);
+  function toolboxRecipientTrade(user) {
+    const trade = staffTradeLabel(user?.tradeTypePreset, user?.tradeTypeCustom);
+    return trade === "\u2014" ? TOOLBOX_GENERAL_TRADE : trade;
+  }
+  function toolboxTalkRecipientEligible(user) {
+    if (!user || typeof user !== "object") return false;
+    if (!isBookablePerson(user) || isGhostUser(user)) return false;
+    const flags2 = effectivePermissions(user);
+    const role = user.role;
+    return Boolean(flags2.operativeMode || flags2.operatives || flags2.manager || role === "operative" || role === "manager");
+  }
+  function toolboxTalkRecipientChoices(input) {
+    const users = (input.users || []).filter((user) => idKey13(user?.id));
+    const sent = new Set((input.alreadySentUserIds || []).map(idKey13).filter(Boolean));
+    const liveKeys = liveOnJobKeys(input, users);
+    const people = [];
+    for (const group of rosterPersonGroups(users)) {
+      if ([...group.keys].some((key10) => sent.has(key10))) continue;
+      const primary = group.primary;
+      const chosen = [primary, ...group.rows].find(toolboxTalkRecipientEligible);
+      if (!chosen) continue;
+      people.push({
+        userId: chosen.id,
+        name: personSignatureName(chosen),
+        email: text95(chosen.email),
+        trade: toolboxRecipientTrade(chosen),
+        live: [...group.keys].some((key10) => liveKeys.has(key10))
+      });
+    }
+    const query = text95(input.search).toLowerCase();
+    const chip = text95(input.trade);
+    const visible = people.filter((person) => {
+      if (chip === TOOLBOX_LIVE_CHIP) {
+        if (!person.live) return false;
+      } else if (chip && chip !== TOOLBOX_ALL_CHIP && person.trade !== chip) return false;
+      if (!query) return true;
+      return [person.name, person.email, person.trade].some((value) => value.toLowerCase().includes(query));
+    });
+    return {
+      trades: recipientTradeChips(people),
+      groups: recipientGroups(visible),
+      eligibleUserIds: people.map((person) => person.userId),
+      liveUserIds: people.filter((person) => person.live).map((person) => person.userId),
+      emptyText: TOOLBOX_ISSUE_COPY.noPeople
+    };
+  }
+  function toolboxRecipientsSelectedText(count2) {
+    return count2 > 0 ? `${count2} selected` : TOOLBOX_ISSUE_REFUSALS.noRecipients;
+  }
+  function liveOnJobKeys(input, users) {
+    const job = idKey13(input.jobId);
+    const live = /* @__PURE__ */ new Set();
+    if (!job) return live;
+    const resolve = bookingPersonResolver({
+      accounts: users,
+      operatives: input.operatives ?? [],
+      managers: input.managers ?? []
+    });
+    const add = (id2) => {
+      if (!idKey13(id2)) return;
+      live.add(idKey13(id2));
+      const account = resolve(id2).accountId;
+      if (account) live.add(idKey13(account));
+    };
+    for (const row4 of rowsOf8(input.bookings)) {
+      if (idKey13(row4.projectId) !== job) continue;
+      if (text95(row4.status) && !bookingOccupiesDay(row4.status)) continue;
+      add(idKey13(row4.personId) ? row4.personId : row4.operativeId);
+    }
+    for (const row4 of rowsOf8(input.managerSiteBookings)) {
+      if (idKey13(row4.locationId) !== job || !isSiteLocationType(row4.locationType)) continue;
+      if (!text95(row4.status) || bookingOccupiesDay(row4.status)) add(row4.userId);
+    }
+    return live;
+  }
+  function recipientTradeChips(people) {
+    const trades = new Set(people.map((person) => person.trade));
+    const rest = [...trades].filter((trade) => trade !== TOOLBOX_GENERAL_TRADE).sort((a, b) => a.localeCompare(b, void 0, { sensitivity: "base" }));
+    return [TOOLBOX_ALL_CHIP, ...trades.has(TOOLBOX_GENERAL_TRADE) ? [TOOLBOX_GENERAL_TRADE] : [], ...rest];
+  }
+  function recipientGroups(people) {
+    const byTrade = /* @__PURE__ */ new Map();
+    for (const person of people) byTrade.set(person.trade, [...byTrade.get(person.trade) ?? [], person]);
+    return [...byTrade.entries()].map(([trade, rows3]) => ({ trade, people: rows3.sort((a, b) => a.name.localeCompare(b.name)) })).sort((a, b) => {
+      if (a.trade === TOOLBOX_GENERAL_TRADE) return 1;
+      if (b.trade === TOOLBOX_GENERAL_TRADE) return -1;
+      return a.trade.localeCompare(b.trade);
+    });
+  }
+  function toolboxScheduleDefaults(nowMs2, timeZone) {
+    const zone3 = zoneOrLondon(timeZone);
+    return { dayKey: dayKeyInZone(addDaysInZone(new Date(nowMs2), 1, zone3), zone3), time: "08:00" };
+  }
+  function toolboxScheduleTime(input) {
+    const dayKey = text95(input.dayKey);
+    const zone3 = zoneOrLondon(input.timeZone);
+    const day = englishDayKeyText(dayKey, "dayShortMonthYear") !== "" && dayKeyInZone(dateFromDayKeyInZone(dayKey, zone3), zone3) === dayKey;
+    const clock7 = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text95(input.time));
+    if (!day || !clock7) return { publishAtMs: null, isPast: false, buttonText: TOOLBOX_ISSUE_COPY.scheduleTalk, goesLiveText: "" };
+    const publishAt = wallTimeInZone(dayKey, Number(clock7[1]), Number(clock7[2]), zone3);
+    const isPast = publishAt.getTime() <= input.nowMs;
+    return {
+      publishAtMs: publishAt.getTime(),
+      isPast,
+      buttonText: isPast ? TOOLBOX_ISSUE_COPY.issueNowPast : TOOLBOX_ISSUE_COPY.scheduleTalk,
+      goesLiveText: isPast ? "" : `Goes live ${toolboxPublishTimeText(publishAt.getTime(), zone3)}`
+    };
+  }
+  function toolboxPublishTimeText(publishAtMs, timeZone, options = {}) {
+    const at2 = new Date(publishAtMs);
+    const zone3 = zoneOrLondon(timeZone);
+    const dayKey = dayKeyInZone(at2, zone3);
+    const clock7 = englishInstantStampText(at2, zone3).slice(-5);
+    const day = englishDayKeyText(dayKey, options.shortDay ? "shortWeekdayDayShortMonth" : "weekdayDayShortMonth");
+    return `${day} ${dayKey.slice(0, 4)} at ${clock7}`;
+  }
+  function toolboxTalkIssueRows(input) {
+    const refused2 = (refusal) => ({
+      refusal,
+      message: TOOLBOX_ISSUE_REFUSALS[refusal],
+      issue: null,
+      signatures: [],
+      talkToCopy: null,
+      notices: []
+    });
+    const talk = input.talk;
+    if (!talk || !text95(talk.id)) return refused2("noTalk");
+    const publishAtMs = documentInstantMs(input.publishAt);
+    if (input.scheduled && publishAtMs == null) return refused2("noPublishTime");
+    const issuerId = text95(input.issuer?.id);
+    const asked = [...input.recipientUserIds || [], ...input.includeIssuer ? [issuerId] : []];
+    const recipientUserIds = onePerPerson(asked, [], input.roster);
+    if (recipientUserIds.length === 0) return refused2("noRecipients");
+    const issue = {
+      id: input.issueId,
+      projectId: input.jobId,
+      talkId: talk.id,
+      weekCommencing: documentInstantMs(input.weekCommencing) ?? weekStartMs(publishAtMs ?? input.nowMs, input.timeZone),
+      issuedByUserId: issuerId,
+      issuedAt: input.nowMs,
+      recipientUserIds,
+      status: publishAtMs != null && publishAtMs > input.nowMs ? "scheduled" : "awaiting"
+    };
+    if (publishAtMs != null) issue.publishAt = publishAtMs;
+    const roster = [...input.roster || []];
+    return {
+      refusal: null,
+      message: null,
+      issue,
+      signatures: pendingSignatures(input.issueId, recipientUserIds),
+      talkToCopy: (input.storedTalks || []).some((row4) => talkMatchesId({ id: text95(row4?.id) }, talk.id)) ? null : talk,
+      notices: issuedNotices(
+        input,
+        input.issuer,
+        talk.title,
+        toolboxTalkRecipients(recipientUserIds, input.issuer ?? null, roster),
+        (userId) => `toolboxIssued|${input.issueId.toUpperCase()}|${userId}`
+      )
+    };
+  }
+  function toolboxTalkIssueWrite(input) {
+    const stored = input.stored ?? null;
+    const rows3 = toolboxTalkIssueRows({ ...input, storedTalks: storedRows(stored, "talks") });
+    if (rows3.refusal || !rows3.issue) return refusedWrite(rows3.refusal ?? "noTalk");
+    const issue = rows3.issue;
+    const already = storedRows(stored, "issues").find((row4) => idKey13(row4.id) === idKey13(issue.id));
+    if (already) {
+      const sentTo = Array.isArray(already.recipientUserIds) ? already.recipientUserIds.map(text95).filter(Boolean) : [];
+      const talk = !input.talk || talkMatchesId(input.talk, text95(already.talkId)) ? input.talk : { ...input.talk, title: toolboxIssueTitle({ issue: already, talks: storedRows(stored, "talks") }) };
+      return { ...emptyWrite("none"), notices: toolboxTalkIssueRows({ ...input, talk, recipientUserIds: sentTo, includeIssuer: false }).notices };
+    }
+    return healthSafetyWrite(
+      stored,
+      {
+        issues: [issue, ...storedRows(stored, "issues")],
+        signatures: [...rows3.signatures, ...storedRows(stored, "signatures")],
+        ...rows3.talkToCopy ? { talks: [talkRow(rows3.talkToCopy, input.nowMs), ...storedRows(stored, "talks")] } : {}
+      },
+      [
+        "issues.0.weekCommencing",
+        "issues.0.issuedAt",
+        ...issue.publishAt != null ? ["issues.0.publishAt"] : [],
+        ...rows3.talkToCopy ? ["talks.0.updatedAt"] : []
+      ],
+      rows3.notices
+    );
+  }
+  function toolboxTalkAddRecipientsRows(input) {
+    const none = (refusal, current2) => ({
+      refusal,
+      message: refusal ? TOOLBOX_ISSUE_REFUSALS[refusal] : null,
+      addedUserIds: [],
+      recipientUserIds: [...current2],
+      status: null,
+      signatures: [],
+      notices: []
+    });
+    const issue = input.issue;
+    if (!issue || !text95(issue.id)) return none("missingIssue", []);
+    const current = [...issue.recipientUserIds || []];
+    if (!(input.addedUserIds || []).some(text95)) return none("noRecipients", current);
+    const added = onePerPerson(input.addedUserIds, current, input.roster);
+    if (added.length === 0) return none(null, current);
+    const issueKey = idKey13(issue.id);
+    const signed = new Set(
+      (input.signatures || []).filter((row4) => idKey13(row4?.issueId) === issueKey).map((row4) => idKey13(row4.userId))
+    );
+    const roster = [...input.roster || []];
+    const talk = text95(input.talkTitle);
+    return {
+      refusal: null,
+      message: null,
+      addedUserIds: added,
+      recipientUserIds: [...current, ...added],
+      status: normalizeHSIssueStatus(issue.status) === "complete" ? "awaiting" : null,
+      signatures: pendingSignatures(issue.id, added.filter((id2) => !signed.has(idKey13(id2)))),
+      notices: issuedNotices(
+        input,
+        input.sender,
+        talk,
+        toolboxTalkAddedRecipients(current, added, input.sender ?? null, roster),
+        // Somebody taken off a talk and added again is told again, so the time is part of the id.
+        (userId) => `toolboxIssued|${issue.id.toUpperCase()}|${userId}|${input.nowMs}`
+      )
+    };
+  }
+  function toolboxTalkAddRecipientsWrite(input) {
+    const stored = input.stored ?? null;
+    const issues = storedRows(stored, "issues");
+    const index = issues.findIndex((row4) => idKey13(row4.id) === idKey13(input.issueId));
+    const issue = index >= 0 ? issues[index] : null;
+    const rows3 = toolboxTalkAddRecipientsRows({
+      ...input,
+      issue: issue && {
+        id: text95(issue.id),
+        recipientUserIds: Array.isArray(issue.recipientUserIds) ? issue.recipientUserIds.map(text95).filter(Boolean) : [],
+        status: issue.status
+      },
+      signatures: storedSignatures(stored)
+    });
+    if (rows3.refusal) return refusedWrite(rows3.refusal);
+    if (rows3.addedUserIds.length === 0) return emptyWrite("none");
+    return healthSafetyWrite(
+      stored,
+      {
+        issues: issues.map(
+          (row4, at2) => at2 === index ? { ...row4, recipientUserIds: rows3.recipientUserIds, ...rows3.status ? { status: rows3.status } : {} } : row4
+        ),
+        ...rows3.signatures.length > 0 ? { signatures: [...rows3.signatures, ...storedRows(stored, "signatures")] } : {}
+      },
+      [],
+      rows3.notices
+    );
+  }
+  function onePerPerson(ids, current, roster) {
+    const people = [...roster || []];
+    const idsOf2 = (id2) => {
+      const row4 = people.find((person) => idKey13(person?.id) === idKey13(id2)) ?? { id: id2 };
+      return [idKey13(id2), ...personIdSet(row4, people).map(idKey13)];
+    };
+    const taken = new Set(current.map(text95).filter(Boolean).flatMap(idsOf2));
+    const out = [];
+    for (const raw of ids || []) {
+      const id2 = text95(raw);
+      if (!id2) continue;
+      const keys = idsOf2(id2);
+      if (keys.some((key10) => taken.has(key10))) continue;
+      keys.forEach((key10) => taken.add(key10));
+      out.push(id2);
+    }
+    return out;
+  }
+  function pendingSignatures(issueId, userIds) {
+    return userIds.map((userId) => ({
+      id: notificationDocumentId(`toolboxSignature|${issueId}|${userId}`),
+      issueId,
+      userId,
+      status: "pending",
+      readConfirmed: false
+    }));
+  }
+  function senderName(sender, roster) {
+    const own = sender && typeof sender === "object" ? sender : null;
+    const id2 = idKey13(own ? own.id : sender);
+    const row4 = id2 ? rowsOf8(roster).find((entry) => idKey13(entry.id) === id2) : void 0;
+    const people = [own, row4].filter((person) => person != null);
+    const names = [...people.map((person) => ({ ...person, email: "" })), ...people].map(noticePersonName);
+    return names.find((name) => name !== NOTICE_PERSON_UNKNOWN_NAME) ?? "Your manager";
+  }
+  function issuedNotices(job, sender, talkTitle, userIds, dedupeKey) {
+    const detail = displayTalkTitle(text95(talkTitle)) || "a toolbox talk";
+    const place = text95(job.siteName) || "a job";
+    const by = senderName(sender, job.roster);
+    return userIds.map((userId) => ({
+      id: notificationDocumentId(dedupeKey(userId)),
+      type: "toolbox_talk_issued",
+      title: "Toolbox talk issued",
+      message: `${by} issued ${detail} on ${place}.`,
+      userId,
+      relatedId: notificationRelatedIdFor("toolbox_talk_issued", job.jobId),
+      catalogue: job.jobCollection
+    }));
+  }
+  function weekStartMs(instantMs9, timeZone) {
+    const zone3 = zoneOrLondon(timeZone);
+    const monday = organizationWeekDayKeys(dayKeyInZone(new Date(instantMs9), zone3), zone3).startDayKey;
+    return dateFromDayKeyInZone(monday, zone3).getTime();
+  }
+  function storedRows(stored, field) {
+    return rowsOf8(stored?.[field]);
+  }
+  function rowsOf8(list4) {
+    return Array.isArray(list4) ? list4.filter((row4) => row4 && typeof row4 === "object") : [];
+  }
+  function storedSignatures(stored) {
+    const records = stored?.signatureRecords;
+    const own = records && typeof records === "object" ? Object.values(records) : [];
+    return [...storedRows(stored, "signatures"), ...own.filter((row4) => row4 && typeof row4 === "object")];
+  }
+  function talkRow(talk, nowMs2) {
+    const { updatedAtMs: _reader, ...fields } = talk;
+    const row4 = { ...fields, updatedAt: nowMs2 };
+    for (const key10 of Object.keys(row4)) if (row4[key10] == null) delete row4[key10];
+    return row4;
+  }
+  function healthSafetyWrite(stored, next, newInstants, notices) {
+    const fields = healthSafetyDocumentWriteFields(stored, next);
+    return {
+      ...emptyWrite(stored ? "update" : "create"),
+      update: fields.set,
+      deleteKeys: fields.remove,
+      timestampFields: [...newInstants, ...storedInstantPaths(fields.set)],
+      notices
+    };
+  }
+  function emptyWrite(action) {
+    const writes = action === "create" || action === "update";
+    return {
+      action,
+      update: {},
+      deleteKeys: [],
+      timestampFields: [],
+      serverTimestampFields: writes ? ["updatedAt"] : [],
+      withWriteMetadata: writes && builderWritesMetadata("healthSafetyDocumentWriteFields"),
+      refusal: null,
+      message: null,
+      notices: []
+    };
+  }
+  function refusedWrite(refusal) {
+    return { ...emptyWrite("refused"), refusal, message: TOOLBOX_ISSUE_REFUSALS[refusal] };
+  }
+
+  // lib/canonical/subcontractorForms.ts
+  var text96 = (value) => value == null ? "" : String(value).trim();
   var lower4 = (value) => (typeof value === "string" ? value : "").toLowerCase();
   var SUBCONTRACTOR_CONTACT_POSITIONS = ["Finance", "Contract Manager", "Project Manager", "Site Manager", "Supervisor", "Installer"];
   var SUBCONTRACTOR_DEFAULT_POSITION = "Installer";
   function subcontractorFirmReady(firm) {
-    return Boolean(text95(firm?.name) && text95(firm?.subcontractorType));
+    return Boolean(text96(firm?.name) && text96(firm?.subcontractorType));
   }
   function subcontractorContactReady(contact) {
-    return Boolean(text95(contact?.firstName) && text95(contact?.lastName));
+    return Boolean(text96(contact?.firstName) && text96(contact?.lastName));
   }
   function subcontractorContactNameParts(name) {
     const [firstName2 = "", ...rest] = (typeof name === "string" ? name : "").split(" ");
@@ -50422,11 +63202,11 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (!subcontractorContactReady(input)) return null;
     return {
       id: input.id,
-      name: `${text95(input.firstName)} ${text95(input.lastName)}`,
-      email: text95(input.email),
-      contactNumber: text95(input.contactNumber),
-      position: text95(input.position) || SUBCONTRACTOR_DEFAULT_POSITION,
-      tradeType: text95(input.tradeType) || null,
+      name: `${text96(input.firstName)} ${text96(input.lastName)}`,
+      email: text96(input.email),
+      contactNumber: text96(input.contactNumber),
+      position: text96(input.position) || SUBCONTRACTOR_DEFAULT_POSITION,
+      tradeType: text96(input.tradeType) || null,
       createdAtMs: input.createdAtMs ?? context.nowMs
     };
   }
@@ -50435,11 +63215,11 @@ Add: ${secondBookingTimeLabel(request)}?`
     return list4.some((row4) => row4.id === contact.id) ? list4.map((row4) => row4.id === contact.id ? contact : row4) : [...list4, contact];
   }
   var contactFields = (contact) => ({
-    name: text95(contact.name),
-    email: text95(contact.email),
-    contactNumber: text95(contact.contactNumber),
+    name: text96(contact.name),
+    email: text96(contact.email),
+    contactNumber: text96(contact.contactNumber),
     position: contact.position ?? SUBCONTRACTOR_DEFAULT_POSITION,
-    tradeType: text95(contact.tradeType) || null
+    tradeType: text96(contact.tradeType) || null
   });
   function takeById(list4, ids) {
     const at2 = list4.findIndex((row4) => ids.some((id2) => normalizeDocumentId(id2) === normalizeDocumentId(row4.id)));
@@ -50450,7 +63230,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     const opened = [...context.openedContacts ?? []];
     const write = (contact, stored) => ({
       ...stored,
-      id: text95(stored?.id) || contact.id,
+      id: text96(stored?.id) || contact.id,
       ...contactFields(contact),
       createdAt: stored && documentInstantMs(stored.createdAt) !== null ? stored.createdAt : contact.createdAtMs ?? context.nowMs
     });
@@ -50466,7 +63246,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       const ids = storedId ? [storedId] : documentIdSpellings(firm.id).map((id2) => subcontractorContactId(id2, index, stored));
       const contact = takeById(saved, ids);
       const was = takeById(opened, ids);
-      if (contact) out.push(untouched(contact, was) ? { ...stored, id: text95(stored.id) || contact.id } : write(contact, stored));
+      if (contact) out.push(untouched(contact, was) ? { ...stored, id: text96(stored.id) || contact.id } : write(contact, stored));
       else if (!was) out.push(stored);
     }
     for (const contact of saved) {
@@ -50480,10 +63260,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     return {
       fields: {
         id: firm.id,
-        name: text95(firm.name),
-        subcontractorType: text95(firm.subcontractorType),
-        website: text95(firm.website) || null,
-        address: text95(firm.address) || null,
+        name: text96(firm.name),
+        subcontractorType: text96(firm.subcontractorType),
+        website: text96(firm.website) || null,
+        address: text96(firm.address) || null,
         contacts: contactsOverStored(firm, Array.isArray(context.storedContacts) ? context : { nowMs: nowMs2 }),
         createdAt: firm.createdAtMs ?? nowMs2,
         updatedAt: nowMs2
@@ -50497,7 +63277,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     return [...new Set((firms ?? []).map((row4) => row4.subcontractorType ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
   }
   function subcontractorFirmMatches(firm, query) {
-    const needle = text95(query).toLowerCase();
+    const needle = text96(query).toLowerCase();
     return !needle || lower4(firm.name).includes(needle) || lower4(firm.subcontractorType).includes(needle);
   }
   function subcontractorFirmInTrade(firm, trade) {
@@ -50567,30 +63347,30 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/materialLines.ts
-  var text96 = (value) => value == null ? "" : String(value).trim();
-  var key9 = (value) => text96(value).toLowerCase();
+  var text97 = (value) => value == null ? "" : String(value).trim();
+  var key9 = (value) => text97(value).toLowerCase();
   var MATERIAL_CATEGORY_CHIPS_MAX = 6;
   function materialCategoryChips(used, typed) {
     const needle = key9(typed);
-    return [...new Set((used ?? []).map(text96).filter(Boolean))].sort((a, b) => key9(a).localeCompare(key9(b)) || (a < b ? -1 : 1)).filter((category) => !needle || key9(category).includes(needle) && key9(category) !== needle).slice(0, MATERIAL_CATEGORY_CHIPS_MAX);
+    return [...new Set((used ?? []).map(text97).filter(Boolean))].sort((a, b) => key9(a).localeCompare(key9(b)) || (a < b ? -1 : 1)).filter((category) => !needle || key9(category).includes(needle) && key9(category) !== needle).slice(0, MATERIAL_CATEGORY_CHIPS_MAX);
   }
   function materialsNearestDayWithLines(input) {
-    const selected = text96(input?.selectedDayKey);
+    const selected = text97(input?.selectedDayKey);
     const isDayKey5 = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day);
     if (!isDayKey5(selected)) return null;
     const distance = (day) => Math.abs(calendarDaysBetween(selected, day));
-    return [...new Set((input.dayKeys ?? []).map(text96).filter(isDayKey5))].sort((a, b) => distance(a) - distance(b) || (a < b ? -1 : 1))[0] ?? null;
+    return [...new Set((input.dayKeys ?? []).map(text97).filter(isDayKey5))].sort((a, b) => distance(a) - distance(b) || (a < b ? -1 : 1))[0] ?? null;
   }
   function canManageMaterialLine(viewer, line) {
-    const userId = text96(viewer?.userId);
+    const userId = text97(viewer?.userId);
     const person = viewer?.person;
     if (!userId || !person || !line) return false;
     if (permissionLevelOf(person) !== "operative") return true;
-    const owner = text96(line.addedByUserId);
+    const owner = text97(line.addedByUserId);
     if (owner) return owner === userId;
     const addedBy = key9(line.addedBy);
     if (!addedBy) return false;
-    const name = [text96(person.firstName), text96(person.surname) || text96(person.lastName)].filter(Boolean).join(" ");
+    const name = [text97(person.firstName), text97(person.surname) || text97(person.lastName)].filter(Boolean).join(" ");
     return [name, person.email, viewer?.accountName, viewer?.accountEmail].some((value) => key9(value) === addedBy);
   }
   function materialAddedNotices(input) {
@@ -50599,35 +63379,35 @@ Add: ${secondBookingTimeLabel(request)}?`
     );
     const sameEmail = (person) => {
       const email = materialRecipientEmailKey(person.email);
-      return email ? roster.filter((row4) => row4.id !== person.id && materialRecipientEmailKey(row4.email) === email).map((row4) => text96(row4.id)) : [];
+      return email ? roster.filter((row4) => row4.id !== person.id && materialRecipientEmailKey(row4.email) === email).map((row4) => text97(row4.id)) : [];
     };
     const adder = typeof input.adder === "string" ? roster.find((row4) => key9(row4.id) === key9(input.adder)) ?? { id: input.adder } : input.adder ?? {};
     const recipients = materialOrderRecipients({
       jobManagerIds: input.job.managerIds ?? [],
       managers: input.managers ?? [],
       accounts: roster.map((person) => ({
-        id: text96(person.id),
+        id: text97(person.id),
         email: person.email,
         isActive: person.isActive !== false,
         formerIds: person.formerUserIds ?? [],
         aliasIds: sameEmail(person),
         role: person.role
       })),
-      adderIds: [text96(adder.id), ...adder.formerUserIds ?? [], ...sameEmail(adder)]
+      adderIds: [text97(adder.id), ...adder.formerUserIds ?? [], ...sameEmail(adder)]
     }).map((row4) => row4.userId);
     return excludeActor(recipients, adder, roster).map((userId) => ({
       organizationId: input.organizationId,
       type: "material_order_placed",
       title: "Material added",
-      message: `${input.addedByName} added ${text96(input.materialName) || "a material"} on ${input.job.siteName ?? ""}.`,
+      message: `${input.addedByName} added ${text97(input.materialName) || "a material"} on ${input.job.siteName ?? ""}.`,
       userId,
       relatedId: input.job.id,
       catalogue: input.job.collection ?? null,
-      actorUserId: text96(adder.id) || null
+      actorUserId: text97(adder.id) || null
     }));
   }
   function materialCatalogueDuplicate(item, catalogue) {
-    if (!text96(item?.name) || !Array.isArray(catalogue)) return null;
+    if (!text97(item?.name) || !Array.isArray(catalogue)) return null;
     const identity = materialIdentityKey(item.name, item.productCode);
     return catalogue.find((row4) => row4.id !== item.id && materialIdentityKey(row4.name, row4.productCode) === identity) ?? null;
   }
@@ -50636,8 +63416,8 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function materialCatalogueItemFromLine(input) {
     const { line } = input;
-    const name = text96(line?.material);
-    if (!name || text96(line.catalogueItemId) || !text96(input.newId) || !canManageMaterialCatalogue(input.viewer)) return null;
+    const name = text97(line?.material);
+    if (!name || text97(line.catalogueItemId) || !text97(input.newId) || !canManageMaterialCatalogue(input.viewer)) return null;
     if (!Array.isArray(input.catalogue)) return null;
     const nameKey3 = materialIdentityKey(name);
     const codeKey = materialIdentityKey("", line.productCode);
@@ -50669,7 +63449,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/clients.ts
-  var text97 = (value) => typeof value === "string" ? value.trim() : "";
+  var text98 = (value) => typeof value === "string" ? value.trim() : "";
   function clientsListOrder(clients) {
     return (clients || []).filter(Boolean).sort(compareNameThenId);
   }
@@ -50680,9 +63460,9 @@ Add: ${secondBookingTimeLabel(request)}?`
     return visibleJobs([...worksListMembership(own, "projects"), ...worksListMembership(own, "smallWorks")], viewer, context);
   }
   function clientCreateDocument(form, context) {
-    const id2 = text97(context?.id);
-    const organizationId = text97(context?.organizationId);
-    const name = text97(form?.name);
+    const id2 = text98(context?.id);
+    const organizationId = text98(context?.organizationId);
+    const name = text98(form?.name);
     const errors = [];
     if (!id2) errors.push("missing_id");
     else if (!isNewDocumentIdForm(id2)) errors.push("invalid_id");
@@ -50696,10 +63476,10 @@ Add: ${secondBookingTimeLabel(request)}?`
       set: {
         id: id2,
         name,
-        contactPerson: text97(form?.contactPerson),
-        email: text97(form?.email),
-        phone: text97(form?.phone),
-        address: text97(form?.address),
+        contactPerson: text98(form?.contactPerson),
+        email: text98(form?.email),
+        phone: text98(form?.phone),
+        address: text98(form?.address),
         organizationId,
         createdAt: context.createdAtMs
       },
@@ -50713,20 +63493,20 @@ Add: ${secondBookingTimeLabel(request)}?`
     const next = {};
     const boxes = { name: form?.name, email: form?.email, phone: form?.phone, address: form?.address };
     for (const [key10, value] of Object.entries(boxes)) {
-      if (value == null || text97(before[key10]) === text97(value) || key10 === "name" && !text97(value)) continue;
-      next[key10] = text97(value);
+      if (value == null || text98(before[key10]) === text98(value) || key10 === "name" && !text98(value)) continue;
+      next[key10] = text98(value);
     }
     const write = clientWriteFields(before, next);
     const changed2 = Object.keys(write.set).length > 0 || write.remove.length > 0;
     return { ...write, serverTimeFields: changed2 ? ["updatedAt"] : [], changed: changed2 };
   }
   function clientCreatedNotices(client, context) {
-    const id2 = text97(client?.id);
+    const id2 = text98(client?.id);
     if (!id2) return [];
     return companyActivityNoticeRows({
       type: "client_created",
       title: "New Client Created",
-      message: `${noticePersonName(context?.actor)} added a new client: ${text97(client.name)}`,
+      message: `${noticePersonName(context?.actor)} added a new client: ${text98(client.name)}`,
       key: `clientCreated|${id2}`,
       relatedId: id2,
       organizationId: context?.organizationId,
