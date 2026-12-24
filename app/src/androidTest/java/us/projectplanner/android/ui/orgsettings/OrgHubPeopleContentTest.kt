@@ -93,7 +93,7 @@ class OrgHubPeopleContentTest {
     }
 
     @Test fun theOwnerLineIsWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        val long = people.copy(owner = AccountLoad.Ready(OwnerLine("Alexandra Featherstonehaugh-Cholmondeley", isYou = true)))
+        val long = people.copy(owner = AccountLoad.Ready(OwnerLine("Alexandra Papadopoulos Montgomery", isYou = true)))
         rule.showUnderEachCondition(content = { Hub(long) }) { _ ->
             rule.textOf("organisationSettingsHub.ownerName").assertTextNotCut()
             rule.textOf("organisationSettingsHub.since").assertTextNotCut()
