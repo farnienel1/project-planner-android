@@ -191,7 +191,7 @@ class PayDataTest {
 
     /** A signed week of [run] (its Monday) stored under [userId] exactly as given (null: none stored). */
     private fun signedSheet(id: String, userId: String?, run: String, end: String, vararg more: Pair<String, Any?>) =
-        doc(id, *listOfNotNull(userId?.let { "userId" to it }).toTypedArray(), "weekStartKey" to run, "weekEndKey" to end, "operativeSignedAt" to at("2026-12-07T08:00:00Z"), *more)
+        doc(id, *listOfNotNull(userId?.let { "userId" to it }).toTypedArray(), "weekStartKey" to run, "weekEndKey" to end, "operativeSignedAt" to at("2026-12-07T08:00:00Z"), "operativeSignedByName" to "Ollie Op", *more)
 
     /** Web `loadRecentRunTimesheetsForIds`: a recent sheet under an oddly cased id, or under none, is still that person's to an admin. */
     @Test fun anAdminSeesASheetStoredUnderAnotherSpellingOfAnIdOrUnderNone() = runTest(timeout = 120.seconds) {

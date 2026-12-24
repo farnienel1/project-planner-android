@@ -102,7 +102,9 @@ class AttachmentRulesTest {
         assertEquals("a second PDF", false, engine.taskAttachmentRefusal("b.pdf", "application/pdf", 1000, 1, 1)?.value.isNullOrBlank())
         assertEquals("an eleventh file", false, engine.taskAttachmentRefusal("c.jpg", "image/jpeg", 1000, 10, 0)?.value.isNullOrBlank())
         assertEquals("a video", false, engine.taskAttachmentRefusal("d.mp4", "video/mp4", 1000, 0, 0)?.value.isNullOrBlank())
-        assertEquals("Uploading 1 of 3 · 57%", engine.taskUploadProgressText(1, 3, 57))
+        // The first argument is how many are done: with none done the first is on its way, with all done it stays at the last.
+        assertEquals("Uploading 1 of 3 · 57%", engine.taskUploadProgressText(0, 3, 57))
+        assertEquals("Uploading 3 of 3 · 100%", engine.taskUploadProgressText(3, 3, 100))
         assertEquals(JsonNull, engine.taskProofFields(JsonObject(emptyMap()), emptyList(), emptyList(), " ", emptyList())?.get("completionNotes"))
     }
 }
