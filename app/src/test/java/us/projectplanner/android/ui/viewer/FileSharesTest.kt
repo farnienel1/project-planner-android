@@ -27,11 +27,11 @@ class FileSharesTest {
 
     private val roof = FileShareRequest(FileViewerRequest("https://files.test/rams", "Roof RAMS", "RAMS"), "Roof/works.pdf")
 
-    private fun download(bytes: String = "%PDF-1.4", name: String = "a.pdf", type: String? = "application/pdf") =
-        FetchOutcome.Fetched(File(temp.root, "view-1").apply { writeText(bytes) }, name, type)
+    private fun download(bytes: String = "%PDF-1.4", name: String = "a.pdf", type: String? = "application/pdf", server: String? = null) =
+        FetchOutcome.Fetched(File(temp.root, "view-1").apply { writeText(bytes) }, name, type, server)
 
     private fun TestScope.shares(safeName: suspend (String) -> String? = { it.replace('/', '-') }, fetch: suspend (String, FetchMode) -> FetchOutcome) =
-        FileShares(this, fetch, safeName, { temp.root }, { 1_798_104_600_999 }, StandardTestDispatcher(testScheduler)) { if (it == "doc") "application/msword" else null }
+        FileShares(this, fetch, safeName, { temp.root }, { 1_798_104_600_999 }, StandardTestDispatcher(testScheduler)) { PHONE_TYPES[it] }
 
     private fun FileShares.failure() = ((state.value as FileShare.Waiting).phase as ViewerPhase.Failed).problem
 
@@ -63,6 +63,28 @@ class FileSharesTest {
         unknown.start(roof.copy(name = "notes.xyz"))
         advanceUntilIdle()
         assertEquals(listOf("notes-1798104600.xyz", "application/octet-stream"), (unknown.state.value as FileShare.Ready).let { listOf(it.file.name, it.mimeType) })
+    }
+
+    /**
+     * The rulebook reads only a Word file's container ("zip", "ole"): shared as that, no Word app is offered. So its name's
+     * ending comes first, then what the file server said, then those first bytes.
+     */
+    @Test fun aWordFileIsSharedAsWordNotAsAZip() = runTest {
+        val cases = listOf(
+            Triple(download("PK new Word", "b.docx", "application/zip", "application/zip"), "Method", WORD),
+            Triple(download("old Word", "b.DOC", "application/x-ole-storage", "application/octet-stream"), "Method", "application/msword"),
+            Triple(download("PK new Word", "b", "application/zip", null), "Method.docx", WORD),
+            Triple(download("PK new Word", "b", "application/zip", WORD), "Method", WORD),
+            Triple(download("PK", "b", "application/zip", "application/octet-stream"), "Method", "application/zip"),
+            // The ".pdf" the iPhone's name gives a file without an ending says nothing about its kind.
+            Triple(download("a photo", "b", "image/png", null), "Method", "image/png"),
+        )
+        for ((outcome, name, type) in cases) {
+            val shares = shares { _, _ -> outcome.also { it.file.writeText("bytes") } }
+            shares.start(roof.copy(name = name))
+            advanceUntilIdle()
+            assertEquals("${outcome.name} $name", type, (shares.state.value as FileShare.Ready).mimeType)
+        }
     }
 
     @Test fun aFileThatCannotBeFetchedSaysWhy() = runTest {
@@ -116,5 +138,10 @@ class FileSharesTest {
         assertEquals("a point inside a name is not an extension", "Mr. Smith-1.pdf", name("Mr. Smith", ""))
         assertEquals("document-1.pdf", name(".pdf", ""))
         assertEquals("${"é".repeat(60)}-1.pdf", name("é".repeat(300) + ".pdf", ""))
+    }
+
+    private companion object {
+        const val WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        val PHONE_TYPES = mapOf("doc" to "application/msword", "docx" to WORD, "pdf" to "application/pdf")
     }
 }

@@ -187,7 +187,7 @@ class StoredFileFetcher(
         }
         if (!target.exists()) target.createNewFile()
         val serverType = answer.mimeType
-        // The kind for Share comes from the file's own first bytes, as the rulebook reads an upload's.
+        // An image's kind comes from the file's own first bytes, as the rulebook reads an upload's (a Word file's reads "zip").
         val head = try {
             target.inputStream().use { input -> ByteArray(HEAD_BYTES).let { it.copyOf(input.read(it).coerceAtLeast(0)) } }
         } catch (e: IOException) {
