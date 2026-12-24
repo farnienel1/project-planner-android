@@ -62,10 +62,10 @@ internal fun warningHeader(severity: String?, kind: String?): List<Color> = when
 
 private val GRAPHITE = listOf(Color(0xFF666D80), Color(0xFF4A5060))
 
-/** A warning's card: the coloured [header] over its [content], in one rounded shape. */
+/** A warning's card: the coloured [header] over its [content], in one rounded shape (iOS `PPMetrics.cardRadius`). */
 @Composable
 internal fun WarningCardShell(tag: String, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape).testTag(tag),
         content = content,

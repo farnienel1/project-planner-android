@@ -147,14 +147,14 @@ internal fun TaskFormContent(
         }
         item { SectionTitle(ui.word("locationLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.location") {
+            PPCard(radius = 16.dp, tag = "taskForm.location") {
                 Text(ui.jobLine, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp))
             }
             ErrorText(ui.errors["location"], "taskForm.error.location")
         } }
         item { SectionTitle(ui.word("assigneesLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.assignees") {
+            PPCard(radius = 16.dp, tag = "taskForm.assignees") {
                 PeopleFilter(search, { search = it }, trade, { trade = it }, trades)
                 RowDivider(start = 14.dp)
                 if ((ui.managers + ui.operatives).none { it.matches(search, trade) }) {
@@ -175,7 +175,7 @@ internal fun TaskFormContent(
         } }
         item { SectionTitle(ui.word("dueDateLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.due", onClick = { picking = true }) {
+            PPCard(radius = 16.dp, tag = "taskForm.due", onClick = { picking = true }) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
@@ -198,7 +198,7 @@ internal fun TaskFormContent(
         }
         item { SectionTitle(ui.word("checklistLabel")) }
         item { Column {
-            PPCard(tag = "taskForm.checklist") {
+            PPCard(radius = 16.dp, tag = "taskForm.checklist") {
                 draft.items.forEachIndexed { index, line ->
                     if (index > 0) RowDivider(start = 14.dp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +288,7 @@ internal fun TaskCompleteContent(
         if (ui.step.showChecklist) {
             item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
             item {
-                PPCard(tag = "taskComplete.checklist") {
+                PPCard(radius = 18.dp, tag = "taskComplete.checklist") {
                     ui.items.forEachIndexed { index, line ->
                         if (index > 0) RowDivider(start = 44.dp)
                         val ticked = ui.ticks.any { it.equals(line.id, ignoreCase = true) }

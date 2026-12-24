@@ -496,7 +496,7 @@ internal fun SubcontractorsContent(
 @Composable
 private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
     val colours = tradeColours(firm.trade)
-    PPCard(tag = "$tag.row.${firm.id}", onClick = onClick, radius = 18.dp) {
+    PPCard(tag = "$tag.row.${firm.id}", onClick = onClick, radius = 20.dp) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Brush.verticalGradient(colours.gradient)), contentAlignment = Alignment.Center) {

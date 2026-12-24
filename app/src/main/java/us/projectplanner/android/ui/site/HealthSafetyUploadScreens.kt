@@ -234,7 +234,7 @@ private fun DropZone(form: HsUploadForm, hint: String, enabled: Boolean, onPick:
 /** The fields, in the iPhone's order for each page. */
 @Composable
 private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, actions: HsUploadActions) {
-    PPCard(tag = "hsUpload.details") {
+    PPCard(radius = HS.CardRadius, tag = "hsUpload.details") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (form.kind) {
                 HsUploadKind.Rams -> {

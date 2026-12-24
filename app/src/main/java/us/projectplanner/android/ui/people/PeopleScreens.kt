@@ -317,7 +317,7 @@ internal fun segmentColour(segment: RosterSegment): Color = when (segment) {
 /** iOS `ManagerUserRowView`: avatar, name, email, trade, phone, segment pill, chevron. */
 @Composable
 private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onClick: () -> Unit) {
-    PPCard(tag = "$tag.row.${row.id}", onClick = onClick) {
+    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val colours = if (row.segment != RosterSegment.Inactive) (if (managers) PeopleColors.People else PeopleColors.Sites) else PeopleColors.System
             GradientAvatar(row.initials, colours)
@@ -680,7 +680,7 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
         // The long press only asks the rulebook; "Delete" is named (and offered) once it allows it, so the press itself
         // carries no "Delete" label.
         PPCard(
-            tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp,
+            tag = "$tag.row.${row.id}", onClick = onClick, radius = 20.dp,
             onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } },
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

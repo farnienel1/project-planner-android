@@ -434,6 +434,3 @@ class SessionRepository(
         if (engine.rememberedOrganizationSurvivesSignOut() == false) store.forgetOrganization()
     }
 }
-
-/** For the Home header. */
-fun Session.displayName(): String? = user.text("displayName")

@@ -696,7 +696,7 @@ class HealthSafetyContentTest {
         rule.onNodeWithText("Sign with your finger").assertExists()
     }
 
-    /** Launch checklist 6.7: signing, at the largest text, in dark mode and on a small phone (parity A54). */
+    /** Launch checklist 6.7: signing, at the largest text and in dark mode (parity A54). The page is a window of its own, so the test's small phone does not make it smaller. */
     @Test fun theSignPageStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = {
             SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})

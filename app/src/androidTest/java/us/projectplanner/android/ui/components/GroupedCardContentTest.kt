@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -55,6 +56,18 @@ class GroupedCardContentTest {
             // Inside the curve, the card.
             assertNear("$condition: inside the corner", PPInk.Card, image.at(10f, 10f))
         }
+    }
+
+    /** A row's card has iOS's smaller corners (`PPMetrics.rowCardRadius`, 20), where its page asks for them. */
+    @Test fun aRowsCardHasTheRowsCorners() {
+        rule.setContent {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
+                PPCard(tag = "row", radius = 20.dp) { Text("A row", color = PPInk.Ink, modifier = Modifier.padding(20.dp)) }
+                PPCard(tag = "card") { Text("A card", color = PPInk.Ink, modifier = Modifier.padding(20.dp)) }
+            }
+        }
+        rule.assertCornerRadius("row", 20.dp)
+        rule.assertCornerRadius("card", 22.dp)
     }
 
     private fun assertNear(what: String, expected: Color, actual: Color) {

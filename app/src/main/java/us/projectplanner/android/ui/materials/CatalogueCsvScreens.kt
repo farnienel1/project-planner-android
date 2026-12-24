@@ -330,7 +330,7 @@ private fun Step(text: String) {
 
 @Composable
 private fun DownloadCard(title: String, detail: String, primary: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape)
             .background(if (primary) PPInk.BrandFill else PPInk.Card)

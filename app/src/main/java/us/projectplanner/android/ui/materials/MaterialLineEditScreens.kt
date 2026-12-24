@@ -222,7 +222,7 @@ private fun SearchField(query: String, onSearch: (String) -> Unit) {
 /** iOS `matchedCard`: the item, its brand, code and size, ⚙ (this line's details) and ✕ (not this item). */
 @Composable
 private fun MatchedCard(item: MaterialSuggestion, editing: Boolean, onToggleDetails: () -> Unit, onClear: () -> Unit) {
-    PPCard(tag = "materialLine.matched") {
+    PPCard(radius = 20.dp, tag = "materialLine.matched") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -261,7 +261,7 @@ private fun RoundButton(icon: ImageVector, label: String, tint: Color, backgroun
 /** iOS `suggestionsList`: "N matches" / "No items match", each prediction, then "Use “…” as custom item". */
 @Composable
 private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, onPick: (MaterialSuggestion) -> Unit, onUseCustom: () -> Unit) {
-    PPCard(tag = "materialLine.suggestions") {
+    PPCard(radius = 20.dp, tag = "materialLine.suggestions") {
         Text(
             if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,

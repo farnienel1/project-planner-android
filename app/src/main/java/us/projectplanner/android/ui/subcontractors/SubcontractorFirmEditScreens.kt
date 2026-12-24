@@ -139,7 +139,7 @@ internal fun FirmEditorContent(
     ) {
         item { GroupTitle(stringResource(R.string.firm_details_section)) }
         item {
-            PPCard(tag = "$tag.details") {
+            PPCard(radius = 16.dp, tag = "$tag.details") {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(stringResource(R.string.firm_field_name), input.name, "$tag.name", stringResource(R.string.firm_field_name_hint)) { onChange(input.copy(name = it)) }
                     Field(stringResource(R.string.firm_field_trade), input.trade, "$tag.trade", stringResource(R.string.firm_field_trade_hint)) { onChange(input.copy(trade = it)) }
@@ -156,7 +156,7 @@ internal fun FirmEditorContent(
             }
         }
         item {
-            PPCard(tag = "$tag.operatives") {
+            PPCard(radius = 16.dp, tag = "$tag.operatives") {
                 if (input.contacts.isEmpty()) {
                     Text(stringResource(R.string.firm_no_operatives), fontSize = 14.sp, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("$tag.noOperatives"))
                 } else input.contacts.forEachIndexed { index, contact ->
@@ -210,7 +210,7 @@ internal fun OperativeEditorContent(
         canSave = ui.ready && (ui.firm == null || save.open), onCancel = onCancel, onSave = onSave, onRetry = onRetry,
     ) {
         item {
-            PPCard(tag = "$tag.firm") {
+            PPCard(radius = 16.dp, tag = "$tag.firm") {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     InitialsDisc(ui.firmName)
                     Spacer(Modifier.width(10.dp))
@@ -247,7 +247,7 @@ internal fun OperativeEditorContent(
 }
 
 @Composable
-private fun FieldsCard(tag: String, content: @Composable () -> Unit) = PPCard(tag = tag) {
+private fun FieldsCard(tag: String, content: @Composable () -> Unit) = PPCard(radius = 16.dp, tag = tag) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 

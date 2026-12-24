@@ -342,7 +342,7 @@ internal fun DeadlineDetailContent(
                     item { DeadlineHero(card, ui.words["criticalPath"].orEmpty()) }
                     item { GroupTitle(stringResource(R.string.deadline_progress_caps)) }
                     item {
-                        PPCard(tag = "deadline.progress") {
+                        PPCard(radius = 20.dp, tag = "deadline.progress") {
                             Column(Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
@@ -374,7 +374,7 @@ internal fun DeadlineDetailContent(
                         }
                     }
                     item {
-                        PPCard(tag = "deadline.fields") {
+                        PPCard(radius = 20.dp, tag = "deadline.fields") {
                             InfoRow(stringResource(R.string.deadline_due), card.dueDay.ifBlank { null }, tag = "deadline.due")
                             if (card.startDay.isNotBlank()) InfoRow(stringResource(R.string.deadline_starts), card.startDay)
                             InfoRow(stringResource(R.string.deadline_location), card.location ?: stringResource(R.string.deadline_not_set), tag = "deadline.location")
@@ -402,7 +402,7 @@ internal fun DeadlineDetailContent(
                     }
                     card.scope?.let { scope ->
                         item { GroupTitle(stringResource(R.string.deadline_scope)) }
-                        item { EmptyCard(scope, "deadline.scope") }
+                        item { EmptyCard(scope, "deadline.scope", radius = 20.dp) }
                     }
                     if (card.history.isNotEmpty()) {
                         item { GroupTitle(stringResource(R.string.deadline_history)) }
@@ -424,7 +424,7 @@ internal fun DeadlineDetailContent(
 /** iOS `dependenciesSection` (DLScreens.swift:612): what this deadline waits on, then the ones that wait on it. A line opens its deadline, as on web. */
 @Composable
 private fun KnockOnCard(links: DeadlineLinks, onOpen: (String) -> Unit) {
-    PPCard(tag = "deadline.knockOn") {
+    PPCard(radius = 20.dp, tag = "deadline.knockOn") {
         links.before.forEachIndexed { index, link ->
             if (index > 0) RowDivider(start = 62.dp)
             KnockOnRow(link, before = true, "deadline.finishFirst.$index", onOpen)
@@ -465,7 +465,7 @@ private fun KnockOnRow(link: DeadlineLink, before: Boolean, tag: String, onOpen:
 /** iOS `historySection` (DLScreens.swift:660) with a `DLHistoryRow` a line: its symbol, what happened, who and when, joined by a line. */
 @Composable
 private fun HistoryCard(history: List<DeadlineHistoryLine>) {
-    PPCard(tag = "deadline.history") {
+    PPCard(radius = 20.dp, tag = "deadline.history") {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             history.forEachIndexed { index, line ->
                 val last = index == history.lastIndex
@@ -595,7 +595,7 @@ private fun AttachedCard(
     onReportFile: (FileReportTarget) -> Unit,
     onOpenAudit: ((String) -> Unit)?,
 ) {
-    PPCard(tag = "deadline.attached") {
+    PPCard(radius = 20.dp, tag = "deadline.attached") {
         if (card.hasFile) {
             // iOS `FileReportTarget(surface: "deadline", parentId: live.id, fileRef: live.fileURL ?? "", fileName: live.fileName ?? "")`.
             val report = FileReportTarget(DEADLINE_SURFACE, card.id, card.fileRef.orEmpty(), card.fileName.orEmpty())

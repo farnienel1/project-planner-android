@@ -201,13 +201,13 @@ private fun UpNextSection(days: List<HomeUpNextDay>, onOpenSchedule: () -> Unit)
     }
 }
 
-/** iOS `PPUpNextRowLabel`: the calendar stub (red weekday band), the title, the time line, a chevron. */
+/** iOS `PPUpNextRowLabel`: the calendar stub (red weekday band), the title, the time line, a chevron; corners `PPMetrics.rowCardRadius`. */
 @Composable
 private fun UpNextRow(row: HomeUpNextRow, onClick: () -> Unit) {
     val title = row.title
     val hint = stringResource(R.string.home_up_next_open)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PPInk.Card)
             .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick)
             .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
             .testTag("home.row.${row.id}"),
@@ -267,7 +267,8 @@ private fun SiteMapCard(onOpen: () -> Unit) {
     Column(Modifier.padding(bottom = 10.dp).testTag("home.siteMap")) {
         HomeSectionHeader(stringResource(R.string.home_site_map), stringResource(R.string.home_site_map_open), "home.siteMap.open", onOpen)
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
+            // iOS: the header's own 12 and the stack's 8 (HomeView.swift `siteMapHomeCard`).
+            Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
                 .clickable(role = Role.Button, onClick = onOpen)
                 .semantics(mergeDescendants = true) { contentDescription = a11y }
                 .padding(12.dp)
@@ -302,7 +303,7 @@ private fun MapKey(colour: Color, label: String) {
 @Composable
 private fun MaintenanceTeaser() {
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f) }
-    val radius = 16.dp
+    val radius = 20.dp // `PPMetrics.rowCardRadius`
     Row(
         Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(radius)).background(PPInk.SlateTint)
             .drawBehind {
