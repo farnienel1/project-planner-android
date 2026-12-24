@@ -115,6 +115,7 @@ interface AccountActionWords {
     fun emailNotSent(why: String): String
     fun superAdminPassedOn(name: String): String
     fun superAdminNotPassedOn(why: String): String
+    val superAdminUnconfirmed: String
     val onlyTheSuperAdmin: String
     val chooseAnAdministrator: String
     val rules: String
@@ -127,6 +128,7 @@ internal class ResourceAccountActionWords(private val resources: android.content
     override fun emailNotSent(why: String) = resources.getString(R.string.account_actions_email_not_sent, why)
     override fun superAdminPassedOn(name: String) = resources.getString(R.string.super_admin_passed_on, name)
     override fun superAdminNotPassedOn(why: String) = resources.getString(R.string.super_admin_not_passed_on, why)
+    override val superAdminUnconfirmed get() = resources.getString(R.string.super_admin_unconfirmed)
     override val onlyTheSuperAdmin get() = resources.getString(R.string.super_admin_only)
     override val chooseAnAdministrator get() = resources.getString(R.string.super_admin_choose_administrator)
     override val rules get() = resources.getString(R.string.engine_failed)
@@ -266,6 +268,7 @@ class AccountActionsController(
                 SuperAdminTransferResult.RulesUnavailable -> words.rules
                 SuperAdminTransferResult.NoLongerSuperAdmin -> words.onlyTheSuperAdmin
                 SuperAdminTransferResult.NoLongerASuccessor -> words.chooseAnAdministrator
+                SuperAdminTransferResult.Unconfirmed -> words.superAdminUnconfirmed
                 is SuperAdminTransferResult.Failed -> words.superAdminNotPassedOn(result.message)
             }
             it.copy(note = said, unsent = null, passedOn = result == SuperAdminTransferResult.Changed)
