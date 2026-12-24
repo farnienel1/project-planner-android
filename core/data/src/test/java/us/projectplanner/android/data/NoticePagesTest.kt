@@ -27,6 +27,10 @@ class NoticePagesTest {
             val start = a[0].jsonObject.getValue("storedStartDayKey").jsonPrimitive.content
             if (start == "2026-12-14") json("""{"startDayKey":"2026-12-14","endDayKey":"2026-12-20"}""") else json("""{"startDayKey":"$start","endDayKey":"$start"}""")
         },
+        "userTimesheetSubjects" to { a ->
+            assertEquals("asked for this viewer", known!!.timesheets, a[0])
+            JsonArray(subjects.map { JsonObject(mapOf("userId" to JsonPrimitive(it))) })
+        },
         "timesheetDocumentId" to { a -> JsonPrimitive("timesheet_${a[0].jsonPrimitive.content}_${a[1].jsonPrimitive.content}") },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "overtimeNotificationRange" to { a ->
@@ -35,7 +39,9 @@ class NoticePagesTest {
             else json("""{"range":"past","start":"2026-10-29","end":"2026-11-28"}""")
         },
     )
-    private var known: NoticePages.Known? = NoticePages.Known("2026-12-16", PayRun("2026-12-14", "2026-12-20", "14 – 20 Dec"), JsonObject(emptyMap()), true, listOf("sam", "pat"))
+    private var known: NoticePages.Known? = NoticePages.Known("2026-12-16", PayRun("2026-12-14", "2026-12-20", "14 – 20 Dec"), JsonObject(emptyMap()), true, json("""{"viewer":{"id":"boss"},"members":[]}"""))
+    /** `userTimesheetSubjects`: whose sheets this viewer may open now. */
+    private var subjects = listOf("sam", "pat")
     private var requests = listOf(StoredDocument("R1", json("""{"rangeStart":"2026-11-01","rangeEnd":"2026-11-10"}""")))
     private fun pages(answers: Map<String, (JsonArray) -> JsonElement> = rules) = NoticePages(CannedEngine(answers), "Europe/London", { known }, { requests })
 
@@ -54,6 +60,29 @@ class NoticePagesTest {
 
     @Test fun noWeekAndNoDayIsTheCurrentPayRunOfTheirOwnSheet() = runTest {
         assertEquals(NoticeSheet("timesheet_sam_2026-12-14", "sam", "2026-12-14", "2026-12-20"), pages().sheet(lists, "sam", null, null))
+    }
+
+    /** The notice was sent while they were this person's line manager; somebody else is now. */
+    @Test fun aFormerLineManagersOldNoticeStaysOnTheList() = runTest {
+        subjects = listOf("pat")
+        val theirs = lists.copy(awaiting = lists.awaiting.filter { it.personId == "pat" }, signed = emptyList(), exported = emptyList())
+        assertNull("the week it names", pages().sheet(theirs, "sam", monday, null))
+        assertNull("the current pay run", pages().sheet(theirs, "sam", null, null))
+        assertEquals("somebody they still manage", "pat1", pages().sheet(theirs, "pat", monday, null)?.documentId)
+        assertNull("no answer about whose sheets they may open", pages(rules - "userTimesheetSubjects").sheet(theirs, "pat", null, null))
+    }
+
+    /** The Exported list also has people `userTimesheetSubjects` leaves out (somebody deactivated); only what it lists opens. */
+    @Test fun aSheetOnTheExportedListOpensAndNoOtherOfThatPerson() = runTest {
+        subjects = emptyList()
+        val exportedOnly = lists.copy(awaiting = emptyList(), signed = emptyList())
+        assertEquals("sam-first", pages().sheet(exportedOnly, "sam", monday, null)?.documentId)
+        assertNull(pages().sheet(exportedOnly, "sam", null, "2026-11-30"))
+    }
+
+    @Test fun thePersonIsMatchedInAnyLetterCase() = runTest {
+        assertEquals(NoticeSheet("timesheet_sam_2026-12-14", "sam", "2026-12-14", "2026-12-20"), pages().sheet(lists, "SAM", null, null))
+        assertEquals("sam", pages().sheet(lists, "SAM", monday, null)?.personId)
     }
 
     @Test fun somebodyNotInTheCompanyOrNoRulebookLeavesTheList() = runTest {
