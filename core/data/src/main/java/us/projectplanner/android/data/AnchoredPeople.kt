@@ -37,9 +37,9 @@ sealed interface AnchoredPeopleRead {
  * admin's own home company, so no retry could help. Any other read that fails stops the page ([AnchoredPeopleRead.Stopped]).
  *
  * Their document is given on as stored, as web and iPhone do, with only their level replaced by this company's
- * ([atLevelHere]). So `isActive` is the stored one, and so is their rate until the page lays this company's pay profile
+ * ([personAtLevelHere]). So `isActive` is the stored one, and so is their rate until the page lays this company's pay profile
  * over it, as over everybody's: with no profile here it is the other company's (P622). For the Weekly report and the
- * Payrun Snapshot; the other pages do not use it yet (known issue #594).
+ * Payrun Snapshot, which must be whole; the other pages have these people live from [OrganizationData.users].
  *
  * One instance is one opening of a page: what was read is kept, so a live change reads only new people and refused ones.
  */
@@ -75,30 +75,37 @@ class AnchoredPeople(private val engine: RulebookEngine, private val reads: User
         if ((left.unreadIds - refused).isNotEmpty()) {
             return engine.weeklyReportWords(WeeklyReportWords.GenerateFailed)?.let(AnchoredPeopleRead::Stopped) ?: AnchoredPeopleRead.RulesUnavailable
         }
-        return AnchoredPeopleRead.Read(found.map { atLevelHere(it, members?.text(it.id), creator) ?: return AnchoredPeopleRead.RulesUnavailable })
+        return AnchoredPeopleRead.Read(found.map { engine.personAtLevelHere(organizationId, it, members?.text(it.id), creator) ?: return AnchoredPeopleRead.RulesUnavailable })
     }
-
-    /**
-     * [person] at `organizationLevelFor`'s level, as web's `withOrganizationLevel`: the role, the Super Admin flag and that
-     * level's `effectivePermissions` over the stored ones. A document that names this company keeps its own. The toggles go
-     * in both places a document can hold them, because the rules read the top one first. Null: no answer.
-     */
-    private suspend fun atLevelHere(person: StoredDocument, membersRole: String?, creatorUserId: String?): StoredDocument? {
-        val named = JsonObject(mapOf("organizationId" to (person.data["organizationId"] ?: JsonNull)))
-        val level = engine.organizationLevelFor(organizationId, person.id, named, membersRole, creatorUserId) ?: return null
-        if (level.source == "users") return person
-        val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
-        val toggles = engine.effectivePermissions(role) ?: return null
-        val stored = person.data["permissions"] as? JsonObject ?: JsonObject(emptyMap())
-        return StoredDocument(person.id, JsonObject(person.data + role + toggles + ("permissions" to JsonObject(stored + toggles))))
-    }
-
-    /** What `rosterMembersForOrganization` reads of a person: nobody's pay is passed. */
-    private fun rosterFields(person: JsonObject) =
-        JsonObject(listOf("id", "organizationId", "email", "formerUserIds").associateWith { person[it] ?: JsonNull })
 
     private companion object {
         /** Firestore's code for a read the security rules refuse. */
         const val PERMISSION_DENIED = "permission-denied"
     }
 }
+
+/**
+ * [person] at `organizationLevelFor`'s level in [organizationId], as web's `withOrganizationLevel`: the role, the Super Admin
+ * flag and that level's `effectivePermissions` over the stored ones. A document that names this company keeps its own. The
+ * toggles go in both places a document can hold them, because the rules read the top one first. Null: no answer.
+ *
+ * @param membersRole the company's `members[id]` as stored.
+ */
+internal suspend fun RulebookEngine.personAtLevelHere(
+    organizationId: String,
+    person: StoredDocument,
+    membersRole: String?,
+    creatorUserId: String?,
+): StoredDocument? {
+    val named = JsonObject(mapOf("organizationId" to (person.data["organizationId"] ?: JsonNull)))
+    val level = organizationLevelFor(organizationId, person.id, named, membersRole, creatorUserId) ?: return null
+    if (level.source == "users") return person
+    val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
+    val toggles = effectivePermissions(role) ?: return null
+    val stored = person.data["permissions"] as? JsonObject ?: JsonObject(emptyMap())
+    return StoredDocument(person.id, JsonObject(person.data + role + toggles + ("permissions" to JsonObject(stored + toggles))))
+}
+
+/** What `rosterMembersForOrganization` reads of a person: nobody's pay is passed. */
+internal fun rosterFields(person: JsonObject) =
+    JsonObject(listOf("id", "organizationId", "email", "formerUserIds").associateWith { person[it] ?: JsonNull })

@@ -252,7 +252,7 @@ class PeopleData(
      * The stored `users` documents as they are: for `usersMissingLevel` (iOS passes the level flags exactly as stored,
      * `RulebookRosterLists.storedLevelRow`, not as the reader fills them in) and for the pay-rate notice's overlay.
      */
-    private val storedDocuments: Flow<List<StoredDocument>> = listener.listenUsers(session.organizationId)
+    private val storedDocuments: Flow<List<StoredDocument>> = org.storedRoster
         .map { rows -> rows.documents }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)

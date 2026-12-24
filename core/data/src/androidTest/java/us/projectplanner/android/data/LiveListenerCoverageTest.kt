@@ -24,15 +24,14 @@ import us.projectplanner.android.rulebook.valueOrNull
 class LiveListenerCoverageTest {
     private val engine = TestEngine.engine
 
-    /** Every collection is accounted for: listened to, not shown here, or a named gap. */
+    /** Every collection is accounted for: listened to, or not shown here. */
     @Test fun everyCollectionAScreenMustListenToIsAccountedFor() = runTest {
         val rows = engine.constant("LIVE_COLLECTIONS").valueOrNull()!!.jsonArray.map { it.jsonObject }
         assertTrue("the pack lists its collections", rows.size > 40)
         val listen = rows.filter { it.getValue("listen").jsonPrimitive.boolean }.mapNotNull { it.text("id") }.toSet()
-        val lists = listOf(LiveListenerCoverage.listeners.keys, LiveListenerCoverage.notShown.keys, LiveListenerCoverage.missing.keys)
+        val lists = listOf(LiveListenerCoverage.listeners.keys, LiveListenerCoverage.notShown.keys)
         val covered = lists.flatten().toSet()
         assertEquals("named nowhere on Android", emptySet<String>(), listen - covered)
-        assertEquals("the one gap known issue #594 records", setOf("memberLineManagers"), LiveListenerCoverage.missing.keys)
         assertEquals("not a collection to listen to", emptySet<String>(), covered - listen)
         assertEquals("in one list only", lists.sumOf { it.size }, covered.size)
     }

@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
@@ -175,9 +176,13 @@ class EditUserData(
     private val org: OrganizationData,
 ) {
     fun state(id: String): Flow<EditUserState> {
-        val stored: Flow<List<JsonObject>?> = listener.listenUsers(session.organizationId)
-            .map<PlannedRows, List<JsonObject>?> { rows -> rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
-            .onStart { emit(null) }
+        // Only somebody whose own document names this company can be edited: what a save here would do to an account that
+        // belongs to another company is not the rulebook's yet (known issue #734). The roster beside them is everyone's.
+        val home = listener.listenUsers(session.organizationId).map { rows -> rows.documents.firstOrNull { it.id == id } }.distinctUntilChanged()
+        val stored: Flow<StoredPeople?> = combine(home, org.storedRoster) { person, rows ->
+            StoredPeople(person?.let(::withId), rows.documents.map(::withId))
+        }
+            .onStart<StoredPeople?> { emit(null) }
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
@@ -206,9 +211,14 @@ class EditUserData(
     /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
     private data class RowInputs(val rows: Live?, val privatePay: Boolean?)
 
+    /** [person]: the one edited, null when their document does not name this company; [roster] everyone on it, as stored. */
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>)
+
+    private fun withId(document: StoredDocument) = JsonObject(document.data + ("id" to JsonPrimitive(document.id)))
+
     private data class Inputs(
         val summary: PersonState,
-        val stored: List<JsonObject>?,
+        val stored: StoredPeople?,
         val users: Live,
         val organization: Live,
         val sensitive: SensitiveRead,
@@ -225,8 +235,9 @@ class EditUserData(
         }
         if (inputs.users is Live.RulesUnavailable) return unavailable
         val roster = (inputs.users as Live.Rows).items
-        val storedRoster = inputs.stored ?: return EditUserState.Loading
-        val stored = storedRoster.firstOrNull { it.text("id") == id } ?: return EditUserState.NotFound(summary.offline)
+        val people = inputs.stored ?: return EditUserState.Loading
+        val storedRoster = people.roster
+        val stored = people.person ?: return EditUserState.NotFound(summary.offline)
         val person = summary.person
         val viewer = session.userDocument + ("id" to JsonPrimitive(session.uid))
         val viewerRow = JsonObject(viewer)

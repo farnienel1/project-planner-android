@@ -236,7 +236,7 @@ class BookLabourData(
     private val overview: DailyOverviewData,
     private val dayKey: String,
     private val storedUsers: Flow<List<StoredDocument>> =
-        sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged(),
+        sources.org.storedRoster.map { it.documents }.distinctUntilChanged(),
     /**
      * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): the viewer is the only person, always
      * booked as a manager schedule booking (`managerSiteBookings`, as iOS `runBookingFlow` writes for every place), the

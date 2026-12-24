@@ -69,7 +69,11 @@ class PeopleDataTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PeopleData {
+    private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PeopleData =
+        pages(uid, docs, config, failing).first
+
+    /** Manage Users' data and Edit user's, on the same roster. */
+    private suspend fun pages(uid: String, docs: Map<String, List<StoredDocument>>, config: JsonObject? = null, failing: Set<String> = emptySet()): Pair<PeopleData, EditUserData> {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -79,7 +83,8 @@ class PeopleDataTest {
         val listener = Listener(docs, failing)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
-        return PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
+        val people = PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
+        return people to EditUserData(engine, listener, session, people, org)
     }
 
     private suspend fun people(uid: String, docs: Map<String, List<StoredDocument>> = stored()): PeopleState.Ready {
@@ -106,6 +111,23 @@ class PeopleDataTest {
         // `staffTradeLabel` (1.125.0 P197): the preset, else "—".
         assertEquals(listOf("—", "Electrician", "—"), s.lists.getValue("operatives").map { it.trade })
         assertEquals(true, s.viewerIsAdmin)
+    }
+
+    /**
+     * Known issue #594: a member whose users document names another company is on Manage Users at their level here. Edit
+     * user does not open for them (#734): a save there would write to the other company's account.
+     */
+    @Test fun aMemberFromAnotherCompanyIsListedButNotEdited() = runTest(timeout = 120.seconds) {
+        val vi = doc("vi", "organizationId" to "orgB", "role" to "admin", "adminAccess" to true, "firstName" to "Vi", "surname" to "Visitor", "passwordSet" to true, "isActive" to true)
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "vi" to "operative")) +
+            mapOf("users/vi" to listOf(vi), "memberLineManagers" to listOf(doc("vi", "assignedManagerUserIds" to listOf("ollie"))))
+        val (people, edit) = pages("ada", docs)
+        val listed = people.people.first { it is PeopleState.Ready && "vi" in it.ids("operatives") } as PeopleState.Ready
+        assertEquals(listOf("ada"), listed.ids("admins"))
+        assertTrue("got it", edit.state("vi").first { it !is EditUserState.Loading } is EditUserState.NotFound)
+        // Somebody at home here opens as before, with the visitor in the roster their checks read.
+        val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
+        assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
     }
 
     @Test fun anUnclaimedInviteIsALeftover() = runTest(timeout = 120.seconds) {

@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.SandboxRulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -104,6 +105,22 @@ class OrganizationDataTest {
     )
 
     private fun raw(id: String) = stored.getValue("users").single { it.id == id }.data
+
+    /** Known issue #594: a member whose users document names another company is on the roster, at their level here. */
+    @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheRoster() = runTest(timeout = 120.seconds) {
+        val visitor = doc("visitor-uid", "organizationId" to "orgB", "email" to "vi@example.test", "role" to "admin", "firstName" to "Vi", "assignedManagerUserIds" to listOf("boss-b"))
+        val listener = FakeListener(stored + mapOf(
+            "organization" to listOf(doc("orgA", "creatorUserId" to "admin-uid", "members" to mapOf("admin-uid" to "admin", "op-uid" to "operative", "visitor-uid" to "operative", "gone-uid" to "manager"))),
+            "users/visitor-uid" to listOf(visitor),
+            "memberLineManagers" to listOf(doc("visitor-uid", "assignedManagerUserIds" to listOf("admin-uid"))),
+        ))
+        val org = data(sessionFor("admin-uid", raw("admin-uid")), listener)
+        val roster = org.users.first { live -> (live as? Live.Rows)?.items?.any { it.text("id") == "visitor-uid" && "admin-uid" in it["assignedManagerUserIds"].toString() } == true } as Live.Rows
+        assertEquals(listOf("admin-uid", "op-uid", "visitor-uid"), roster.items.map { it.text("id") })
+        val row = roster.items.last()
+        assertEquals("Vi", row.text("firstName"))
+        assertEquals("operative", engine.taskViewerRole(row))
+    }
 
     /** RULEBOOK §11 "Names per organisation": the roster shows this company's own name, else the users document's. */
     @Test fun theRosterShowsThisCompanysOwnNames() = runTest(timeout = 120.seconds) {
