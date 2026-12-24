@@ -27,8 +27,10 @@ import us.projectplanner.android.data.OwnEntryInput
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnEntryStart
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.PendingClaimEvidence
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
@@ -97,13 +99,16 @@ class OwnEntryFormWorkTest {
         "agreedManagerSuggestions" to { _ -> JsonArray(listOf(JsonPrimitive("Pat Manager"))) },
     ))
 
-    private fun TestScope.form(engine: Engine, entry: OwnEntryRef, start: OwnEntryStart? = null, online: Boolean = true): ClaimFormController {
+    private fun TestScope.form(
+        engine: Engine, entry: OwnEntryRef, start: OwnEntryStart? = null, online: Boolean = true,
+        prepare: suspend (UploadSource, String) -> PreparedEvidence = { source, _ -> PreparedEvidence.Ready(source, redrawn = false) },
+    ): ClaimFormController {
         val saver = OwnTimesheetEntriesSaver(
             engine, FirestoreWriter(engine, NoSink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, NoStore, Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined),
         )
         val work = OwnEntryFormWork(engine, saver, session, request, entry, start, data, unconfirmed = "It may be saved.", onSaved = {})
-        return ClaimFormController(work, this, { _, _ -> LocationStrip.Clean }, "location", "not checked")
+        return ClaimFormController(work, this, prepare, { "Photo $it" }, "not checked")
     }
 
     @Test fun addPriceWorkOpensOnTodayAndSaysWhatIsMissing() = runTest {
@@ -169,5 +174,34 @@ class OwnEntryFormWorkTest {
         advanceUntilIdle()
         assertTrue(form.ui.value!!.draftUnavailable)
         assertFalse(form.ui.value!!.canSave)
+    }
+
+    /** As on a PAYE claim (iOS uses `ClaimEvidenceEditor` for both): a big photo is redrawn, not refused for its size. */
+    @Test fun aPhotoIsJudgedBeforeItIsRedrawnAndTheRedrawnOneIsKept() = runTest {
+        val full = engine()
+        val engine = Engine(full.answers + mapOf(
+            "uploadAllowed" to { a ->
+                if (a.toString().contains(PICKED_BYTES.toString())) json("""{"allowed":false,"reason":"tooLarge"}""")
+                else json("""{"allowed":true,"contentType":"image/jpeg"}""")
+            },
+            "uploadRefusalMessage" to { _ -> JsonPrimitive("Too big.") },
+            "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+            "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+            "imageDimensionsFromHeader" to { _ -> json("""{"width":40,"height":30}""") },
+            "photoPrepareRefusal" to { _ -> JsonNull },
+        ))
+        val picked = File.createTempFile("pick", ".jpg").apply { deleteOnExit(); writeBytes(ByteArray(PICKED_BYTES)) }
+        val drawn = UploadSource(File.createTempFile("photo", ".jpg").apply { deleteOnExit() }, "camera.jpg", "image/jpeg", true)
+        val form = form(engine, OwnEntryRef("expense", "L1")) { _, _ -> PreparedEvidence.Ready(drawn, redrawn = true) }
+        form.open(null)
+        advanceUntilIdle()
+        form.addEvidence(PendingClaimEvidence(UploadSource(picked, "camera.jpg", "image/jpeg", true), "Photo 1", "photo"))
+        advanceUntilIdle()
+        assertEquals(null, form.ui.value!!.evidenceError)
+        assertEquals(listOf(PendingClaimEvidence(drawn, "Photo 1", "photo")), form.ui.value!!.pending)
+    }
+
+    private companion object {
+        const val PICKED_BYTES = 98_765
     }
 }

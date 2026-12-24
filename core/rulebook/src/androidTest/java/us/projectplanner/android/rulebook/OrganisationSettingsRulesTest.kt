@@ -142,6 +142,16 @@ class OrganisationSettingsRulesTest {
         assertEquals(JsonPrimitive(365), engine.parseWarningDetection(objOf("""{"clashLookaheadDays":999}"""))!!["clashLookaheadDays"])
     }
 
+    /** `resolveWarningDetectionRaw` (1.157.0; known issue #20): the top level wins, the excluded people fill in from the older place. */
+    @Test fun warningSettingsInTheOlderPlaceAreRead() = runTest {
+        val nested = """{"clashLookaheadDays":14,"excludedUserIdsFromUnbookedWarnings":["u1"]}"""
+        assertEquals(Answered<kotlinx.serialization.json.JsonObject>(null), engine.storedWarningDetection(objOf("{}")))
+        assertEquals(objOf(nested), engine.storedWarningDetection(objOf("""{"settings":{"warningDetection":$nested}}"""))?.value)
+        val both = answered(engine.organizationWarningDetection(objOf("""{"warningDetection":{"clashLookaheadDays":3},"settings":{"warningDetection":$nested}}""")))
+        assertEquals(JsonPrimitive(3), both["clashLookaheadDays"])
+        assertEquals(kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("u1"))), both["excludedUserIdsFromUnbookedWarnings"])
+    }
+
     @Test fun materialCutOffClockAndItsTime() = runTest {
         val standard = objOf(
             """{"materialOrderCutOff":true,"materialCutOffHour":16,"materialCutOffMinute":0,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""",

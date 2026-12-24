@@ -218,9 +218,13 @@ class PersonLeaveDataTest {
             listOf("approvedFull", "pending", "weekend", "none"),
             listOf("2026-12-11", "2026-12-18", "2026-12-12", "2026-12-21").map { s.dayColours.getValue(it).plain },
         )
-        // "Pending requests" and "Upcoming leave" are `leaveRowsForPerson`'s lists (1.144.0, P20): last year's leave is in neither.
-        assertEquals(listOf("Fri 18 Dec" to "Awaiting approval"), s.lists.requests.map { it.title to it.statusText })
-        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec"), s.lists.upcoming.map { it.title })
+        // The page's lists are `leavePersonPageLists`' (1.152.0, P20): every approved record, latest first; what is asked
+        // for; and the approved leave still to come. Declined leave is in none of them.
+        assertEquals(listOf("h-approved", "h-last-year"), s.lists.booked.rows.map { it.id })
+        assertEquals(listOf("Fri 18 Dec · AM" to "Pending approval"), s.lists.pending.rows.map { it.title to it.statusText })
+        assertEquals("Upcoming booked annual leave" to listOf("Fri 11 Dec – Tue 15 Dec · 3 days"), s.lists.upcomingBooked.let { list -> list.title to list.rows.map { it.title } })
+        // The header (`annualLeaveTeamPersonRow`).
+        assertTrue("got ${s.row}", s.row!!.subtitle.startsWith("Operative · "))
         // Every record in the rulebook's words.
         assertEquals(s.records.map { it.record.text("id") }.toSet(), s.recordWords.keys)
         assertEquals(

@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.data.SheetDeadlineEdit
+import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.ServerWaitState
 import androidx.compose.foundation.layout.heightIn
@@ -35,7 +37,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import androidx.activity.compose.BackHandler
@@ -75,8 +75,8 @@ import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.WithSaveBar
 
-/** The page's save id, or null for the pages that stay read only (Annual leave: P111 / P113). */
-internal val OrgSection.save: OrgSettingsSave?
+/** The page's save id. */
+internal val OrgSection.save: OrgSettingsSave
     get() = when (this) {
         OrgSection.Company -> OrgSettingsSave.Company
         OrgSection.Currency -> OrgSettingsSave.Currency
@@ -85,19 +85,20 @@ internal val OrgSection.save: OrgSettingsSave?
         OrgSection.CutOff -> OrgSettingsSave.CutOff
         OrgSection.PayRuns -> OrgSettingsSave.PayRuns
         OrgSection.Warnings -> OrgSettingsSave.Warnings
-        OrgSection.Leave -> null
+        OrgSection.Leave -> OrgSettingsSave.Leave
     }
 
 /**
  * Whether [section] opens as an editor: an admin, a page that saves, (Payment runs) an `invoicing` map on the server,
- * and (Warnings) no nested `settings.warningDetection` map ([OrgSettingsEditBase.warnings], known issue #20).
+ * and (Warnings) settings that could be read ([OrgSettingsEditBase.warnings]).
  */
 internal fun editable(section: OrgSection, settings: OrganisationSettings?, edit: OrgEditState): Boolean {
     val base = settings?.edit ?: return false
-    if (section.save == null || edit.mayEdit != true) return false
+    if (edit.mayEdit != true) return false
     return when (section) {
         OrgSection.PayRuns -> base.payRuns != null
         OrgSection.Warnings -> base.warnings != null
+        OrgSection.Leave -> base.leave != null
         else -> true
     }
 }
@@ -116,6 +117,13 @@ data class OrgEditActions(
     val currency: (String) -> Unit = {},
     val hoursField: (List<String>, JsonElement) -> Unit = { _, _ -> },
     val hoursFrom: (String) -> Unit = {},
+    /** "Same setup as Saturday" on Sunday. */
+    val sundaySameAsSaturday: (Boolean) -> Unit = {},
+    /** "Same as Monday–Friday" on `saturday` / `sunday`. */
+    val weekendSameAsWeekday: (String, Boolean) -> Unit = { _, _ -> },
+    /** + (true) or − on that day's "Counts as". */
+    val weekendCountsAsStep: (String, Boolean) -> Unit = { _, _ -> },
+    val openSchedule: () -> Unit = {},
     val schedule: (us.projectplanner.android.data.ScheduleOptionsDraft) -> Unit = {},
     val newItem: (String) -> Unit = {},
     val addItem: () -> Unit = {},
@@ -126,6 +134,9 @@ data class OrgEditActions(
     val recurringPayDay: (String) -> Unit = {},
     /** "How you run pay" chose a mode (`date_ranges` / `recurring_timeframe`; 1.146.0, P116). */
     val payRunMode: (String) -> Unit = {},
+    /** A choice on timesheet reminder row (index), and "Reset to payment-day defaults". */
+    val deadline: (Int, SheetDeadlineEdit) -> Unit = { _, _ -> },
+    val deadlineReset: (Int) -> Unit = {},
     val save: (OrgSettingsSave) -> Unit = {},
     val scheduleHours: () -> Unit = {},
     val cancelScheduled: () -> Unit = {},
@@ -137,6 +148,10 @@ data class OrgEditActions(
     val coverDay: (String, Boolean) -> Unit = { _, _ -> },
     val coverTime: (String, Boolean, String) -> Unit = { _, _, _ -> },
     val excluded: (List<String>) -> Unit = {},
+    val leave: (us.projectplanner.android.data.LeaveDefaultsDraft) -> Unit = {},
+    /** The leave year's start or end month (1–12); the other follows. */
+    val leaveStart: (Int) -> Unit = {},
+    val leaveEnd: (Int) -> Unit = {},
 )
 
 /**
@@ -155,7 +170,7 @@ internal fun OrgSettingsEditContent(
     /** Warnings' "Set up payment runs" opens Payment runs & timesheets. */
     onOpenSection: (OrgSection) -> Unit = {},
 ) {
-    val page = section.save ?: return
+    val page = section.save
     val base = settings.edit ?: return
     val dirty = edit.dirty(page, base)
     val tag = "orgSettings.${section.id}"
@@ -187,7 +202,8 @@ internal fun OrgSettingsEditContent(
                 // Company details: off while a picked logo is still copied or checked, so Save never drops it.
                 val picking = page == OrgSettingsSave.Company && edit.logoChecking
                 StickySaveBar(
-                    dirty = dirty && !waiting && !picking,
+                    // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
+                    dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
                     saving = edit.saving == page && !waiting,
                     onSave = { if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page) },
                     tag = "$tag.save",
@@ -207,12 +223,12 @@ internal fun OrgSettingsEditContent(
                 when (section) {
                     OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
                     OrgSection.Currency -> currencyPage(edit, base, actions, tag)
-                    OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], onSchedule = { askSchedule = true }, onCancel = { askCancel = true })
+                    OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], dirty = dirty, onSchedule = { actions.openSchedule(); askSchedule = true }, onCancel = { askCancel = true })
                     OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
                     OrgSection.CutOff -> cutOffPage(settings, edit, base, actions, tag)
                     OrgSection.PayRuns -> payRunsPage(settings, edit, base, actions, tag)
                     OrgSection.Warnings -> warningsPage(settings, edit, base, actions, tag, people, onOpenList = { picking = true }, onSetUpRuns = { onOpenSection(OrgSection.PayRuns) })
-                    OrgSection.Leave -> Unit
+                    OrgSection.Leave -> leavePage(edit, base, actions, tag)
                 }
                 edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
                 item { Spacer(Modifier.padding(bottom = 24.dp)) }
@@ -229,7 +245,7 @@ internal fun OrgSettingsEditContent(
                     TextButton(onClick = { askApply = false; actions.save(OrgSettingsSave.Hours) }, modifier = Modifier.testTag("$tag.applyFromToday")) {
                         Text(stringResource(R.string.org_edit_apply_today))
                     }
-                    TextButton(onClick = { askApply = false; askSchedule = true }, modifier = Modifier.testTag("$tag.scheduleForLaterDate")) {
+                    TextButton(onClick = { askApply = false; actions.openSchedule(); askSchedule = true }, modifier = Modifier.testTag("$tag.scheduleForLaterDate")) {
                         Text(stringResource(R.string.org_edit_apply_later))
                     }
                     TextButton(onClick = { askApply = false }, modifier = Modifier.testTag("$tag.cancelApply")) {
@@ -239,23 +255,7 @@ internal fun OrgSettingsEditContent(
             },
         )
     }
-    if (askSchedule) {
-        AlertDialog(
-            onDismissRequest = { askSchedule = false },
-            title = { Text(stringResource(R.string.org_edit_schedule_title)) },
-            text = {
-                EditField(stringResource(R.string.org_edit_schedule_date), edit.hoursFrom, "$tag.scheduleDate", enabled = true, onChange = actions.hoursFrom)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { askSchedule = false; actions.scheduleHours() },
-                    enabled = edit.gates[OrgSettingsSave.Hours] == ActionGate.Enabled && edit.saving == null,
-                    modifier = Modifier.testTag("$tag.scheduleConfirm"),
-                ) { Text(stringResource(R.string.org_edit_schedule)) }
-            },
-            dismissButton = { TextButton(onClick = { askSchedule = false }) { Text(stringResource(R.string.org_edit_cancel)) } },
-        )
-    }
+    if (askSchedule) ScheduleHoursDialog(edit, actions, tag, onDismiss = { askSchedule = false })
     if (askCancel) {
         AlertDialog(
             onDismissRequest = { askCancel = false },
@@ -297,8 +297,7 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         )
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
-        OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
+        OrgNote.LeaveDaysNeeded -> SaveNoteLine(stringResource(R.string.org_edit_leave_days_needed), ok = false, tag = tag)
         is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {
@@ -330,7 +329,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
         SettingsCard {
             SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
             CardDivider()
-            ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, actions.companyCountry)
+            ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, onPick = actions.companyCountry)
             CardDivider()
             val regions = choices?.regions
             if (regions != null && regions.isEmpty()) {
@@ -390,98 +389,6 @@ private fun LazyListScope.currencyPage(edit: OrgEditState, base: OrgSettingsEdit
     }
 }
 
-// MARK: Working hours
-
-private fun LazyListScope.hoursPage(
-    settings: OrganisationSettings,
-    edit: OrgEditState,
-    base: OrgSettingsEditBase,
-    actions: OrgEditActions,
-    tag: String,
-    /** Working hours' `offlineAvailability` answer: Schedule and Cancel scheduled are offered only when it is [ActionGate.Enabled]. */
-    gate: ActionGate?,
-    onSchedule: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val p = edit.hours ?: base.policy
-    val enabled = edit.saving == null
-    fun field(vararg path: String): JsonElement? = path.fold(p as JsonElement?) { at, key -> (at as? JsonObject)?.get(key) }
-    fun text(vararg path: String) = (field(*path) as? JsonPrimitive)?.content.orEmpty()
-    fun flag(vararg path: String) = (field(*path) as? JsonPrimitive)?.content == "true"
-    item { SettingsFooter(stringResource(R.string.org_edit_hours_intro)) }
-    settings.hours.scheduledFrom?.let { from ->
-        item { SettingsFooter(stringResource(R.string.org_hours_scheduled, dayLabel(from)), "$tag.scheduled") }
-        item {
-            TextButton(onClick = onCancel, enabled = enabled && gate == ActionGate.Enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.cancelScheduled")) {
-                Text(stringResource(R.string.org_edit_cancel_scheduled), color = PPInk.RedText)
-            }
-        }
-    }
-    // A72: the admins' Working hours history, under the scheduled change as iOS (`showsHistory`).
-    workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
-    // A72: the day drawn and "Week at a glance", following the draft.
-    workingHoursPictures(p, edit.hoursPreview?.glance, tag)
-    item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
-    item {
-        SettingsCard {
-            EditField(stringResource(R.string.org_hours_day_starts), text("standardDayStart"), "$tag.dayStarts", enabled) { actions.hoursField(listOf("standardDayStart"), JsonPrimitive(it)) }
-            EditField(stringResource(R.string.org_hours_day_ends), text("standardDayEnd"), "$tag.dayEnds", enabled) { actions.hoursField(listOf("standardDayEnd"), JsonPrimitive(it)) }
-            EditField(stringResource(R.string.org_edit_break_start), text("breakWindowStart"), "$tag.breakStart", enabled) { actions.hoursField(listOf("breakWindowStart"), JsonPrimitive(it)) }
-            EditField(stringResource(R.string.org_edit_break_end), text("breakWindowEnd"), "$tag.breakEnd", enabled) { actions.hoursField(listOf("breakWindowEnd"), JsonPrimitive(it)) }
-            NumberField(stringResource(R.string.org_edit_break_minutes), field("unpaidBreakMinutes"), "$tag.breakMinutes", enabled) { actions.hoursField(listOf("unpaidBreakMinutes"), it) }
-            SwitchRow(stringResource(R.string.org_edit_break_paid), flag("breakPaid"), "$tag.breakPaid", enabled) { actions.hoursField(listOf("breakPaid"), JsonPrimitive(it)) }
-            NumberField(stringResource(R.string.org_hours_overtime), field("weekdayOutsideStandardMultiplier"), "$tag.overtime", enabled) { actions.hoursField(listOf("weekdayOutsideStandardMultiplier"), it) }
-        }
-    }
-    item { SettingsFooter(stringResource(R.string.org_edit_time_hint)) }
-    edit.hoursPreview?.let { preview ->
-        preview.error?.let { item { SaveNoteLine(it, ok = false, tag = "$tag.error") } }
-        preview.paidDayLine?.let { item { SettingsFooter(it, "$tag.paidDayLine") } }
-        preview.dayRateNote?.let { item { SettingsFooter(it, "$tag.dayRateNote") } }
-    }
-    for (day in listOf("saturday", "sunday")) {
-        item { GroupTitle(stringResource(if (day == "saturday") R.string.org_hours_saturday else R.string.org_hours_sunday)) }
-        item {
-            SettingsCard {
-                if (day == "sunday") {
-                    SwitchRow(stringResource(R.string.org_edit_same_as_saturday), flag(day, "sameAsSaturday"), "$tag.$day.same", enabled) { actions.hoursField(listOf(day, "sameAsSaturday"), JsonPrimitive(it)) }
-                }
-                if (day == "saturday" || !flag(day, "sameAsSaturday")) {
-                    val all = flag(day, "allHoursAtMultiplierMode")
-                    SwitchRow(stringResource(R.string.org_edit_all_hours), all, "$tag.$day.allHours", enabled) { actions.hoursField(listOf(day, "allHoursAtMultiplierMode"), JsonPrimitive(it)) }
-                    if (all) {
-                        NumberField(stringResource(R.string.org_edit_all_hours_multiplier), field(day, "allHoursMultiplier"), "$tag.$day.allMultiplier", enabled) { actions.hoursField(listOf(day, "allHoursMultiplier"), it) }
-                    } else {
-                        EditField(stringResource(R.string.org_edit_window_start), text(day, "definedWindowStart"), "$tag.$day.start", enabled) { actions.hoursField(listOf(day, "definedWindowStart"), JsonPrimitive(it)) }
-                        EditField(stringResource(R.string.org_edit_window_end), text(day, "definedWindowEnd"), "$tag.$day.end", enabled) { actions.hoursField(listOf(day, "definedWindowEnd"), JsonPrimitive(it)) }
-                        NumberField(stringResource(R.string.org_edit_counts_as), field(day, "countsAsStandardHours"), "$tag.$day.countsAs", enabled) { actions.hoursField(listOf(day, "countsAsStandardHours"), it) }
-                        NumberField(stringResource(R.string.org_edit_outside_multiplier), field(day, "outsideWindowMultiplier"), "$tag.$day.outside", enabled) { actions.hoursField(listOf(day, "outsideWindowMultiplier"), it) }
-                    }
-                    // iOS `weekendLunchBreakContent`: what the day does not store shows the weekday lunch, and stays unset until changed.
-                    val lunch = edit.hoursPreview?.weekend?.get(day)
-                    SwitchRow(
-                        lunch?.lunchTitle ?: stringResource(R.string.org_edit_weekend_break_paid), lunch?.paid ?: flag(day, "breakPaid"), "$tag.$day.breakPaid", enabled,
-                        subtitle = lunch?.let { listOfNotNull(stringResource(if (it.paid) R.string.org_edit_lunch_paid else R.string.org_edit_lunch_unpaid), it.lunchDetail).joinToString(" · ") },
-                    ) { actions.hoursField(listOf(day, "breakPaid"), JsonPrimitive(it)) }
-                    lunch?.let {
-                        val length = if (day == "saturday") R.string.org_edit_saturday_break_length else R.string.org_edit_sunday_break_length
-                        NumberField(stringResource(length), field(day, "breakMinutes") ?: it.minutes, "$tag.$day.breakMinutes", enabled) { v -> actions.hoursField(listOf(day, "breakMinutes"), v) }
-                        EditField(stringResource(R.string.org_edit_weekend_break_start), field(day, "breakWindowStart")?.let { text(day, "breakWindowStart") } ?: it.start, "$tag.$day.breakStart", enabled) { v -> actions.hoursField(listOf(day, "breakWindowStart"), JsonPrimitive(v)) }
-                        EditField(stringResource(R.string.org_edit_weekend_break_end), field(day, "breakWindowEnd")?.let { text(day, "breakWindowEnd") } ?: it.end, "$tag.$day.breakEnd", enabled) { v -> actions.hoursField(listOf(day, "breakWindowEnd"), JsonPrimitive(v)) }
-                    }
-                }
-            }
-        }
-        edit.hoursPreview?.weekend?.get(day)?.dayRateNote?.let { item { SettingsFooter(it, "$tag.$day.dayRateNote") } }
-        (if (day == "saturday") edit.hoursPreview?.saturday else edit.hoursPreview?.sunday)?.let { item { SettingsFooter(it, "$tag.$day.preview") } }
-    }
-    item {
-        TextButton(onClick = onSchedule, enabled = enabled && gate == ActionGate.Enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.schedule")) {
-            Text(stringResource(R.string.org_edit_apply_later))
-        }
-    }
-}
-
 // MARK: Schedule options
 
 private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
@@ -520,7 +427,10 @@ private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEdit
 private fun LazyListScope.cutOffPage(settings: OrganisationSettings, edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
     val d = edit.cutOff ?: base.cutOff
     val enabled = edit.saving == null
-    val time = settings.cutOff.time
+    // Off, there is no time or weekend to choose (iOS `.disabled(!draft.enabled)`).
+    val choosing = enabled && d.on
+    // A stored time that is not one of the choices still shows (the rulebook's `formatMaterialCutOffClock`).
+    val time = if (d.minutes == base.cutOff.minutes) settings.cutOff.time else edit.cutOffTimes?.firstOrNull { it.id == d.minutes?.toString() }?.title.orEmpty()
     item { SettingsFooter(stringResource(R.string.org_cut_off_intro)) }
     item {
         SettingsCard {
@@ -528,14 +438,81 @@ private fun LazyListScope.cutOffPage(settings: OrganisationSettings, edit: OrgEd
         }
     }
     item { GroupTitle(stringResource(R.string.org_cut_off_section)) }
-    // The time is shown as stored and written back unchanged (Q43, until P23 item 27).
-    item { SettingsCard { ValueRow(stringResource(R.string.org_cut_off_time), time, "$tag.time") } }
-    item { SettingsFooter(if (d.on) stringResource(R.string.org_cut_off_footer_on, time) else stringResource(R.string.org_cut_off_footer_off)) }
     item {
         SettingsCard {
-            SwitchRow(stringResource(R.string.org_cut_off_saturday), d.saturday, "$tag.saturday", enabled) { actions.cutOff(d.copy(saturday = it)) }
+            ChoiceRow(stringResource(R.string.org_cut_off_time), edit.cutOffTimes.orEmpty(), d.minutes?.toString().orEmpty(), "$tag.time", choosing, chosenTitle = time) {
+                actions.cutOff(d.copy(minutes = it.toIntOrNull() ?: d.minutes))
+            }
+        }
+    }
+    item { SettingsFooter(if (d.on) stringResource(R.string.org_cut_off_footer_on, time) else stringResource(R.string.org_cut_off_footer_off), "$tag.footer") }
+    item {
+        SettingsCard {
+            SwitchRow(stringResource(R.string.org_cut_off_saturday), d.saturday, "$tag.saturday", choosing) { actions.cutOff(d.copy(saturday = it)) }
             CardDivider()
-            SwitchRow(stringResource(R.string.org_cut_off_sunday), d.sunday, "$tag.sunday", enabled) { actions.cutOff(d.copy(sunday = it)) }
+            SwitchRow(stringResource(R.string.org_cut_off_sunday), d.sunday, "$tag.sunday", choosing) { actions.cutOff(d.copy(sunday = it)) }
+        }
+    }
+}
+
+// MARK: Annual leave
+
+/** iOS `OrganisationAnnualLeaveDefaultsView`: days per year, the 12-month leave year, carrying over, and the bank holiday region. */
+private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
+    val stored = base.leave ?: return
+    val d = edit.leave ?: stored.draft
+    val enabled = edit.saving == null
+    item { GroupTitle(stringResource(R.string.org_leave_applies)) }
+    item { SettingsFooter(stringResource(R.string.org_edit_leave_applies_detail)) }
+    item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
+    item { SettingsFooter(stringResource(R.string.org_edit_leave_allowance_help)) }
+    item { SettingsCard { EditField(stringResource(R.string.org_leave_days_per_year), d.days, "$tag.days", enabled, KeyboardType.Decimal) { actions.leave(d.copy(days = it)) } } }
+    item { SettingsFooter(stringResource(R.string.org_edit_leave_half_days)) }
+    item { GroupTitle(stringResource(R.string.org_leave_year)) }
+    item { SettingsFooter(stringResource(R.string.org_edit_leave_year_help)) }
+    item {
+        SettingsCard {
+            val months = (1..12).map { OrgChoice(it.toString(), monthLong(it)) }
+            ChoiceRow(stringResource(R.string.org_edit_leave_starts), months, d.startMonth.toString(), "$tag.start", enabled) { it.toIntOrNull()?.let(actions.leaveStart) }
+            CardDivider()
+            ChoiceRow(stringResource(R.string.org_edit_leave_ends), months, d.endMonth.toString(), "$tag.end", enabled) { it.toIntOrNull()?.let(actions.leaveEnd) }
+            CardDivider()
+            Text(
+                stringResource(R.string.org_leave_year_value, monthLong(d.startMonth), monthLong(d.endMonth)),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.year"),
+            )
+            CardDivider()
+            SwitchRow(stringResource(R.string.org_leave_carry), d.carriesOver, "$tag.carry", enabled, stringResource(R.string.org_edit_leave_carry_detail)) { actions.leave(d.copy(carriesOver = it)) }
+            if (d.carriesOver) {
+                EditField(stringResource(R.string.org_leave_carry_max), d.maxCarry, "$tag.carryMax", enabled, KeyboardType.Decimal) { actions.leave(d.copy(maxCarry = it)) }
+            }
+        }
+    }
+    if (d.carriesOver) item { SettingsFooter(stringResource(R.string.org_edit_leave_carry_blank, stored.suggestedMaxCarry)) }
+    item { GroupTitle(stringResource(R.string.org_leave_region)) }
+    item { SettingsFooter(stringResource(R.string.org_edit_leave_region_help)) }
+    item {
+        SettingsCard {
+            val title = stored.regions.firstOrNull { it.id == d.regionId }?.title ?: stored.savedRegionTitle.orEmpty()
+            Text(
+                stringResource(R.string.org_edit_leave_region_syncs), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("$tag.regionSyncs"),
+            )
+            if (stored.regions.isEmpty()) {
+                Text(
+                    stringResource(R.string.org_edit_no_regions), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.noRegions"),
+                )
+            } else {
+                ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }) { actions.leave(d.copy(regionId = it)) }
+            }
+            if (title.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.org_edit_leave_region_current, title), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.regionCurrent"),
+                )
+            }
         }
     }
 }
@@ -607,20 +584,39 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
                     NumberText(stringResource(R.string.org_pay_date_n, index + 1), d.paymentDates.getOrElse(index) { "" }, "$tag.payDate.$index", enabled) { actions.paymentDate(index, it) }
                 }
             } else {
-                ChoiceRow(stringResource(R.string.org_pay_day), weekdays, d.recurringPayDay, "$tag.payDay", enabled, actions.recurringPayDay)
+                ChoiceRow(stringResource(R.string.org_pay_day), weekdays, d.recurringPayDay, "$tag.payDay", enabled, onPick = actions.recurringPayDay)
             }
         }
     }
-    item { GroupTitle("4. " + stringResource(R.string.org_pay_line_manager)) }
+    // iOS `timesheetSubmissionSection`: when timesheets are due and when people are reminded, for each run.
+    item { GroupTitle("4. " + stringResource(R.string.org_edit_deadline_title)) }
+    item { SettingsFooter(stringResource(if (d.runMode == RUN_RECURRING) R.string.org_edit_deadline_intro_recurring else R.string.org_edit_deadline_intro_ranges)) }
+    item {
+        SettingsCard {
+            val deadlines = edit.deadlines
+            val rows = deadlines?.value.orEmpty()
+            if (rows.isEmpty()) {
+                Text(
+                    stringResource(if (deadlines != null && deadlines.value == null) R.string.engine_failed else R.string.org_edit_deadline_empty),
+                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.deadlines.empty"),
+                )
+            }
+            rows.forEachIndexed { index, row ->
+                if (index > 0) CardDivider()
+                DeadlineRowEditor(row, index, d.runMode == RUN_RECURRING, weekdays, edit.cutOffTimes.orEmpty(), enabled, actions, "$tag.deadline.$index")
+            }
+        }
+    }
+    item { GroupTitle("5. " + stringResource(R.string.org_pay_line_manager)) }
     item {
         SettingsCard {
             ReminderRow(edit.payChoices?.reminderDays.orEmpty(), d.reminderDays, "$tag.reminder", enabled) { actions.payRuns(d.copy(reminderDays = it)) }
         }
     }
     edit.reminderSummary?.let { item { SettingsFooter(it, "$tag.reminderSummary") } }
-    item { GroupTitle("5. " + stringResource(R.string.org_pay_note)) }
+    item { GroupTitle("6. " + stringResource(R.string.org_pay_note)) }
     item { SettingsCard { EditField(stringResource(R.string.org_pay_note), d.note, "$tag.note", enabled, singleLine = false) { actions.payRuns(d.copy(note = it)) } } }
-    item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }
+    item { GroupTitle("7. " + stringResource(R.string.org_pay_paye)) }
     item {
         SettingsCard {
             Text(settings.payRuns.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
@@ -695,28 +691,13 @@ private fun EditField(
 private fun NumberText(label: String, value: String, tag: String, enabled: Boolean, onChange: (String) -> Unit) =
     EditField(label, value, tag, enabled, KeyboardType.Number, onChange = onChange)
 
-/**
- * A number of the working-hours policy. The text is kept as typed; the policy gets a number when it is one, else the
- * text, which `validatePayrollTimePolicy` refuses.
- */
-@Composable
-private fun NumberField(label: String, value: JsonElement?, tag: String, enabled: Boolean, onChange: (JsonElement) -> Unit) {
-    val stored = (value as? JsonPrimitive)?.content.orEmpty()
-    var text by remember { mutableStateOf(stored) }
-    LaunchedEffect(stored) { if (typedNumber(text) != value) text = stored }
-    EditField(label, text, tag, enabled, KeyboardType.Decimal) {
-        text = it
-        onChange(typedNumber(it))
-    }
-}
-
 internal fun typedNumber(text: String): JsonPrimitive {
     val t = text.trim()
     return t.toLongOrNull()?.let(::JsonPrimitive) ?: t.toDoubleOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(t)
 }
 
 @Composable
-private fun SwitchRow(title: String, on: Boolean, tag: String, enabled: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, on: Boolean, tag: String, enabled: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
     // One switch named by its title and subtitle (iOS `Toggle`); the whole row is the tap target, 48 dp at least.
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -734,7 +715,16 @@ private fun SwitchRow(title: String, on: Boolean, tag: String, enabled: Boolean,
 }
 
 @Composable
-private fun ChoiceRow(title: String, choices: List<OrgChoice>, selected: String, tag: String, enabled: Boolean, onPick: (String) -> Unit) {
+private fun ChoiceRow(
+    title: String,
+    choices: List<OrgChoice>,
+    selected: String,
+    tag: String,
+    enabled: Boolean,
+    /** What to show for a saved value that is not one of [choices]. */
+    chosenTitle: String? = null,
+    onPick: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -744,12 +734,73 @@ private fun ChoiceRow(title: String, choices: List<OrgChoice>, selected: String,
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             Spacer(Modifier.width(12.dp).weight(1f))
-            Text(choices.firstOrNull { it.id == selected }?.title ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            Text(choices.firstOrNull { it.id == selected }?.title ?: chosenTitle ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { c ->
                 DropdownMenuItem(text = { Text(c.title) }, onClick = { open = false; onPick(c.id) }, modifier = Modifier.testTag("$tag.${c.id}"))
             }
+        }
+    }
+}
+
+/** One run's timesheet deadline and reminder (iOS `timesheetRowEditor`). [times] are the half-hour choices; a stored time in between still shows. */
+@Composable
+private fun DeadlineRowEditor(
+    row: SheetDeadlineRow,
+    index: Int,
+    weekly: Boolean,
+    weekdays: List<OrgChoice>,
+    times: List<OrgChoice>,
+    pageEnabled: Boolean,
+    actions: OrgEditActions,
+    tag: String,
+) {
+    val enabled = pageEnabled && row.paidOn != null
+    val monthDays = remember { (1..31).map { OrgChoice(it.toString(), it.toString()) } }
+    val paid = row.paidOn
+    Column(Modifier.padding(top = 10.dp).testTag(tag)) {
+        if (!weekly) {
+            Text(stringResource(R.string.org_pay_run_n, index + 1), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        Text(
+            when {
+                paid == null -> stringResource(R.string.org_edit_deadline_no_date)
+                weekly -> stringResource(R.string.org_edit_deadline_paid_every, paid)
+                else -> stringResource(R.string.org_edit_deadline_paid_on, paid)
+            },
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("$tag.paid"),
+        )
+        val by = stringResource(R.string.org_edit_deadline_by)
+        val send = stringResource(R.string.org_edit_deadline_notify)
+        if (weekly) {
+            ChoiceRow(by, weekdays, row.deadlineWeekday, "$tag.day", enabled) { actions.deadline(index, SheetDeadlineEdit(deadlineWeekday = it)) }
+        } else {
+            ChoiceRow(by, monthDays, row.deadlineDay.toString(), "$tag.day", enabled) { actions.deadline(index, SheetDeadlineEdit(deadlineDay = it.toIntOrNull())) }
+        }
+        ChoiceRow(stringResource(R.string.org_edit_deadline_time), times, row.deadlineMinutes.toString(), "$tag.time", enabled, chosenTitle = row.deadlineTime) {
+            actions.deadline(index, SheetDeadlineEdit(deadlineMinutes = it.toIntOrNull()))
+        }
+        if (weekly) {
+            ChoiceRow(send, weekdays, row.notifyWeekday, "$tag.notifyDay", enabled) { actions.deadline(index, SheetDeadlineEdit(notifyWeekday = it)) }
+        } else {
+            ChoiceRow(send, monthDays, row.notifyDay.toString(), "$tag.notifyDay", enabled) { actions.deadline(index, SheetDeadlineEdit(notifyDay = it.toIntOrNull())) }
+        }
+        ChoiceRow(stringResource(R.string.org_edit_deadline_notify_time), times, row.notifyMinutes.toString(), "$tag.notifyTime", enabled, chosenTitle = row.notifyTime) {
+            actions.deadline(index, SheetDeadlineEdit(notifyMinutes = it.toIntOrNull()))
+        }
+        if (row.preview.isNotEmpty()) {
+            Text(row.preview, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("$tag.preview"))
+        }
+        if (row.customised) {
+            TextButton(onClick = { actions.deadlineReset(index) }, enabled = enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.reset")) {
+                Text(stringResource(R.string.org_edit_deadline_reset))
+            }
+        } else {
+            Text(
+                stringResource(R.string.org_edit_deadline_auto), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.auto"),
+            )
         }
     }
 }

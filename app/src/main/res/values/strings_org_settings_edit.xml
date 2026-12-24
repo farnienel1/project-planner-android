@@ -17,18 +17,6 @@
     <!-- Working hours (iOS OrganisationWorkingHoursView) -->
     <string name="org_edit_hours_saved">Working hours saved. New bookings will use these rules.</string>
     <string name="org_edit_hours_intro">These rules apply across the firm and decide how hours are costed on every timesheet — set the standard week, then how Saturday and Sunday are treated.</string>
-    <string name="org_edit_time_hint">24-hour time, e.g. 07:30</string>
-    <string name="org_edit_break_start">Lunch starts</string>
-    <string name="org_edit_break_end">Lunch ends</string>
-    <string name="org_edit_break_minutes">Lunch break (minutes)</string>
-    <string name="org_edit_break_paid">Lunch break is paid</string>
-    <string name="org_edit_all_hours">Every hour at the multiplier</string>
-    <string name="org_edit_all_hours_multiplier">Multiplier</string>
-    <string name="org_edit_window_start">Day starts</string>
-    <string name="org_edit_window_end">Day ends</string>
-    <string name="org_edit_counts_as">Counts as hours</string>
-    <string name="org_edit_outside_multiplier">Multiplier outside these hours</string>
-    <string name="org_edit_weekend_break_paid">Break is paid</string>
     <string name="org_edit_same_as_saturday">Same setup as Saturday</string>
     <string name="org_edit_schedule">Schedule</string>
     <string name="org_edit_apply_title">Apply changes today?</string>
@@ -36,8 +24,6 @@
     <string name="org_edit_apply_today">Apply from today</string>
     <string name="org_edit_apply_later">Schedule for a later date</string>
     <string name="org_edit_cancel">Cancel</string>
-    <string name="org_edit_schedule_title">Schedule for a later date</string>
-    <string name="org_edit_schedule_date">Start date (YYYY-MM-DD)</string>
     <string name="org_edit_cancel_scheduled">Cancel scheduled change</string>
     <string name="org_edit_cancel_scheduled_title">Cancel scheduled change?</string>
     <string name="org_edit_cancel_scheduled_message">The queued working hours will not take effect. The current working hours stay in place.</string>
@@ -118,4 +104,34 @@
     <string name="org_logo_checking">Checking the file…</string>
     <string name="org_logo_unreadable">Could not read that file.</string>
     <string name="org_logo_failed">Couldn\'t upload the logo — try again</string>
+
+    <!-- Annual leave (iOS OrganisationAnnualLeaveDefaultsView) -->
+    <string name="org_edit_leave_applies_detail">These settings apply only when adding new manager/operative users. Existing users keep their current annual leave values unless an admin/manager edits their profile.</string>
+    <string name="org_edit_leave_allowance_help">Applied when adding new manager / operative users.</string>
+    <string name="org_edit_leave_half_days">Half days are allowed, e.g. 25.5</string>
+    <string name="org_edit_leave_year_help">Runs from the first day of the start month through the last day of the end month (e.g. April → March).</string>
+    <string name="org_edit_leave_starts">Starts</string>
+    <string name="org_edit_leave_ends">Ends</string>
+    <string name="org_edit_leave_carry_detail">Unused allowance from the previous leave year is added to this year’s balance (after booked and pending time in that year).</string>
+    <string name="org_edit_leave_carry_blank">Leave blank for no limit. %1$s is a common limit.</string>
+    <string name="org_edit_leave_region">Region</string>
+    <string name="org_edit_leave_region_help">Bank holidays shown in annual leave and scheduling follow this region. It should match where your organisation is based.</string>
+    <string name="org_edit_leave_region_syncs">Syncs with the web app and applies organisation-wide.</string>
+    <string name="org_edit_leave_region_current">Currently set to %1$s</string>
+    <string name="org_edit_leave_days_needed">Enter a valid annual leave allowance (a positive number of days).</string>
+
+    <!-- Timesheet reminders (iOS OrganisationInvoicingSettingsView.timesheetSubmissionSection) -->
+    <string name="org_edit_deadline_title">Timesheet reminders</string>
+    <string name="org_edit_deadline_intro_recurring">Remind everyone who submits timesheets about the previous payment run. Defaults are 08:00 three days before payday, and close of play the day before.</string>
+    <string name="org_edit_deadline_intro_ranges">One reminder per payment run. Changing the payment day refreshes these times unless you have customised that row.</string>
+    <string name="org_edit_deadline_empty">Timesheet reminder times will appear when these payment settings can be read.</string>
+    <string name="org_edit_deadline_paid_every">Paid every %1$s</string>
+    <string name="org_edit_deadline_paid_on">Paid on the %1$s</string>
+    <string name="org_edit_deadline_no_date">Set a payment date above</string>
+    <string name="org_edit_deadline_by">Timesheets to be submitted by</string>
+    <string name="org_edit_deadline_time">Deadline time</string>
+    <string name="org_edit_deadline_notify">When to send the notification</string>
+    <string name="org_edit_deadline_notify_time">Notification time</string>
+    <string name="org_edit_deadline_reset">Reset to payment-day defaults</string>
+    <string name="org_edit_deadline_auto">Auto-filled from the payment day. Edit to keep a custom pair.</string>
 </resources>

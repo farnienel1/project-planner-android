@@ -12,10 +12,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.VariationExportCell
 import us.projectplanner.android.rulebook.currencySymbol
-import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationExportFileName
 import us.projectplanner.android.rulebook.variationExportRows
+import us.projectplanner.android.rulebook.variationWorkbookText
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -68,7 +69,7 @@ data class VariationsExportRequest(
     val currency: String,
     val companyName: String,
     val jobNumber: String,
-    val jobLine: String,
+    val jobName: String,
     val generatedBy: String,
 )
 
@@ -77,8 +78,8 @@ data class VariationsExportRequest(
  * `VariationWorkbookBuilder.writeFile`:
  * 1. `variationExportRows(variations, { timeZone, currency, includeCost })` with `VARIATION_EXPORT_COST_KEYS`.
  * 2. `variationExportFileName(jobNumber)`.
- * 3. The "Generated" day: `variationDateText(now, timeZone)`, the day only (iOS adds the time in Swift; Android waits for
- *    P28 item 51, known issue #79).
+ * 3. The words around the rows: `variationWorkbookText` ("Generated" with the day and time in the organisation's zone, the
+ *    job, "Totals (n)") and `VARIATION_WORKBOOK_TEXT`.
  * 4. `currencySymbol(currency)` for the money format.
  * 5. The company logo (at most [LOGO_TIMEOUT_MS] for the organisation document and again for the download); none if it
  *    does not load, as iOS.
@@ -94,7 +95,6 @@ class VariationsExportController(
     private val logos: WorkbookLogoLoader,
     private val writer: WorkbookFileWriter,
     private val timeZone: String,
-    private val words: VariationWorkbookWords,
     /** `companyLogoURL` as `parseCompanyDetails` reads it; null for no answer, `.value` null for none. */
     private val logoUrl: suspend () -> Answered<String>?,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -144,16 +144,18 @@ class VariationsExportController(
     private suspend fun build(request: VariationsExportRequest): Built {
         val rows = engine.variationExportRows(request.variations, timeZone, request.currency, request.includeCost) ?: return Built.RulesUnavailable
         val fileName = engine.variationExportFileName(request.jobNumber) ?: return Built.RulesUnavailable
-        val day = engine.variationDateTextEach(listOf(nowMs().toDouble()), timeZone)?.singleOrNull() ?: return Built.RulesUnavailable
+        val words = engine.variationWorkbookText(
+            request.companyName, request.jobNumber, request.jobName, nowMs(), request.generatedBy, timeZone,
+            count = (rows.summaryTotals["count"] as? VariationExportCell.Number)?.value ?: return Built.RulesUnavailable,
+        ) ?: return Built.RulesUnavailable
         val symbol = engine.currencySymbol(rows.currency) ?: return Built.RulesUnavailable
         val logo = when (val load = loadLogo()) {
             is WorkbookLogoLoad.Loaded -> load.logo
             WorkbookLogoLoad.Missing -> null
             WorkbookLogoLoad.RulesUnavailable -> return Built.RulesUnavailable
         }
-        val header = VariationWorkbookHeader(request.companyName, request.jobLine, day, request.generatedBy)
         val entries = try {
-            withContext(workDispatcher) { VariationWorkbook.entries(rows, header, words, symbol, logo) }
+            withContext(workDispatcher) { VariationWorkbook.entries(rows, words, symbol, logo) }
         } catch (e: OutOfMemoryError) {
             return Built.Failed
         }

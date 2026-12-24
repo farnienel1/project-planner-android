@@ -10,6 +10,7 @@ import org.w3c.dom.Element
 import us.projectplanner.android.rulebook.VariationExport
 import us.projectplanner.android.rulebook.VariationExportCell
 import us.projectplanner.android.rulebook.VariationExportColumn
+import us.projectplanner.android.rulebook.VariationWorkbookText
 import us.projectplanner.android.ui.xlsx.XlsxParts
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -69,11 +70,12 @@ class VariationWorkbookTest {
         )
     }
 
-    private val words = VariationWorkbookWords(
-        title = "Variations", company = "Company", job = "Job", generated = "Generated",
-        generatedBy = { "by $it" }, totals = { "Totals ($it)" }, lineItems = "Line items",
+    /** As `variationWorkbookText` answers. */
+    private val words = VariationWorkbookText(
+        summarySheet = "Variations", linesSheet = "Line items", logo = "Company logo", summaryTitle = "Variations",
+        header = listOf("Company" to "Raccord MEP", "Job" to "P1 · High Street", "Generated" to "11 Dec 2026, 14:05 by Bo Boss"),
+        totalsLabel = "Totals (2)", linesTitle = "Line items", linesSubtitle = "P1 · High Street",
     )
-    private val header = VariationWorkbookHeader("Raccord MEP", "P1 · High Street", "11 Dec 2026", "Bo Boss")
     private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
     /** Writes the entries as an .xlsx file and reads every part back from the zip. */
@@ -110,7 +112,7 @@ class VariationWorkbookTest {
     private fun rowTexts(row: Map<String, Pair<String, String>>) = row.values.map { it.second }
 
     @Test fun everyPartParsesAndTheSheetsHoldTheRulebooksRows() {
-        val parts = roundTrip(VariationWorkbook.entries(export(includeCost = true), header, words, "£", null))
+        val parts = roundTrip(VariationWorkbook.entries(export(includeCost = true), words, "£", null))
         assertEquals(
             setOf("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"),
             parts.keys,
@@ -126,8 +128,7 @@ class VariationWorkbookTest {
         assertEquals(listOf("Variations"), rowTexts(rows[0]))
         assertEquals(listOf("Company", "Raccord MEP"), rowTexts(rows[1]))
         assertEquals(listOf("Job", "P1 · High Street"), rowTexts(rows[2]))
-        // The day only, from `variationDateText` (P28 item 51), then "by {name}".
-        assertEquals(listOf("Generated", "11 Dec 2026 by Bo Boss"), rowTexts(rows[3]))
+        assertEquals(listOf("Generated", "11 Dec 2026, 14:05 by Bo Boss"), rowTexts(rows[3]))
         assertEquals(summaryColumns.map { it.label }, rowTexts(rows[5]))
         assertEquals("VO-001", rows[6]["A7"]!!.second)
         // A heading that looks like a formula stays text; there is no formula anywhere.
@@ -140,7 +141,7 @@ class VariationWorkbookTest {
         // Money uses the money style (4); counts the number style (5).
         assertEquals("4" to "300", rows[6]["I7"])
         assertEquals("5" to "8", rows[6]["G7"])
-        // The totals row: "Totals (2)" from `summaryTotals.count`, bold money (6) and numbers (7).
+        // The totals row: "Totals (2)" from the words, bold money (6) and numbers (7).
         assertEquals("1" to "Totals (2)", rows[8]["A9"])
         assertEquals("6" to "600", rows[8]["K9"])
         assertEquals("7" to "14", rows[8]["G9"])
@@ -164,7 +165,7 @@ class VariationWorkbookTest {
     }
 
     @Test fun withoutCostsNoCostColumnIsWritten() {
-        val parts = roundTrip(VariationWorkbook.entries(export(includeCost = false), header, words, "£", null))
+        val parts = roundTrip(VariationWorkbook.entries(export(includeCost = false), words, "£", null))
         val sheet1 = parse(parts.getValue("xl/worksheets/sheet1.xml"))
         val sheet2 = parse(parts.getValue("xl/worksheets/sheet2.xml"))
         val all1 = sheet1.all("c").map { it.textContent }
@@ -184,7 +185,7 @@ class VariationWorkbookTest {
 
     @Test fun theLogoIsADrawingPart() {
         val logo = WorkbookLogo(png, "png", 400, 100)
-        val parts = roundTrip(VariationWorkbook.entries(export(includeCost = true), header, words, "€", logo))
+        val parts = roundTrip(VariationWorkbook.entries(export(includeCost = true), words, "€", logo))
         assertTrue(parts.getValue("xl/media/image1.png").contentEquals(png))
         parse(parts.getValue("xl/drawings/drawing1.xml")).let { drawing ->
             // 400 × 100 fits 180 × 60 at 0.45: 180 × 45 px, 9525 EMU each.
@@ -201,12 +202,11 @@ class VariationWorkbookTest {
 
     @Test fun noVariationsStillOpens() {
         val empty = export(includeCost = true).copy(summaryRows = emptyList(), lineRows = emptyList(), summaryTotals = mapOf("count" to n(0.0)))
-        val parts = roundTrip(VariationWorkbook.entries(empty, header.copy(generatedBy = ""), words, "£", null))
+        val parts = roundTrip(VariationWorkbook.entries(empty, words.copy(totalsLabel = "Totals (0)"), "£", null))
         parts.values.forEach { parse(it) }
         val workbook = parse(parts.getValue("xl/workbook.xml"))
         assertTrue(workbook.all("definedNames").isEmpty())
         val rows = cells(parse(parts.getValue("xl/worksheets/sheet1.xml")))
-        assertEquals(listOf("Generated", "11 Dec 2026"), rowTexts(rows[3]))
         assertEquals("Totals (0)", rows[6]["A7"]!!.second)
         assertNull(parse(parts.getValue("xl/worksheets/sheet1.xml")).all("autoFilter").firstOrNull())
     }
@@ -220,7 +220,7 @@ class VariationWorkbookTest {
         assertEquals("a &amp; b &quot;c&quot;😀", XlsxParts.escape("a & b \"c\"\u0000￾😀"))
     }
 
-    /** Sheet names are fixed app strings: one Excel refuses is a programmer error, never a file Excel can't open. */
+    /** Sheet names are the rulebook's fixed words: one Excel refuses is a programmer error, never a file Excel can't open. */
     @Test fun aSheetNameExcelRefusesIsAProgrammerError() {
         assertEquals("Line items", XlsxParts.sheetName("Line items"))
         assertEquals("x".repeat(31), XlsxParts.sheetName("x".repeat(31)))
@@ -230,8 +230,8 @@ class VariationWorkbookTest {
             assertTrue(bad, runCatching { XlsxParts.sheetName(bad) }.exceptionOrNull() is IllegalArgumentException)
             assertTrue(bad, runCatching { XlsxParts.quotedSheetName(bad) }.exceptionOrNull() is IllegalArgumentException)
         }
-        // An app string over the limit stops the workbook before any part is made.
-        val long = words.copy(lineItems = "Line items for this job and site, all of them")
-        assertTrue(runCatching { VariationWorkbook.entries(export(includeCost = true), header, long, "£", null) }.exceptionOrNull() is IllegalArgumentException)
+        // A name over the limit stops the workbook before any part is made.
+        val long = words.copy(linesSheet = "Line items for this job and site, all of them")
+        assertTrue(runCatching { VariationWorkbook.entries(export(includeCost = true), long, "£", null) }.exceptionOrNull() is IllegalArgumentException)
     }
 }

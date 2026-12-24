@@ -211,7 +211,7 @@ private fun issueDateLine(issue: HsIssueView): String? =
  * iOS `HSSignTalkView`: the talk (title, date, "Custom uploaded talk"), its purpose and key control points, Preview, the
  * declaration, the signature pad and Submit (on only with the declaration ticked and a signature drawn). Submit hands
  * the drawing (base64 PNG) to [onSubmit]; the caller closes the page, as iOS dismisses on Submit. A library talk has no
- * stored file: its Preview opens the talk as a page ([PreviewTalkButton]; iOS draws it as a PDF, known issue #260).
+ * stored file: its Preview opens the talk as a page ([PreviewTalkButton]), which offers its PDF.
  */
 @Composable
 internal fun SignTalkDialog(

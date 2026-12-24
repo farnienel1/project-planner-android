@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,5 +41,24 @@ class WeekendCountsAsRulesTest {
             engine.weekendDayRateNote(policy, "saturday"),
         )
         assertNull(engine.weekendDayRateNote(policy, "sunday"))
+    }
+
+    @Test fun theCountsAsBoxTakesItsWordsStepsAndCapFromTheRulebook() = runTest {
+        val copy = engine.weekendCountsAsCopy("sunday")!!
+        assertEquals(listOf("Counts as", "Same as Monday–Friday"), listOf("label", "sameAsWeekdayLabel").map { (copy[it] as JsonPrimitive).content })
+        // 08:00–16:00 less 45 minutes is 7.25 paid hours: the cap is 7 on the half-hour grid.
+        val policy = objOf("""{"standardDayStart":"08:00","standardDayEnd":"16:00","unpaidBreakMinutes":45,"breakPaid":false}""")
+        assertEquals(JsonPrimitive(7), engine.weekendCountsAsMax(policy))
+        assertEquals("a stored 7.25 goes down to 7", JsonPrimitive(7), engine.weekendCountsAsStep(7.25, up = false, policy))
+        assertEquals(JsonPrimitive(6.5), engine.weekendCountsAsStep(7.0, up = false, policy))
+        assertEquals("never over the cap", JsonPrimitive(7), engine.weekendCountsAsStep(7.0, up = true, policy))
+        assertEquals("never under an hour", JsonPrimitive(1), engine.weekendCountsAsStep(1.0, up = false, policy))
+    }
+
+    @Test fun theTimesOfferedAreTheRulebooksSteps() = runTest {
+        assertEquals(WorkingHoursSteps(dayMinutes = 30, breakMinutes = 15, breakLeast = 0, breakMost = 120), engine.workingHoursSteps())
+        assertEquals(listOf(true, false), listOf("07:30", "07:45").map { engine.payrollPolicyTimeOnStep(it) })
+        assertEquals(listOf(true, false), listOf("10:45", "10:50").map { engine.payrollBreakTimeOnStep(it) })
+        assertEquals(listOf(true, false), listOf(45, 20).map { engine.payrollBreakMinutesOnStep(JsonPrimitive(it)) })
     }
 }

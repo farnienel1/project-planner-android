@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Edit user's Account actions (iOS ManageUsersView.swift EditUserView actionsChromeSection, giveAppAccessSheet). -->
+    <string name="account_actions_password_reset">Send password reset</string>
+    <string name="account_actions_password_reset_note">Email a password reset link to this user</string>
+    <string name="account_actions_leave_report">Annual leave report</string>
+    <string name="account_actions_email">Email</string>
+    <string name="account_actions_email_hint">name@company.com</string>
+    <string name="account_actions_send_invitation">Send invitation</string>
+    <string name="account_actions_cancel">Cancel</string>
+    <string name="account_actions_reset_sent">Password reset email sent to %1$s. They should use the link in that email to choose a new password.</string>
+    <string name="account_actions_reset_not_sent">The password reset email was not sent: %1$s</string>
+    <string name="account_actions_invited">Invitation sent to %1$s. They stay bookable as they are until they accept.</string>
+    <string name="account_actions_email_not_sent">App access was given, but the set-up email was not sent: %1$s.</string>
+</resources>

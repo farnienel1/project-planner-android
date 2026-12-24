@@ -157,6 +157,10 @@ interface ClaimFormWork {
     /** `formatPayePayrunDay`: "Tue 1 Dec". */
     suspend fun dayText(dayKey: String): String?
 
+    /** The check of one file as it was picked, before its photo is redrawn. */
+    suspend fun checkPick(source: UploadSource): UploadCheckResult
+
+    /** The check of one file as it will be uploaded. */
     suspend fun checkEvidence(source: UploadSource): UploadCheckResult
 
     suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult?
@@ -234,6 +238,8 @@ class PayeClaimFormWork(
 
     override suspend fun dayText(dayKey: String): String? = engine.formatPayePayrunDay(dayKey)
 
+    override suspend fun checkPick(source: UploadSource): UploadCheckResult = editor.checkPick(source)
+
     override suspend fun checkEvidence(source: UploadSource): UploadCheckResult = editor.checkEvidence(source)
 
     override suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
@@ -256,18 +262,18 @@ class PayeClaimFormWork(
  * `ClaimEvidenceEditor`). It keeps what is typed and picked; the checks, the stored fields and the evidence checks are the
  * rulebook's, asked through its [ClaimFormWork]. Nothing is uploaded until Add / Save.
  *
- * Every picked file (not a site audit copy, which Android draws itself) has its location removed by [stripLocation]
- * once the rulebook has read its type; a JPEG, PNG or WebP whose location could not be removed is refused with
- * [locationRefused] and never uploaded (HEIC is left as it is: known issue #71). Kept in the view model by page, so the form
- * and a save in progress outlive a rotation or the camera recreating the activity.
+ * Every picked photo (camera, library or Files) is redrawn as the rulebook says by [prepare] once its type has been read,
+ * and named [photoName] as iOS names it; a PDF is kept as picked. A site audit copy, which Android draws itself, is not
+ * touched. Kept in the view model by page, so the form and a save in progress outlive a rotation or the camera recreating
+ * the activity.
  */
 class ClaimFormController(
     private val work: ClaimFormWork,
     private val scope: CoroutineScope,
-    /** [stripPhotoLocation] off the main thread in the app; a fake in tests. Given the file and its detected type. */
-    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
-    /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
-    private val locationRefused: String,
+    /** [ClaimEvidencePhotoMaker.prepare] in the app; a fake in tests. Given the pick and the type read from its bytes. */
+    private val prepare: suspend (source: UploadSource, contentType: String) -> PreparedEvidence,
+    /** "Photo 2": the name of the photo that will be the form's nth piece of evidence. */
+    private val photoName: (Int) -> String,
     /**
      * The words for a picked file the rulebook could not check before it was copied: iOS's `uploadNoAnswerMessage`
      * ("This file could not be checked. Try again.", shown on its evidence card with no retry button). Nothing was
@@ -337,8 +343,8 @@ class ClaimFormController(
     }
 
     /**
-     * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), removes its
-     * location and keeps it. A file whose location could not be removed is deleted and refused with [locationRefused].
+     * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), redraws a photo and
+     * keeps it. A file that is refused, or cannot be redrawn, is deleted.
      */
     override fun addEvidence(piece: PendingClaimEvidence) {
         // While saving or waiting, a pick joins the form but not the save under way (it uploads the picks taken at Save),
@@ -360,9 +366,9 @@ class ClaimFormController(
         }
     }
 
-    /** Checks one pick (`uploadAllowed` / `photoPrepareRefusal`), removes its location and keeps it, for the form [form]. */
+    /** Checks one pick (`uploadAllowed` / `photoPrepareRefusal`), gets it ready and keeps it, for the form [form]. */
     private suspend fun checkPick(piece: PendingClaimEvidence, form: Int) {
-        val checked = work.checkEvidence(piece.source)
+        val checked = if (piece.audit != null) work.checkEvidence(piece.source) else work.checkPick(piece.source)
         // The form was closed meanwhile: its pick is not wanted.
         if (form != opened) {
             deletePicks(listOf(piece))
@@ -370,12 +376,19 @@ class ClaimFormController(
         }
         when (checked) {
             is UploadCheckResult.Allowed -> {
-                val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
-                if (strip == LocationStrip.Failed || form != opened) {
-                    deletePicks(listOf(piece))
-                    if (form == opened) _ui.update { it?.copy(evidenceError = locationRefused) }
-                } else {
-                    _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
+                val ready = if (piece.audit != null) PreparedEvidence.Ready(piece.source, redrawn = false) else prepare(piece.source, checked.contentType)
+                val made = (ready as? PreparedEvidence.Ready)?.takeIf { it.redrawn }?.let { piece.copy(source = it.source) }
+                if (form != opened) return deletePicks(listOfNotNull(piece, made))
+                when (ready) {
+                    is PreparedEvidence.Ready -> {
+                        if (made != null) deletePicks(listOf(piece))
+                        _ui.update { it?.copy(pending = it.pending + (made?.named(it.evidenceCount) ?: piece), evidenceError = null) }
+                    }
+                    is PreparedEvidence.Refused -> {
+                        deletePicks(listOf(piece))
+                        _ui.update { it?.copy(evidenceError = ready.message) }
+                    }
+                    PreparedEvidence.RulesUnavailable -> hold(piece)
                 }
             }
             is UploadCheckResult.Refused -> {
@@ -385,6 +398,9 @@ class ClaimFormController(
             UploadCheckResult.RulesUnavailable -> hold(piece)
         }
     }
+
+    /** A photo picked from Files is a photo like any other: "Photo n" (iOS `addFile` → `addPhoto`). */
+    private fun PendingClaimEvidence.named(count: Int) = if (kind == "photo") this else copy(label = photoName(count + 1), kind = "photo")
 
     /** Picks on their way: Save waits while any is (#179 review: a photo taken just before Save). */
     private fun countAdding(form: Int, by: Int) {

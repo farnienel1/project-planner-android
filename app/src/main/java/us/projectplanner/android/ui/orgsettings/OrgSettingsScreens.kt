@@ -232,7 +232,7 @@ private val oneDecimal = DecimalFormat("0.#")
 
 private fun monthShort(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.SHORT, Locale.UK)
 
-private fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
+internal fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
 
 /** "11 Dec 2026" for a day key. Display only. */
 internal fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${it.dayOfMonth} ${monthShort(it.monthValue)} ${it.year}" } }.getOrDefault(key)
@@ -430,6 +430,10 @@ fun OrgSettingsPageScreen(
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,
+                sundaySameAsSaturday = e::sundaySameAsSaturday,
+                weekendSameAsWeekday = e::weekendSameAsWeekday,
+                weekendCountsAsStep = e::weekendCountsAsStep,
+                openSchedule = e::openSchedule,
                 schedule = e::schedule,
                 newItem = e::newItem,
                 addItem = e::addItem,
@@ -439,6 +443,8 @@ fun OrgSettingsPageScreen(
                 paymentDate = e::paymentDate,
                 recurringPayDay = e::recurringPayDay,
                 payRunMode = e::payRunMode,
+                deadline = e::deadline,
+                deadlineReset = e::deadlineReset,
                 save = e::save,
                 scheduleHours = e::scheduleHours,
                 cancelScheduled = e::cancelScheduledHours,
@@ -450,6 +456,9 @@ fun OrgSettingsPageScreen(
                 coverDay = e::coverDay,
                 coverTime = e::coverTime,
                 excluded = e::excluded,
+                leave = e::leave,
+                leaveStart = e::leaveStart,
+                leaveEnd = e::leaveEnd,
             ),
             onBack,
             people = people,
@@ -461,8 +470,7 @@ fun OrgSettingsPageScreen(
 }
 
 /**
- * One of the hub's pages, read only: Warnings and Annual leave always (P26 item 38, P111 / P113), the others for anyone
- * but an admin, and Payment runs while the server has no `invoicing` map (P111 (d)).
+ * One of the hub's pages, read only: for anyone but an admin, and while the page's starting values have no rulebook answer.
  */
 @Composable
 internal fun OrgSettingsPageContent(

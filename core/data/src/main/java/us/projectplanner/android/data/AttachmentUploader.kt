@@ -27,6 +27,11 @@ sealed interface AttachmentPlace {
         override val kind get() = "health_safety"
     }
 
+    /** Evidence of one of the job's variations (`healthSafetyFileStoragePath`, category `variations`, as web). */
+    data class Variation(val jobId: String) : AttachmentPlace {
+        override val kind get() = "variation_evidence"
+    }
+
     /** A task's photo ([image]) or document, attached or as proof (`taskFileStoragePath`). */
     data class Task(val taskId: String, val image: Boolean) : AttachmentPlace {
         override val kind get() = "task_attachment"
@@ -62,8 +67,14 @@ interface AttachmentUploads {
     fun takeBack(session: Session, files: List<StoredUpload>)
 }
 
+/** Deleting a file taken off a list, so the screen can say when it is kept. */
+interface StoredFileRemover {
+    /** True when `fileDeletePermission` allowed it and Storage did it; false: the file is still there. */
+    suspend fun remove(session: Session, path: String, uploadedAtMs: Long?): Boolean
+}
+
 /**
- * The files put on a deadline or a task (RULEBOOK §24, P238, P242; parity A42, A43): each is a new Storage object at the
+ * The files put on a deadline, a task or a variation (RULEBOOK §24, P238, P242; parity A42, A43, A52): each is a new Storage object at the
  * rulebook's path, checked with `uploadAllowed`, and what is stored of it is its download link, never the path (iOS
  * `FirebaseBackend.uploadHealthSafetyFile` / `uploadTaskFile` / `downloadURLOrRemoveUpload`). The link is asked for
  * [LINK_TRIES] times, as iOS; without one the file is taken back. A cancelled or failed upload is taken back too, on the
@@ -79,7 +90,7 @@ class AttachmentUploader(
     private val signedIn: () -> String?,
     /** The phone's clock (UTC ms), as iOS `unixMillisecondsNow`: it only names the file. */
     private val nowMs: () -> Long = System::currentTimeMillis,
-) : AttachmentUploads {
+) : AttachmentUploads, StoredFileRemover {
     /** The moment the last file was named with: two files picked together never get one name. */
     private val named = AtomicLong()
 
@@ -113,6 +124,7 @@ class AttachmentUploader(
         val org = session.organizationId
         return when (place) {
             is AttachmentPlace.Deadline -> engine.healthSafetyFileStoragePath(org, place.jobId, DEADLINES, session.uid, fileName, moment)
+            is AttachmentPlace.Variation -> engine.healthSafetyFileStoragePath(org, place.jobId, VARIATIONS, session.uid, fileName, moment)
             is AttachmentPlace.Task -> engine.taskFileStoragePath(org, place.taskId, session.uid, fileName, moment, place.image)
         }
     }
@@ -140,8 +152,15 @@ class AttachmentUploader(
         }
     }
 
+    override suspend fun remove(session: Session, path: String, uploadedAtMs: Long?): Boolean {
+        val role = engine.taskViewerRole(session.userDocument) ?: return false
+        if (engine.fileDeletePermission(path, session.organizationId, session.uid, role, nowMs(), uploadedAtMs) != true) return false
+        return uploader.deleteEach(listOf(path)) { signedIn() == session.uid }.isNotEmpty()
+    }
+
     companion object {
         private const val DEADLINES = "deadlines"
+        private const val VARIATIONS = "variations"
 
         /** iOS `healthSafetyDownloadURLAttempts`. */
         private const val LINK_TRIES = 3

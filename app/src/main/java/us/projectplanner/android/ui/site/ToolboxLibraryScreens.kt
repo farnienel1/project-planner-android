@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -39,7 +40,7 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 /*
  * The manager's Library tab and a talk's own page (parity A54). iOS: `ProjectHealthSafetyView.swift` `managerLibrary`
  * (:1609) and `HSToolboxTalkDetailView` (:2335), `HSComponents.swift` `HSLibraryRow`. The list, chips, count and words are
- * `toolboxTalkPicker`'s. Not here: a talk as a PDF and the blank template (web proposal P471).
+ * `toolboxTalkPicker`'s.
  */
 
 /** What the Library tab shows and does; [page] is loading until the tab is opened. */
@@ -126,6 +127,10 @@ internal fun LibraryTalkContent(
                         Text(stringResource(R.string.tbs_issue), fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
+            if (!page.uploaded) item {
+                val pdfs = LocalTalkPdfs.current
+                BlueGhostButton(stringResource(R.string.hsp_download), Icons.Rounded.Download, "toolboxTalk.download") { pdfs(ToolboxTalkDocument.of(page), null) }
             }
             page.fileUrl?.let { url ->
                 item {
