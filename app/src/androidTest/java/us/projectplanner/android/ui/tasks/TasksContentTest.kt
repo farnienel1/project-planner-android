@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -39,6 +41,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.textOf
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import us.projectplanner.android.ui.components.PageRefresh
 
@@ -132,6 +135,99 @@ class TasksContentTest {
             if (condition.dark) rule.textOf("jobTasks.empty").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { "new" }, picked)
+    }
+
+    // MARK: The button on the hub's cards (iOS `MyTasksRedesignTaskCard`) and the pencil on the job's (`ProjectTaskRow`)
+
+    private val todo = late.copy(id = "t-todo", title = "Paint hall")
+    private val doing = late.copy(id = "t-doing", title = "Fit doors", checklistTotal = 0, checklistDone = 0)
+    private val done = late.copy(id = "t-done", title = "Survey", overdue = false)
+    private val hubTasks = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", listOf(todo, doing, done, late), offline = false)
+
+    /** `late` has none: the rulebook lets this person not act on it. */
+    private val offered = TaskCardActionsState.Ready(
+        mapOf(
+            "t-todo" to TaskCardAction("start", "Start", false), "t-doing" to TaskCardAction("complete", "Complete", true),
+            "t-done" to TaskCardAction("reopen", "Reopen", false),
+        ),
+    )
+
+    private fun hub(cards: TaskCardActionsState = offered, writes: TaskCardWrites = TaskCardWrites()): @Composable () -> Unit = {
+        TasksHubContent(
+            hubTasks, {}, {}, {}, onOpenTask = { picked += "open:$it" }, cardActions = cards, writes = writes,
+            onAction = { picked += "act:$it" }, onRetryActions = { picked += "retry" },
+        )
+    }
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun aCardsButtonActsAndTheRestOfTheCardOpensTheTask() {
+        rule.setContent(hub())
+        for ((id, word) in listOf("t-todo" to "Start", "t-doing" to "Complete", "t-done" to "Reopen")) {
+            scrollTo("tasks.row.$id")
+            rule.onNodeWithTag("tasks.row.$id.action").assertTextEquals(word).performClick()
+        }
+        assertEquals("the button never opens the task too", listOf("act:t-todo", "act:t-doing", "act:t-done"), picked)
+        scrollTo("tasks.row.t-late")
+        rule.onNodeWithTag("tasks.row.t-late.action").assertDoesNotExist()
+        rule.onNodeWithTag("tasks.row.t-late").performClick()
+        assertEquals("open:t-late", picked.last())
+    }
+
+    @Test fun aCardSaysSavingAndWhyItWasRefused() {
+        rule.setContent(hub(writes = TaskCardWrites(saving = setOf("t-todo"), refused = mapOf("t-doing" to "Connect to the internet to change this"))))
+        rule.onNodeWithTag("tasks.row.t-todo.action").assertTextEquals("Saving…").assertIsNotEnabled()
+        rule.onNodeWithTag("tasks.row.t-todo.refused", useUnmergedTree = true).assertDoesNotExist()
+        scrollTo("tasks.row.t-doing")
+        rule.onNodeWithTag("tasks.row.t-doing.refused", useUnmergedTree = true).assertTextEquals("Connect to the internet to change this")
+        rule.onNodeWithTag("tasks.row.t-doing.action").assertIsEnabled().performClick()
+        assertEquals(listOf("act:t-doing"), picked)
+    }
+
+    @Test fun withoutTheRulesTheCardsHaveNoButtonsAndTryAgainShows() {
+        rule.setContent(hub(cards = TaskCardActionsState.RulesUnavailable))
+        rule.onNodeWithTag("tasks.actions.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.actions.retry").performClick()
+        rule.onNodeWithTag("tasks.row.t-todo.action").assertDoesNotExist()
+        assertEquals(listOf("retry"), picked)
+    }
+
+    @Test fun aJobsCardHasThePencilForWhoeverMayEdit() {
+        val shown = mutableStateOf(JobTasksUi.Ready(tabs, "active", listOf(late), offline = false, canEdit = true))
+        rule.setContent { JobTasksContent(shown.value, {}, {}, onOpenTask = { picked += "open:$it" }, onEditTask = { picked += "edit:$it" }) }
+        rule.onNodeWithTag("jobTasks.row.t-late.edit").assert(hasContentDescription("Edit task")).performClick()
+        assertEquals("the pencil never opens the task too", listOf("edit:t-late"), picked)
+        // The iPhone's job row has no Start / Complete / Reopen.
+        rule.onNodeWithTag("jobTasks.row.t-late.action").assertDoesNotExist()
+        shown.value = shown.value.copy(canEdit = false)
+        rule.onNodeWithTag("jobTasks.row.t-late.edit").assertDoesNotExist()
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun aCardsButtonStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = hub(writes = TaskCardWrites(refused = mapOf("t-doing" to "Connect to the internet to change this")))) { condition ->
+            for (id in listOf("t-todo", "t-doing", "t-done")) {
+                scrollTo("tasks.row.$id.action")
+                rule.onNodeWithTag("tasks.row.$id.action").assertUsable().performClick()
+                rule.assertTextsNotCut("tasks.row.$id.action")
+                if (condition.dark) rule.textOf("tasks.row.$id.action").assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("tasks.page", useUnmergedTree = true).performScrollToNode(hasTestTag("tasks.row.t-doing.refused"))
+            rule.onNodeWithTag("tasks.row.t-doing.refused", useUnmergedTree = true).assertTextNotCut()
+            if (condition.dark) rule.textOf("tasks.row.t-doing.refused").assertStandsOutInDark()
+        }
+        assertEquals(PhoneCondition.entries.size * 3, picked.size)
+    }
+
+    /** Launch checklist 6.7: as above. */
+    @Test fun aJobsPencilStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            JobTasksContent(JobTasksUi.Ready(tabs, "active", listOf(late), offline = false, canEdit = true), {}, {}, {}, onEditTask = { picked += it })
+        }) { _ ->
+            rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.row.t-late.edit"))
+            rule.onNodeWithTag("jobTasks.row.t-late.edit").assertUsable().performClick()
+            rule.assertTextsNotCut("jobTasks.row.t-late")
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "t-late" }, picked)
     }
 
     /** Known issue #19: a job that isn't loaded shows "Project unavailable", as its own page, never "no tasks". */

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import us.projectplanner.android.R
 import us.projectplanner.android.data.LeaveDecisionKind
+import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.PPInk
 
 /** What the decision controls call ([LeaveDecisionsController]). */
@@ -64,11 +65,13 @@ internal data class LeaveDecisionsBinding(val ui: LeaveDecisionsUi, val actions:
  * ([LeaveDecisionsUi.offers]: `leaveDecisionActions`, never a Kotlin check of its fields): Decline (soft) and Approve
  * (green) for a request; Keep Booking (soft) and Approve Cancellation (green) for a cancellation request. None until the
  * rulebook has answered, or when it offers none; "Couldn't load the rules — try again" when it gave no answer. Greyed out offline with the rulebook's words under them (iOS
- * `.onlineOnly`), or while a decision is on its way.
+ * `.onlineOnly`), or while a decision is on its way. [redRefusal]: Decline and Keep Booking red on a red tint, as on the
+ * Tasks hub (iOS `HolidayApprovalTaskCard`, `.bordered` tinted red).
  */
 @Composable
-internal fun WaitingDecisionButtons(row: LeaveRow, tag: String, binding: LeaveDecisionsBinding) {
+internal fun WaitingDecisionButtons(row: LeaveRow, tag: String, binding: LeaveDecisionsBinding, redRefusal: Boolean = false) {
     val ui = binding.ui
+    val (refuseFill, refuseInk) = if (redRefusal) PPInk.RedTint to PPInk.RedText else LeavePalette.Soft to LeavePalette.Ink2
     val actions = binding.actions
     if (row.id in ui.undecided) {
         RulesUnavailableLine(tag, actions.onRetry)
@@ -77,23 +80,24 @@ internal fun WaitingDecisionButtons(row: LeaveRow, tag: String, binding: LeaveDe
     val kind = ui.offers[row.id] ?: return
     val cancellation = kind == LeaveDecisionKind.CANCELLATION
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Side by side while each word fits its half; one under the other when large text would break a word.
+        EqualOrStacked(8.dp, Modifier.fillMaxWidth()) {
             if (cancellation) {
                 // iOS "Keep Booking": the cancellation is refused and the leave stays booked (no reason asked).
                 DecisionButton(
-                    stringResource(R.string.leave_decision_keep_booking), LeavePalette.Soft, LeavePalette.Ink2, ui.enabled, "$tag.keepBooking",
-                    Modifier.weight(1f),
+                    stringResource(R.string.leave_decision_keep_booking), refuseFill, refuseInk, ui.enabled, "$tag.keepBooking",
+                    Modifier,
                 ) { actions.onKeepBooking(row.id) }
             } else {
                 DecisionButton(
-                    stringResource(R.string.leave_decision_decline), LeavePalette.Soft, LeavePalette.Ink2, ui.enabled, "$tag.decline",
-                    Modifier.weight(1f),
+                    stringResource(R.string.leave_decision_decline), refuseFill, refuseInk, ui.enabled, "$tag.decline",
+                    Modifier,
                 ) { actions.onDecline(row.id, row.name.orEmpty(), row.dates) }
             }
             DecisionButton(
                 stringResource(if (cancellation) R.string.leave_decision_approve_cancellation else R.string.leave_decision_approve),
                 // White words on green: [LeavePalette.ApprovedFill] (4.6:1); iOS's `AnnualLeavePalette.approved` is 3.0:1 (#23).
-                LeavePalette.ApprovedFill, Color.White, ui.enabled, "$tag.approve", Modifier.weight(1f),
+                LeavePalette.ApprovedFill, Color.White, ui.enabled, "$tag.approve", Modifier,
             ) { if (cancellation) actions.onApproveCancellation(row.id) else actions.onApprove(row.id) }
         }
         DecisionState(ui, tag, actions.onRetry)

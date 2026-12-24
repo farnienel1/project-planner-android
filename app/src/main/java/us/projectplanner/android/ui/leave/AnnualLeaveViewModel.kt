@@ -880,13 +880,13 @@ class AnnualLeaveViewModel @Inject constructor(
             )
         }
 
-        /** A "Waiting for you" card in the rulebook's words, put together as iOS `teamRequestCard`: a half day names its slot. */
-        internal fun row(record: JsonObject, name: String?, words: LeaveRecordWords, alsoOff: String): LeaveRow {
+        /** A "Waiting for you" card in the rulebook's words, put together as iOS `teamRequestCard`: a half day names its slot. [days] false leaves the day count out (the Tasks hub's card, iOS `HolidayApprovalTaskCard`). */
+        internal fun row(record: JsonObject, name: String?, words: LeaveRecordWords, alsoOff: String, days: Boolean = true): LeaveRow {
             val half = record.text("timeSlot")?.takeIf { it == HolidayTimeSlot.AM || it == HolidayTimeSlot.PM }
             return LeaveRow(
                 id = record.text("id").orEmpty(),
                 name = name,
-                dates = listOfNotNull(words.spanText, half, words.daysText).joinToString(" · "),
+                dates = listOfNotNull(words.spanText, half, words.daysText.takeIf { days }).joinToString(" · "),
                 cancellation = words.status.status == LeaveRowStatus.CANCELLING,
                 alsoOff = alsoOff.ifEmpty { null },
             )

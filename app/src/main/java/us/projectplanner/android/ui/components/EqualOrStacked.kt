@@ -14,8 +14,11 @@ import androidx.compose.ui.unit.Dp
 internal fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val gap = spacing.roundToPx()
-        val width = constraints.maxWidth
         val count = measurables.size.coerceAtLeast(1)
+        // Without a width (a parent asking how big this is, `IntrinsicSize`): side by side, each as wide as the widest.
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else {
+            (measurables.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0) * count + gap * (count - 1)
+        }
         val share = (width - gap * (count - 1)) / count
         val beside = share > 0 && measurables.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
         if (beside) {

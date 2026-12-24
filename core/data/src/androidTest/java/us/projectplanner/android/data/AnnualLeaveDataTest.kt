@@ -136,17 +136,21 @@ class AnnualLeaveDataTest {
         waitMs: Long = 5_000,
         nowIso: String = "2026-12-08T10:00:00Z",
     ): AnnualLeaveData {
+        val now = { Instant.parse(nowIso).toEpochMilli() }
+        val (session, org, scope) = world(uid, docs, listener, now)
+        return AnnualLeaveData(engine, org, listener, session, BankHolidays(engine, nager), config, scope, nowMs = now, waitMs = waitMs)
+    }
+
+    private suspend fun world(uid: String, docs: Map<String, List<StoredDocument>>, listener: PlannedListener, now: () -> Long): Triple<Session, OrganizationData, CoroutineScope> {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
         val scope = CoroutineScope(Dispatchers.Default).also { scopes += it }
-        val now = { Instant.parse(nowIso).toEpochMilli() }
         // The leave switch on for this organisation, so an operative's own leave is read (`operativeOwnLeaveEnabled`).
         val orgConfig = MutableStateFlow<JsonObject?>(FirestoreJson.document(leaveSwitch))
-        val org = OrganizationData(engine, listener, session, orgConfig, flowOf(emptyList()), scope, nowMs = now)
-        return AnnualLeaveData(engine, org, listener, session, BankHolidays(engine, nager), config, scope, nowMs = now, waitMs = waitMs)
+        return Triple(session, OrganizationData(engine, listener, session, orgConfig, flowOf(emptyList()), scope, nowMs = now), scope)
     }
 
     /** iOS `holidayStore.errorMessage`: only the leave's own read says so, and the page still shows. */
@@ -329,6 +333,21 @@ class AnnualLeaveDataTest {
         assertTrue("mine has it", s.mine.any { it.record.text("id") == "h-ada" })
         assertTrue("not waiting", s.waiting.none { it.text("id") == "h-ada" })
         assertTrue("Ollie's request still waits", s.waiting.any { it.text("id") == "h-pending" })
+    }
+
+    /** Parity A42: the Tasks hub's "Annual leave approvals" is the Team page's queue, for whoever the rulebook lets decide. */
+    @Test fun theTasksHubListsTheSameRequestsAsTheTeamPage() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-mia-asks", "mia", "2026-12-23", "2026-12-23", "Pending"))
+        suspend fun hub(uid: String): LeaveApprovalsState.Ready {
+            val (session, org) = world(uid, docs, Listener(docs)) { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+            return LeaveApprovalsData(engine, org, session).state.first { it != LeaveApprovalsState.Loading } as LeaveApprovalsState.Ready
+        }
+        for (uid in listOf("ada", "mia", "ollie")) assertEquals(uid, state(uid, docs).waiting, hub(uid).waiting)
+        assertEquals("an admin decides everybody's", setOf("h-pending", "h-mia-asks"), hub("ada").waiting.map { it.text("id") }.toSet())
+        assertEquals("their line manager theirs, never her own", listOf("h-pending"), hub("mia").waiting.map { it.text("id") })
+        assertTrue("an operative nobody's", hub("ollie").waiting.isEmpty())
+        assertEquals("Fri 18 Dec", hub("mia").words.getValue("h-pending").spanText)
     }
 
     /** iOS `teamLeave(on:)`: each listed person's `leaveDayKind`, rejected never, weekends inside a range not leave. */

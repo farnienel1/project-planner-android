@@ -32,8 +32,10 @@ import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDetailState
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.data.TaskEditing
+import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskProof
 import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.data.TaskSlice
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -478,6 +480,104 @@ class TaskEditControllerTest {
         c.act("T1", "reopen", isAssignee = false)
         advanceUntilIdle()
         assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+    }
+
+    // MARK: - The buttons on the hub's cards (iOS `MyTasksRedesignTaskCard`)
+
+    private fun taskIn(id: String, status: String) = JsonObject(task + mapOf("id" to JsonPrimitive(id), "status" to JsonPrimitive(status)))
+    private val three = listOf(taskIn("T1", "To Do"), taskIn("T2", "In Progress"), taskIn("T3", "Completed"))
+
+    @Test fun eachCardHasTheRulebooksPrimaryActionForWhoeverMayAct() = runTest {
+        val engine = engine()
+        assertEquals(
+            listOf("start" to "Start", "complete" to "Complete", "reopen" to "Reopen"),
+            TaskEditController.cardActionsFor(engine, board(), three)!!.values.map { it.action to it.label },
+        )
+        // `taskAccess(role, { isAssignee })`: an operative acts on the tasks they are on, and has no button on the others.
+        assertEquals(
+            mapOf("T2" to TaskCardAction("complete", "Complete", isAssignee = true)),
+            TaskEditController.cardActionsFor(engine, board("operativeRole", mine = setOf("T2")), three),
+        )
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+    }
+
+    @Test fun withoutTheRulesTheCardsHaveNoButtonAndTryAgainAsksAgain() = runTest {
+        var silent = true
+        val rules = engine()
+        val engine = object : RulebookEngine by rules {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                if (silent && function == "taskActions") RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
+        }
+        val hub = TaskHubState.Ready(board(), "everyone", TaskSlice(emptyMap(), emptyMap()), three)
+        val retries = MutableStateFlow(0)
+        val seen = mutableListOf<TaskCardActionsState>()
+        val job = launch { TasksHubViewModel.cardActionsOf(flowOf(hub), flowOf(engine), retries).collect { seen += it } }
+        advanceUntilIdle()
+        assertEquals(listOf<TaskCardActionsState>(TaskCardActionsState.RulesUnavailable), seen)
+        silent = false
+        retries.value += 1
+        advanceUntilIdle()
+        assertEquals(setOf("T1", "T2", "T3"), (seen.last() as TaskCardActionsState.Ready).byTask.keys)
+        job.cancel()
+    }
+
+    @Test fun startOnACardSaysSavingOnThatCardAndWhyItWasRefusedUnderIt() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        val start = TaskCardAction("start", "Start", isAssignee = false)
+        editing.answers += listOf(TaskSave.OnlineOnly("Connect to the internet to change this"), TaskSave.Saved)
+        c.actOnCard(three[0], start)
+        assertEquals(setOf("T1"), c.cardWrites.value.saving)
+        c.actOnCard(three[0], start)
+        advanceUntilIdle()
+        assertEquals("a second tap while it saves writes nothing", listOf("start"), editing.acted)
+        assertEquals(TaskCardWrites(refused = mapOf("T1" to "Connect to the internet to change this")), c.cardWrites.value)
+        assertNull("under the card, not over the page", c.alert.value)
+        assertNull(c.toast.value)
+        // The next try takes the words away at once; saved, the card says no more.
+        c.actOnCard(three[0], start)
+        assertTrue(c.cardWrites.value.refused.isEmpty())
+        advanceUntilIdle()
+        assertEquals(TaskCardWrites(), c.cardWrites.value)
+        assertEquals("Task started", c.toast.value)
+    }
+
+    @Test fun aCardsRefusalGoesWithThePageAndNoRulesOffersTryAgain() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        val reopen = TaskCardAction("reopen", "Reopen", isAssignee = true)
+        editing.answers += listOf(TaskSave.Failed("Not saved."), TaskSave.RulesUnavailable, TaskSave.Saved)
+        c.actOnCard(three[2], reopen)
+        advanceUntilIdle()
+        assertEquals(mapOf("T3" to "Not saved."), c.cardWrites.value.refused)
+        c.pageClosed()
+        assertTrue(c.cardWrites.value.refused.isEmpty())
+        c.actOnCard(three[2], reopen)
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        c.retryAlert()
+        advanceUntilIdle()
+        assertEquals(listOf("reopen", "reopen", "reopen"), editing.acted)
+        assertEquals("Task reopened", c.toast.value)
+    }
+
+    @Test fun completeOnACardOpensTheCompleteStepAndWritesNothing() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.actOnCard(three[1], TaskCardAction("complete", "Complete", isAssignee = true))
+        advanceUntilIdle()
+        assertEquals("T2" to true, c.complete.value!!.let { it.taskId to it.isAssignee })
+        assertTrue(editing.acted.isEmpty())
+        // The hub and a job's page list many tasks: what is kept names the one that was open.
+        assertEquals("T2", TaskEditController.taskIdIn(c.filled()!!))
+        c.closeComplete()
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        assertEquals("T1", TaskEditController.taskIdIn(c.filled()!!))
+        c.cancelForm()
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertNull("New task is no task yet", TaskEditController.taskIdIn(c.filled()!!))
     }
 
     @Test fun withNoAnswerForTodayTheNewTaskPageDoesNotOpen() = runTest {

@@ -51,7 +51,6 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
-import us.projectplanner.android.rulebook.leaveDecisionQueue
 import us.projectplanner.android.rulebook.leaveDecisionNoteText
 import us.projectplanner.android.rulebook.ownLeaveRowAction
 import us.projectplanner.android.rulebook.leaveRecordsForAccounts
@@ -534,13 +533,7 @@ class AnnualLeaveData(
         val role = read.viewer["role"] ?: return unavailable
         val teamVisible = team.visible
         val teamPeople = team.people
-        val waiting = engine.leaveDecisionQueue(
-            JsonObject(mapOf("id" to JsonPrimitive(session.uid), "role" to role)),
-            // Your own requests never wait for you (iOS `decidableRequests` drops `isOwnRequest`): the records
-            // `leaveRecordsForAccount` gave as yours are left out first.
-            leave.items.filter { record -> mineRecords.none { it.text("id") == record.text("id") } },
-            users.items,
-        ) ?: return unavailable
+        val waiting = engine.leaveWaitingFor(session.uid, role, leave.items, mineRecords, users.items) ?: return unavailable
         val empty = engine.annualLeaveTeamEmptyMessage(team.viewer) ?: return unavailable
         // Leave running into another year is counted with that year's bank holidays too, as on a person's page.
         val neededYears = shownYears + (leaveRecordYears(mineRecords + waiting) ?: return unavailable)

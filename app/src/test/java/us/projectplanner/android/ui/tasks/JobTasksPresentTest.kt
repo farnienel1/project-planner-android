@@ -23,6 +23,15 @@ class JobTasksPresentTest {
         scopes = emptyList(), tabLabels = listOf("active" to "Active"), tabKeys = emptyMap(), words = emptyMap(), people = emptyMap(),
         jobs = emptyMap(), nowMs = 0, fromCache = failed, failedSources = if (failed) 1 else 0, tasksFailed = failed,
     )
+    /** iOS `canShowSettingsCog`: the pencil follows `taskAccess(role).canEdit`, nothing else. */
+    @Test fun thePencilFollowsTaskAccess() {
+        fun canEdit(access: Map<String, Boolean>) =
+            (JobTasksViewModel.present(JobTasksState.Ready(board(false).copy(access = access), none, emptyList(), emptyList()), "active") as JobTasksUi.Ready).canEdit
+        assertTrue(canEdit(mapOf("canEdit" to true)))
+        assertFalse(canEdit(mapOf("canEdit" to false, "canCreate" to true, "canAct" to true)))
+        assertFalse(canEdit(emptyMap()))
+    }
+
     private val none = TaskSlice(mapOf("active" to 0), emptyMap())
 
     /** The tasks could not be read: the hub and the job's page say so with Retry, never "no tasks"; read, they list. */

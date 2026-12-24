@@ -3,6 +3,8 @@
      iPhone's own words where TASK_COPY has none (iOS AddProjectTaskView / EditProjectTaskView / TaskCompletionPopupView). -->
 <resources>
     <string name="task_edit_new_task">New task</string>
+    <!-- TalkBack for the pencil on a job's task card (iOS ProjectTaskRow accessibilityLabel). -->
+    <string name="task_card_edit">Edit task</string>
     <string name="task_edit_saving">Saving…</string>
     <string name="task_edit_managers">Managers</string>
     <string name="task_edit_operatives">Operatives</string>
