@@ -1,7 +1,8 @@
 package us.projectplanner.android.ui.job
 
-import us.projectplanner.android.ui.components.IosLineLimitShrink
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LibraryAdd
@@ -70,23 +72,25 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyEyebrow
+import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.QuickActionGrid
+import us.projectplanner.android.ui.components.QuickActionTile
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
-import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -190,18 +194,16 @@ internal fun JobDetailContent(
     onEdit: () -> Unit = {},
 ) {
     val ready = ui as? JobUi.Ready
+    // iOS `detailRootTitle`, small in the bar; the job's own number is the header's (`detailHeroCard`).
     val title = when {
-        ready != null -> ready.jobNumber
         ui == JobUi.NotFound -> stringResource(R.string.job_unavailable)
+        ready?.smallWorks == true -> stringResource(R.string.job_title_small_work)
         else -> stringResource(R.string.job_title_project)
     }
     PPPage(
         title = title,
         tag = "job",
         onBack = onBack,
-        // iOS `detailHeroCard`: `PPNavyPageTitle` (ProjectDetailView.swift:426).
-        roundedTitle = true,
-        subtitle = ready?.siteName?.takeIf { it.isNotBlank() },
         actions = {
             // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
             if (ready?.canEdit == true) {
@@ -216,7 +218,7 @@ internal fun JobDetailContent(
         header = { if (ready != null) Hero(ready) },
     ) {
         if (ui == JobUi.NotFound) {
-            item { EmptyCard(stringResource(R.string.job_unavailable_body), "job.notFound") }
+            item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "job.notFound", detail = stringResource(R.string.job_unavailable_body)) }
             return@PPPage
         }
         stateItems(ui.pageState(), "job") { job ->
@@ -301,20 +303,27 @@ private fun DetailRow(
 @Composable
 private fun Hero(job: JobUi.Ready) {
     Column(Modifier.padding(top = 10.dp).testTag("job.hero")) {
-        job.client?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("job.hero.client")) }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            statusLabel(job.status)?.let { label ->
-                StatusPill(stringResource(label), Color.White, PPColor.OnNavyFill, Modifier.testTag("job.hero.status"))
-            }
-            job.typeLabel?.let { type ->
+        // iOS `PPNavyPageTitle(eyebrow: client, title: job number, subtitle: site name)`, the status pill beside it.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                job.client?.takeIf { it.isNotBlank() }?.let {
+                    NavyEyebrow(it, Modifier.testTag("job.hero.client"))
+                }
+                val size = MaterialTheme.typography.headlineLarge.fontSize
                 Text(
-                    type,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).padding(horizontal = 11.dp, vertical = 5.dp).testTag("job.hero.type"),
+                    job.jobNumber, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+                    autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1), modifier = Modifier.testTag("job.hero.number"),
                 )
+                job.siteName.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("job.hero.site"))
+                }
             }
+            statusLabel(job.status)?.let { label ->
+                NavyPill(stringResource(label), Modifier.testTag("job.hero.status"), dot = true)
+            }
+        }
+        job.typeLabel?.let { type ->
+            NavyPill(type, Modifier.padding(top = 10.dp).testTag("job.hero.type"))
         }
         ProgressBar(job.progress, Modifier.padding(top = 18.dp).testTag("job.hero.progress"))
         // iOS `detailHeroCard`: "% Complete", days left, open tasks, with hairlines between.
@@ -356,7 +365,7 @@ private fun HeroStat(value: String, label: String, tag: String, modifier: Modifi
     Column(modifier.testTag(tag)) {
         // `.title` rounded bold (PPHomeComponents.swift:200–202).
         Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -366,61 +375,42 @@ private fun StatDivider() {
     Box(Modifier.width(1.dp).fillMaxHeight().background(PPColor.OnNavyStroke))
 }
 
+/** iOS `overviewTiles` (`ProjectDetailView.swift:590–636`): the Manage tiles in Home's quick-action grid, on the page itself. */
 @Composable
 private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        job.tiles.chunked(3).forEach { row ->
-            // The tiles in a row share one height (iOS: every label reserves its two lines), whatever their names take.
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { tile -> Tile(tile, Modifier.weight(1f).fillMaxHeight()) { onOpenTile(tile.tile) } }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(QuickActionGrid.RowSpacing)) {
+        job.tiles.chunked(QuickActionGrid.COLUMNS).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(QuickActionGrid.ColumnSpacing)) {
+                row.forEach { tile -> Tile(tile, Modifier.weight(1f)) { onOpenTile(tile.tile) } }
+                repeat(QuickActionGrid.COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
-/** iOS `PPQuickActionTile`'s label size, 12.5 pt (`PPHomeComponents.swift:340`). */
-private val TILE_NAME_SIZE = 12.5.sp
-
+/** iOS `PPManageTileLabel` (`PPNavyPageComponents.swift:104–127`): Home's quick-action tile, with a count badge on its icon. */
 @Composable
 private fun Tile(tile: JobTileUi, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        modifier.clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
-            .clickable(role = Role.Button, onClick = onClick).testTag("job.tile.${tile.tile.name}"),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(tile.tile.icon(), tile.tile.family(), size = 40.dp)
-            Text(
-                stringResource(tile.tile.label()),
-                // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,
-                // `PPHomeComponents.swift:340`, :357).
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = TILE_NAME_SIZE),
-                fontWeight = FontWeight.SemiBold,
-                color = PPInk.Ink,
-                textAlign = TextAlign.Center,
-                // iOS `PPQuickActionTile` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov "wrap"):
-                // two lines, both always reserved (`lineLimit(2, reservesSpace: true)`, `PPHomeComponents.swift:360`),
-                // shrinking to 85 % (`minimumScaleFactor(0.85)`, :361), then ending in "…" (SwiftUI's default tail
-                // truncation), at most 82 wide (`labelMaxWidth`, :326, :362).
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                autoSize = IosLineLimitShrink(TILE_NAME_SIZE, minScale = 0.85f),
-                modifier = Modifier.padding(top = 8.dp).widthIn(max = 82.dp),
-            )
-        }
-        val badge = tile.badge
-        if (badge != null && badge > 0) {
-            Text(
-                "$badge",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape)
-                    .background(if (tile.danger) PPInk.RedFill else PPInk.BrandFill)
-                    .padding(horizontal = 7.dp, vertical = 2.dp).testTag("job.tile.${tile.tile.name}.badge"),
-            )
+    Box(modifier.clickable(role = Role.Button, onClick = onClick).testTag("job.tile.${tile.tile.name}")) {
+        QuickActionTile(stringResource(tile.tile.label()), tile.tile.icon(), tile.tile.family()) {
+            val badge = tile.badge
+            if (badge != null && badge > 0) {
+                Text(
+                    "$badge",
+                    // iOS: `.caption2` bold with figures of one width, at least 20 by 20, ringed in the page's colour, 6 out
+                    // from the icon's top right corner.
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).testTag("job.tile.${tile.tile.name}.badge")
+                        .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                        .background(if (tile.danger) PPInk.RedFill else PPInk.BrandFill, CircleShape)
+                        .border(2.dp, PPInk.Page, CircleShape)
+                        .padding(horizontal = 5.dp)
+                        .wrapContentSize(Alignment.Center),
+                )
+            }
         }
     }
 }
@@ -504,20 +494,4 @@ fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel:
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     JobLocationContent(ui, onBack, onOpenActiveUsers) { url, google -> openMaps(context, url, google) }
-}
-
-/** A Manage section Android has not built yet: its name and a line saying so, never a blank. */
-@Composable
-fun JobSectionNotBuilt(section: JobTile?, onBack: () -> Unit) {
-    PPPage(title = section?.let { stringResource(it.label()) } ?: "", tag = "jobSection", onBack = onBack) {
-        item {
-            Text(
-                stringResource(R.string.coming_later),
-                style = MaterialTheme.typography.bodyLarge,
-                color = PPInk.Ink2,
-                modifier = Modifier.padding(20.dp).testTag("jobSection.comingLater"),
-            )
-        }
-        item { Spacer(Modifier.height(1.dp)) }
-    }
 }

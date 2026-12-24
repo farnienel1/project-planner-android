@@ -41,6 +41,17 @@ private suspend fun RulebookEngine.optionalText(function: String, vararg values:
         else -> v.asText()?.let { Answered(it) }
     }
 
+/**
+ * `nameInitials(name)` for each of [names], in trips of 100: two words' first letters, a single word's first two, "?" for
+ * none. iOS: `PlannerUIInitials.from` (Swift, the same answer). Null when any had no answer.
+ */
+suspend fun RulebookEngine.nameInitials(names: List<String>): Map<String, String>? {
+    val asked = names.distinct()
+    val answers = batchInTrips(asked.map { RuleCall("nameInitials", args(JsonPrimitive(it))) }, perTrip = 100)
+    if (answers.size != asked.size) return null
+    return asked.withIndex().associate { (n, name) -> name to (answers[n].valueOrNull().asText() ?: return null) }
+}
+
 // MARK: - Settings hub (iOS SettingsView)
 
 /** `displayOrganizationName(name)`. iOS: `CanonicalBusinessEngine.displayOrganizationName`. */
@@ -253,6 +264,7 @@ suspend fun RulebookEngine.parseNotifications(documents: List<StoredDocument>, t
         "parseNotificationDocument",
         documents,
         listOf(JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId)))),
+        leaveOutOdd = true,
     )
 
 /**

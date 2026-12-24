@@ -18,15 +18,20 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.OwnCorrectionInput
+import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingIdsForAccount
+import us.projectplanner.android.rulebook.canCreateOwnTimesheetRevision
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.hasActiveLineManager
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.leaveSlotClockRanges
 import us.projectplanner.android.rulebook.lineManagerSummary
+import us.projectplanner.android.rulebook.ownTimesheetCorrectionOption
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.signedTimesheetChangeDetails
@@ -36,9 +41,11 @@ import us.projectplanner.android.rulebook.timesheetBookingDocuments
 import us.projectplanner.android.rulebook.timesheetEarlierVersionsEach
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLateExtraFingerprintMap
+import us.projectplanner.android.rulebook.timesheetLatestVersionId
 import us.projectplanner.android.rulebook.timesheetLeaveLines
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetNextStep
+import us.projectplanner.android.rulebook.timesheetOwnerCanAddLateExtras
 import us.projectplanner.android.rulebook.timesheetReviewerChangesForPerson
 import us.projectplanner.android.rulebook.timesheetRevisionDue
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
@@ -49,8 +56,15 @@ import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 data class OwnSheetStatus(
     val text: String,
     val tone: String,
-    /** What the line asks for is not built on Android: generating the person's document, and signing an update to an exported sheet. */
-    val elsewhere: Boolean = false,
+    /** `TIMESHEET_GENERATE_INVOICE_PROMPT`, the card's heading while the line asks them to generate their timesheet (not built on Android yet, #699); else null. */
+    val generatePrompt: String? = null,
+)
+
+/** "Correct this timesheet" (`timesheetCorrectionOption`), inside the status card. */
+data class OwnSheetCorrection(
+    val option: OwnTimesheetCorrection,
+    /** The exported version an update is made from (`timesheetLatestVersion`); null when none may be started. */
+    val exportedDocumentId: String? = null,
 )
 
 /** An earlier version of the pay run (`timesheetEarlierVersions`, newest first). [exportedAtMs]: `documentInstantMs`. */
@@ -66,6 +80,8 @@ data class SheetLeaveLine(val id: String, val dayKey: String, val label: String)
 data class OwnSheetCards(
     /** Null: the pay run's versions could not be read, so whose turn it is is not known. */
     val status: OwnSheetStatus? = null,
+    /** Null: nothing to offer. */
+    val correction: OwnSheetCorrection? = null,
     /** "Changed since you signed" (`signedTimesheetChangeDetails`), while the person must sign again or an update is due. */
     val changes: SheetChanges? = null,
     val earlierTitle: String = "",
@@ -154,14 +170,16 @@ internal class OwnSheetCardBuilder(
         val due = engine.timesheetRevisionDue(chain, change) ?: return null
         val details = details(input, sheet, bookings, jobs) ?: return null
         val changes = sheetChangesOf(details) ?: return null
-        val step = nextStep(input, sheet, change, due, details) ?: return null
+        val names = names(input) ?: return null
+        val step = nextStep(input, sheet, change, due, details, names) ?: return null
         val revisionDue = due.flag("due") == true
         return cards.copy(
             status = OwnSheetStatus(
                 text = step.text("text") ?: return null,
                 tone = step.text("tone") ?: return null,
-                elsewhere = revisionDue || step.flag("generateInvoice") == true,
+                generatePrompt = if (step.flag("generateInvoice") == true) engine.textConstant("TIMESHEET_GENERATE_INVOICE_PROMPT") ?: return null else null,
             ),
+            correction = (correction(input, sheet, chain, due, names) ?: return null).value,
             changes = changes.takeIf { it.rows.isNotEmpty() && (input.labour.mustSignAgain || revisionDue) },
             earlierTitle = engine.textConstant("TIMESHEET_EARLIER_VERSIONS_LABEL") ?: return null,
             earlier = earlier(chain) ?: return null,
@@ -200,11 +218,39 @@ internal class OwnSheetCardBuilder(
         )))
     }
 
-    private suspend fun nextStep(input: OwnCardsInput, sheet: JsonObject, change: JsonElement, due: JsonObject, details: JsonObject): JsonObject? {
+    /** Who signs after the person: [lineManager]'s name when it is known, and whether they have one at all. */
+    private data class Names(val lineManager: String?, val hasLineManager: Boolean)
+
+    private suspend fun names(input: OwnCardsInput): Names? {
         val person = input.inputs.person
         // iOS `TimesheetClarityNames.lineManagerName`: named only when there is exactly one, and somebody goes by that id.
         val managers = (engine.lineManagerSummary(person, roster) ?: return null)["ids"] as? JsonArray ?: return null
         val manager = (managers.singleOrNull() as? JsonObject)?.takeIf { it.flag("resolved") == true }?.text("name")?.trim()?.takeIf(String::isNotEmpty)
+        return Names(manager, engine.hasActiveLineManager(person, roster) ?: return null)
+    }
+
+    /** iOS `MyTimesheetView.clarityCorrection`: the one entry, from the update the person may start and the late extras they may add. */
+    private suspend fun correction(input: OwnCardsInput, sheet: JsonObject, chain: JsonArray, due: JsonObject, names: Names): Answered<OwnSheetCorrection>? {
+        val check = engine.canCreateOwnTimesheetRevision(chain, account.text("id") ?: return null) ?: return null
+        val next = check.nextRevision
+        val late = engine.timesheetOwnerCanAddLateExtras(sheet, input.selfSigned) ?: return null
+        val option = engine.ownTimesheetCorrectionOption(sheet, OwnCorrectionInput(
+            selfSigned = input.selfSigned,
+            reopened = input.labour.change?.flag("reopened") == true,
+            revisionAllowed = check.allowed,
+            nextRevisionLabel = if (next != null) engine.timesheetRevisionLabel(next) ?: return null else due.text("label"),
+            revisionDue = due.flag("due") == true,
+            lateExtrasAllowed = late.allowed,
+            lineManagerName = names.lineManager,
+            hasLineManager = names.hasLineManager,
+        )) ?: return null
+        if (option.action == null) return Answered(null)
+        val from = if (option.action == OwnTimesheetCorrection.REVIEW_AND_SIGN_AGAIN) (engine.timesheetLatestVersionId(chain) ?: return null).value ?: return null else null
+        return Answered(OwnSheetCorrection(option, from))
+    }
+
+    private suspend fun nextStep(input: OwnCardsInput, sheet: JsonObject, change: JsonElement, due: JsonObject, details: JsonObject, names: Names): JsonObject? {
+        val person = input.inputs.person
         val days = OwnTimesheetLabour(engine, timeZone).days(input.inputs, input.startDayKey, input.endDayKey) ?: return null
         return engine.timesheetNextStep(JsonObject(mapOf(
             "sheet" to sheet,
@@ -214,11 +260,11 @@ internal class OwnSheetCardBuilder(
             "revision" to JsonObject(mapOf("due" to (due["due"] ?: JsonNull), "label" to (due["label"] ?: JsonNull))),
             "revisionLabel" to JsonPrimitive(input.revisionLabel),
             "personName" to JsonPrimitive(engine.personSignatureName(person) ?: return null),
-            "lineManagerName" to (manager?.let(::JsonPrimitive) ?: JsonNull),
+            "lineManagerName" to (names.lineManager?.let(::JsonPrimitive) ?: JsonNull),
             "changedDayLabel" to (details["firstDayLabel"] ?: JsonNull),
             "changedBookingCount" to (details["bookingRows"] ?: JsonNull),
             "hasInvoiceDays" to JsonPrimitive(days.isNotEmpty()),
-            "hasLineManager" to JsonPrimitive(engine.hasActiveLineManager(person, roster) ?: return null),
+            "hasLineManager" to JsonPrimitive(names.hasLineManager),
         )))
     }
 

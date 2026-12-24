@@ -237,4 +237,29 @@ class ManageUsersDeleteControllerTest {
         runCurrent()
         assertEquals(listOf("o2"), run.deleting.deleted)
     }
+
+    /** Known issue #815: a notification tap closed Manage users with its question open; the next visit showed it again. */
+    @Test
+    fun oncePageClosesItsMenuAndQuestionGoButADeleteRunsOn() = runTest {
+        val run = start()
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.close()
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.chooseDelete("Olly Operative")
+        run.controller.close()
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+        assertTrue(run.deleting.deleted.isEmpty())
+        // Pressed, then the page closed before the answer.
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.chooseDelete("Olly Operative")
+        run.controller.confirm()
+        run.controller.close()
+        runCurrent()
+        assertEquals(listOf("o1"), run.deleting.deleted)
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+    }
 }

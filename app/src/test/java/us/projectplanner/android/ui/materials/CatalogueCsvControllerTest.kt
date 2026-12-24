@@ -327,6 +327,29 @@ class CatalogueCsvControllerTest {
         assertEquals(listOf(1), fake.unread)
     }
 
+    /** Known issue #815: a question left open goes with its page; what a step said stays until it is read. */
+    @Test fun oncePageClosesItsQuestionGoes() = runTest {
+        val fake = FakeUpload()
+        val c = controller(runner = CatalogueUploadRunner(fake, backgroundScope))
+        c.askReplace()
+        c.dropQuestion()
+        assertNull(c.alert.value)
+        c.picked(Source("catalogue.csv", refs["good"]!!.jsonPrimitive.content.toByteArray(Charsets.UTF_8)))
+        settle()
+        assertTrue(c.alert.value is CsvAlert.RowErrors)
+        c.dropQuestion()
+        assertNull(c.alert.value)
+        c.importOtherRows()
+        settle()
+        assertTrue("the rows of a question that is gone are not saved", fake.calls.isEmpty())
+        c.picked(Source("catalogue.csv", null))
+        settle()
+        val said = c.alert.value
+        assertTrue(said != null)
+        c.dropQuestion()
+        assertEquals(said, c.alert.value)
+    }
+
     @Test fun withReplaceSwitchedOffStep3DoesNothing() = runTest {
         val fake = FakeUpload()
         val c = controller(runner = CatalogueUploadRunner(fake, backgroundScope), replaceShown = false)

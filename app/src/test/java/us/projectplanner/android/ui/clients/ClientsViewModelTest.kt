@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.clients
 
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -26,6 +27,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,12 +61,14 @@ class ClientsViewModelTest {
 
     /** [may]: the gates' answers; a name left out gives none. */
     private class Engine(val may: MutableMap<String, Boolean>) : RulebookEngine {
+        val asked = mutableListOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
 
         private fun answer(function: String, args: JsonArray): RuleAnswer {
+            asked += function
             val value: JsonElement = when (function) {
                 "canOpenClients", "canOpenJobTypes", "canDeleteClient" -> may[function]?.let(::JsonPrimitive)
                 "isOrganizationSuperAdmin" -> JsonPrimitive(args[1].jsonObject["creatorUserId"] == JsonPrimitive("u1"))
@@ -86,19 +90,22 @@ class ClientsViewModelTest {
             return if (queries.map { it.collection } == listOf("clients")) flowOf(PlannedRows(listOf(acme), fromCache = false, failedSources = 0)) else emptyFlow()
         }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
-        override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
-            flowOf(PlannedRows(listOf(StoredDocument(organizationId, JsonObject(mapOf("creatorUserId" to JsonPrimitive("u1"))))), fromCache = false, failedSources = 0))
+        val organization = MutableStateFlow(createdBy("u1"))
+        fun createdBy(uid: String) =
+            PlannedRows(listOf(StoredDocument("org1", JsonObject(mapOf("creatorUserId" to JsonPrimitive(uid))))), fromCache = false, failedSources = 0)
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = organization
         override fun listenDocument(path: String): Flow<PlannedRows> { read += path; return emptyFlow() }
     }
 
     private class Clients : ClientEditing {
         val deletes = mutableListOf<Pair<JsonObject, String>>()
+        var running: CompletableDeferred<Unit>? = null
         override val connection = MutableStateFlow(true)
         override suspend fun blocked(): ClientSave? = null
         override fun newClientId() = "NEW"
         override suspend fun create(session: Session, user: JsonObject, id: String, input: ClientInput) = error("not here")
         override suspend fun edit(session: Session, user: JsonObject, opened: JsonObject, input: ClientInput) = error("not here")
-        override suspend fun delete(session: Session, user: JsonObject, id: String): ClientSave { deletes += user to id; return ClientSave.Saved(id) }
+        override suspend fun delete(session: Session, user: JsonObject, id: String): ClientSave { deletes += user to id; running?.await(); return ClientSave.Saved(id) }
     }
 
     private object JobTypes : JobTypesEditing {
@@ -113,7 +120,7 @@ class ClientsViewModelTest {
         permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(mapOf("role" to JsonPrimitive("admin"))),
     )
 
-    private inner class Page(scope: TestScope, val engine: Engine, fromJobForm: Boolean = false) {
+    private inner class Page(scope: TestScope, val engine: Engine, fromJobForm: Boolean = false, pageOpen: Flow<Boolean> = flowOf(true)) {
         val listener = Listener()
         val clients = Clients()
         val model = ClientsViewModel(clients, JobTypes)
@@ -122,7 +129,7 @@ class ClientsViewModelTest {
         init {
             models += model
             val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope.backgroundScope, nowMs = { 1_800_000_000_000 })
-            model.open(session, engine, listener, WorkCatalogueData(engine, org, listener, session, scope.backgroundScope), client = "C1", fromJobForm = fromJobForm)
+            model.open(session, engine, listener, WorkCatalogueData(engine, org, listener, session, scope.backgroundScope), client = "C1", fromJobForm = fromJobForm, pageOpen = pageOpen)
             scope.backgroundScope.launch { model.clients.collect {} }
             scope.backgroundScope.launch { model.jobTypes.collect {} }
             scope.backgroundScope.launch { model.clientsLocked.collect { if (it) locked += "clients" } }
@@ -179,6 +186,45 @@ class ClientsViewModelTest {
         assertEquals("the list itself has no rules here", PageState.RulesUnavailable, page.model.jobTypes.value)
         assertEquals("the clients stay closed", PageState.Loading, page.model.clients.value)
         assertEquals(PageGate.Asking, page.model.deleteGate.value)
+    }
+
+    /** Known issue #817: each visit of a client's page listened to the organisation, and asked its gates again, until sign-out. */
+    @Test fun oncePageClosesNothingMoreIsAskedAndADeleteStillRunningEnds() = pageTest {
+        val pageOpen = MutableStateFlow(true)
+        val page = Page(this, answers("canOpenClients" to true, "canOpenJobTypes" to true, "canDeleteClient" to true), pageOpen = pageOpen)
+        val gate = { page.engine.asked.count { it == "canDeleteClient" } }
+        assertEquals(1, gate())
+        page.listener.organization.value = page.listener.createdBy("u2")
+        assertEquals("open: asked again for the new creator", 2, gate())
+        val editor = page.model.editor.value!!
+        val row = (page.model.clients.value as PageState.Ready).value.single().row!!
+        editor.openEdit(row)
+        pageOpen.value = false
+        assertNull("Edit Client goes with its page", editor.editor.value)
+        page.listener.organization.value = page.listener.createdBy("u1")
+        assertEquals("closed: not asked", 2, gate())
+        // Opened again by a tap that closed and opened in one step is another visit; this one's delete goes on.
+        pageOpen.value = true
+        editor.openEdit(row)
+        page.clients.running = CompletableDeferred()
+        editor.delete()
+        pageOpen.value = false
+        assertTrue("a running delete keeps its form", editor.editor.value!!.busy)
+        page.clients.running!!.complete(Unit)
+        assertEquals(1, page.clients.deletes.size)
+        assertTrue(editor.deleted.value)
+    }
+
+    /** Known issue #815: the list keeps its view model, so its sheets are closed when the page has closed. */
+    @Test fun startedAgainItsSheetsAreClosed() = pageTest {
+        val page = Page(this, answers("canOpenClients" to true, "canOpenJobTypes" to true, "canDeleteClient" to true))
+        val editor = page.model.editor.value!!
+        editor.openNew()
+        editor.change(ClientInput(name = "Half ty"))
+        page.model.startAgain()
+        assertNull(editor.editor.value)
+        editor.openNew()
+        assertEquals(ClientInput(), editor.editor.value!!.input)
     }
 
     @Test fun deleteGoesOutAsTheSignedInPersonAndClosesTheClient() = pageTest {

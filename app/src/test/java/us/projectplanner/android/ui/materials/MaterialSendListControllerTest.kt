@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,6 +35,8 @@ import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
 
 /**
  * The Send list's WhatsApp part (parity A49) against canned rulebook answers. `material-whatsapp-canned.json` was
@@ -322,6 +325,30 @@ class MaterialSendListControllerTest {
         assertEquals(false, c.email.value.offlineAllowed)
     }
 
+    /** Why Quote and Order are off, in the rulebook's words (`Constants` below). */
+    @Test fun theReasonsQuoteAndOrderAreOffAreTheRulebooks() = runTest {
+        val refused = emailController(FakeEmail(may = false), Constants())
+        advanceUntilIdle()
+        assertEquals("Only admins and managers can send quotes and orders.", refused.email.value.refused)
+        assertEquals("Connect to the internet to change this", refused.email.value.onlineOnly)
+        val allowed = emailController(FakeEmail(may = true), Constants())
+        advanceUntilIdle()
+        assertNull(allowed.email.value.refused)
+        assertEquals("Connect to the internet to change this", allowed.email.value.onlineOnly)
+        assertEquals("Choose a wholesaler contact or add an email address.", allowed.email.value.noRecipient)
+    }
+
+    /** The three sentences as the packed rulebook exports them; everything else as [engine]. */
+    private inner class Constants(private val rest: RulebookEngine = engine()) : RulebookEngine by rest {
+        private val words = mapOf(
+            "MATERIAL_ORDER_SEND_REFUSED_MESSAGE" to "Only admins and managers can send quotes and orders.",
+            "OFFLINE_ONLINE_ONLY_MESSAGE" to "Connect to the internet to change this",
+            "MATERIAL_ORDER_NO_RECIPIENT_MESSAGE" to "Choose a wholesaler contact or add an email address.",
+        )
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+            calls.map { call -> words[call.function]?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: rest.batch(listOf(call)).single() }
+    }
+
     private val tooMany = "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
 
     private fun TestScope.type(c: MaterialSendListController, name: String, email: String) {
@@ -514,6 +541,33 @@ class MaterialSendListControllerTest {
         assertFalse(c.email.value.sending)
     }
 
+    /** The email service refused one address: the sent page counts who got it and names who did not (web, owner decision 3 Nov). */
+    @Test fun anAddressTheEmailServiceRefusedReachesTheSentPage() = runTest {
+        val c = emailController(FakeEmail(result = MaterialSendResult.Sent(recipientCount = 1, itemCount = 1, refused = listOf("one@other.test"))))
+        advanceUntilIdle()
+        c.toggleLine("m2")
+        c.toggleContact("c3")
+        c.setOneOffName("One Off")
+        c.setOneOffEmail("one@other.test")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(SendConfirmation(MaterialRequestType.Order, itemCount = 1, recipientCount = 1, refused = listOf("one@other.test")), c.email.value.sent)
+    }
+
+    @Test fun aTapAfterTheEmailWentSendsNoSecondOne() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertNotNull(c.email.value.sent)
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(1, email.sent.size)
+    }
+
     @Test fun aSendThatDidNotGoShowsWhyAndStaysOnTheList() = runTest {
         val email = FakeEmail(result = MaterialSendResult.Unconfirmed)
         val c = emailController(email)
@@ -525,6 +579,24 @@ class MaterialSendListControllerTest {
         assertNull(c.email.value.sent)
         c.dismissSendError()
         assertNull(c.email.value.error)
+    }
+
+    /** Known issue #817: the send list of the same job and day still said "sent" when it was opened again. */
+    @Test fun openedAgainAfterTheEmailWentItIsTheListAgain() = runTest {
+        val email = FakeEmail()
+        val pages = SessionModels { emailController(email) }
+        val args = arrayOf<Pair<String, String?>>("id" to "j1", "kind" to "projects", "day" to "2026-12-10")
+        val first = pages.open(Routes.JOB_MATERIAL_SEND_LIST, *args)
+        advanceUntilIdle()
+        first.toggleContact("c1")
+        first.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(1, email.sent.size)
+        assertTrue(first.email.value.sent != null)
+        pages.nav.back()
+        val again = pages.open(Routes.JOB_MATERIAL_SEND_LIST, *args)
+        advanceUntilIdle()
+        assertNull(again.email.value.sent)
     }
 
     @Test fun nothingIsSentWithNoLineOrNoRecipient() = runTest {

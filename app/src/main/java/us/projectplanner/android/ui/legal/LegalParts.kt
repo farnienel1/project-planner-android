@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -17,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.openOrSay
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
 
@@ -33,6 +35,7 @@ internal val LegalBlueFill: Color get() = PPSystem.BlueFill
 @Composable
 fun CustomerLegalWebLinks(modifier: Modifier = Modifier) {
     val uri = LocalUriHandler.current
+    val context = LocalContext.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             Triple(R.string.privacy_web_privacy, R.string.privacy_url_privacy, "legalWeb.privacy"),
@@ -44,7 +47,7 @@ fun CustomerLegalWebLinks(modifier: Modifier = Modifier) {
                 stringResource(title),
                 style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
                 color = PPInk.textFor(LegalBlue),
-                modifier = Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(address) } }.testTag(tag),
+                modifier = Modifier.clickable(role = Role.Button) { openOrSay(context, R.string.open_no_browser) { uri.openUri(address) } }.testTag(tag),
             )
         }
     }

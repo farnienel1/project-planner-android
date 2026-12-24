@@ -18,6 +18,7 @@ import us.projectplanner.android.data.PayrunSnapshotLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -27,7 +28,7 @@ import javax.inject.Inject
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteReads) : ViewModel() {
+class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteReads) : ViewModel(), StartsAgain {
     private data class Source(val engine: RulebookEngine, val data: PayrunSnapshotData)
 
     private var opened: Pair<Session, SessionDataViewModel>? = null
@@ -57,9 +58,14 @@ class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteR
     fun open(session: Session, shared: SessionDataViewModel) {
         if (opened?.first == session && source.value != null) return
         opened = session to shared
+        startAgain()
+        start(session, shared)
+    }
+
+    /** iOS `PayrunSnapshotView`: `kind` and the custom days are the view's own; each visit picks the first period again. */
+    override fun startAgain() {
         kind.value = null
         custom.value = null
-        start(session, shared)
     }
 
     private fun start(session: Session, shared: SessionDataViewModel) {

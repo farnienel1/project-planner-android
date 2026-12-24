@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.canUpgradeGhost
 import us.projectplanner.android.rulebook.ghostUpgradeWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.feedback.Feedback
 
 /** The "Give app access" box: the email as typed and why it was refused. */
 data class AppAccessForm(val email: String, val error: String? = null)
@@ -117,10 +118,12 @@ class AccountActionsController(
     private val engine: RulebookEngine,
     states: Flow<EditUserState>,
     private val giving: AppAccessGiving,
-    /** Firebase's own reset email, as Sign in's "Forgot password?" and web's fallback (known issue #685). */
+    /** Firebase's own reset email, web's fallback (known issue #685); the app's own email through the website is #783. */
     private val reset: suspend (String) -> AuthResult,
     online: Flow<Boolean>,
     private val words: AccountActionWords,
+    /** As [EditUserController]'s: until the page closes. An email being sent runs in [scope]. */
+    sharing: SharingStarted = SharingStarted.Eagerly,
 ) : AccountActions {
     private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean)
     private data class Chrome(val busy: Boolean = false, val note: String? = null, val form: AppAccessForm? = null, val unsent: UnsentInvite? = null)
@@ -143,7 +146,7 @@ class AccountActionsController(
 
     val ui: StateFlow<AccountActionsUi> = combine(shown, chrome, online) { s, c, connected ->
         AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent)
-    }.stateIn(scope, SharingStarted.Eagerly, AccountActionsUi())
+    }.stateIn(scope, sharing, AccountActionsUi())
 
     private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
 
@@ -151,7 +154,9 @@ class AccountActionsController(
         val email = loaded.value?.person?.text("email")?.trim()?.ifEmpty { null } ?: return
         if (!ui.value.passwordReset) return
         once {
-            val said = when (val result = reset(email)) {
+            val result = reset(email)
+            Feedback.saved(result == AuthResult.Done)
+            val said = when (result) {
                 AuthResult.Done -> words.resetSent(email)
                 AuthResult.Offline -> offlineWords
                 is AuthResult.Failed -> words.resetNotSent(result.message)
@@ -174,7 +179,10 @@ class AccountActionsController(
         val ghost = loaded.value?.stored ?: return
         val form = chrome.value.form ?: return
         once {
-            when (val result = giving.giveAppAccess(session, ghost, form.email.trim())) {
+            val result = giving.giveAppAccess(session, ghost, form.email.trim())
+            // iOS `Feedback.saved(refusal:)`: an email that did not go is not a success, though the invitation exists.
+            Feedback.saved(result is AppAccessResult.Given && result.emailProblem == null)
+            when (result) {
                 // The invitation exists even when its email did not go: the box closes and the note says to send it again.
                 is AppAccessResult.Given -> it.copy(
                     form = null, unsent = result.invite.takeIf { result.emailProblem != null },

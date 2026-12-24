@@ -258,8 +258,8 @@ internal val DarkColors = darkColorScheme(
 /**
  * iOS's text styles at its default text size (Apple's Dynamic Type "Large" table), so a page drawn with a theme style
  * has the iPhone's size and line height: `.body` 17 on 22, `.subheadline` 15 on 20, `.footnote` 13 on 18 and so on, with
- * no extra space between letters. They grow with the phone's text size, as Dynamic Type. [Typography.displaySmall] keeps
- * Material's 36: iOS draws those big counts at fixed sizes of its own (known issue #471).
+ * no extra space between letters. They grow with the phone's text size, as Dynamic Type. The big counts
+ * iOS draws at fixed sizes of its own set their size where they are drawn.
  */
 internal val PPTypography: Typography = Typography().run {
     fun TextStyle.ios(size: Int, line: Int, weight: FontWeight? = fontWeight) =

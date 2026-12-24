@@ -37,6 +37,7 @@ import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
@@ -44,10 +45,12 @@ import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class MaterialsContentTest {
@@ -213,6 +216,24 @@ class MaterialsContentTest {
         rule.onNodeWithTag("materials.refreshable").assertDoesNotExist()
     }
 
+    /** iOS `MaterialsOrderHistorySheet` with nothing sent: the big lifted clock over the words (MaterialsProjectListUI.swift:452). */
+    @Test fun anEmptyHistoryHasTheIphonesTile() {
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, emptyList())), onBack = {}) }
+        rule.assertLiftedTile("materialsHistory.empty", PPFamily.Plan, on = PPInk.Card)
+    }
+
+    /** iOS's "Could not load history" (MaterialsProjectListUI.swift:436–450), never "No quotes or orders" after a read that failed. */
+    @Test fun aHistoryThatCouldNotLoadSaysSo() {
+        var ui by mutableStateOf<PageState<MaterialHistoryUi>>(PageState.Ready(MaterialHistoryUi(true, emptyList()), offline = true))
+        rule.setContent { JobMaterialHistoryContent(ui, onBack = {}) }
+        rule.assertLiftedTile("materialsHistory.failed", PPFamily.Alert, on = PPInk.Card)
+        rule.onNodeWithText("Could not load history").assertIsDisplayed()
+        rule.onNodeWithTag("materialsHistory.empty").assertDoesNotExist()
+        rule.runOnIdle { ui = PageState.Ready(MaterialHistoryUi(true, emptyList())) }
+        rule.onNodeWithTag("materialsHistory.failed").assertDoesNotExist()
+        rule.onNodeWithTag("materialsHistory.empty").assertExists()
+    }
+
     @Test fun theHistoryListsSendsAndOpensOne() {
         val send = MaterialSendUi(
             id = "s1", isQuote = false, sentAt = "5 Dec 2026 at 09:00", itemCount = 1, sentBy = "Ada Admin",
@@ -306,8 +327,8 @@ class MaterialsContentTest {
     @Test fun wholesalersListTheirContacts() {
         val opened = mutableListOf<String>()
         rule.setContent { WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = { opened += it }) }
-        rule.onNodeWithTag("wholesalers.count").assertTextEquals("1")
-        rule.onNodeWithTag("wholesalers.contacts").assertTextEquals("3")
+        rule.onNodeWithTag("wholesalers.count.value").assertTextEquals("1")
+        rule.onNodeWithTag("wholesalers.contacts.value").assertTextEquals("3")
         rule.onNodeWithTag("wholesalers.row.w-acme.contacts", useUnmergedTree = true).assertTextEquals("3 contacts")
         rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contacts")
         rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()
@@ -322,7 +343,7 @@ class MaterialsContentTest {
 
     @Test fun aWholesalersContactsAndDetails() {
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}) }
-        rule.onNodeWithTag("wholesaler.name").assertTextEquals("acme electrical")
+        rule.onNodeWithTag("wholesaler.heading").assertTextEquals("acme electrical")
         // GroupTitle upper-cases its text.
         rule.onNodeWithText("CONTACTS · 3").assertIsDisplayed()
         // Shown greyed out for a contact with no email, as iOS.

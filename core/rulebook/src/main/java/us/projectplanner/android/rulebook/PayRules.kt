@@ -101,6 +101,12 @@ suspend fun RulebookEngine.showsMyTimesheets(user: JsonObject, startDayKey: Stri
         args(user, options("startDayKey" to JsonPrimitive(startDayKey), "endDayKey" to JsonPrimitive(endDayKey)), JsonPrimitive(timeZone)),
     ).valueOrNull().boolValue()
 
+/** [showsMyTimesheets] of [user] for each of [periods] (first and last day), in their order: a list of pay runs in one call. */
+suspend fun RulebookEngine.showsMyTimesheetsEach(user: JsonObject, periods: List<Pair<String, String>>, timeZone: String): List<Boolean>? =
+    each("showsMyTimesheets", periods.map { (start, end) ->
+        args(user, options("startDayKey" to JsonPrimitive(start), "endDayKey" to JsonPrimitive(end)), JsonPrimitive(timeZone))
+    })?.map { it.boolValue() ?: return null }
+
 // MARK: - Payment runs and periods
 
 /** `formatPaymentRunDay(dayKey)`: "Fri 6 Nov". */
@@ -113,6 +119,11 @@ suspend fun RulebookEngine.formatPaymentRunDay(dayKey: String): String? =
 suspend fun RulebookEngine.timesheetDocumentId(userId: String, startDayKey: String, timeZone: String): String? =
     call("timesheetDocumentId", args(JsonPrimitive(userId), JsonPrimitive(startDayKey), JsonPrimitive(timeZone))).valueOrNull().textValue()
         ?.takeIf { it.isNotEmpty() }
+
+/** [timesheetDocumentId] of [userId] for each pay run starting on [startDayKeys], in their order: a list of pay runs in one call. */
+suspend fun RulebookEngine.timesheetDocumentIds(userId: String, startDayKeys: List<String>, timeZone: String): List<String>? =
+    each("timesheetDocumentId", startDayKeys.map { args(JsonPrimitive(userId), JsonPrimitive(it), JsonPrimitive(timeZone)) })
+        ?.map { it.textValue()?.takeIf(String::isNotEmpty) ?: return null }
 
 /** `timesheetDocumentSubjectId(documentId)`: the users id a timesheet id names ('' when not a timesheet id). */
 suspend fun RulebookEngine.timesheetDocumentSubjectId(documentId: String): String? =
@@ -155,9 +166,13 @@ suspend fun RulebookEngine.resolveTimesheetPeriod(start: String, end: String?, c
 suspend fun RulebookEngine.parseTimesheetStatusFields(data: JsonObject): JsonObject? =
     call("parseTimesheetStatusFields", args(data)).valueOrNull() as? JsonObject
 
-/** `timesheetListBucket(fields, hasLineManager)`: `unsigned`, `awaiting`, `signed` or `exported`. */
-suspend fun RulebookEngine.timesheetListBucket(fields: JsonObject, hasLineManager: Boolean): String? =
-    call("timesheetListBucket", args(fields, JsonPrimitive(hasLineManager))).valueOrNull().textValue()
+/**
+ * `timesheetListBucket(fields, hasLineManager, change)`: `unsigned`, `awaiting`, `signed` or `exported`. [change]: the
+ * sheet's booking change, when it has one; it moves a signed sheet back to whoever has to sign it again. iOS:
+ * `TimesheetDraftStore.listBucket`.
+ */
+suspend fun RulebookEngine.timesheetListBucket(fields: JsonObject, hasLineManager: Boolean, change: JsonObject? = null): String? =
+    call("timesheetListBucket", JsonArray(listOfNotNull(fields, JsonPrimitive(hasLineManager), change))).valueOrNull().textValue()
 
 /** `isTimesheetOperativeSigned(fields)`. */
 suspend fun RulebookEngine.isTimesheetOperativeSigned(fields: JsonObject): Boolean? =
@@ -171,12 +186,29 @@ suspend fun RulebookEngine.isTimesheetManagerSigned(fields: JsonObject): Boolean
 suspend fun RulebookEngine.isTimesheetExported(fields: JsonObject): Boolean? =
     call("isTimesheetExported", args(fields)).valueOrNull().boolValue()
 
-/** `parseTimesheetEntries(sheetDocId, sheet, { timeZone, organizationId })`: `{ expenseEntries, priceWorkEntries }`. */
-suspend fun RulebookEngine.parseTimesheetEntries(documentId: String, sheet: JsonObject, timeZone: String, organizationId: String): JsonObject? =
-    call(
-        "parseTimesheetEntries",
-        args(JsonPrimitive(documentId), sheet, options("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId))),
-    ).valueOrNull() as? JsonObject
+/**
+ * `parseTimesheetEntries(sheetDocId, sheet, { timeZone, organizationId, ownerUserIds })`: `{ expenseEntries,
+ * priceWorkEntries }`. [ownerUserIds]: further ids the sheet's person goes by, so evidence they uploaded under a newer id
+ * stays on a sheet filed under an older one.
+ */
+suspend fun RulebookEngine.parseTimesheetEntries(
+    documentId: String, sheet: JsonObject, timeZone: String, organizationId: String, ownerUserIds: List<String> = emptyList(),
+): JsonObject? =
+    call("parseTimesheetEntries", timesheetEntriesArgs(documentId, sheet, timeZone, organizationId, ownerUserIds)).valueOrNull() as? JsonObject
+
+private fun timesheetEntriesArgs(documentId: String, sheet: JsonObject, timeZone: String, organizationId: String, ownerUserIds: List<String>): JsonArray {
+    val given = mapOf("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId))
+    val owners = if (ownerUserIds.isEmpty()) emptyMap() else mapOf("ownerUserIds" to JsonArray(ownerUserIds.map(::JsonPrimitive)))
+    return args(JsonPrimitive(documentId), sheet, JsonObject(given + owners))
+}
+
+/** [parseTimesheetEntries] of many sheets, in batches: `{ id, entries }` each, as [timesheetClaimRows] takes them. */
+suspend fun RulebookEngine.timesheetClaimSheets(
+    sheets: List<StoredDocument>, timeZone: String, organizationId: String, ownerUserIds: List<String>,
+): List<JsonObject>? {
+    val entries = each("parseTimesheetEntries", sheets.map { timesheetEntriesArgs(it.id, it.data, timeZone, organizationId, ownerUserIds) }) ?: return null
+    return sheets.zip(entries) { sheet, read -> JsonObject(mapOf("id" to JsonPrimitive(sheet.id), "entries" to (read as? JsonObject ?: return null))) }
+}
 
 /**
  * `timesheetTotals({ sheet, payrollLines: [], extrasMode: 'decided' })`. With no payroll lines the money is right only
@@ -227,6 +259,12 @@ suspend fun RulebookEngine.formatPayePayrunDay(dayKey: String): String? =
 /** `isPayeAccount(user)`: PAYE employment. */
 suspend fun RulebookEngine.isPayeAccount(user: JsonObject): Boolean? =
     call("isPayeAccount", args(user)).valueOrNull().boolValue()
+
+/** [isPayeAccount] of each of [users], in order. Null when any had no answer. */
+suspend fun RulebookEngine.arePayeAccounts(users: List<JsonObject>): List<Boolean>? {
+    if (users.isEmpty()) return emptyList()
+    return batchInTrips(users.map { RuleCall("isPayeAccount", args(it)) }).map { it.valueOrNull().boolValue() ?: return null }
+}
 
 /** `overtimePersonIds({ person, roster, operatives })`: every id the person's bookings and claims are filed under. */
 suspend fun RulebookEngine.overtimePersonIds(person: JsonObject, roster: List<JsonObject>, operatives: List<JsonObject>): List<String>? =

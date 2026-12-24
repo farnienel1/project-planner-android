@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
@@ -257,13 +258,16 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit,
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     view?.dayLabel.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364).
+                    // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364), one line that shrinks
+                    // (`lineLimit(1)`, `minimumScaleFactor(0.7)`, :366–367), then "…". Down to 63 % here, so that
+                    // "Wednesday, 9 December 2026" is whole on a phone 360 dp wide, narrower than any iPhone.
                     fontFamily = PPFont.Rounded,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(MaterialTheme.typography.headlineSmall.fontSize, minScale = 0.63f),
                     modifier = Modifier.weight(1f, fill = false).testTag("dailyOverview.dayLabel"),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -293,15 +297,11 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier, onGlow: Boolea
                     color = muted,
                     letterSpacing = 1.1.sp,
                 )
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${view.labourHoursText}h", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("dailyOverview.hours"))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        pluralStringResource(R.plurals.overview_people, view.peopleCount),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = caption,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
+                // iOS `PPOverviewTitle` (DailyOverviewView.swift:413–417): "16h · 3 people", both `.title3` rounded bold.
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val figure = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
+                    Text("${view.labourHoursText}h", style = figure, color = Color.White, modifier = Modifier.testTag("dailyOverview.hours"))
+                    Text(pluralStringResource(R.plurals.overview_people, view.peopleCount), style = figure, color = if (onGlow) caption else Color.White.copy(alpha = 0.6f))
                 }
             }
             if (view.unbookedCount > 0) {
@@ -503,11 +503,15 @@ internal fun DateOverviewContent(
                     )
                     Text(
                         view?.dayLabel.orEmpty(),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        // iOS `PPNavyPageTitle` (DailyOverviewView.swift:342): rounded bold.
+                        // iOS `PPNavyPageTitle` (DailyOverviewView.swift:342): `.largeTitle` rounded bold on one line that
+                        // shrinks to 60 %. Down to 40 % here: the whole date on a phone 360 dp wide, narrower than any iPhone.
                         fontFamily = PPFont.Rounded,
                         color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = IosLineLimitShrink(MaterialTheme.typography.headlineLarge.fontSize, minScale = 0.4f),
                         modifier = Modifier.testTag("dateOverview.dayLabel"),
                     )
                     if (view != null) GlanceCard(view, Modifier.padding(top = 18.dp), onGlow = true)

@@ -120,13 +120,16 @@ class VariationEditorControllerTest {
         val added = mutableListOf<Added>()
         val edited = mutableListOf<Pair<JsonObject, VariationFormInput>>()
         val statuses = mutableListOf<Pair<String, String>>()
+        /** The job passed with each open and status (known issue #511). */
+        val jobs = mutableListOf<String?>()
         var openHold: CompletableDeferred<Unit>? = null
         var finished = 0
         private var ids = 0
         override fun newId() = "NEW-${++ids}"
         override suspend fun gate(): ActionGate = if (online.value) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
         override suspend fun savedTrades(session: Session): List<String>? = listOf("Electrician", "Plumber")
-        override suspend fun open(session: Session, variationId: String): VariationOpened {
+        override suspend fun open(session: Session, variationId: String, jobId: String?): VariationOpened {
+            jobs += jobId
             openHold?.await()
             return opens
         }
@@ -140,7 +143,8 @@ class VariationEditorControllerTest {
             edited += opened to form
             return answer
         }
-        override suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave {
+        override suspend fun setStatus(session: Session, variationId: String, status: String, jobId: String?): VariationSave {
+            jobs += jobId
             statuses += variationId to status
             hold?.await()
             return answer
@@ -190,11 +194,11 @@ class VariationEditorControllerTest {
         }
         override fun takeBack(session: Session, files: List<StoredUpload>) { back += files.map { it.path } }
         override suspend fun remove(session: Session, path: String, uploadedAtMs: Long?): Boolean { deleted += path to uploadedAtMs; return mayDelete }
-        override suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>): VariationEvidenceLink {
+        override suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>, jobId: String?): VariationEvidenceLink {
             linked += variationId to files.map { it.storagePath }
             return link(files.map { it.storagePath })
         }
-        override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String): VariationSave { removed += variationId to evidenceId; return removal }
+        override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String, jobId: String?): VariationSave { removed += variationId to evidenceId; return removal }
     }
     private val files = Files()
     private fun photo(name: String) = UploadSource(File.createTempFile("evidence", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(1, 2, 3)) }, name, "image/jpeg", photo = true)
@@ -831,6 +835,7 @@ class VariationEditorControllerTest {
         assertTrue(c.statusBusy.value)
         saving.hold!!.complete(Unit)
         assertEquals(listOf("v1" to "submitted"), saving.statuses)
+        assertEquals("the page's job, for one that is only in the settings copies", listOf<String?>("j1"), saving.jobs)
         assertFalse(c.statusBusy.value)
         assertEquals(VariationAlert(VariationAlert.About.STATUS, VariationEditorError.Words("No permission.")), c.alert.value)
     }

@@ -61,6 +61,7 @@ class OperativeSheetReadsEmulatorTest {
 
         /** As Tom, but self-employed, so she signs timesheets. */
         private lateinit var bea: WriterRulesRig.Person
+        private lateinit var ada: WriterRulesRig.Person
         private val documents = mutableMapOf<String, JsonObject>()
 
         private fun seconds(day: String) = JsonObject(mapOf("__seconds" to JsonPrimitive(Instant.parse("${day}T00:00:00Z").epochSecond)))
@@ -76,8 +77,9 @@ class OperativeSheetReadsEmulatorTest {
                 pia = r.person("pia", "operative")
                 tom = r.person("tom", "operative")
                 bea = r.person("bea", "operative")
+                ada = r.person("ada", "admin")
                 val org = "organizations/${r.org}"
-                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed")) {
+                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed", ada to "self_employed")) {
                     val managed = who != mia
                     val document = JsonObject(who.document + rigObj(
                         "employmentType" to type, "payBasis" to "day", "dayRate" to 255, "formerUserIds" to if (who == tom || who == bea) emptyList() else listOf("old-${who.uid}"),
@@ -225,7 +227,21 @@ class OperativeSheetReadsEmulatorTest {
 
     @Test fun myTimesheetsIsUpToDateForSomeoneWithAnOlderLogin() = runBlocking<Unit> {
         rig()
-        for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline } }
+        for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline && it.value.ownPay == null } }
+    }
+
+    /** An old build stored it without `userId`: found by its document id, which the rules let an admin ask for. */
+    @Test fun anAdminsOldSheetStoredWithoutTheirIdIsListed() = runBlocking<Unit> {
+        rig()
+        val old = engine.timesheetDocumentId(ada.uid, "2026-11-16", WriterRulesRig.ZONE)!!
+        rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22", "exportedAt" to mapOf("__seconds" to 1_795_424_400)))
+        pages(ada, enforced = true) { p ->
+            val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && it.value.past.any { row -> row.bucket == "exported" } }
+            val sheets = mine.past.filter { it.bucket != "unsigned" }
+            assertEquals("no other run has a sheet", setOf(old), sheets.map { it.documentId }.toSet())
+            // Under its own week, and under the company's run (16 to 30) that starts on the same day, as on the iPhone (known issue #838).
+            assertEquals(listOf("2026-11-16" to "2026-11-30", "2026-11-16" to "2026-11-22"), sheets.map { it.startDayKey to it.endDayKey })
+        }
     }
 
     // MARK: - Overtime and claims
@@ -251,7 +267,7 @@ class OperativeSheetReadsEmulatorTest {
         rig()
         for (enforced in listOf(true, false)) pages(tom, enforced) { p ->
             assertEquals("switches $enforced", listOf("claim-tom"), shown("claims, switches $enforced", p.pay.claims(tom.uid, "priceWork", FROM, TO)) { !it.offline }.rows.map { it.id })
-            shown("My Timesheets, switches $enforced", p.pay.myTimesheets) { !it.offline }
+            shown("My Timesheets, switches $enforced", p.pay.myTimesheets) { !it.offline && it.value.ownPay == null }
         }
     }
 

@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.enabledScheduleLocations
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.lineManagerReminderSummary
 import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
@@ -67,8 +68,8 @@ data class CurrencyView(val code: String, val title: String, val symbol: String,
 data class WorkingHoursView(
     val dayStart: String,
     val dayEnd: String,
-    /** `weekdayPaidHours`. */
-    val paidHours: Double,
+    /** `weekdayPaidHours` in `formatOverviewHours`'s words, no unit ("8", "7.25"). */
+    val paidHours: String,
     /** `weekdayPaidDayPreview(policy).line`. */
     val paidDayLine: String,
     /** `weekdayDayRateNote`. */
@@ -265,7 +266,7 @@ class OrganisationSettingsData(
         val hours = WorkingHoursView(
             dayStart = policy.text("standardDayStart").orEmpty(),
             dayEnd = policy.text("standardDayEnd").orEmpty(),
-            paidHours = engine.weekdayPaidHours(policy) ?: return unavailable,
+            paidHours = engine.formatOverviewHours(engine.weekdayPaidHours(policy) ?: return unavailable) ?: return unavailable,
             paidDayLine = preview.text("line").orEmpty(),
             dayRateNote = engine.weekdayDayRateNote(policy) ?: return unavailable,
             breakMinutes = policy.number("unpaidBreakMinutes")?.toInt() ?: 0,

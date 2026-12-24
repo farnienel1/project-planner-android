@@ -20,6 +20,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -38,12 +39,13 @@ class AddUserViewModel @Inject constructor(
 
     val actions: AddUserActions get() = controller.value ?: NoAddUserActions
 
-    fun open(session: Session, shared: SessionDataViewModel, operativeOnly: Boolean, startAsGhost: Boolean) {
+    /** [pageOpen]: false once the page has closed; from then nothing is read or asked for it, but adding goes on to its end. */
+    fun open(session: Session, shared: SessionDataViewModel, operativeOnly: Boolean, startAsGhost: Boolean, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (controller.value != null) return
         // `platformConfig/app` for `ghostAccountsEnabled` and `privatePay` (iOS `SecuritySwitchContext`).
         val platformConfig: Flow<JsonObject?> = flow { emit(shared.engine.platformConfigAppPath()) }
             .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.configSnapshots(path).map { it.config } }
         val data = AddUserData(shared.engine, shared.listener, session, shared.organization(session), platformConfig)
-        controller.value = AddUserController(viewModelScope, session, shared.engine, adder, data.context(), operativeOnly, startAsGhost)
+        controller.value = AddUserController(viewModelScope, session, shared.engine, adder, data.context(), operativeOnly, startAsGhost, sharing = whileOpen(pageOpen))
     }
 }

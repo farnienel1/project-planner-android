@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -25,17 +26,23 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.payeClaimEditDraft
 import us.projectplanner.android.rulebook.payeClaimEvidenceMax
 import us.projectplanner.android.rulebook.priceWorkApproverCandidates
+import us.projectplanner.android.rulebook.priceWorkJobNumberMax
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import java.io.File
 
 /** One approver the form offers (`priceWorkApproverCandidates`): id, name and level (`admin` / `manager`). */
 data class Approver(val id: String, val name: String, val level: String)
 
 /** What is typed into the Add / Edit form (iOS `AddPayeClaimSheet`'s fields). Days are `YYYY-MM-DD`. */
+@Serializable
 data class ClaimFields(
     val title: String = "",
     val details: String = "",
@@ -101,6 +108,13 @@ data class ClaimFormUi(
     val offlineMessage: String? = null,
     /** The last check's words by field and what it offers ([ClaimFormCheck]); a timesheet's entry only. */
     val check: ClaimFormCheck = ClaimFormCheck(null),
+    /** The organisation's currency code and `currencySymbol`, beside the amount; "" when a timesheet's entry. */
+    val currency: String = "",
+    val currencySymbol: String = "",
+    /** `PRICE_WORK_JOB_NUMBER_MAX`: the job number stops there as it is typed. */
+    val jobNumberMax: Int? = null,
+    /** The item being edited has been approved or rejected, so saving changes sends it back (`payeClaimReviewState`). */
+    val reviewed: Boolean = false,
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (started) draftError else null
@@ -111,7 +125,7 @@ data class ClaimFormUi(
      * Saved closes the form with the draft that was sent.
      */
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
-    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
+    val canSave: Boolean get() = !done && draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
     val evidenceCount: Int get() = kept.size + pending.size
     /**
      * Also while saving or waiting for the server, as iOS's Add evidence buttons, never disabled (`ClaimEvidenceEditor.swift:63–96`;
@@ -175,6 +189,9 @@ interface ClaimFormWork {
     suspend fun save(ui: ClaimFormUi, latest: () -> ClaimFormUi, onUpload: (done: Int, total: Int) -> Unit): ClaimOutcome
 }
 
+/** `payeClaimReviewState`'s state of an item nobody has decided on since it was last saved. */
+private const val NEEDS_REVIEW = "needsReview"
+
 /** Add Price Work / Add Expense and Edit of a PAYE claim (iOS `AddPayeClaimSheet`), through [PayeClaimEditor]. */
 class PayeClaimFormWork(
     private val engine: RulebookEngine,
@@ -212,7 +229,14 @@ class PayeClaimFormWork(
             )
             kept = (draft["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         }
-        return ClaimFormUi(editing, fields, kept, emptyList(), approvers, max)
+        val currency = claims.currency.orEmpty()
+        return ClaimFormUi(
+            editing, fields, kept, emptyList(), approvers, max,
+            currency = currency,
+            currencySymbol = currency.takeIf(String::isNotEmpty)?.let { engine.currencySymbol(it) }.orEmpty(),
+            jobNumberMax = engine.priceWorkJobNumberMax(),
+            reviewed = editing != null && claims.rows.any { it.id == editing.text("id") && it.reviewState != NEEDS_REVIEW },
+        )
     }
 
     override suspend fun gate(): ActionGate = editor.gate(PayeClaimActions.SAVE)
@@ -265,7 +289,7 @@ class PayeClaimFormWork(
  * Every picked photo (camera, library or Files) is redrawn as the rulebook says by [prepare] once its type has been read,
  * and named [photoName] as iOS names it; a PDF is kept as picked. A site audit copy, which Android draws itself, is not
  * touched. Kept in the view model by page, so the form and a save in progress outlive a rotation or the camera recreating
- * the activity.
+ * the activity; the page itself keeps what is typed and picked for when Android closes the app ([filled]).
  */
 class ClaimFormController(
     private val work: ClaimFormWork,
@@ -296,12 +320,40 @@ class ClaimFormController(
      */
     private val removedWhileSaving = mutableListOf<PendingClaimEvidence>()
 
+    @Serializable
+    private data class Filled(val editing: JsonObject?, val fields: ClaimFields, val kept: List<JsonObject>, val pending: List<FilledPick>)
+
+    @Serializable
+    private data class FilledPick(val file: FilledFile, val label: String, val kind: String, val audit: JsonObject?)
+
+    /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
+    fun filled(): String? = _ui.value?.takeIf { it.saving == null && !it.waitingForServer && !it.done }?.let { ui ->
+        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }).asFilled()
+    }
+
+    /**
+     * Opens the form again as [filled] left it, a picked file that is gone from the phone left out. False when it can't be
+     * read; a form already open stays as it is (the phone was only turned).
+     */
+    fun reopen(filled: String): Boolean {
+        if (_ui.value != null) return true
+        val before = readFilled<Filled>(filled) ?: return false
+        openAs(before.editing, before)
+        return true
+    }
+
     /** Opens the form: empty for Add, or [editing]'s values ([ClaimFormWork.start]). */
-    fun open(editing: JsonObject?) {
+    fun open(editing: JsonObject?) = openAs(editing, before = null)
+
+    private fun openAs(editing: JsonObject?, before: Filled?) {
         // A new form: anything still running for an earlier one (a pick, a count, a server answer) is not this one's.
         opened++
         scope.launch {
-            _ui.value = work.start(editing)
+            val start = work.start(editing)
+            _ui.value = if (before == null) start else start.copy(
+                fields = before.fields, kept = before.kept,
+                pending = before.pending.mapNotNull { pick -> pick.file.source()?.let { PendingClaimEvidence(it, pick.label, pick.kind, pick.audit) } },
+            )
             recheck()
             refreshGate()
         }

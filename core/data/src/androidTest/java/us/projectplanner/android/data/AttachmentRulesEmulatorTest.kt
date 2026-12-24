@@ -146,6 +146,14 @@ class AttachmentRulesEmulatorTest {
         assertTrue("$refused", refused.linked.isEmpty() && refused.notLinked.isEmpty() && refused.problem is VariationSave.Failed)
         assertTrue(o.editor.removeEvidence(o.session, id, "roof") is VariationSave.Failed)
         assertEquals(listOf("roof"), evidenceOf("variations/$id"))
+
+        // Only in its copies (known issue #511): its own document is written whole, with the record of both removed files.
+        rig().remove("organizations/${rig().org}/variations", id)
+        assertEquals(VariationSave.Saved(id), m.editor.removeEvidence(m.session, id, "roof", "JOB-1"))
+        for (path in listOf("variations/$id", "settings/variationItem_$id")) {
+            assertEquals(path, emptyList<String>(), evidenceOf(path))
+            assertEquals(path, listOf(wall.path, roof.path), evidenceOf(path, "removedEvidence"))
+        }
     }
 
     /** Each file goes up at the rulebook's path, its link is given, and its uploader can take it back at once. */

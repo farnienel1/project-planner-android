@@ -22,9 +22,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.hideKeyboard
 import us.projectplanner.android.ui.pressBack
@@ -37,6 +39,8 @@ import us.projectplanner.android.ui.pressBack
 @RunWith(AndroidJUnit4::class)
 class PageHostDraftsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val tabs = mutableListOf<String>()
 

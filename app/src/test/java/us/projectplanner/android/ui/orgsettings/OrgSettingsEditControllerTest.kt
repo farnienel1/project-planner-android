@@ -86,8 +86,13 @@ class OrgSettingsEditControllerTest {
         }
         var firstDay: String? = "2026-12-25"
         override suspend fun firstScheduleDay(session: Session) = firstDay
-        override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft) =
-            draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() })
+        var scheduleAnswer = true
+        /** Held until completed, when set: the rulebook still answering. */
+        var scheduleHold: CompletableDeferred<Unit>? = null
+        override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft): ScheduleOptionsDraft? {
+            scheduleHold?.await()
+            return draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
+        }
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
@@ -128,7 +133,11 @@ class OrgSettingsEditControllerTest {
         }
         override suspend fun scheduleHours(session: Session, base: JsonObject, previous: JsonObject, policy: JsonObject, effectiveFrom: String) = saved("schedule:$effectiveFrom")
         override suspend fun cancelScheduledHours(session: Session, base: JsonObject) = saved("cancel")
-        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft) = saved("scheduleOptions")
+        var optionsHold: CompletableDeferred<Unit>? = null
+        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave {
+            optionsHold?.await()
+            return saved("scheduleOptions")
+        }
         override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft) = saved("cutOff")
         override suspend fun cutOffTimes() = listOf(OrgChoice("570", "09:30"))
         var leaveMonths = true
@@ -442,6 +451,76 @@ class OrgSettingsEditControllerTest {
         c.removeItem("Yard")
         assertFalse(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
         assertTrue(saves.calls.isEmpty())
+    }
+
+    /** iOS ignores a name already there: its switch stays as it was. */
+    @Test fun addingANameAlreadyThereLeavesItsSwitchAlone() = scope {
+        val (c, _) = controller()
+        c.newItem("Yard")
+        c.addItem()
+        c.schedule(c.state.value.schedule!!.copy(customItemEnabled = mapOf("Yard" to false)))
+        c.newItem("Yard")
+        c.addItem()
+        assertEquals(listOf("Yard"), c.state.value.schedule!!.customItems)
+        assertEquals(mapOf("Yard" to false), c.state.value.schedule!!.customItemEnabled)
+    }
+
+    /** The switch used to go back to where it stood when Add was tapped, and an item removed meanwhile came back. */
+    @Test fun whatIsChangedWhileAnItemIsAddedStays() = scope {
+        val (c, saves) = controller()
+        c.newItem("Yard")
+        c.addItem()
+        saves.scheduleHold = CompletableDeferred()
+        c.newItem("Depot")
+        c.addItem()
+        c.schedule(c.currentSchedule()!!.copy(showOffice = false))
+        c.removeItem("Yard")
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        val schedule = c.state.value.schedule!!
+        assertFalse(schedule.showOffice)
+        assertEquals(listOf("Depot"), schedule.customItems)
+        assertEquals(mapOf("Depot" to true), schedule.customItemEnabled)
+    }
+
+    /** Discarded while the rulebook was still answering: the answer does not bring the item back. */
+    @Test fun discardWhileAnItemIsAddedDropsIt() = scope {
+        val (c, saves) = controller()
+        saves.scheduleHold = CompletableDeferred()
+        c.newItem("Yard")
+        c.addItem()
+        c.discard()
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertNull(c.state.value.schedule)
+    }
+
+    /** It used to vanish without a word: Save was tapped before the rulebook had answered Add. */
+    @Test fun anItemAddedAsASaveBeginsIsThereAfterIt() = scope {
+        val (c, saves) = controller()
+        saves.scheduleHold = CompletableDeferred()
+        saves.optionsHold = CompletableDeferred()
+        c.newItem("Yard")
+        c.addItem()
+        c.schedule(c.currentSchedule()!!.copy(showOffice = false))
+        c.save(OrgSettingsSave.Schedule)
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue(c.currentSchedule()!!.customItems.isEmpty())
+        saves.optionsHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(listOf("Yard"), c.currentSchedule()!!.customItems)
+        assertFalse("what was just saved stays", c.currentSchedule()!!.showOffice)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
+    }
+
+    @Test fun noAnswerWhileAddingAnItemSaysSo() = scope {
+        val (c, saves) = controller()
+        saves.scheduleAnswer = false
+        c.newItem("Yard")
+        c.addItem()
+        assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.Schedule])
+        assertNull(c.state.value.schedule)
     }
 
     @Test fun payRunsSayWhichPartsChanged() = scope {

@@ -54,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -75,6 +74,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -96,6 +96,7 @@ import us.projectplanner.android.rulebook.canOpenJobTypes
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -105,6 +106,8 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.nav.OrganizationCreator
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.nav.organizationCreator
 import us.projectplanner.android.ui.nav.permissionSubject
 import us.projectplanner.android.ui.schedule.askUntilAnswered
@@ -193,7 +196,7 @@ internal suspend fun signedInSubject(engine: RulebookEngine, listener: PlannedLi
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditing, private val jobTypesEditor: JobTypesEditing) : ViewModel() {
+class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditing, private val jobTypesEditor: JobTypesEditing) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val clientId = MutableStateFlow<String?>(null)
     private val _deleteGate = MutableStateFlow(PageGate.Asking)
@@ -242,17 +245,17 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
      * [fromJobForm]: Job types opened by "Manage job types…" on a job form. The menu page's gate is not that button's
      * (RULEBOOK §35: a manager keeps it there); whoever has the form may open the list, and the server decides who saves.
      */
-    fun open(session: Session, shared: SessionDataViewModel, client: String? = null, fromJobForm: Boolean = false) {
+    fun open(session: Session, shared: SessionDataViewModel, client: String? = null, fromJobForm: Boolean = false, pageOpen: Flow<Boolean> = flowOf(true)) {
         clientId.value = client
         if (data.value != null) return
         val catalogue = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
-        open(session, shared.engine, shared.listener, catalogue, client, fromJobForm)
+        open(session, shared.engine, shared.listener, catalogue, client, fromJobForm, pageOpen)
     }
 
-    /** [open] on a [catalogue] already made (tests give their own). */
+    /** [open] on a [catalogue] already made (tests give their own). [pageOpen]: who may open and delete is asked only while it is true. */
     internal fun open(
         session: Session, engine: RulebookEngine, listener: PlannedListener, catalogue: WorkCatalogueData,
-        client: String? = null, fromJobForm: Boolean = false,
+        client: String? = null, fromJobForm: Boolean = false, pageOpen: Flow<Boolean> = flowOf(true),
     ) {
         clientId.value = client
         if (data.value != null) return
@@ -266,8 +269,10 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
         viewModelScope.launch {
             // Each page asks again until the rulebook answers ("Couldn't load the rules — try again" meanwhile), and
             // again when the organisation's creator changes.
-            listener.listenOrganization(session.organizationId)
-                .map(::organizationCreator)
+            pageOpen
+                // A closed page takes its form with it ([startAgain]) and is asked nothing more.
+                .onEach { open -> if (!open) startAgain() }
+                .flatMapLatest { open -> if (open) listener.listenOrganization(session.organizationId).map(::organizationCreator) else flowOf(OrganizationCreator.Waiting) }
                 .distinctUntilChanged()
                 .collectLatest { creator ->
                     if (creator !is OrganizationCreator.Known) return@collectLatest
@@ -278,6 +283,12 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
                     }
                 }
         }
+    }
+
+    /** iOS `ClientsView`, `ClientDetailsView` and `JobTypesManagementView`: New Client, Edit Client and Add job type are the view's own sheets. */
+    override fun startAgain() {
+        _editor.value?.cancel()
+        _jobTypesEditing.value?.closeAdd()
     }
 
     private suspend fun ask(gate: MutableStateFlow<PageGate>, may: suspend () -> Boolean?) {
@@ -317,23 +328,11 @@ internal fun ClosesWhenLocked(locked: Boolean, onClose: () -> Unit) {
     LaunchedEffect(locked) { if (locked) onClose() }
 }
 
-/** iOS `PPOverviewTitle` on the navy header: eyebrow, the count and its label. */
-@Composable
-internal fun OverviewTitle(eyebrow: String, count: Int, label: String, subtitle: String?, tag: String) {
-    Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 12.dp))
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text("$count", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.count"))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
-    }
-    subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary) }
-}
-
 @Composable
 internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: String, footnote: String? = null, button: (@Composable () -> Unit)? = null) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconTile(icon, PPFamily.People, size = 52.dp)
+            IconTile(icon, PPFamily.People, size = 58.dp, lifted = true)
             // iOS empty states: `.title2` rounded bold (ClientsView.swift:30–32, JobTypesManagementView.swift:19–21).
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
@@ -351,12 +350,13 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
     PPPage(
         title = stringResource(R.string.clients_title),
         tag = tag,
+        inlineTitle = true,
         onBack = onBack,
         actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", onClick = onNew) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.clients_eyebrow), list.size,
-                pluralStringResource(R.plurals.clients_count_label, list.size), stringResource(R.string.clients_subtitle), tag,
+                stringResource(R.string.clients_eyebrow), "${list.size}", pluralStringResource(R.plurals.clients_count_label, list.size), tag,
+                Modifier.padding(top = 12.dp), note = stringResource(R.string.clients_subtitle),
             )
         },
     ) {
@@ -404,8 +404,8 @@ private fun IconText(icon: ImageVector, text: String, iconTint: Color, textColou
 // MARK: Client details (iOS ClientDetailsView)
 
 @Composable
-fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, id: String, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
-    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, id: String, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit, page: Page? = null) {
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id, pageOpen = shared.openPages.isOpen(page)) }
     val ui by viewModel.detail.collectAsStateWithLifecycle()
     val locked by viewModel.clientsLocked.collectAsStateWithLifecycle()
     val controller by viewModel.editor.collectAsState()
@@ -516,8 +516,8 @@ internal fun JobTypesContent(
         actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.job_types_eyebrow), list.size,
-                pluralStringResource(R.plurals.job_types_count_label, list.size), stringResource(R.string.job_types_subtitle), tag,
+                stringResource(R.string.job_types_eyebrow), "${list.size}", pluralStringResource(R.plurals.job_types_count_label, list.size), tag,
+                Modifier.padding(top = 12.dp), note = stringResource(R.string.job_types_subtitle),
             )
         },
     ) {

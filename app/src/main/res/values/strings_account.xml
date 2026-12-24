@@ -110,7 +110,6 @@
     <string name="notifications_check_test_failed">Not sent: %1$s</string>
     <string name="notifications_check_test_failed_plain">Not sent — try again.</string>
     <string name="notifications_check_footer">The test notification also appears in your notification centre. If it shows there but not on your phone, send this screen to your administrator.</string>
-    <string name="notifications_check_later">The phone token, its save to your account and Send test notification arrive in a later update.</string>
 
     <!-- Notifications inbox (iOS NotificationsView) -->
     <string name="inbox_title">Notifications</string>
@@ -144,6 +143,7 @@
 
     <!-- Organisation settings hub (iOS OrganisationSettingsHubView) -->
     <string name="org_title">Organisation</string>
+    <string name="org_over_title">Settings ›</string>
     <string name="org_country_company">%1$s · Company</string>
     <string name="org_section_identity">Identity</string>
     <string name="org_company_details">Company details</string>
@@ -209,7 +209,6 @@
 
     <!-- Annual leave defaults (iOS OrganisationAnnualLeaveDefaultsView, read only) -->
     <string name="org_leave_applies">Applies to new users only</string>
-    <string name="org_leave_elsewhere">These are changed on the iPhone or web app.</string>
     <string name="org_leave_allowance">Allowance</string>
     <string name="org_leave_days_per_year">Days per year</string>
     <string name="org_leave_days_value">%1$s days</string>
@@ -398,7 +397,7 @@
         <item>Client Information</item>
     </string-array>
     <string-array name="help_topic_clients_step_descriptions">
-        <item>A new client is added on the iPhone or web app. It can then be chosen here when you create a project or small works.</item>
+        <item>When creating a project or small works, tap \'Create client…\' if the client doesn\'t exist yet. Fill in client name, email, and phone. You can also add one from Clients in the main menu.</item>
         <item>Choose from the dropdown list of existing clients when creating projects.</item>
         <item>Client details (name, email, phone) are stored and reused across all projects for that client.</item>
     </string-array>

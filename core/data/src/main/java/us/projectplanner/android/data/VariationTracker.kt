@@ -217,6 +217,8 @@ class VariationTrackerActions(
     private val session: Session,
     private val renumbering: VariationRenumbering,
     private val variations: VariationSaving,
+    /** The page's job, for Reopen on a variation that is only in the older settings copies. */
+    private val jobId: String? = null,
 ) : VariationTrackerSaving {
     /** `offlineAvailability('variations.renumber')` with the connection now. */
     suspend fun gate(): ActionGate = gate.gate(OFFLINE_ACTION, online.value)
@@ -237,7 +239,7 @@ class VariationTrackerActions(
     override suspend fun reopen(row: VariationTrackerRow): TrackerChange {
         blocked()?.let { return it }
         val done = engine.variationReopenedMessage(row.number) ?: return TrackerChange.RulesUnavailable
-        return when (val result = variations.setStatus(session, row.id, "open")) {
+        return when (val result = variations.setStatus(session, row.id, "open", jobId)) {
             is VariationSave.Saved -> TrackerChange.Saved(done)
             VariationSave.Unchanged -> TrackerChange.Unchanged
             is VariationSave.Offline -> TrackerChange.NotSaved(result.message)

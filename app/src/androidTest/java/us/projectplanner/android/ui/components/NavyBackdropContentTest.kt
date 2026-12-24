@@ -52,7 +52,7 @@ class NavyBackdropContentTest {
 
     @Composable
     private fun DemoPage() {
-        PPPage(title = "Annual leave report", tag = "demo", onBack = {}, subtitle = "Subtitle under the title", contentSheet = true) {
+        PPPage(title = "Annual leave report", tag = "demo", onBack = {}, subtitle = "Subtitle under the title", contentSheet = true, inlineTitle = false) {
             item { GroupTitle("Navigate") }
             item {
                 PPCard {
@@ -105,7 +105,7 @@ class NavyBackdropContentTest {
     /** Pages whose iOS twin has only `.ppNavyNavigationBar()` keep a flat navy header: no grid, no glow. */
     @Test fun aPlainBarPageDrawsFlatNavyUnderEveryCondition() {
         rule.showUnderEachCondition(content = {
-            PPPage(title = "Change password", tag = "plain", onBack = {}, subtitle = "Subtitle under the title", plainBar = true) {
+            PPPage(title = "Change password", tag = "plain", onBack = {}, subtitle = "Subtitle under the title", plainBar = true, inlineTitle = false) {
                 item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "plain.row", onClick = {}, family = PPFamily.Sites, titleWeight = FontWeight.Normal) } }
             }
         }) {
@@ -123,6 +123,7 @@ class NavyBackdropContentTest {
     @Test fun aSystemBarPageDrawsNoNavyUnderEveryCondition() {
         rule.showUnderEachCondition(content = {
             PPPage(
+                inlineTitle = false,
                 title = "Timesheet", tag = "system", onBack = {}, subtitle = "Subtitle under the title", systemBar = true,
                 header = { HeaderChip("Active · 3", selected = false, tag = "system.chip") {} },
             ) {

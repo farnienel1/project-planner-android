@@ -258,10 +258,10 @@ internal fun MyScheduleContent(
                 if (ui is MyScheduleUi.Locked) {
                     item {
                         PPCard(tag = "schedule.locked") {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconTile(Icons.Rounded.Lock, PPFamily.System)
-                                Spacer(Modifier.width(12.dp))
-                                Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                            // iOS `MyScheduleView.swift:768–779`: the big lock over the words, in the middle.
+                            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                IconTile(Icons.Rounded.Lock, PPFamily.System, size = 58.dp, lifted = true)
+                                Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
                             }
                         }
                     }
@@ -330,7 +330,8 @@ internal fun MyScheduleContent(
         AlertDialog(
             onDismissRequest = { marker = null },
             modifier = Modifier.testTag("schedule.marker.sheet"),
-            icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) },
+            // iOS's tile: grey once the clash is approved, red until then (MyScheduleClashMarkerViews.swift:62–67).
+            icon = { Box(Modifier.testTag("schedule.marker.icon")) { IconTile(Icons.Rounded.Warning, if (m.approved) PPFamily.System else PPFamily.Alert, size = 44.dp, lifted = true) } },
             // iOS clash marker sheet title: `.title2` rounded bold (MyScheduleClashMarkerViews.swift:68–70).
             title = { Text(m.title, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded) },
             text = { Text(m.message) },
@@ -626,7 +627,7 @@ private fun WeekNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit) {
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(stringResource(if (ui.isThisWeek) R.string.schedule_this_week else R.string.schedule_week), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
             // iOS `weekNavigation`: `.title2` rounded bold, monospaced digits (MyScheduleView.swift:3027–3030).
-            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
+            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
         }
         RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_week), "schedule.nextWeek") { onShift(7) }
     }

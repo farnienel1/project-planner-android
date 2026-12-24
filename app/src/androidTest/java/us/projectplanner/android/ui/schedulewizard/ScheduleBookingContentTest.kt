@@ -1,5 +1,11 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.booking.Timeline
 import us.projectplanner.android.ui.booking.Segment
 import us.projectplanner.android.ui.booking.BreakdownRow
@@ -35,6 +41,11 @@ import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.dates.PickerWeekday
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
 
 /**
  * The Schedule booking wizard's screens (S5; iOS ScheduleOperativeView, SelectOperativesView), hosted with hand-made
@@ -326,6 +337,35 @@ class ScheduleBookingContentTest {
         }
     }
 
+    /** iOS `PPJobHeaderBlock` (PPBookingComponents.swift:651–658): a green building, or an amber hammer for small works. */
+    @Test fun theJobAtTheTopHasItsIcon() {
+        var job by mutableStateOf(ready())
+        rule.setContent { ScheduleBookingContent(job, ScheduleBookingActions()) }
+        rule.assertFamilyTile("scheduleOperative.jobHeader", PPFamily.Sites, 44.dp)
+        rule.onNodeWithTag("scheduleOperative.jobNumber").assertTextEquals("C1")
+        rule.runOnIdle { job = ready().copy(smallWorks = true) }
+        rule.assertFamilyTile("scheduleOperative.jobHeader", PPFamily.Trade, 44.dp)
+    }
+
+    /** iOS `peopleSection` with nobody chosen: a purple people icon, 36, over the words (ScheduleOperativeView.swift:1246–1258). */
+    @Test fun nobodyChosenHasThePeopleIcon() {
+        rule.setContent { ScheduleBookingContent(ready(), ScheduleBookingActions()) }
+        on("scheduleOperative.emptyPeople")
+        rule.assertFamilyTile("scheduleOperative.emptyPeople", PPFamily.People, 36.dp)
+    }
+
+    /** iOS `scheduleBookingHeader`: the client and type under the job, then the three steps, or the booking at a glance. */
+    @Test fun theHeaderNamesTheClientThenTheStepsThenTheGlance() {
+        var job by mutableStateOf(ready().copy(jobDetail = "Acme · CAT A"))
+        rule.setContent { ProjectPlannerTheme { ScheduleBookingContent(job, ScheduleBookingActions()) } }
+        rule.onNodeWithTag("scheduleOperative.jobDetail").assertTextEquals("Acme · CAT A")
+        listOf("Dates", "Hours", "Operatives").forEach { rule.onNode(hasText(it) and hasAnyAncestor(hasTestTag("scheduleOperative.steps")), useUnmergedTree = true).assertExists() }
+        rule.runOnIdle { job = ready(days = listOf("2026-12-14"), people = listOf(annRow)) }
+        rule.onNodeWithTag("scheduleOperative.steps").assertDoesNotExist()
+        rule.assertTextSize("scheduleOperative.glance", 22.sp)
+        rule.onNodeWithTag("scheduleOperative.stat.days.value", useUnmergedTree = true).assertTextEquals("1")
+    }
+
     @Test fun anEmptyWizardUnderEachCondition() {
         rule.showUnderEachCondition(content = { ScheduleBookingContent(ready(), ScheduleBookingActions()) }) { condition ->
             on("scheduleOperative.addPeopleEmpty").assertUsable()
@@ -490,6 +530,7 @@ class ScheduleBookingContentTest {
             )
         }) { condition ->
             on("selectOperatives.empty").assertUsable()
+            rule.onNodeWithTag("selectOperatives.empty.icon", useUnmergedTree = true).assertExists()
             rule.onNodeWithText("No matching people").assertExists()
             rule.assertTextsNotCut("selectOperatives.page")
             if (condition.dark) on("selectOperatives.empty").let { rule.textOf("selectOperatives.empty") }.assertStandsOutInDark()

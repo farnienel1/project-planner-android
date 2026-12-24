@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.hasText
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
@@ -152,6 +156,31 @@ class ScheduleContentTest {
     @Test fun nobodyElseSeesALockedTile() {
         show(MyScheduleUi.Locked)
         rule.onNodeWithTag("schedule.locked").assertIsDisplayed()
+        // iOS `MyScheduleView.swift:769`: the big grey lock over the words.
+        rule.assertLiftedTile("schedule.locked", PPFamily.System, on = PPInk.Card)
+    }
+
+    @Test fun theLockedPageUnderEachCondition() {
+        rule.showUnderEachCondition(content = { MyScheduleContent(MyScheduleUi.Locked, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }) {
+            rule.assertTextsNotCut("schedule.locked")
+        }
+    }
+
+    /** iOS `MyScheduleClashMarkerViews.swift:62–67`: the window's tile is red, and grey once the clash is approved. */
+    @Test fun theClashWindowsTileIsRedAndGreyOnceApproved() {
+        var approved by mutableStateOf(false)
+        val clash = { ScheduleBookingUi("b1", "project", "C1 One", "07:30", "16:00", "8h", null, marker.copy(approved = approved)) }
+        rule.setContent {
+            val page = ready(operative = false)
+            MyScheduleContent(page.copy(days = page.days.map { d -> if (d.isToday) d.copy(onSite = listOf(clash())) else d }), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }
+        listOf(PPFamily.Alert, PPFamily.System).forEach { family ->
+            rule.runOnIdle { approved = family == PPFamily.System }
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            rule.onNodeWithTag("schedule.booking.b1.marker").performClick()
+            rule.assertFamilyTile("schedule.marker.icon", family, 44.dp)
+            rule.onNodeWithTag("schedule.marker.close").performClick()
+        }
     }
 
     @Test fun noRulesSaysSo() {
@@ -231,6 +260,40 @@ class ScheduleContentTest {
             rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.mo"))
             rule.assertTextsNotCut("jobgrid.row.mo.role")
         }
+    }
+
+    /** Known issue #797: a booking this person may not make has no card, where iOS fades it with no word of why. */
+    @Test fun theJobGridOffersOnlyTheBookingsThisPersonMayMake() {
+        val pressed = mutableListOf<String>()
+        var ui by mutableStateOf(grid())
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}, onBookPeople = { pressed += "people" }, onBookSub = { pressed += "sub" }) }
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        ui = grid().copy(mayBookPeople = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        rule.assertLiftedTile("projectDetail.person2Fill", PPFamily.Plan, 38.dp, on = PPInk.Card)
+        ui = grid().copy(mayBookSub = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertIsDisplayed().performClick()
+        assertEquals(listOf("people", "sub"), pressed)
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertDoesNotExist()
+    }
+
+    /** With no rulebook answer about who may book, the page says so where the cards would be (they used to vanish without a word). */
+    @Test fun theJobGridSaysWhenItCouldNotAskWhoMayBook() {
+        var ui by mutableStateOf(grid().copy(bookingUnanswered = true))
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}) }
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+        rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        // One answered, the other not: its card and the sentence.
+        ui = grid().copy(mayBookPeople = true, bookingUnanswered = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("projectDetail.person2Fill").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed()
     }
 
     @Test fun theJobGridIsForSchedulers() {

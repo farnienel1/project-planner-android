@@ -92,9 +92,9 @@ class MaterialRequestSenderTest {
 
     private var ids = 0
 
-    private fun sender(engine: Canned, sink: FakeSink, transport: MaterialEmailTransport, online: Boolean = true) = MaterialRequestSender(
+    private fun sender(engine: Canned, sink: FakeSink, transport: MaterialEmailTransport, online: Boolean = true, log: (String) -> Unit = {}) = MaterialRequestSender(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(online),
-        newId = { if (ids++ == 0) "r1" else "r$ids" }, nowMs = { now },
+        newId = { if (ids++ == 0) "r1" else "r$ids" }, nowMs = { now }, log = log,
     )
 
     private fun input(type: String = "order", typed: List<String> = listOf("One@Other.test")) = MaterialSendInput(
@@ -136,6 +136,60 @@ class MaterialRequestSenderTest {
         assertEquals("N/A", pipe["brand"]!!.jsonPrimitive.content)
         assertEquals(setOf("material", "quantity", "unit", "notes", "orderUnit"), box.keys)
         assertEquals("Grey", box["notes"]!!.jsonPrimitive.content)
+    }
+
+    private val oneRefused = MaterialEmailAnswer.Sent(sentCount = 1, failed = listOf("one@other.test"), deduped = false)
+
+    private fun recordOf(sink: FakeSink) = sink.written.filter { "/materialSendRecords/" in it.first }
+
+    private fun statusesOf(sink: FakeSink) = sink.written.filter { "/materials/" in it.first }.map { it.second["status"] }
+
+    /**
+     * Web `MaterialsSendListSheet.proceedSend` (owner decision 3 Nov): the address is named and the lines move on. The
+     * record still names everybody it was sent for, as iOS, until the rulebook says who it should name (P784).
+     */
+    @Test fun anAddressTheServiceRefusedIsNamedToTheSender() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = sender(engine, sink, FakeTransport(oneRefused)).send(session, input())
+        assertEquals(engine.missed.toString(), MaterialSendResult.Sent(recipientCount = 1, itemCount = 2, refused = listOf("one@other.test")), result)
+        val recipients = recordOf(sink).single().second["recipients"] as List<*>
+        assertEquals(listOf("sam@supplies.test", "One@Other.test"), recipients.map { (it as Map<*, *>)["email"] })
+        assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
+    }
+
+    @Test fun withNoneRefusedNobodyIsNamed() = runTest {
+        val sink = FakeSink()
+        assertEquals(MaterialSendResult.Sent(2, 2, refused = emptyList()), sender(engine(), sink, FakeTransport(sentAnswer)).send(session, input()))
+        val recipients = recordOf(sink).single().second["recipients"] as List<*>
+        assertEquals(listOf("sam@supplies.test", "One@Other.test"), recipients.map { (it as Map<*, *>)["email"] })
+    }
+
+    /** The function answers 502 when the service took none of them (`functions/email/handler.js`). */
+    @Test fun withEveryAddressRefusedNothingIsRecordedAndNoLineChanges() = runTest {
+        val answer = MaterialRequestEmailPayload.answer(
+            502, """{"sent":false,"error":"The email provider did not accept the message: bad address","failed":["sam@supplies.test","one@other.test"]}""",
+        )
+        val sink = FakeSink()
+        assertEquals(
+            MaterialSendResult.EmailRefused("The email provider did not accept the message: bad address"),
+            sender(engine(), sink, FakeTransport(answer)).send(session, input()),
+        )
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** The release app writes these lines to the phone's log too (launch check 5.4). */
+    @Test fun theLogHoldsNoAddressIdOrServerMessage() = runTest {
+        val logged = mutableListOf<String>()
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
+        sender(engine(), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
+        sender(engine(silent = setOf("materialSendStatusWriteFields", "materialSendRecordCreateFields")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
+            .send(session, input())
+        assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
+        assertTrue("a write that failed is still logged: $logged", logged.any { "was not written" in it })
+        val ids = lines.map { it["id"]!!.jsonPrimitive.content }
+        val personal = listOf("@", "org1", "organizations/", "No document", "r1") + ids
+        assertEquals(emptyList<String>(), logged.filter { line -> personal.any { it in line } })
     }
 
     @Test fun aQuoteLeavesTheDeliveryOutAsTheRulebookSays() = runTest {

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -291,5 +292,43 @@ class SiteAuditReportControllerTest {
 
     private companion object {
         const val LOGO = SiteAuditReportController.LOGO_REF
+    }
+
+    /** Known issue #696 (1): the PDF of an audit just submitted is made at once and shared when asked, without making it again. */
+    @Test fun aMadePdfIsSharedOnlyWhenAskedAndMadeAgainOnceItIsGone() = runTest {
+        val pdf = File.createTempFile("SiteAudit", ".pdf", dir())
+        val writer = Writer().apply { answer = pdf }
+        val c = controller(this, engine(), Pictures(dir(), emptyMap()), writer, logo = Answered(null))
+        var asked = 0
+        val ask: suspend () -> SiteAuditReportAsk = { asked++; SiteAuditReportAsk.Ready(audit, job) }
+        c.make(ask)
+        assertTrue(c.ui.value.preparing)
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportUi(made = pdf), c.ui.value)
+        c.shareMade(ask)
+        assertEquals(pdf, c.ui.value.share)
+        assertEquals(1, asked)
+        c.shared()
+        // Swept from the viewer folder after an hour.
+        pdf.delete()
+        c.shareMade(ask)
+        advanceUntilIdle()
+        assertEquals(2, asked)
+        assertEquals(pdf, c.ui.value.share)
+    }
+
+    @Test fun whatCannotBeAskedIsSaid() = runTest {
+        val c = controller(this, engine(), Pictures(dir(), emptyMap()), Writer(), logo = Answered(null))
+        c.make { SiteAuditReportAsk.Failed }
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportUi(notice = SiteAuditReportNotice.Failed), c.ui.value)
+        var answers = false
+        c.make { if (answers) SiteAuditReportAsk.Ready(audit, job) else SiteAuditReportAsk.RulesUnavailable }
+        advanceUntilIdle()
+        answers = true
+        (c.ui.value.notice as SiteAuditReportNotice.RulesUnavailable).retry()
+        advanceUntilIdle()
+        assertNotNull(c.ui.value.made)
+        assertNull("made, not shared", c.ui.value.share)
     }
 }

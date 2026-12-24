@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -210,7 +211,7 @@ private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<Pair<PeopleData, String>?>(null)
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
@@ -245,6 +246,9 @@ class RosterViewModel @Inject constructor(private val config: PlatformConfigRepo
     fun show(next: RosterSegment) {
         segment.value = next
     }
+
+    /** iOS `OperativesView` and `ManagersView`: `rosterSegment` is the view's own, Active. */
+    override fun startAgain() = show(RosterSegment.Active)
 }
 
 /** Manage Users, read only. */
@@ -255,7 +259,7 @@ class ManageUsersViewModel @Inject constructor(
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
     private val deleter: UserDeleter,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
     private val organizationId = MutableStateFlow<String?>(null)
 
@@ -303,7 +307,7 @@ class ManageUsersViewModel @Inject constructor(
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, editData::state, deleter, deleteNotices, online)
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, deleter, deleteNotices, online)
     }
 
     /** iOS: changing tab resets the segment to Active. */
@@ -314,6 +318,13 @@ class ManageUsersViewModel @Inject constructor(
 
     fun showSegment(next: RosterSegment) {
         segment.value = next
+    }
+
+    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active) and "Delete User" are the view's own. */
+    override fun startAgain() {
+        tab.value = RoleTab.Admins
+        segment.value = RosterSegment.Active
+        rowDelete.value?.close()
     }
 
     private fun present(ready: PeopleState.Ready, chosen: RoleTab, seg: RosterSegment): ManageUsersUi {
@@ -387,7 +398,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
         if (source.value != null) return
         val people = peopleData(session, shared, config, this)
         source.value = people.person(id) to session.timeZone
-        gate.value = editGate(EditUserData(shared.engine, shared.listener, session, people, shared.organization(session)).state(id))
+        gate.value = editGate(EditUserData(shared.engine, shared.listener, session, people, shared.organization(session)).state(id, payHistory = false))
     }
 
     private fun present(state: PersonState.Ready, zone: String): PersonUi.Ready {

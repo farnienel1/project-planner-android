@@ -1,5 +1,20 @@
 package us.projectplanner.android.ui.jobedit
 
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,17 +22,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.ClientEditing
+import us.projectplanner.android.data.ClientInput
+import us.projectplanner.android.data.ClientSave
 import us.projectplanner.android.data.FormManager
+import us.projectplanner.android.data.JobCreatedNotices
+import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.JobFormContext
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
+import us.projectplanner.android.data.JobSaveOutcome
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
 
 /**
  * The form's presentation (iOS `applyMutualExclusion`, `pickerRows`, `applyingPicks`). The required count, its message
  * and whether Save may be pressed are `jobFormRequiredProgress`'s answer (rulebook 1.128.0, P222), shown as given.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class JobFormViewModelTest {
     private val mo = JobManagerCandidate("u-mo", listOf("u-mo"), "mo@example.com", "Mo Manager", "manager")
     private val al = JobManagerCandidate("u-al", listOf("u-al"), "al@example.com", "Al Admin", "admin")
@@ -119,5 +154,103 @@ class JobFormViewModelTest {
     /** The job document and the form's checks are the rulebook's since 1.128.0 (web P222–P224): the ways in are on. */
     @Test fun theWaysInAreOnNowTheRulebookBuildsTheJob() {
         assertTrue(JobEditFlags.ENABLED)
+    }
+
+    /** A new job's id is made in the save: a second tap, while it saves or while the page closes, makes no second job. */
+    @Test fun aSecondTapOnSaveMakesOneJob() = runTest {
+        val saving = JobFormSaving()
+        var saves = 0
+        val first = async { saving.once { saves++; delay(100); JobSaveOutcome.Saved } }
+        runCurrent()
+        assertTrue(saving.busy.value)
+        assertNull("while it saves", saving.once { saves++; JobSaveOutcome.Saved })
+        assertEquals(JobSaveOutcome.Saved, first.await())
+        assertTrue(saving.closed.value)
+        assertNull("while the page closes", saving.once { saves++; JobSaveOutcome.Saved })
+        assertEquals(1, saves)
+    }
+
+    @Test fun aSaveThatFailedCanBePressedAgain() = runTest {
+        val saving = JobFormSaving()
+        assertEquals(JobSaveOutcome.Failed("no answer"), saving.once { JobSaveOutcome.Failed("no answer") })
+        assertFalse(saving.closed.value)
+        assertFalse(saving.busy.value)
+        assertEquals(JobSaveOutcome.PendingSync(null), saving.once { JobSaveOutcome.PendingSync(null) })
+        assertTrue(saving.closed.value)
+    }
+
+    @Test fun aSaveThatBreaksOffCanBePressedAgain() = runTest {
+        val saving = JobFormSaving()
+        assertTrue(runCatching { saving.once { error("broken off") } }.isFailure)
+        assertFalse(saving.busy.value)
+        assertFalse(saving.closed.value)
+        assertEquals(JobSaveOutcome.Saved, saving.once { JobSaveOutcome.Saved })
+    }
+
+    /** Known issue #817: after one saved job, "New project" and Edit closed at once for the rest of the session. */
+    @Test fun openedAgainAfterASaveTheFormStaysOpen() = runTest {
+        for (route in listOf(Routes.JOB_CREATE, Routes.JOB_EDIT)) {
+            val pages = SessionModels(::JobFormSaving)
+            val first = pages.open(route, "id" to "p1", "kind" to "projects")
+            first.once { JobSaveOutcome.Saved }
+            assertTrue(first.closed.value)
+            pages.nav.back()
+            assertFalse("$route would close at once", pages.open(route, "id" to "p1", "kind" to "projects").closed.value)
+        }
+    }
+
+    /** Known issue #817: each visit's form went on reading the organisation's lists until sign-out. */
+    @Test fun oncePageClosesTheFormReadsNothingMore() = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val engine = NoAnswers()
+        val editor = JobEditor(
+            engine, FirestoreWriter(engine, NoWrites, PendingWrites()), OfflineGate(engine), MutableStateFlow(true),
+            JobCreatedNotices { error("nothing is saved here") }, backgroundScope,
+        )
+        val model = JobFormViewModel(editor, NoClients)
+        try {
+            val pageOpen = MutableStateFlow(true)
+            val states = MutableStateFlow<JobFormState>(JobFormState.Loading)
+            model.readWhile(pageOpen, states, engine)
+            backgroundScope.launch { model.ui.collect {} }
+            assertEquals(1, states.subscriptionCount.value)
+            states.value = JobFormState.NotAllowed
+            val shown = model.ui.value
+            assertFalse(shown is JobFormUi.Loading)
+            pageOpen.value = false
+            assertEquals("closed: nothing is read", 0, states.subscriptionCount.value)
+            states.value = JobFormState.Loading
+            assertEquals(shown, model.ui.value)
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class NoAnswers : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer("not canned: $function")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+    }
+
+    private object NoClients : ClientEditing {
+        override val connection = MutableStateFlow(true)
+        override suspend fun blocked(): ClientSave? = null
+        override fun newClientId() = "NEW"
+        override suspend fun create(session: Session, user: JsonObject, id: String, input: ClientInput) = error("not here")
+        override suspend fun edit(session: Session, user: JsonObject, opened: JsonObject, input: ClientInput) = error("not here")
+        override suspend fun delete(session: Session, user: JsonObject, id: String) = error("not here")
+    }
+
+    private object NoWrites : WriteSink {
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun errorCode(error: Throwable): String? = null
     }
 }

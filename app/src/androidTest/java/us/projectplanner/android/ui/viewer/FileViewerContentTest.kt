@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.viewer
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -115,6 +118,7 @@ class FileViewerContentTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Couldn’t open certificate").assertIsDisplayed()
         rule.onNodeWithText("The certificate file was empty.").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.share").assertDoesNotExist()
     }
 
     @Test fun aWordFileIsUnsupported() {
@@ -122,6 +126,104 @@ class FileViewerContentTest {
         show(certificate) { _, _ -> FetchOutcome.Fetched(word, "cert.docx", null) }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Unsupported certificate format. Use PDF or an image.").assertIsDisplayed()
+        // iOS's document viewer shows no other kind either, and leaves its Share button up.
+        rule.onNodeWithTag("fileViewer.share").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.otherApp").assertDoesNotExist()
+    }
+
+    private val plan = FileViewerRequest("https://files.test/plan.docx", "Plan", style = ViewerStyle.Attachment)
+    private val wordType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    private fun word(): File = File(folder, "view-${UUID.randomUUID()}").apply { writeBytes("PK\u0003\u0004 not an image".toByteArray()) }
+
+    /** iOS Quick Look shows a Word attachment; Android hands it to the phone's own app for it. */
+    @Test fun aWordAttachmentOpensInAnotherAppOnceAndAgainWithOpen() {
+        val tester = StateRestorationTester(rule)
+        val opened = mutableListOf<Pair<String, String>>()
+        val fetch: suspend (String, FetchMode) -> FetchOutcome = { _, _ -> FetchOutcome.Fetched(word(), "plan.docx", null, wordType) }
+        tester.setContent {
+            val scope = rememberCoroutineScope()
+            val controller = remember { FileViewerController(plan, scope, fetch, AndroidFileInspector) }
+            FileViewerScreen(controller, onClose = {}, openElsewhere = { _, file, type -> opened += file.extension to type; file.exists() })
+        }
+        rule.waitUntil(5_000) { opened.isNotEmpty() }
+        assertEquals(listOf("docx" to wordType), opened)
+        rule.onNodeWithText("This file opens in another app on your phone.").assertIsDisplayed()
+        // A rotation fetches the file again, and doesn't send the person to the other app again.
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.otherApp.open")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals(1, opened.size)
+        rule.onNodeWithTag("fileViewer.otherApp.open").performClick()
+        rule.waitForIdle()
+        assertEquals(2, opened.size)
+    }
+
+    @Test fun whenNoAppCanOpenItThePageSaysSoWithShareAndNothingIsLeftBehind() {
+        val file = word()
+        val fetch: suspend (String, FetchMode) -> FetchOutcome = { _, _ -> FetchOutcome.Fetched(file, "plan.docx", null, wordType) }
+        rule.setContent {
+            var open by remember { mutableStateOf(true) }
+            if (open) {
+                val scope = rememberCoroutineScope()
+                val controller = remember { FileViewerController(plan, scope, fetch, AndroidFileInspector) }
+                FileViewerScreen(controller, onClose = { open = false }, openElsewhere = { _, _, _ -> false })
+            }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.otherApp.share")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("No app on this phone can open this file. Share it to save it or send it on.").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.otherApp.open").assertDoesNotExist()
+        val shown = folder.listFiles()!!.single { it.name.startsWith(file.name) }
+        rule.onNodeWithTag("fileViewer.close").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        assertFalse(shown.exists())
+    }
+
+    @Test fun aFileForAnotherAppStaysUsableUnderEachCondition() {
+        val file = word()
+        var opened = 0
+        var shared = 0
+        rule.showUnderEachCondition(content = {
+            // It opens by itself the first time; the second time, from Open, no app takes it.
+            FileViewerContent(plan, ViewerPhase.OtherApp(file, wordType), onClose = {}, onRetry = {}, onShare = { _, _ -> shared++ }, onOpen = { _, _ -> ++opened % 2 == 1 })
+        }) {
+            rule.onNodeWithTag("fileViewer.close").assertUsable()
+            rule.onNodeWithTag("fileViewer.message").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("fileViewer.otherApp.open").assertUsable().performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("fileViewer.message").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("fileViewer.otherApp.share").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size * 2, opened)
+        assertEquals(PhoneCondition.entries.size, shared)
+    }
+
+    @Test fun theOtherAppMayReadTheFileAndNothingMore() {
+        val file = File(folder, "view-${UUID.randomUUID()}.docx").apply { writeText("PK") }
+        val asked = mutableListOf<Intent>()
+        val phone = object : ContextWrapper(rule.activity) {
+            override fun startActivity(intent: Intent) {
+                asked += intent
+            }
+        }
+        assertTrue(openViewerFile(phone, file, wordType))
+        val intent = asked.single()
+        assertEquals(Intent.ACTION_VIEW to wordType, intent.action to intent.type)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(0, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val uri = intent.data!!
+        assertEquals("${rule.activity.packageName}.viewerfiles", uri.authority)
+        assertEquals("PK", rule.activity.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
+        file.delete()
+    }
+
+    @Test fun noAppForTheFileIsNoCrash() {
+        val file = File(folder, "view-${UUID.randomUUID()}.docx").apply { writeText("PK") }
+        val phone = object : ContextWrapper(rule.activity) {
+            override fun startActivity(intent: Intent): Unit = throw ActivityNotFoundException()
+        }
+        assertFalse(openViewerFile(phone, file, wordType))
+        file.delete()
     }
 
     @Test fun aPdfShowsItsPagesAndShare() {
@@ -250,7 +352,7 @@ class FileViewerContentTest {
         val cut = File(folder, "view-cut").apply { writeBytes(whole.copyOf(pixels + 4 + 4)) }
         show(certificate) { _, _ -> FetchOutcome.Fetched(cut, "cert.png", "image/png") }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("fileViewer.reason").assertTextEquals("This file could not be opened. Try again.")
+        rule.onNodeWithTag("fileViewer.failed.detail").assertTextEquals("This file could not be opened. Try again.")
         rule.onNodeWithText("This file could not be opened. Try again.").assertIsDisplayed()
     }
 

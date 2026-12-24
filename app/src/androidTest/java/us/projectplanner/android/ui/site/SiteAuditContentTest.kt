@@ -7,10 +7,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,6 +21,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.rulebook.SiteAuditListStats
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
@@ -26,7 +34,15 @@ import us.projectplanner.android.data.SiteAuditJob
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.data.SiteAuditBrowse
+import us.projectplanner.android.data.SentMoment
 
 @RunWith(AndroidJUnit4::class)
 class SiteAuditContentTest {
@@ -57,6 +73,55 @@ class SiteAuditContentTest {
     @Test fun noAudits() {
         rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList())), onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("siteAudits.empty").assertIsDisplayed()
+        // iOS `SiteAuditRevampViews.swift:103`.
+        rule.assertLiftedTile("siteAudits.empty", PPFamily.System, 56.dp, on = PPInk.Card)
+        rule.onNodeWithText("Create your first audit for this project.").assertDoesNotExist()
+    }
+
+    @Test fun noAuditsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList())), onBack = {}, onOpen = {}, onAdd = {}) }) {
+            rule.onNodeWithTag("siteAudits.page").performScrollToNode(hasTestTag("siteAudits.empty"))
+            rule.onNodeWithText("Create your first audit for this project.").assertExists()
+            rule.assertTextsNotCut("siteAudits.empty")
+        }
+    }
+
+    /** iOS `emptyStateView` (SiteAuditView.swift:647–656): a green folder for projects, an amber tool for small works. */
+    @Test fun noJobsToAudit() {
+        var kind by mutableStateOf("projects")
+        var browse by mutableStateOf(SiteAuditBrowse())
+        rule.setContent { SiteAuditJobsContent(PageState.Ready(browse), kind, onBack = {}, onOpen = {}) }
+        rule.assertLiftedTile("siteAuditJobs.empty", PPFamily.Sites, 56.dp, on = PPInk.Card)
+        rule.onNodeWithText("No Projects").assertIsDisplayed()
+        rule.onNodeWithText("Try switching the filter to All.").assertIsDisplayed()
+        rule.runOnIdle { kind = "smallWorks" }
+        rule.assertLiftedTile("siteAuditJobs.empty", PPFamily.Trade, 56.dp, on = PPInk.Card)
+        rule.onNodeWithText("No Small Works").assertIsDisplayed()
+        // An operative sees only the jobs they are booked on, so the second line says that instead (SiteAuditView.swift:657).
+        rule.runOnIdle { browse = SiteAuditBrowse(operative = true) }
+        rule.onNodeWithText("Try switching the filter to All.").assertDoesNotExist()
+    }
+
+    /** iOS `SiteAuditProjectsView` (SiteAuditView.swift:470–560): the job list's figures at the top, and its chips filter. */
+    @Test fun theJobsFilterByStatus() {
+        val jobs = listOf(SiteAuditJob("p1", "projects", "P1", "High Street", ""), SiteAuditJob("p2", "projects", "P2", "Low Road", ""))
+        val browse = SiteAuditBrowse(jobs, mapOf("all" to 2, "active" to 1, "upcoming" to 1, "completed" to 0), mapOf("active" to setOf("p1"), "upcoming" to setOf("p2"), "completed" to emptySet()))
+        rule.setContent { SiteAuditJobsContent(PageState.Ready(browse), "projects", onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("siteAuditJobs.count", useUnmergedTree = true).assertTextEquals("2")
+        rule.onNodeWithTag("siteAuditJobs.stat.active.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("siteAuditJobs.row.p2").assertExists()
+        rule.onNodeWithTag("siteAuditJobs.tab.active").performClick()
+        rule.onNodeWithTag("siteAuditJobs.row.p1").assertExists()
+        rule.onNodeWithTag("siteAuditJobs.row.p2").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditJobs.tab.completed").performClick()
+        rule.onNodeWithText("No Projects").assertExists()
+    }
+
+    /** iOS `JobAuditsHeader`: when the newest audit was sent, and by whom. */
+    @Test fun aJobsAuditsSayWhenTheLastWasSubmitted() {
+        rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(stats = SiteAuditListStats(1, 1, 0, listOf("Snags" to 1)), lastSubmitted = SentMoment(1796634000000, "2026-12-07", 0))), onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("siteAudits.stat.audits.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("siteAudits.lastSubmitted").assertIsDisplayed()
     }
 
     @Test fun anOperativeWithoutTheRuleSeesNoRules() {
@@ -107,7 +172,7 @@ class SiteAuditContentTest {
 
     @Test fun jobsBrowser() {
         val opened = mutableListOf<String>()
-        rule.setContent { SiteAuditJobsContent(PageState.Ready(listOf(SiteAuditJob("p1", "projects", "P1", "High Street", "1 High St"))), "projects", onBack = {}, onOpen = { opened += it }) }
+        rule.setContent { SiteAuditJobsContent(PageState.Ready(SiteAuditBrowse(listOf(SiteAuditJob("p1", "projects", "P1", "High Street", "1 High St")), mapOf("all" to 1))), "projects", onBack = {}, onOpen = { opened += it }) }
         rule.onNodeWithTag("siteAuditJobs.row.p1").performClick()
         assertEquals(listOf("p1"), opened)
     }
@@ -184,6 +249,39 @@ class SiteAuditContentTest {
         rule.onNodeWithText("Create Personal Site Audit").assertIsDisplayed()
         rule.onNodeWithTag("personalAudits.create").performClick()
         assertEquals(1, created)
+    }
+
+    /** iOS `OvertimeTile` (PersonalSiteAuditViews.swift:59–62): each audit is a card with words only, its items counted under its title. */
+    @Test fun aPersonalAuditsRowIsWordsWithItsItemCount() {
+        val one = personalPage.audits.single()
+        val two = one.copy(id = "pa2", title = "Fire doors", items = one.items + one.items.single().copy(id = "it2"))
+        val opened = mutableListOf<String>()
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage.copy(audits = listOf(one, two))), onBack = {}, onOpen = { opened += it }) }
+        rule.assertWordsOnlyRow("personalAudits.row.pa1", one.title)
+        rule.onNodeWithTag("personalAudits.row.pa1.subtitle", useUnmergedTree = true).assertTextEquals("1 item")
+        rule.onNodeWithTag("personalAudits.row.pa2.subtitle", useUnmergedTree = true).assertTextEquals("2 items")
+        rule.onNodeWithTag("personalAudits.row.pa2").performClick()
+        assertEquals(listOf("pa2"), opened)
+    }
+
+    /** `parsePersonalSiteAuditDocument` does not dedupe ids: two audits with one id must not crash the list. */
+    @Test fun duplicatePersonalAuditIdsDoNotCrashTheList() {
+        val audit = personalPage.audits.single()
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage.copy(audits = listOf(audit, audit.copy(title = "Second")))), onBack = {}, onOpen = {}) }
+        rule.onNodeWithText("Second").assertExists()
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun personalAuditsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}, onCreate = {}) }) { condition ->
+            rule.onNodeWithTag("personalAudits.page").performScrollToNode(hasTestTag("personalAudits.create"))
+            rule.onNodeWithTag("personalAudits.create").assertUsable()
+            rule.assertTextsNotCut("personalAudits.create")
+            rule.onNodeWithTag("personalAudits.page").performScrollToNode(hasTestTag("personalAudits.row.pa1"))
+            rule.onNodeWithTag("personalAudits.row.pa1").assertUsable()
+            rule.assertTextsNotCut("personalAudits.row.pa1")
+            if (condition.dark) rule.textOf("personalAudits.row.pa1").assertStandsOutInDark()
+        }
     }
 
     @Test fun noCreateButtonWithoutAHandler() {

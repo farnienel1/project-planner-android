@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreValues
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.effectivePermissions
@@ -159,17 +160,8 @@ class SessionAccessWatch(
         if (shown::class != now::class || before.organizationId != after.organizationId || before.permissionLevel != after.permissionLevel) return false
         if (shown is SessionGate.LegalTerms && now is SessionGate.LegalTerms && shown.isSuperAdmin != now.isSuperAdmin) return false
         if (before.userDocument == after.userDocument) return true
-        return (access(before.userDocument) ?: return null) == (access(after.userDocument) ?: return null)
+        return (engine.access(before.userDocument) ?: return null) == (engine.access(after.userDocument) ?: return null)
     }
-
-    /** The rulebook's answers every page's own check is made from, for one copy of the person. */
-    private data class Access(val role: JsonElement, val permissions: JsonElement, val pages: List<String>)
-
-    private suspend fun access(user: JsonObject): Access? = Access(
-        role = engine.taskViewerRole(user) ?: return null,
-        permissions = engine.effectivePermissions(user) ?: return null,
-        pages = engine.navigationPages(user) ?: return null,
-    )
 
     private fun SessionGate.openSession(): Session? = when (this) {
         is SessionGate.Open -> session
@@ -182,4 +174,26 @@ class SessionAccessWatch(
         override suspend fun serverThenCache(path: String): DocumentRead = serverOnly(path)
         override suspend fun serverOnly(path: String): DocumentRead = held[path] ?: server.serverOnly(path)
     }
+}
+
+/** The rulebook's answers every page's own check is made from, for one copy of the person. */
+private data class Access(val role: JsonElement, val permissions: JsonObject, val pages: List<String>)
+
+private suspend fun RulebookEngine.access(user: JsonObject): Access? = Access(
+    role = taskViewerRole(user) ?: return null,
+    permissions = effectivePermissions(user) ?: return null,
+    pages = navigationPages(user) ?: return null,
+)
+
+/**
+ * Whether [after] gives the person less than [before], from the same rulebook answers [SessionAccessWatch] compares:
+ * another level or role, a toggle that was on and is not now, or a page that is gone. Null without an answer. Only for
+ * whether the tab and pages they had open come back; what each page shows is that page's own question to the rulebook.
+ */
+suspend fun RulebookEngine.accessTakenAway(before: Session, after: Session): Boolean? {
+    if (before.uid != after.uid || before.organizationId != after.organizationId || before.permissionLevel != after.permissionLevel) return true
+    val had = access(before.userDocument) ?: return null
+    val has = access(after.userDocument) ?: return null
+    val on = JsonPrimitive(true)
+    return had.role != has.role || !has.pages.containsAll(had.pages) || had.permissions.any { (toggle, value) -> value == on && has.permissions[toggle] != on }
 }

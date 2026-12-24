@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -18,6 +19,7 @@ import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SentInvitation
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
@@ -41,6 +43,7 @@ import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import java.time.Instant
 
 /** The VAT and UTR rows of Edit user (iOS `SensitiveFieldRow` / `HeldByAdmin`). */
 sealed interface SensitiveFields {
@@ -120,7 +123,10 @@ sealed interface EditUserState {
         val canEdit: Boolean,
         /** `editUserAccess(...).sections`: what the viewer may change on the page. */
         val sections: EditUserSections,
-        /** `editUserAccess(...).sections.lineManagers` (`canChangeLineManager`; never their own or the Super Admin's). */
+        /**
+         * `editUserAccess(...).sections.lineManagers` (`canChangeLineManager`): an admin's, or a manager's with Operatives
+         * for an operative they invited who has not joined yet ([SentInvitations]); never their own or the Super Admin's.
+         */
         val canChangeLineManager: Boolean,
         /** `canWriteMemberName` (the name note). */
         val canWriteName: Boolean,
@@ -149,13 +155,13 @@ sealed interface EditUserState {
         /** The organisation's `creatorUserId` (`userDeleteRefusal`'s `creatorUserId`), null when it names none. */
         val creatorUserId: String? = null,
         /**
-         * iOS Edit user's "Delete user" button: the viewer may edit the person (`editUserAccess(...).canEdit`), the person
-         * is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`), and `userDeleteRefusal` is null (`canDeleteUser`).
+         * iOS Edit user's "Delete user" button: the person is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`)
+         * and `userDeleteRefusal` is null (`canDeleteUser`; [UserDeleter.refusalMessage]).
          */
         val canDelete: Boolean = false,
         /**
          * Manage users' row "Delete" (iOS `ManageUsersView` `.contextMenu`, `userStore.canDeleteUser(user)`): the rulebook's
-         * `userDeleteRefusal` is null, and nothing else.
+         * `userDeleteRefusal` is null ([UserDeleter.refusalMessage]), on the Super Admin's row too.
          */
         val deleteAllowed: Boolean = false,
         /** The stored `tradeTypePreset` and `tradeTypeCustom` as `parseUserDocument` reads them ("" for none). */
@@ -172,6 +178,12 @@ sealed interface EditUserState {
         val linkedRow: LinkedRowInputs? = null,
         /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
         val entitlement: LeaveEntitlement? = null,
+        /** The person's pay, employment type and previous rates, where the viewer may see them (`canViewPersonPay`); else null. */
+        val pay: EditPay? = null,
+        /** The open company's name, for the note under the person's name (§11). */
+        val organizationName: String = "",
+        /** The camera on the person's photo: [canEdit] (iOS `canUploadProfilePhoto`), and [mayReplaceProfilePhoto]. */
+        val canChangePhoto: Boolean = false,
     ) : EditUserState
 }
 
@@ -213,7 +225,7 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
  * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
- * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
+ * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo; the pay rows are [editPay]'s. Kotlin decides nothing of its own.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -222,8 +234,12 @@ class EditUserData(
     private val session: Session,
     private val people: PeopleData,
     private val org: OrganizationData,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The invitation the viewer sent the person ([SentInvitations]); null where only who may be edited or deleted is asked. */
+    private val invitations: SentInvitationReads? = null,
 ) {
-    fun state(id: String): Flow<EditUserState> {
+    /** [payHistory]: read the person's pay-rate history too; off where only who may be edited or deleted is asked. */
+    fun state(id: String, payHistory: Boolean = true): Flow<EditUserState> {
         // Nobody at home in another company is edited here: what a save would do to an account that belongs to another
         // company is not the rulebook's yet (known issue #734). The roster beside them is everyone's.
         val stored: Flow<StoredPeople?> = org.storedRoster.map<StoredRoster, StoredPeople?> { roster ->
@@ -236,7 +252,12 @@ class EditUserData(
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
         val sensitiveDoc = sensitiveRead(engine, listener, session, id)
         // The person's own roster row's inputs (1.146.0, P303): read alongside, never holding the page back.
-        val rowInputs: Flow<RowInputs> = combine(org.operatives.onStart<Live?> { emit(null) }, org.privatePay) { rows, privatePay -> RowInputs(rows, privatePay) }
+        val rowInputs: Flow<RowInputs> = combine(
+            org.operatives.onStart<Live?> { emit(null) }, org.privatePay,
+            if (payHistory) rateHistory(engine, listener, session, org, id) else flowOf(RateHistory.NotRead),
+            // An admin changes any line manager, so nobody asks for theirs (iOS `loadSentInvitationForLineManagerLock`).
+            if (invitations == null || session.permissionLevel == ADMIN_LEVEL) flowOf<SentInvitation?>(null) else sentInvitation(invitations, session, org.users, id),
+        ) { rows, privatePay, history, invitation -> RowInputs(rows, privatePay, history, invitation) }
         val sensitiveAndRows = combine(sensitiveDoc, rowInputs) { sensitive, rows -> sensitive to rows }
         return combine(people.person(id), stored, org.users, organization, sensitiveAndRows) { summary, docs, users, orgDoc, (sensitive, rows) ->
             Inputs(summary, docs, users, orgDoc, sensitive, rows)
@@ -245,8 +266,11 @@ class EditUserData(
             .distinctUntilChanged()
     }
 
-    /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
-    private data class RowInputs(val rows: Live?, val privatePay: Boolean?)
+    /**
+     * The `operatives` rows (null: not read yet), `privatePay` (null: no answer), the person's pay-rate history and the
+     * invitation the viewer sent them (null: none, or not read yet).
+     */
+    private data class RowInputs(val rows: Live?, val privatePay: Boolean?, val history: RateHistory, val invitation: SentInvitation?)
 
     /** [person]: the one edited, null when they are not on the roster or at home in another company; [roster] everyone on it, as stored. */
     private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>)
@@ -290,7 +314,7 @@ class EditUserData(
         val creatorDoc = organization.items.firstOrNull()
             ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
         val creatorUserId = creatorDoc.text("creatorUserId")
-        val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId) ?: return unavailable
+        val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId, inputs.rowInputs.invitation) ?: return unavailable
         // 1.147.0 (P282): the Super Admin card and wording are the rulebook's, the creator included (as iOS).
         val superAdmin = access.targetIsSuperAdmin
 
@@ -342,14 +366,21 @@ class EditUserData(
             val actorRole = engine.taskViewerRole(session.userDocument) ?: return unavailable
             val targetRole = engine.taskViewerRole(stored) ?: return unavailable
             val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
-            UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
+            UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives, access.canEdit) ?: return unavailable
         }
-        // Edit user's own gate is unchanged here (known issue #462).
-        val canDelete = access.canEdit && !superAdmin && deleteRefusal.value == null
+        // As the iPhone's button (`canDeleteUser`, never on the Super Admin's page; known issue #462).
+        val canDelete = !superAdmin && deleteRefusal.value == null
 
         // The trade (1.146.0, P303): the picker's list only where `sections.trade` lets the viewer change it.
         val tradeTypes = if (access.sections.trade) engine.staffTradeTypes() ?: return unavailable else emptyList()
         val linkedRow = linkedRowInputs(person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay)
+
+        // Shown where the viewer may see the pay; not while it is still loading.
+        val pay = summary.paySource?.let { source ->
+            editPay(engine, session, stored, person, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
+        }
+
+        val canChangePhoto = access.canEdit && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
 
         return EditUserState.Ready(
             summary = summary,
@@ -391,6 +422,9 @@ class EditUserData(
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
             entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
+            pay = pay,
+            organizationName = session.organizationName,
+            canChangePhoto = canChangePhoto,
         )
     }
 

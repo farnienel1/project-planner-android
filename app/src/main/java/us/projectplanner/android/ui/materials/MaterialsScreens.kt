@@ -33,10 +33,12 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -63,7 +66,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.OverviewTitle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -80,6 +85,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
@@ -234,7 +240,7 @@ internal fun JobMaterialsContent(
                     } else {
                         PPCard(tag = "materials.empty") {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
+                                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
                                 Spacer(Modifier.height(14.dp))
                                 // iOS: `.title3` rounded bold (AdminManagerMaterialsView.swift:201–203).
                                 Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
@@ -492,20 +498,26 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
         onBack = onBack,
         subtitle = stringResource(R.string.materials_history_subtitle),
     ) {
+        // The read failed and nothing is held, so it is not known that nothing was sent (iOS `loadErrorMessage`).
+        if (ui is PageState.Ready && ui.offline && ui.value.allowed && ui.value.sends.isEmpty()) {
+            item {
+                HistoryNotice(
+                    Icons.Rounded.Warning, PPFamily.Alert, stringResource(R.string.materials_history_failed_title), stringResource(R.string.materials_history_failed_detail),
+                    "materialsHistory.failed", 20.dp, 20.dp,
+                )
+            }
+            return@PPPage
+        }
         stateItems(ui, "materialsHistory") { history ->
             val sends = history.sends
             if (!history.allowed) {
                 item { EmptyCard(stringResource(R.string.materials_history_not_available), "materialsHistory.notAvailable") }
             } else if (sends.isEmpty()) {
                 item {
-                    PPCard(tag = "materialsHistory.empty") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            // iOS: `.headline` rounded bold (MaterialsProjectListUI.swift:453–455).
-                            Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.materials_history_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-                        }
-                    }
+                    HistoryNotice(
+                        Icons.Rounded.History, PPFamily.Plan, stringResource(R.string.materials_history_empty_title), stringResource(R.string.materials_history_empty_detail),
+                        "materialsHistory.empty", 16.dp, 28.dp,
+                    )
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -514,6 +526,18 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
                     SendCard(send, open) { expanded = if (open) expanded - send.id else expanded + send.id }
                 }
             }
+        }
+    }
+}
+
+/** iOS `MaterialsOrderHistorySheet`'s card with nothing to list (MaterialsProjectListUI.swift:436–467): the big lifted icon over a rounded bold title and its detail. */
+@Composable
+private fun HistoryNotice(icon: ImageVector, family: PPFamily, title: String, detail: String, tag: String, horizontal: Dp, vertical: Dp) {
+    PPCard(tag = tag) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = vertical), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconTile(icon, family, size = 58.dp, lifted = true)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
         }
     }
 }
@@ -644,13 +668,11 @@ internal fun MaterialCatalogueContent(
         onBack = onBack,
         header = {
             if (total != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.catalogue_eyebrow).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("$total", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("catalogue.count"))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.catalogue_items), style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                // iOS `heroCard` (MaterialsCatalogueFlow.swift:261–267).
+                OverviewTitle(
+                    stringResource(R.string.catalogue_eyebrow), "$total", stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
+                    tile = TitleTileIcon(Icons.Rounded.Inventory2, PPFamily.Trade, 36.dp),
+                )
             }
         },
     ) {
@@ -669,7 +691,7 @@ internal fun MaterialCatalogueContent(
                 c.total == 0 -> item {
                     PPCard(tag = "catalogue.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
+                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 58.dp, lifted = true)
                             Spacer(Modifier.height(12.dp))
                             // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
                             Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)

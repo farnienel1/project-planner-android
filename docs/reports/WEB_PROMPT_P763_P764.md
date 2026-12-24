@@ -1,0 +1,32 @@
+# Web prompt: P763 and P764, two gaps found while Android took rulebook 1.167.0
+
+Paste this into a web session (`project-planner-web`). Android changes nothing on web or the iPhone itself. Checked against web
+`main` at rulebook 1.167.0.
+
+```text
+Two small rulebook changes from the Android app, both about the person's own timesheet (RULEBOOK §8). Follow the repo's own
+process: lib/canonical first, contract examples, a version bump, a review.
+
+P763. timesheetSavePlan can blank a note on a first signature.
+- Case: Sam opens a pay run with nothing stored yet, so the page has `loaded: null`. From another phone Sam saves only a note, so
+  the server now has { userId, weekStartKey, weekEndKey, managerNote: "From another phone" }. Sam signs on the first phone.
+- Today: the plan writes managerNote: '' (the page's own empty note) over it. With `loaded` given, the same plan keeps the stored
+  note, because the person did not change it.
+- Wanted: with `loaded: null`, a stored note the person did not change on the page is kept. If they did write one, theirs is saved.
+- Please check price work, expenses and late extras stored in the same moment too, and add a contract example for each.
+- Android gives the stored note back to the plan until then (known issue #776).
+
+P764. Whether the line manager's decisions count on the person's own sheet should be a function.
+- §8 (1.167.0) says it in words: they count on every sheet that is not exported; an exported sheet no line manager signed keeps the
+  figures it was exported with. TimesheetPeriodPage works it out itself:
+    decisionsApply = managerHasSigned || !draft.exportedAt || figuresDraft.weeklyReportOverride != null
+  and passes it to timesheetLineAmountShown, the entries' struck amounts and the mode of timesheetTotals.
+- timesheetInvoiceRows already works it out from the sheet when applyLabourReviews is missing, but without the signed copy case.
+- Wanted: one function of the stored sheet (for example timesheetDecisionsApply(sheet)), used by TimesheetPeriodPage and by the apps, so
+  that no app writes the condition. Contract examples: not signed; signed off; exported without a line manager; exported with a
+  signed copy; a revision.
+- Android has the condition in one place until then (known issue #777).
+```
+
+**Android then:** sync the rulebook, pass `loaded` as it is and drop the note line (P763), and replace `OwnSheetDecisions` with the
+function (P764). `OwnTimesheetSignRulesEmulatorTest.aNoteFromAnotherPhoneIsKept` and `OwnTimesheetLabourTest` hold both cases already.

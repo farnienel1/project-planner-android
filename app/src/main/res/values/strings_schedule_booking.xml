@@ -27,7 +27,6 @@
     <string name="schedule_booking_step_dates">Dates</string>
     <string name="schedule_booking_step_hours">Hours</string>
     <string name="schedule_booking_step_people">Operatives</string>
-    <string name="schedule_booking_small_works">Small works</string>
 
     <!-- Dates -->
     <string name="schedule_booking_dates">Dates</string>

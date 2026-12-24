@@ -19,13 +19,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import us.projectplanner.android.data.PayRunsDraft
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +53,7 @@ import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.CoverDraft
 import us.projectplanner.android.data.ExcludablePerson
@@ -68,11 +69,13 @@ import us.projectplanner.android.ui.showUnderEachCondition
 class OrgSettingsContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
+
     private val settings = OrganisationSettings(
         name = "Acme Build", countryTitle = "United Kingdom", logoUrl = null,
         company = CompanyDetailsView("Acme Build", "ACM", "United Kingdom", null, listOf("1 High Street", "London")),
         currency = CurrencyView("GBP", "British pound", "£", "£1,250.00"),
-        hours = WorkingHoursView("08:00", "17:00", 8.0, "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "Saturday: not a working day", "Sunday: not a working day", null),
+        hours = WorkingHoursView("08:00", "17:00", "8", "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "Saturday: not a working day", "Sunday: not a working day", null),
         leave = LeaveDefaultsView(28.0, 1, 12, false, null, null),
         scheduleLocations = listOf("Office"),
         warnings = WarningsView("numberOfDays", 7, true, false, WeekendCoverView(false, null, null), WeekendCoverView(false, null, null), 0, null),
@@ -87,6 +90,21 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag("organisationSettingsHub.companyDetails"))
         rule.onNodeWithTag("organisationSettingsHub.companyDetails").performClick()
         assertEquals(Routes.ORGANISATION_SETTINGS_PAGE to mapOf("section" to OrgSection.Company.id), opened.single())
+    }
+
+    /** As the iPhone (`ScheduleCoverageFormat.hours`): the rulebook's 7.25, on the hub and on the page. */
+    @Test fun aPaidDayKeepsItsQuarterHour() {
+        val quarter = settings.copy(hours = settings.hours.copy(paidHours = "7.25"))
+        var hub by mutableStateOf(true)
+        rule.setContent {
+            if (hub) OrgSettingsHubContent(AccountLoad.Ready(quarter), onBack = {}, onOpen = { _, _ -> })
+            else OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(quarter), onBack = {})
+        }
+        rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasText("7.25h", substring = true))
+        hub = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.paidHours"))
+        rule.onNodeWithText("7.25h").assertIsDisplayed()
     }
 
     @Test fun deleteOnlyExplains() {
@@ -128,6 +146,19 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Scheduled from 4 Jan 2027", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Monday–Friday: 07:00–16:00 · 30 min unpaid break 12:00–12:30 · 8.5h paid day · Overtime ×1.5", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Sunday: Same as Saturday", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** An admin gets this read-only page only when the rulebook gave its editor nothing to start from, and is told so. */
+    @Test fun anAdminWhoCannotEditIsToldWhyAndNobodyElseIs() {
+        var mayEdit by mutableStateOf<Boolean?>(true)
+        rule.setContent { OrgSettingsPageContent(OrgSection.Company, AccountLoad.Ready(settings), onBack = {}, mayEdit = mayEdit) }
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        mayEdit = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertDoesNotExist()
+        mayEdit = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.editUnavailable").assertDoesNotExist()
     }
 
     @Test fun nobodyButAnAdminSeesTheWorkingHoursHistory() {
@@ -219,8 +250,8 @@ class OrgSettingsContentTest {
             OrgSettingsEditContent(OrgSection.Schedule, withHistory.copy(edit = base), OrgEditState(mayEdit = true), OrgEditActions(schedule = { picked += it }), onBack = {})
         }
         rule.onNodeWithTag("orgSettings.schedule.office").assertIsNamedSwitch("Office").assertIsOn()
-        rule.onNodeWithTag("orgSettings.schedule.wfh").assertIsNamedSwitch("Working from home")
-        rule.onNodeWithTag("orgSettings.schedule.siteSurvey").assertIsNamedSwitch("Site survey")
+        rule.onNodeWithTag("orgSettings.schedule.wfh").assertIsNamedSwitch("Working From Home")
+        rule.onNodeWithTag("orgSettings.schedule.siteSurvey").assertIsNamedSwitch("Site Survey")
         rule.onNodeWithText("Office", useUnmergedTree = true).performClick()
         assertEquals(listOf(false), picked.map { it.showOffice })
         rule.assertNoUnnamedToggles()
@@ -517,14 +548,43 @@ class OrgSettingsContentTest {
 
     @Test fun theScheduleOptionsFitEveryPhone() = rule.showUnderEachCondition(content = {
         val options = ScheduleOptionsDraft(customItems = listOf("Collecting materials from the yard"))
-        OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase.copy(scheduleOptions = options)), OrgEditState(mayEdit = true, newItem = "Training"), OrgEditActions(), onBack = {})
+        OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase.copy(scheduleOptions = options)), OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
     }) {
-        listOf("office", "wfh", "siteSurvey", "custom.0", "custom.0.remove", "newItem", "add").forEach { name ->
+        rule.onNodeWithTag("orgSettings.schedule.addItem").assertUsable()
+        listOf("intro", "office", "wfh", "siteSurvey", "custom.0", "custom.0.remove").forEach { name ->
             val tag = "orgSettings.schedule.$name"
             rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag(tag))
             rule.onNodeWithTag(tag).assertUsable()
-            if (name != "newItem") rule.assertTextsNotCut(tag)
+            if (name != "custom.0.remove") rule.assertTextsNotCut(tag)
         }
+    }
+
+    /** iOS `MyScheduleGeneralOptionsView`: "+" opens "Add My Schedule Item"; Cancel forgets the name, Add hands it over. */
+    @Test fun aScheduleItemIsAddedThroughThePopUp() {
+        var state by mutableStateOf(OrgEditState(mayEdit = true))
+        var added = 0
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Schedule, settings.copy(edit = leaveBase), state,
+                OrgEditActions(newItem = { state = state.copy(newItem = it) }, addItem = { added++ }), onBack = {},
+            )
+        }
+        rule.onNodeWithText("My Schedule: Add or remove admin/manager", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("CUSTOM ITEMS").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.schedule.newItem").assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.schedule.addItem").performClick()
+        rule.onNodeWithText("Create an extra booking option for admin/manager My Schedule.").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.schedule.add").assertIsNotEnabled()
+        rule.onNodeWithTag("orgSettings.schedule.newItem").performTextReplacement("Yard")
+        rule.onNodeWithTag("orgSettings.schedule.addItemCancel").performClick()
+        assertEquals("", state.newItem)
+        assertEquals(0, added)
+        rule.onNodeWithTag("orgSettings.schedule.addItem").performClick()
+        rule.onNodeWithTag("orgSettings.schedule.newItem").performTextReplacement("Training")
+        rule.onNodeWithTag("orgSettings.schedule.add").performClick()
+        assertEquals(1, added)
+        assertEquals("Training", state.newItem)
+        rule.onNodeWithTag("orgSettings.schedule.newItem").assertDoesNotExist()
     }
 
     @Test fun theCutOffTimeIsChosenFromTheList() {

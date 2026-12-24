@@ -56,7 +56,7 @@ class VariationsContentTest {
         val opened = mutableListOf<String>()
         rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = { opened += it }) }
         rule.onAllNodesWithText("Variations").onFirst().assertIsDisplayed()
-        rule.onNodeWithText("P1 · High Street").assertIsDisplayed()
+        rule.onNodeWithText("P1 · HIGH STREET").assertIsDisplayed()
         rule.onNodeWithText("£600.00").assertIsDisplayed()
         rule.onNodeWithText("All 2").assertIsDisplayed()
         rule.onNodeWithTag("variations.row.v1").assertIsDisplayed()

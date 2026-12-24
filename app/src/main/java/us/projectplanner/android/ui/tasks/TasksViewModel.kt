@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -32,6 +33,7 @@ import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TasksData
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -104,15 +106,18 @@ sealed interface TasksHubUi {
         val offline: Boolean,
         /** Filters (n), the sort menu, the chips and the sheet; null only in tests that leave them out. */
         val filter: TaskFilterUi? = null,
+        /** The tasks could not be read and none are held ([TaskBoardState.Ready.tasksFailed]): iOS `errorState` with Retry. */
+        val failed: Boolean = false,
     ) : TasksHubUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel() {
+class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<TasksData?>(null)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     private val scope = MutableStateFlow<String?>(null)
+    private var preference: TaskFilterPreference? = null
     /** Null: `TASK_DEFAULT_TAB` (the first of `TASK_TABS`, Active). */
     private val tab = MutableStateFlow<String?>(null)
     private val choices = TaskFilterChoices(TaskFilterPreference.MAIN)
@@ -129,7 +134,10 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
         if (data.value != null) return
         data.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope)
         filtering.value = TaskListFilters(shared.engine, session.timeZone)
-        viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
+        val preference = TaskFilterPreference(shared.engine, filterStore)
+        this.preference = preference
+        scope.value = preference.shownTo()
+        viewModelScope.launch { choices.load(preference, session.organizationId) }
     }
 
     fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
@@ -138,8 +146,15 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
         viewModelScope.launch { choices.setSort(key) }
     }
 
+    /** Kept on this phone, as iOS (`pp.tasks.scope`). */
     fun chooseScope(key: String) {
         scope.value = key
+        preference?.saveShownTo(key)
+    }
+
+    /** iOS `TasksDetailView`: `tab` is the view's own (Active); the filters, the sort and My tasks / Everyone are kept on the phone. */
+    override fun startAgain() {
+        tab.value = null
     }
 
     fun chooseTab(key: String) {
@@ -179,6 +194,7 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
                     tasks = TaskCardUi.list(board, slice.tabs[tab].orEmpty()),
                     offline = board.failedSources > 0,
                     filter = filter,
+                    failed = board.tasksFailed,
                 )
             }
         }
@@ -203,6 +219,8 @@ sealed interface JobTasksUi {
         val filter: TaskFilterUi? = null,
         /** `taskAccess(role).canCreate`: "New task" shows in the bar. */
         val canCreate: Boolean = false,
+        /** As [TasksHubUi.Ready.failed]. */
+        val failed: Boolean = false,
     ) : JobTasksUi
 }
 
@@ -212,7 +230,7 @@ class JobTasksViewModel @Inject constructor(
     private val filterStore: TaskFilterStore,
     private val editing: TaskEditor,
     private val attaching: TaskAttachingFactory,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
 
     private val _controller = MutableStateFlow<TaskEditController?>(null)
@@ -225,7 +243,7 @@ class JobTasksViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, TaskBoardState.Loading)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     /** iOS default: Active. */
-    private val pill = MutableStateFlow("active")
+    private val pill = MutableStateFlow(ACTIVE)
     private val choices = TaskFilterChoices(TaskFilterPreference.LOCATION)
 
     val ui: StateFlow<JobTasksUi> = source
@@ -255,8 +273,25 @@ class JobTasksViewModel @Inject constructor(
         _controller.value?.openNew(ready, jobId)
     }
 
+    /** [TaskEditController.filled] of New task. */
+    fun filled(): String? = _controller.value?.filled()
+
+    /** New task again as [filled] left it when Android closed the app, once the board is read. */
+    fun reopen(filled: String) {
+        viewModelScope.launch {
+            val ready = board.first { it is TaskBoardState.Ready } as TaskBoardState.Ready
+            _controller.value?.reopen(ready, task = null, filled = filled)
+        }
+    }
+
     fun choose(next: String) {
         pill.value = next
+    }
+
+    /** iOS `ProjectDetailView`: `selectedProjectTaskScope` (Active) and "New task" belong to the job's page, so they go when that closes. */
+    override fun startAgain() {
+        pill.value = ACTIVE
+        _controller.value?.pageClosed()
     }
 
     fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
@@ -266,6 +301,8 @@ class JobTasksViewModel @Inject constructor(
     }
 
     companion object {
+        private const val ACTIVE = "active"
+
         /** iOS `jobTaskTab`: "Assigned to me" sorts and labels as Active. */
         internal fun tabOf(pill: String): String = if (pill == "mine") "active" else pill
 
@@ -300,6 +337,7 @@ class JobTasksViewModel @Inject constructor(
                     offline = state.board.failedSources > 0,
                     filter = filter,
                     canCreate = state.board.access["canCreate"] == true,
+                    failed = state.board.tasksFailed,
                 )
             }
         }
@@ -400,6 +438,15 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
     fun edit() {
         val s = state.value as? TaskDetailState.Ready ?: return
         _controller.value?.openEdit(s.board, s.task)
+    }
+
+    /** [TaskEditController.filled] of the form or the complete step. */
+    fun filled(): String? = _controller.value?.filled()
+
+    /** The form or the complete step again as [filled] left it when Android closed the app; the task is read. */
+    fun reopen(filled: String) {
+        val s = state.value as? TaskDetailState.Ready ?: return
+        _controller.value?.reopen(s.board, s.task, filled)
     }
 
     fun askDelete() {

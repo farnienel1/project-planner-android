@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -39,6 +40,8 @@ import us.projectplanner.android.rulebook.taskToggleChecklistItem
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import java.util.UUID
 
 /**
@@ -49,16 +52,21 @@ data class PersonChoice(val id: String, val name: String, val email: String = ""
 
 /**
  * The people the picker shows for what was typed and the trade picked, as iOS `TaskPeoplePickerSheet` (name, email or trade;
- * a display filter of the people offered, not a rule). Whoever is [picked] always stays, so they can be taken off.
+ * a display filter of the people offered, not a rule), A to Z by name. Whoever is [picked] always stays, so they can be
+ * taken off.
  */
 internal fun List<PersonChoice>.shownFor(search: String, trade: String?, picked: List<String>): List<PersonChoice> =
     filter { person -> person.matches(search, trade) || picked.any { it.equals(person.id, ignoreCase = true) } }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
 internal fun PersonChoice.matches(search: String, trade: String?): Boolean {
     val needle = search.trim()
     return (trade == null || this.trade == trade) &&
         (needle.isEmpty() || listOf(name, email, this.trade).any { it.contains(needle, ignoreCase = true) })
 }
+
+/** The line under a name, "trade · email" (iOS `managerRow` / `operativeRow`): tells two people with one name apart. */
+internal fun PersonChoice.detail(): String = listOf(trade, email).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** The Trade filter's choices: each trade of the people offered, once, in alphabetical order (iOS `tradeChoices`). */
 internal fun tradeChoices(people: List<PersonChoice>): List<String> = people.map { it.trade }.filter { it.isNotEmpty() }.distinct().sorted()
@@ -192,6 +200,40 @@ class TaskEditController(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
 
+    // MARK: - When Android closes the app
+
+    /** The open form or complete step as the person left it, with its files. */
+    @Serializable
+    private data class Filled(val form: FilledTask?, val step: FilledStep?, val files: TaskFilesController.Filled?)
+
+    @Serializable
+    private data class FilledTask(val editingId: String?, val draft: TaskDraft, val opened: TaskDraft)
+
+    @Serializable
+    private data class FilledStep(val ticks: List<String>, val notes: String)
+
+    /** What the page keeps for when Android closes the app; null while neither is open, or it is being saved. */
+    fun filled(): String? {
+        val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened) }
+        val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes) }
+        return if (form == null && step == null) null else Filled(form, step, files?.filled()).asFilled()
+    }
+
+    /** Opens New task ([task] null), or the form or complete step of [task], again as [filled] left it. One already open stays. */
+    fun reopen(board: TaskBoardState.Ready, task: JsonObject?, filled: String) {
+        if (_form.value != null || _complete.value != null) return
+        val before = readFilled<Filled>(filled) ?: return
+        val id = task?.text("id")
+        val form = before.form
+        when {
+            form != null && form.editingId == id -> {
+                if (id == null) limitTasks = board.allTasks
+                scope.launch { open(board, id, form.draft, form.draft.locationId, task, before) }
+            }
+            before.step != null && task != null -> openStep(task, id in board.mineIds, before)
+        }
+    }
+
     // MARK: - New / Edit
 
     /**
@@ -220,8 +262,12 @@ class TaskEditController(
         scope.launch { open(board, id, draft, draft.locationId, task) }
     }
 
-    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String, task: JsonObject? = null) {
-        val retry = { if (id == null) openNew(board, jobId) else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit }
+    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String, task: JsonObject? = null, before: Filled? = null) {
+        val retry = {
+            if (before != null) reopen(board, task, before.asFilled())
+            else if (id == null) openNew(board, jobId)
+            else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit
+        }
         val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(retry)
         // Every word the page shows must be in `TASK_COPY.form`: one missing is no answer, never a blank label.
         if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(retry)
@@ -230,11 +276,11 @@ class TaskEditController(
         val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry)
         val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry)
         val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry) }
-        if (files?.open(id ?: newId(), jobId, task, proof = false) == false) return rulesUnavailable(retry)
+        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, task, proof = false, before = before?.files) == false) return rulesUnavailable(retry)
         _form.value = TaskFormUi(
             editingId = id,
             draft = draft,
-            opened = draft,
+            opened = before?.form?.opened ?: draft,
             jobLine = jobLine(board.jobs[jobId]) ?: jobId,
             managers = people.first,
             operatives = people.second,
@@ -311,6 +357,17 @@ class TaskEditController(
         if (_form.value?.busy == true && files?.uploading != true) return keepEditing()
         saving?.cancel()
         closeForm(saved = false)
+    }
+
+    /**
+     * The page has closed: what is open on it goes, as the iPhone's sheets do. A form or a "Complete task" being sent stays
+     * until its answer has come.
+     */
+    fun pageClosed() {
+        val sending = files?.uploading == true
+        if (_form.value?.busy == false && !sending) discard()
+        if (_complete.value?.busy == false && !sending) closeComplete()
+        cancelDelete()
     }
 
     private fun closeForm(saved: Boolean) {
@@ -395,18 +452,20 @@ class TaskEditController(
     // MARK: - Complete
 
     /** "Complete": the complete step with the checklist as ticked so far and the notes as stored. */
-    fun openComplete(task: JsonObject, isAssignee: Boolean) {
+    fun openComplete(task: JsonObject, isAssignee: Boolean) = openStep(task, isAssignee, before = null)
+
+    private fun openStep(task: JsonObject, isAssignee: Boolean, before: Filled?) {
         val id = task.text("id") ?: return
         val items = itemsOf(task)
-        val ticks = strings(task, "completedItemIds")
+        val ticks = before?.step?.ticks ?: strings(task, "completedItemIds")
         scope.launch {
-            val retry = { openComplete(task, isAssignee) }
+            val retry = { openStep(task, isAssignee, before) }
             val copy = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry)
             if (COMPLETE_KEYS.any { it !in copy }) return@launch rulesUnavailable(retry)
             val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
-            if (files?.open(id, "", task, proof = true) == false) return@launch rulesUnavailable(retry)
-            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"])
+            if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(retry)
+            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"])
         }
     }
 

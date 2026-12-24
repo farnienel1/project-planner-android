@@ -1,0 +1,209 @@
+package us.projectplanner.android.ui.profile
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import us.projectplanner.android.data.ProfilePhotoOutcome
+import us.projectplanner.android.data.ProfilePhotoSaving
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
+import java.io.File
+
+/**
+ * A profile photo's change ([ProfilePhotoChange]): My Profile's (parity A18) and Edit user's (parity A56), with canned
+ * rulebook answers and no real picture. What is stored: core/data `ProfilePhotoSaverTest`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProfilePhotoChangeTest {
+    private val none = JsonObject(emptyMap())
+    private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", none, none)
+    private val tooLarge = "Profile photo is too large. It must be 2 MB or smaller."
+
+    private class Engine(private val constants: Map<String, JsonElement>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer(function)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+            calls.map { c -> constants[c.function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(c.function) }
+    }
+
+    private val constants = mapOf<String, JsonElement>(
+        "UPLOAD_ALLOWED_TYPES" to Json.parseToJsonElement("""{"profile_photo":{"maxBytes":2097152}}"""),
+        "PROFILE_PHOTO_TOO_LARGE_MESSAGE" to JsonPrimitive(tooLarge),
+        "PROFILE_PHOTO_PROCESS_FAILED_MESSAGE" to JsonPrimitive("Failed to process image"),
+        "OFFLINE_PENDING_SYNC_LABEL" to JsonPrimitive("Pending sync"),
+    )
+
+    /** Every photo sent (whose, and its bytes), and what each call answers. */
+    private class Photos : ProfilePhotoSaving {
+        var gate: ActionGate = ActionGate.Enabled
+        var picked: ProfilePhotoOutcome? = null
+        var outcome: ProfilePhotoOutcome = ProfilePhotoOutcome.Saved
+        var hold: CompletableDeferred<Unit>? = null
+        val sent = mutableListOf<Pair<String, String>>()
+        val files = mutableListOf<File>()
+        override suspend fun gate(): ActionGate = gate
+        override suspend fun checkPicked(file: File): ProfilePhotoOutcome? = picked
+        override suspend fun save(session: Session, jpeg: File, personId: String): ProfilePhotoOutcome {
+            sent += personId to jpeg.readText()
+            files += jpeg
+            hold?.await()
+            return outcome
+        }
+    }
+
+    private class Spy : FeedbackPlaying {
+        val played = mutableListOf<String>()
+        override fun play(event: FeedbackEvent) { played += event.name }
+        override fun playHaptic(haptic: FeedbackHaptic) { played += haptic.name }
+        override fun soundsEnabled(): Boolean = false
+    }
+
+    private val photos = Photos()
+    private val spy = Spy()
+    private val before = Feedback.player
+
+    @Before fun listen() { Feedback.player = spy }
+    @After fun leave() { Feedback.player = before }
+
+    private fun photo(): File = File.createTempFile("picked", ".jpg").apply { deleteOnExit(); writeText("a picked photo") }
+
+    private fun TestScope.change(
+        engine: Engine = Engine(constants),
+        page: CoroutineScope = backgroundScope,
+        fit: ProfilePhotoFit.Result = ProfilePhotoFit.Result.Fits("redrawn".toByteArray()),
+        open: Boolean = true,
+    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, _ -> fit }) {
+        if (open) PhotoTarget(session, engine, "o1") else null
+    }
+
+    @Test fun thePhotoChosenGoesToThePersonOnThePage() = runTest {
+        val change = change()
+        change.start()
+        runCurrent()
+        assertTrue(change.ui.value.choosing)
+        change.closeChoice()
+        val picked = photo()
+        change.crop(picked)
+        assertEquals(picked, change.ui.value.cropping)
+        photos.hold = CompletableDeferred()
+        change.cropped(PhotoSquare(0f, 0f, 1f))
+        runCurrent()
+        assertNull(change.ui.value.cropping)
+        assertTrue("the spinner", change.ui.value.uploading)
+        assertEquals(listOf("o1" to "redrawn"), photos.sent)
+        // A second tap while one is being sent does nothing.
+        change.start()
+        runCurrent()
+        assertFalse(change.ui.value.choosing)
+        photos.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals(ProfilePhotoUi(alert = PhotoAlert.Updated), change.ui.value)
+        assertEquals(listOf("SUCCESS"), spy.played)
+        assertFalse("the copies are let go", picked.exists() || photos.files.single().exists())
+        change.dismissAlert()
+        assertNull(change.ui.value.alert)
+    }
+
+    @Test fun whatWentWrongIsSaid() = runTest {
+        suspend fun said(change: ProfilePhotoChange): PhotoAlert? {
+            val file = photo()
+            change.send(file)
+            runCurrent()
+            assertFalse(file.exists())
+            return change.ui.value.alert
+        }
+        photos.outcome = ProfilePhotoOutcome.Failed("User does not have permission to access this object.")
+        assertEquals(PhotoAlert.CouldNotUpload("User does not have permission to access this object."), said(change()))
+        photos.outcome = ProfilePhotoOutcome.PendingSync
+        assertEquals(PhotoAlert.Message("Pending sync"), said(change()))
+        photos.sent.clear()
+        assertEquals(PhotoAlert.CouldNotUpload(tooLarge), said(change(fit = ProfilePhotoFit.Result.TooLarge)))
+        assertEquals(PhotoAlert.CouldNotUpload("Failed to process image"), said(change(fit = ProfilePhotoFit.Result.EncodeFailed)))
+        // No answer from the rulebook: said, never guessed.
+        assertEquals(PhotoAlert.RulesUnavailable, said(change(Engine(constants - "UPLOAD_ALLOWED_TYPES"))))
+        photos.picked = ProfilePhotoOutcome.Refused("This photo is too large to prepare.")
+        assertEquals(PhotoAlert.Message("This photo is too large to prepare."), said(change()))
+        assertEquals("nothing of these was sent", emptyList<Any>(), photos.sent)
+        assertFalse("SUCCESS" in spy.played)
+    }
+
+    @Test fun offlineTheCameraSaysSoAndOpensNothing() = runTest {
+        photos.gate = ActionGate.Disabled("ONLINE ONLY")
+        val change = change()
+        change.start()
+        runCurrent()
+        assertEquals(ProfilePhotoUi(alert = PhotoAlert.Message("ONLINE ONLY")), change.ui.value)
+        photos.gate = ActionGate.RulesUnavailable
+        change.start()
+        runCurrent()
+        assertEquals(PhotoAlert.RulesUnavailable, change.ui.value.alert)
+    }
+
+    /** The iPhone's upload carries on when the page is closed. */
+    @Test fun anUploadGoesOnWhenThePageIsLeft() = runTest {
+        val page = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        photos.hold = CompletableDeferred()
+        val change = change(page = page)
+        val picked = photo()
+        change.send(picked)
+        runCurrent()
+        page.cancel()
+        change.close()
+        photos.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals(PhotoAlert.Updated, change.ui.value.alert)
+        assertFalse(picked.exists())
+    }
+
+    @Test fun aPhotoNotSentIsLetGo() = runTest {
+        val cancelled = photo()
+        val change = change()
+        change.crop(cancelled)
+        change.cancelCrop()
+        assertFalse(cancelled.exists())
+        assertNull(change.ui.value.cropping)
+        val unread = photo()
+        change.crop(unread)
+        change.cancelCrop(unreadable = true)
+        runCurrent()
+        assertEquals(PhotoAlert.CouldNotUpload("Failed to process image"), change.ui.value.alert)
+        val left = photo()
+        change.crop(left)
+        change.close()
+        assertFalse(left.exists())
+        val early = photo()
+        change(open = false).send(early)
+        runCurrent()
+        assertFalse(early.exists())
+        assertEquals(emptyList<Any>(), photos.sent)
+    }
+}

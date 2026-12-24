@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.payeClaimEvidencePath
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
 
 /**
@@ -140,6 +141,48 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         val saved = fields(sam, sheet.documentId)
         assertNull(saved["operativeSignedAt"])
         assertEquals(1, saved.rows("priceWorkEntries").size)
+    }
+
+    private suspend fun note(who: WriterRulesRig.Person, request: OwnEntriesRequest, text: String, vararg known: String) =
+        saver(who) { it.saveNote(rig().session(who), request, text, known.toSet()) }
+
+    /** #642: the note alone changes, before and after signing, and the signature stays; none is taken once the sheet is exported. */
+    @Test fun theNoteToTheLineManagerIsSavedAndLeavesTheSignatureAlone() = runBlocking<Unit> {
+        rig()
+        val sheet = request(sam, "2026-07-01", "2026-07-15")
+        assertEquals("the first thing stored for the pay run", OwnNoteOutcome.Saved, note(sam, sheet, "Late on Monday", ""))
+        assertEquals("Late on Monday" to sam.uid, fields(sam, sheet.documentId).let { it["managerNote"] to it["userId"] })
+        val signed = rigObj(
+            "userId" to sam.uid, "weekStartKey" to "2026-07-01", "weekEndKey" to "2026-07-15", "operativeSignedAt" to at, "operativeSignedByName" to "Sam Tester",
+            "operativeSignatureImageBase64" to "bmV3", "expenseEntries" to emptyList<Any>(), "priceWorkEntries" to emptyList<Any>(), "managerNote" to "Late on Monday",
+        )
+        seed(sheet.documentId, signed)
+        val before = fields(sam, sheet.documentId)
+        assertEquals(OwnNoteOutcome.Saved, note(sam, sheet, "Late on Monday and Tuesday", "Late on Monday"))
+        val saved = fields(sam, sheet.documentId)
+        assertEquals("Late on Monday and Tuesday", saved["managerNote"])
+        for (field in signed.keys - "managerNote") assertEquals(field, before[field], saved[field])
+        assertEquals("another device's note", OwnNoteOutcome.ChangedElsewhere("Late on Monday and Tuesday"), note(sam, sheet, "Mine", "Late on Monday"))
+
+        // An export time that an older web build left with the invoice is no export: the rules take the note, and the time stays.
+        seed(sheet.documentId, JsonObject(signed + ("exportedAt" to at) + ("invoiceGeneratedAt" to at)))
+        val left = fields(sam, sheet.documentId)["exportedAt"]
+        assertEquals(OwnNoteOutcome.Saved, note(sam, sheet, "Mine", "Late on Monday"))
+        assertEquals("Mine" to left, fields(sam, sheet.documentId).let { it["managerNote"] to it["exportedAt"] })
+
+        seed(sheet.documentId, JsonObject(signed + ("exportedAt" to at)))
+        assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused(engine.textConstant("TIMESHEET_EXPORTED_EXTRAS_MESSAGE"))), note(sam, sheet, "Mine", "Late on Monday"))
+    }
+
+    /** The same on a sheet kept under a second login of theirs on the same email. */
+    @Test fun theNoteIsSavedOnAnOlderLoginsSheet() = runBlocking<Unit> {
+        rig()
+        val old = "oldnote-${sam.uid}"
+        rig().seed("users", old, sam.document)
+        rig().seed("users", sam.uid, JsonObject(sam.document + rigObj("sameEmailUserIds" to listOf(old))))
+        val sheet = olderSheet(old)
+        assertEquals(OwnNoteOutcome.Saved, note(sam, sheet, "Late on Monday", ""))
+        assertEquals(listOf("Late on Monday", old, sam.uid), fields(sam, sheet.documentId).let { listOf(it["managerNote"], it["userId"], it["updatedBy"]) })
     }
 
     /** A sheet for 1 to 15 September kept under [old], a login [sam] had before. */

@@ -12,18 +12,24 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +41,7 @@ import us.projectplanner.android.ui.assertIsNamedRadioButton
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.isRole
 import us.projectplanner.android.ui.pay.claims.Approver
+import us.projectplanner.android.ui.pay.claims.ClaimCard
 import us.projectplanner.android.ui.pay.claims.ClaimFields
 import us.projectplanner.android.ui.pay.claims.ClaimFormActions
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
@@ -108,10 +115,10 @@ class ClaimFormDialogTest {
     /** The organisation's calendar for the From and To pickers (known issue #135), on the app's engine. */
     private val calendar = OrgCalendarForTests.calendar()
 
-    private fun show(fake: FakeForm) {
+    private fun show(fake: FakeForm, kind: String = "priceWork", words: ClaimWords = this.words) {
         rule.setContent {
             WithOrgCalendar(calendar) {
-                ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = {}, onPickAudit = {}, onOpen = {})
+                ClaimFormDialog(fake.ui, kind, words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = {}, onPickAudit = {}, onOpen = {})
             }
         }
     }
@@ -174,6 +181,8 @@ class ClaimFormDialogTest {
         val fake = FakeForm(form(withEvidence = true))
         show(fake)
         scrollTo("pay.claims.form.pending.0")
+        // iOS `ClaimEvidenceEditor` rows: a 34-point tile.
+        rule.assertFamilyTile("pay.claims.form.kept.0", PPFamily.Plan, 34.dp)
         rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).performClick()
         rule.waitForIdle()
@@ -193,6 +202,91 @@ class ClaimFormDialogTest {
         // iOS `in: from...` (PayeClaimsViews.swift:1041): "To" only offers days from "From" (1 Dec) on, so it cannot page back to November.
         rule.onNodeWithTag("pay.claims.form.to.calendar.day.2026-12-02").assertIsEnabled()
         rule.onNodeWithTag("pay.claims.form.to.calendar.previous").assertIsNotEnabled()
+    }
+
+    private val money = form().copy(currency = "GBP", currencySymbol = "£", jobNumberMax = 60)
+
+    /** iOS `AddPayeClaimSheet`: the job number is required and stops at its length, the approver is required, the amount shows its currency. */
+    @Test fun priceWorkSaysWhatIsRequiredAndShowsTheCurrency() {
+        val fake = FakeForm(money)
+        show(fake)
+        scrollTo("pay.claims.form.jobNumber")
+        rule.onNodeWithText("Job number (required)").assertExists()
+        rule.onNodeWithTag("pay.claims.form.jobNumber").performTextInput("7".repeat(70))
+        assertEquals("7".repeat(60), fake.edits.last().jobNumber)
+        scrollTo("pay.claims.form.approverLabel")
+        rule.onNodeWithTag("pay.claims.form.approverLabel").assertTextEquals("Approved by (required)")
+        scrollTo("pay.claims.form.amount")
+        rule.onNodeWithText("Amount (GBP)").assertExists()
+        rule.onNodeWithText("Add price work", useUnmergedTree = true).assertExists()
+    }
+
+    /** An expense's job number stays optional. */
+    @Test fun anExpensesJobNumberIsNotRequired() {
+        show(FakeForm(money), kind = "expense")
+        scrollTo("pay.claims.form.jobNumber")
+        rule.onNodeWithText("Job number").assertExists()
+        rule.onNodeWithText("Job number (required)").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.approverLabel").assertDoesNotExist()
+    }
+
+    /** The rulebook's message is on the card it is about; a file that could not be added comes first on the Evidence card. */
+    @Test fun theMessageIsOnTheCardItIsAbout() {
+        val cards = mapOf("No name" to ClaimCard.DETAILS, "Bad days" to ClaimCard.DATES, "No approver" to ClaimCard.APPROVER, "No amount" to ClaimCard.AMOUNT, "No evidence" to ClaimCard.EVIDENCE)
+        val fake = FakeForm(money.copy(fields = money.fields.copy(title = "Tiling")))
+        show(fake, words = words.copy(formEvidenceHeading = "Evidence (at least one)", messageCards = cards))
+        fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
+        for ((message, field) in listOf(
+            "No name" to "pay.claims.form.jobNumber", "Bad days" to "pay.claims.form.to", "No approver" to "pay.claims.form.approver.ada", "No amount" to "pay.claims.form.amount",
+        )) {
+            fake.ui = fake.ui.copy(draftError = message)
+            rule.waitForIdle()
+            scrollTo("pay.claims.form.error")
+            rule.onNodeWithTag("pay.claims.form.error").assertTextEquals(message)
+            // iOS `PayeClaimFormCard`: each group stands in its own white card, with its message.
+            rule.onNode(hasTestTag("pay.claims.form.error") and hasAnyAncestor(hasTestTag("pay.claims.form.card.${cards.getValue(message).name.lowercase()}"))).assertExists()
+            assertTrue("$message is under its own field", top("pay.claims.form.error") > top(field) && top("pay.claims.form.error") - top(field) < 400 * rule.density.density)
+        }
+        fake.ui = fake.ui.copy(draftError = "No evidence")
+        rule.waitForIdle()
+        scrollTo("pay.claims.form.error")
+        rule.onNodeWithTag("pay.claims.form.error").assertTextEquals("No evidence")
+        fake.ui = fake.ui.copy(evidenceError = "Too big")
+        rule.waitForIdle()
+        scrollTo("pay.claims.form.evidenceError")
+        rule.onNodeWithTag("pay.claims.form.evidenceError").assertTextEquals("Too big")
+        rule.onNodeWithTag("pay.claims.form.error").assertDoesNotExist()
+        rule.onNodeWithText("Evidence (at least one)").assertExists()
+        // One the form does not know is under the whole form.
+        fake.ui = fake.ui.copy(evidenceError = null, draftError = "Something else")
+        rule.waitForIdle()
+        scrollTo("pay.claims.form.error")
+        rule.onNodeWithTag("pay.claims.form.error").assertTextEquals("Something else")
+    }
+
+    /** What is about to be attached, under each picked file's name (iOS `PendingPayeClaimEvidence.typeText`). */
+    @Test fun aPickedFileSaysWhatItIsAndHowBig() {
+        val file = File(rule.activity.cacheDir, "picked.bin").apply { writeBytes(ByteArray(2_000)) }
+        fun piece(kind: String) = PendingClaimEvidence(UploadSource(file, "x", null, photo = kind == "photo"), "Name", kind)
+        show(FakeForm(form().copy(pending = listOf(piece("photo"), piece("file"), piece("personalSiteAudit")))))
+        val said = listOf("Photo · JPEG · 2", "PDF · 2", "Personal site audit · a PDF copy is attached when you add")
+        said.forEachIndexed { i, text ->
+            scrollTo("pay.claims.form.pending.$i")
+            rule.onNode(hasText(text, substring = true) and hasAnyAncestor(hasTestTag("pay.claims.form.pending.$i")), useUnmergedTree = true).assertExists()
+        }
+    }
+
+    /** The note that a change goes back to Needs review shows only once the item was reviewed. */
+    @Test fun theReviewNoteShowsOnlyForAnItemAlreadyReviewed() {
+        val fake = FakeForm(form().copy(editing = keptReceipt))
+        show(fake, words = words.copy(editReviewNote = "Goes back to Needs review."))
+        scrollTo("pay.claims.form.save")
+        rule.onNodeWithText("Goes back to Needs review.").assertDoesNotExist()
+        rule.onNodeWithText("Save changes", useUnmergedTree = true).assertExists()
+        fake.ui = fake.ui.copy(reviewed = true)
+        rule.waitForIdle()
+        scrollTo("pay.claims.form.save")
+        rule.onNodeWithText("Goes back to Needs review.").assertExists()
     }
 
     /** While a pick is still on its way (copied, checked, cleaned), Save is off: a save now would go without it. */
@@ -234,13 +328,13 @@ class ClaimFormDialogTest {
     }
 
     /**
-     * Launch checklist 6.7: the Add price work form at the largest text and in dark mode, alone and together: Back,
-     * the fields, the days, the approvers, the evidence buttons and Cancel / Add can be reached and pressed, with their
+     * Launch checklist 6.7: the Add price work form at the largest text and in dark mode, alone and together: Cancel and
+     * Add on the bar, the fields, the days, the approvers, the evidence buttons and Add at the bottom can be reached and pressed, with their
      * words drawn whole. The form opens in a window of its own, the phone's full size, so the small phone does not
      * apply to it (checked by hand, see the PR).
      */
     @Test fun staysUsableAtTheLargestTextAndInDarkMode() {
-        val fake = FakeForm(form())
+        val fake = FakeForm(money)
         var closes = 0
         rule.showUnderEachCondition(
             conditions = listOf(PhoneCondition.LargeText, PhoneCondition.Dark, PhoneCondition.LargeTextDarkSmallScreen),
@@ -248,7 +342,11 @@ class ClaimFormDialogTest {
                 ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = { closes++ }, onPickAudit = {}, onOpen = {})
             },
         ) { condition ->
-            rule.onNodeWithTag("pay.claims.form.back").assertUsable()
+            // iOS's toolbar: Cancel and Add on the bar, the title between them.
+            for (tag in listOf("pay.claims.form.cancel", "pay.claims.form.saveTop")) {
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
             listOf("pay.claims.form.jobNumber", "pay.claims.form.from", "pay.claims.form.to", "pay.claims.form.approver.mia", "pay.claims.form.approver.ada").forEach { tag ->
                 scrollTo(tag)
                 rule.onNodeWithTag(tag).assertUsable()
@@ -260,12 +358,38 @@ class ClaimFormDialogTest {
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)
             }
+            scrollTo("pay.claims.form.amount")
+            rule.onNodeWithTag("pay.claims.form.amount").assertUsable()
             scrollTo("pay.claims.form.save")
             rule.onNodeWithTag("pay.claims.form.save").assertUsable()
             rule.assertTextsNotCut("pay.claims.form.save")
-            rule.onNodeWithTag("pay.claims.form.cancel").assertUsable().performClick()
-            rule.assertTextsNotCut("pay.claims.form.cancel")
+            scrollTo("pay.claims.form.cancel")
+            rule.onNodeWithTag("pay.claims.form.cancel").performClick()
         }
         assertEquals(3, closes)
+    }
+
+    /** iOS `AddPayeClaimSheet`'s toolbar: Cancel, and an Add / Save that is on exactly when the button at the bottom is. */
+    @Test fun theBarHasCancelAndAdd() {
+        val fake = FakeForm(form().copy(addingEvidence = 1))
+        show(fake)
+        rule.onNodeWithTag("pay.claims.form.back").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.cancel").assertTextEquals("Cancel")
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertTextEquals("Add").assertIsNotEnabled()
+        fake.ui = fake.ui.copy(addingEvidence = 0)
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsEnabled().performClick()
+        assertEquals(1, fake.saves)
+        fake.ui = fake.ui.copy(editing = keptReceipt)
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertTextEquals("Save")
+    }
+
+    /** iOS's grey words in the empty fields ("Optional", "0.00"). */
+    @Test fun anEmptyFieldSaysWhatItTakes() {
+        show(FakeForm(money.copy(fields = money.fields.copy(details = "", jobNumber = "", amount = ""))))
+        for ((tag, hint) in listOf("details" to "Optional", "jobNumber" to "Required", "amount" to "0.00")) {
+            scrollTo("pay.claims.form.$tag")
+            rule.onNodeWithTag("pay.claims.form.$tag").performClick()
+            rule.onNodeWithText(hint, useUnmergedTree = true).assertExists()
+        }
     }
 }

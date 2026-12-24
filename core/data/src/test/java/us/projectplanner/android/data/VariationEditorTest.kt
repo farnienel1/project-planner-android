@@ -44,7 +44,9 @@ import us.projectplanner.android.rulebook.text
  */
 class VariationEditorTest {
     private val canned: JsonObject = Json.parseToJsonElement(javaClass.getResource("/variation-save-canned.json")!!.readText()).jsonObject
-    private fun ref(name: String): JsonElement = canned["refs"]!!.jsonObject[name]!!
+    /** The calls for a variation that is only in the older settings copies, made with node from the packed rulebook 1.167.0. */
+    private val cannedCopies: JsonObject = Json.parseToJsonElement(javaClass.getResource("/variation-copies-canned.json")!!.readText()).jsonObject
+    private fun ref(name: String): JsonElement = canned["refs"]!!.jsonObject[name] ?: cannedCopies["refs"]!!.jsonObject[name]!!
     private val now = 1_797_861_900_000L
 
     /** Numbers by value: the packed script writes 4 where Kotlin passes 4.0. */
@@ -66,7 +68,7 @@ class VariationEditorTest {
                 JsonPrimitive("${word("firstName")} ${word("surname")}".trim().ifEmpty { word("email") })
             },
         )
-        private val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }
+        private val calls = (canned["calls"]!!.jsonArray + cannedCopies["calls"]!!.jsonArray).map { it.jsonObject }
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -437,6 +439,129 @@ class VariationEditorTest {
     @Test fun aVariationThatCannotBeReadIsNotOpened() = runTest {
         assertEquals(VariationOpened.NotRead, editor(Canned(), FakeSink(), Reader(emptyMap())).open(session, "v1"))
         assertEquals(VariationOpened.RulesUnavailable, editor(Canned(setOf("variationSaveRow")), FakeSink()).open(session, "v1"))
+    }
+
+    // MARK: - Only in the older settings copies (known issue #511)
+
+    /** No `variations/v1`: the job's page shows it from its [item] copy and the job's [log]. */
+    private fun copiesOnly(item: String?, log: String?): Pair<FakeSink, Reader> {
+        val docs = listOfNotNull(item?.let { "$base/settings/variationItem_v1" to ref(it).jsonObject }, log?.let { "$base/settings/variations_j1" to ref(it).jsonObject }).toMap()
+        return FakeSink().apply { this.docs += docs } to Reader(docs.mapValues { found(it.value) })
+    }
+
+    @Test fun aVariationOnlyInTheCopiesIsEditedAndGetsItsOwnDocument() = runTest {
+        val engine = Canned()
+        val (sink, reader) = copiesOnly(item = "stored", log = "log")
+        val editor = editor(engine, sink, reader)
+        assertEquals("the job is what says where its copies are", VariationOpened.NotRead, editor.open(session, "v1"))
+        val opened = (editor.open(session, "v1", "j1") as VariationOpened.Ready).row
+        assertEquals("Extra socket", opened.text("heading"))
+        assertEquals(VariationSave.Saved("v1"), editor.edit(session, opened, opened.form().copy(heading = "Extra double socket")))
+        assertEquals(emptyList<String>(), engine.missed)
+        val (path, whole) = sink.committed.single().single()
+        assertEquals("$base/variations/v1", path)
+        assertEquals(listOf("v1", "org1", "j1", "project", "VO-001", "Extra double socket", false), listOf("id", "orgId", "parentId", "parentType", "voNumber", "heading", "isDeleted").map { whole!![it] })
+        assertEquals("everything the copy held", listOf(wall + ("sizeBytes" to 0L)), whole!!["evidence"])
+        assertEquals("TIMESTAMP(1797000000123)", whole["createdAt"])
+        assertEquals(stamped, stamped.keys.associateWith { whole[it] })
+        // Its copies take only what changed, as every edit's do.
+        val updates = sink.committedUpdates.toMap()
+        assertEquals(setOf("$base/settings/variationItem_v1", "$base/settings/variations_j1"), updates.keys)
+        assertEquals(mapOf("heading" to "Extra double socket", "updatedByUid" to "u1") + stamped, updates["$base/settings/variationItem_v1"])
+        val entry = (updates["$base/settings/variations_j1"]!!["items"] as List<*>).single() as Map<*, *>
+        assertEquals("Extra double socket", entry["heading"])
+        assertTrue("an edit tells nobody", told.isEmpty())
+    }
+
+    @Test fun aJobsLogWithoutTheVariationGetsItWhole() = runTest {
+        val engine = Canned()
+        val (sink, reader) = copiesOnly(item = "stored", log = "otherLog")
+        val editor = editor(engine, sink, reader)
+        val opened = (editor.open(session, "v1", "j1") as VariationOpened.Ready).row
+        assertEquals(VariationSave.Saved("v1"), editor.edit(session, opened, opened.form().copy(heading = "Extra double socket")))
+        assertEquals(emptyList<String>(), engine.missed)
+        val entries = (sink.committedUpdates.toMap()["$base/settings/variations_j1"]!!["items"] as List<*>).map { it as Map<*, *> }
+        assertEquals(setOf("v0", "v1"), entries.map { it["id"] }.toSet())
+        val mine = entries.single { it["id"] == "v1" }
+        assertEquals(listOf("VO-001", "Extra double socket", "By the door."), listOf("voNumber", "heading", "description").map { mine[it] })
+    }
+
+    @Test fun aVariationOnlyInTheJobsLogGetsAStatus() = runTest {
+        val engine = Canned()
+        val (sink, reader) = copiesOnly(item = null, log = "smallLog")
+        val editor = editor(engine, sink, reader)
+        assertEquals("small works, as its log says", "smallWork", (editor.open(session, "v1", "j1") as VariationOpened.Ready).row.text("parentType"))
+        assertEquals(VariationSave.Saved("v1"), editor.setStatus(session, "v1", "submitted", "j1"))
+        assertEquals(emptyList<String>(), engine.missed)
+        val created = sink.committed.single().toMap()
+        assertEquals(setOf("$base/variations/v1", "$base/settings/variationItem_v1"), created.keys)
+        for (document in created.values) {
+            assertEquals(listOf("submitted", true, "j1", "smallWork", "TIMESTAMP($now)"), listOf("status", "voNumberLocked", "parentId", "parentType", "submittedAt").map { document!![it] })
+        }
+        assertEquals("variationItem", created.getValue("$base/settings/variationItem_v1")!!["recordType"])
+        val entry = (sink.committedUpdates.single().second["items"] as List<*>).single() as Map<*, *>
+        assertEquals("submitted", entry["status"])
+    }
+
+    /** The page shows the newest copy, so that is the one that is changed (`mergeVariationSources`). */
+    @Test fun theNewerOfTheTwoCopiesIsTheOneChanged() = runTest {
+        val engine = Canned()
+        val (sink, reader) = copiesOnly(item = "stored", log = "newerLog")
+        val editor = editor(engine, sink, reader)
+        assertEquals("Newer socket", (editor.open(session, "v1", "j1") as VariationOpened.Ready).row.text("heading"))
+        assertEquals(VariationSave.Saved("v1"), editor.setStatus(session, "v1", "submitted", "j1"))
+        assertEquals(emptyList<String>(), engine.missed)
+        val created = sink.committed.single().toMap()
+        assertEquals("the old copy is brought up to date", setOf("$base/variations/v1", "$base/settings/variationItem_v1"), created.keys)
+        for (document in created.values) assertEquals(listOf("Newer socket", "submitted"), listOf("heading", "status").map { document!![it] })
+    }
+
+    /** Nothing leaves the list of removed files (§24), whichever copy is the newer one, and `variationFields` has no such field. */
+    @Test fun theRecordOfRemovedFilesGoesIntoEveryWholeDocument() = runTest {
+        val old = mapOf("path" to "p/old.jpg", "name" to "old.jpg", "removedBy" to "u9", "removedAt" to "TIMESTAMP(1796000000005)")
+        val gone = mapOf("path" to "organizations/org1/variations/v1/wall.jpg", "name" to "wall.jpg", "removedBy" to "u1", "removedAt" to "TIMESTAMP($now)")
+
+        // Its own copy is the newer one: that takes the change, and the new document the whole record.
+        val engine = Canned()
+        val (sink, reader) = copiesOnly(item = "itemRemoved", log = "log")
+        assertEquals(VariationSave.Saved("v1"), editor(engine, sink, reader).removeEvidence(session, "v1", "E1", "j1"))
+        assertEquals(emptyList<String>(), engine.missed)
+        val (path, whole) = sink.committed.single().single()
+        assertEquals("$base/variations/v1", path)
+        for (document in listOf(whole!!, sink.committedUpdates.toMap().getValue("$base/settings/variationItem_v1"))) {
+            assertEquals(listOf(emptyList<Any>(), 0L, listOf(old, gone)), listOf("evidence", "evidenceCount", "removedEvidence").map { document[it] })
+        }
+
+        // The job's log is the newer one and does not have the record: the copy written over keeps its own.
+        for (removes in listOf(true, false)) {
+            val asked = Canned()
+            val (over, copies) = copiesOnly(item = "itemRemoved", log = "newerLog")
+            val editor = editor(asked, over, copies)
+            assertEquals(VariationSave.Saved("v1"), if (removes) editor.removeEvidence(session, "v1", "E1", "j1") else editor.setStatus(session, "v1", "submitted", "j1"))
+            assertEquals(emptyList<String>(), asked.missed)
+            val created = over.committed.single().toMap()
+            assertEquals(setOf("$base/variations/v1", "$base/settings/variationItem_v1"), created.keys)
+            for (document in created.values) assertEquals(if (removes) listOf(old, gone) else listOf(old), document!!["removedEvidence"])
+        }
+    }
+
+    @Test fun withoutACopyOrWithARemovedOneNothingIsWritten() = runTest {
+        val removed = JsonObject(ref("stored").jsonObject + ("isDeleted" to JsonPrimitive(true)))
+        for (item in listOf(null, removed)) {
+            val docs = listOfNotNull(item?.let { "$base/settings/variationItem_v1" to it }).toMap()
+            val sink = FakeSink().apply { this.docs += docs }
+            val editor = editor(Canned(), sink, Reader(docs.mapValues { found(it.value) }))
+            assertEquals(VariationOpened.NotRead, editor.open(session, "v1", "j1"))
+            assertTrue(editor.setStatus(session, "v1", "submitted", "j1") is VariationSave.Failed)
+            assertEquals(docs, sink.docs.toMap())
+        }
+        // The variation itself could not be reached: an old copy never stands in for it.
+        val (_, reader) = copiesOnly(item = "stored", log = "log")
+        val unreached = Reader(reader.docs + ("$base/variations/v1" to DocumentRead.Failed(Refusal("unavailable"))))
+        assertEquals(VariationOpened.NotRead, editor(Canned(), FakeSink(), unreached).open(session, "v1", "j1"))
+        // One of its copies could not be reached: which is the newest is not known.
+        val halfRead = Reader(reader.docs + ("$base/settings/variations_j1" to DocumentRead.Failed(Refusal("unavailable"))))
+        assertEquals(VariationOpened.NotRead, editor(Canned(), FakeSink(), halfRead).open(session, "v1", "j1"))
     }
 
     // MARK: - Status

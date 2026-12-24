@@ -6,7 +6,7 @@
     <string name="job_title_small_work">Small work</string>
     <string name="job_loading">Loading the job…</string>
     <string name="job_unavailable">Project unavailable</string>
-    <string name="job_unavailable_body">Pull to refresh and try again.</string>
+    <string name="job_unavailable_body">Go back and try again.</string>
     <string name="job_open_task">Open task</string>
     <string name="job_open_tasks">Open tasks</string>
     <string name="job_manage">Manage</string>
@@ -44,6 +44,7 @@
     <string name="job_tasks_pill_count">%1$s · %2$d</string>
     <string name="job_tasks_empty_active">No active tasks</string>
     <string name="job_tasks_empty_active_body">Create your first task to get started. Break it into checklist items, assign it to your team, and set a deadline.</string>
+    <string name="job_tasks_create">Create a task</string>
     <string name="job_tasks_empty_completed">No completed tasks</string>
     <string name="job_tasks_empty_completed_body">Completed tasks for this project will appear here.</string>
     <string name="job_tasks_empty_mine">Nothing assigned to you</string>
@@ -57,6 +58,9 @@
     <string name="tasks_loading">Loading tasks…</string>
     <string name="tasks_empty_completed">No completed tasks</string>
     <string name="tasks_empty_overdue">No overdue tasks</string>
+    <!-- iOS `TaskStoreAnswers.failedMessage` and its Retry: the tasks could not be read. -->
+    <string name="tasks_load_failed">Tasks did not finish loading. Check the connection and try again.</string>
+    <string name="tasks_retry">Retry</string>
     <string name="tasks_empty_active_mine">Nothing assigned to you</string>
     <string name="tasks_empty_active_everyone">No active tasks</string>
     <string name="tasks_empty_active_everyone_body">Active tasks from every project and small work appear here.</string>

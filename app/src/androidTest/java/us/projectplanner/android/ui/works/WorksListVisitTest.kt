@@ -19,9 +19,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.PageHost
@@ -35,6 +37,8 @@ import us.projectplanner.android.ui.tabs.MainTabs
 @RunWith(AndroidJUnit4::class)
 class WorksListVisitTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val menu = MenuState.Ready(
         setOf("home", "projects", "smallWorks"), operativeMode = false, pageWords = mapOf("home" to "Home", "projects" to "Projects", "smallWorks" to "Small works"),

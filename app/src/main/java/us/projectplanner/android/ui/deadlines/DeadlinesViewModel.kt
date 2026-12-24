@@ -31,6 +31,7 @@ import us.projectplanner.android.data.attachableAudits
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -135,6 +136,10 @@ sealed interface DeadlinesUi {
         /** This person may add and change deadlines. */
         val canManage: Boolean,
         val offline: Boolean,
+        /** The job over the list, as the iPhone's header names it: its number, its site and whether it is a small work. */
+        val jobNumber: String = "",
+        val jobName: String = "",
+        val smallWorks: Boolean = false,
     ) : DeadlinesUi
 }
 
@@ -144,7 +149,7 @@ class DeadlinesViewModel @Inject constructor(
     private val editor: DeadlineEditor,
     private val uploads: AttachmentUploader,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<DeadlinesData?>(null)
     private var latest: DeadlinesState.Ready? = null
 
@@ -190,6 +195,12 @@ class DeadlinesViewModel @Inject constructor(
         choices.value = next
     }
 
+    /** iOS `ProjectDeadlinesView`: the tab, filters, search, grouping, order (`DLStore`) and the sheets are the view's own. */
+    override fun startAgain() {
+        choices.value = null
+        _controller.value?.pageClosed()
+    }
+
     /** The page was left, perhaps with its form open: a change whose answer never came is looked up, as nobody will press again. */
     override fun onCleared() = editor.settleUnconfirmed()
 
@@ -213,6 +224,9 @@ class DeadlinesViewModel @Inject constructor(
                     reopenLabel = state.reopenLabel,
                     canManage = state.canManage,
                     offline = state.failedSources > 0,
+                    jobNumber = state.job.text("jobNumber").orEmpty(),
+                    jobName = state.job.text("siteName").orEmpty(),
+                    smallWorks = state.job.text("collection") == "smallWorks",
                 )
             }
         }

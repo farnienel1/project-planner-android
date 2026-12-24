@@ -1,0 +1,15 @@
+// Added to screen-tests/init.gradle by play-screenshots.sh only. It changes nothing in the app's own build files.
+def here = System.getenv('PLAY_SCREENSHOTS_DIR')
+allprojects { p ->
+    if (p.path != ':app') return
+    p.plugins.withId('com.android.application') {
+        p.android.sourceSets.test.kotlin.srcDir "$here/src/test"
+        p.android.testOptions.unitTests.all { t ->
+            t.systemProperty 'playScreenshots.out', System.getenv('PLAY_SCREENSHOTS_OUT')
+            // Drawn by Android's own hardware renderer, which draws the shadows too.
+            t.systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
+        }
+        // Home reads its view models itself: they answer with the demo data.
+        p.dependencies.add('testImplementation', 'org.mockito:mockito-core:5.20.0')
+    }
+}

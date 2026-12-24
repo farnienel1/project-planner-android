@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,19 +95,23 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.fileNameSafeText
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.viewer.FileShareOutcome
 import us.projectplanner.android.ui.viewer.FileShares
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -139,7 +144,7 @@ class HealthSafetyViewModel @Inject constructor(
     private val recipients: ToolboxRecipientRemover,
     private val files: StoredFileFetcher,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
 
     /** The last signature's outcome the page still has to word (an alert); null when there is nothing to say. */
@@ -158,6 +163,7 @@ class HealthSafetyViewModel @Inject constructor(
                 session,
                 ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64),
             )
+            if (outcome == ToolboxSignOutcome.AlreadySigning) return@launch
             Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
             if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
         }
@@ -264,6 +270,16 @@ class HealthSafetyViewModel @Inject constructor(
     val state: StateFlow<SiteState<HealthSafetyPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    /** iOS `ProjectHealthSafetyView`: "Issue toolbox talk", an upload's form and the talks' search are the view's own. */
+    override fun startAgain() {
+        _issuing.value?.let {
+            it.close()
+            it.editBrowse { ToolboxBrowse() }
+        }
+        // Closing it while it uploads would stop the upload: that one stays until its answer has come.
+        _uploading.value?.let { if (!it.saving.value) it.close() }
+    }
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
@@ -571,13 +587,21 @@ internal fun HealthSafetyContent(
     var week by rememberSaveable { mutableStateOf<String?>(null) }
     val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
     PPPage(
-        title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
+        title = stringResource(R.string.hs_title),
         tag = "healthSafety",
-        roundedTitle = true,
         onBack = onBack,
-        subtitle = stringResource(R.string.hs_title),
+        startTitle = StartTitleStyle.Bar,
+        glassBack = true,
+        subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) },
         header = {
-            Eyebrow(page?.job?.jobNumber?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_eyebrow, it, kindLabel) } ?: kindLabel)
+            // iOS `hsNavyContextTitle` (ProjectHealthSafetyView.swift:926–936): the job and the green shield.
+            page?.job?.let { job ->
+                NavyPageTitle(
+                    job.siteName, "healthSafety", Modifier.padding(top = 4.dp),
+                    eyebrow = job.jobNumber.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_eyebrow, it, kindLabel) } ?: kindLabel,
+                    tile = TitleTileIcon(Icons.Rounded.Shield, PPFamily.Sites, 40.dp),
+                )
+            }
             if (page != null) {
                 // iOS `HSSegmented` scrolls sideways: four manager tabs do not fit a small phone at the largest text.
                 Row(Modifier.padding(top = 14.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -23,13 +23,18 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.QueuedBookingChange
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.booking.PendingChangeUi
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 @RunWith(AndroidJUnit4::class)
 class DailyOverviewContentTest {
@@ -55,6 +60,12 @@ class DailyOverviewContentTest {
 
     private fun show(ui: OverviewUi) = rule.setContent {
         DailyOverviewContent(ui, onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ })
+    }
+
+    /** iOS starts the day's name at `.title2`, 22 (DailyOverviewView.swift:315–320), and makes it smaller only when it does not fit. */
+    @Test fun theDaysNameStartsAtTheIphonesSize() {
+        rule.setContent { ProjectPlannerTheme { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onToday = {}, onBack = {}, onNext = {}) } }
+        rule.assertTextSize("dailyOverview.dayLabel", 22.sp)
     }
 
     @Test fun theDayShowsTheRulebooksFiguresAndRows() {
@@ -123,6 +134,7 @@ class DailyOverviewContentTest {
     @Test fun leaveThatCouldNotBeWorkedOutSaysSo() {
         show(OverviewUi.Ready(view(leave = null)))
         rule.onNodeWithTag("dailyOverview.leaveUnavailable").performScrollTo().assertIsDisplayed()
+            .assertTextEquals("Annual leave for this day could not be worked out. Try again shortly.")
     }
 
     @Test fun leaveRowsShowTheSlot() {
@@ -323,6 +335,13 @@ class DailyOverviewContentTest {
         }
     }
 
+    /** The day shrinks to fit its line, as on the iPhone: a long one was cut off on a 412 dp phone. */
+    @Test fun aLongDayIsWholeAtNormalText() {
+        rule.showAtNormalTextOn(content = {
+            DailyOverviewContent(OverviewUi.Ready(view(isToday = false).copy(dayKey = "2026-12-09", dayLabel = "Wednesday, 9 December 2026")), onClose = {}, onToday = {}, onBack = {}, onNext = {})
+        }) { rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("Wednesday, 9 December 2026").assertTextNotCut() }
+    }
+
     /**
      * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, the top buttons
      * (Done, Today, previous and next day) can be seen and pressed, and the figures, the Other card and a job's people
@@ -350,7 +369,8 @@ class DailyOverviewContentTest {
             rule.textOf("dailyOverview.viewByDate").assertTextNotCut()
             rule.onNodeWithTag("dailyOverview.back").assertUsable().performClick()
             rule.onNodeWithTag("dailyOverview.chevronRight").assertUsable().performClick()
-            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable()
+            // iOS `lineLimit(1)`, `minimumScaleFactor(0.7)`, then "…" (DailyOverviewView.swift:366–367).
+            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
             rule.onNodeWithTag("dailyOverview.hours").assertUsable().assertTextNotCut()
             for (figure in listOf("dailyOverview.standard", "dailyOverview.overtime", "dailyOverview.jobsActive")) {
                 rule.onNodeWithTag(figure).assertUsable()

@@ -13,10 +13,13 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.PasswordResetSender
+import us.projectplanner.android.data.WebPasswordResetRoute
 import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.ui.pay.SharedPreferencesNoteDrafts
 import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
@@ -100,6 +103,7 @@ import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.FirestoreCatalogueReads
+import us.projectplanner.android.data.ManagerRemovedNotices
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
@@ -141,6 +145,8 @@ import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnTimesheetNotes
+import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
@@ -184,6 +190,11 @@ import javax.inject.Singleton
 /** Logcat tag for a held save's clean-up that failed after its page had gone (known issue #128). */
 private const val AFTERWARDS_LOG_TAG = "ProjectPlanner"
 
+/** Says what failed and the error's kind only: the release app logs this too, and an error's own words can hold a document's path. */
+private fun logAfterwards(what: String, error: Throwable) {
+    Log.w(AFTERWARDS_LOG_TAG, "$what (${error.javaClass.simpleName})")
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
@@ -194,6 +205,11 @@ object DataModule {
     @Provides @Singleton
     fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
         AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+
+    /** "Forgot password?" and More's "Reset password": the website's reset route, and Firebase's own email only when the route says it cannot send. */
+    @Provides @Singleton
+    fun providePasswordResetSender(auth: AuthRepository): PasswordResetSender =
+        PasswordResetSender(WebPasswordResetRoute(), auth::sendPasswordReset)
 
     /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
     @Provides @Singleton
@@ -806,7 +822,8 @@ object DataModule {
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
      * `accountTypeChangeWrites`, `userActiveWrites`, `memberLineManagerWriteFields`, `jobManagerRemovalWrites`,
-     * `sensitiveProfileWriteFields`) through the writer, online only, as iOS.
+     * `sensitiveProfileWriteFields`) through the writer, online only, as iOS. The admins are told when a person came off
+     * their jobs ([ManagerRemovedNotices]), after Delete user too ([provideUserDeleter]).
      */
     @Provides @Singleton
     fun provideUserEditor(
@@ -815,7 +832,18 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
         rowCopier: LinkedRowCopier,
-    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier)
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): UserEditor = UserEditor(
+        engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier,
+        removed = ManagerRemovedNotices(
+            engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            notices = notices,
+        ),
+    )
 
     /**
      * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS
@@ -1106,13 +1134,14 @@ object DataModule {
 
     /**
      * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
-     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry or a page's Refresh.
+     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry, pull to
+     * refresh and Warnings' Refresh ([ReadRetries]).
      */
     @Provides @Singleton
     fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds, retries))
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds), retries = retries)
 
-    /** Said each time Retry is pressed on a page whose read failed, or Refresh on a page (Warnings). */
+    /** The one way a page asks again: Retry, Try again and pull to refresh through `ConnectionRefresh`, and Warnings' Refresh. */
     @Provides @Singleton
     fun provideReadRetries(): ReadRetries = ReadRetries()
 
@@ -1177,7 +1206,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideAttachmentUploader(engine: RulebookEngine, uploader: StorageUploader, links: FileLinks, auth: AuthRepository): AttachmentUploader =
-        AttachmentUploader(engine, uploader, links, afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "An unused upload was not taken back", it) }, { auth.currentUid })
+        AttachmentUploader(engine, uploader, links, afterwardsScope { logAfterwards("An unused upload was not taken back", it) }, { auth.currentUid })
 
     /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
     @Provides @Singleton
@@ -1193,7 +1222,7 @@ object DataModule {
         engine, writer, reader, uploader, gate, connectivity.isOnline,
         // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
-        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
+        afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
@@ -1249,9 +1278,22 @@ object DataModule {
         auth: AuthRepository,
     ): OwnTimesheetEntriesSaver = OwnTimesheetEntriesSaver(
         engine, writer, uploader, gate, connectivity.isOnline,
-        scope = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a timesheet entry save failed", it) },
+        scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) },
         signedInUid = { auth.currentUid },
     )
+
+    /** The "Note to manager" while it is typed (parity A65): kept on this phone until it is saved, gone with the account ([ProjectPlannerApp]). */
+    @Provides @Singleton
+    fun provideOwnTimesheetNotes(@ApplicationContext context: Context, saver: OwnTimesheetEntriesSaver): OwnTimesheetNotes =
+        OwnTimesheetNotes(saver, SharedPreferencesNoteDrafts(context), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * The person's own update to an exported timesheet (parity A65; iOS `MyTimesheetView.createRevisionAndOpen`):
+     * `timesheetRevisionCreateFields` in one transaction, online only, finished in the app's scope.
+     */
+    @Provides @Singleton
+    fun provideOwnTimesheetRevisions(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): OwnTimesheetRevisions =
+        OwnTimesheetRevisions(engine, writer, gate, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
@@ -1269,7 +1311,7 @@ object DataModule {
         engine, writer, uploader, gate, connectivity.isOnline,
         // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
-        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
+        afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
@@ -1321,7 +1363,7 @@ object DataModule {
         connectivity: Connectivity,
     ): QualificationsEditor = QualificationsEditor(
         engine, writer, reader, uploader, links, gate, connectivity.isOnline,
-        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A held qualifications save failed", it) },
+        afterwards = afterwardsScope { logAfterwards("A held qualifications save failed", it) },
     )
 
     /**

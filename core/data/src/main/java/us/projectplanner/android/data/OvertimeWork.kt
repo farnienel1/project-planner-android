@@ -23,8 +23,8 @@ import us.projectplanner.android.rulebook.overtimeReportRows
 import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
-import us.projectplanner.android.rulebook.parseOvertimeReports
-import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.overtimeRequestTitle
+import us.projectplanner.android.rulebook.payePagesCopy
 import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.payeOvertimeLines
 import us.projectplanner.android.rulebook.personSignatureName
@@ -69,6 +69,8 @@ data class OvertimeRequestCard(
     val lines: List<OvertimeRequestLineItem>,
     /** Lines the Return leaves out and names (unreadable or not theirs), passed to `overtimeReturnReady`. */
     val skipBookingIds: List<String>,
+    /** `overtimeRequestTitle` of its days. */
+    val title: String = "",
 ) {
     val id: String get() = request.text("id").orEmpty()
 }
@@ -82,6 +84,8 @@ data class OvertimeSavedReport(
     val rows: JsonObject,
     /** `overtimeReportOutOfDate` against the live lines. */
     val outOfDate: Boolean,
+    /** When and by whom it was made, or "saving…" ([PayData.generatedText]). */
+    val generated: String = "",
 )
 
 /** One person's overtime in one range, for reading and for the writes (iOS `OvertimeLinesView`). */
@@ -120,6 +124,10 @@ data class OvertimePage(
     /** The jobs of the lines the person may change at once ([OvertimeWork.DIRECT]), for "Hours changed". */
     val jobs: List<JsonObject> = emptyList(),
     val timeZone: String = "",
+    /** `PAYE_PAGES_COPY` `savedReportsForRange`: the heading over [reports]. */
+    val reportsTitle: String = "",
+    /** Some of the rows could not be read, so lines may be missing (iOS `loadError`). */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -150,15 +158,16 @@ class OvertimeWork(
      * [PayData.overtimeLines]) and saved reports (iOS `loadOvertimeReports`), `userId ==` the person.
      */
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
+        val kept = PayData.KeptPage<OvertimePage>()
         base.then { b ->
             val person = personOf(b, personId)
             val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
             val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
-            overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) { lines(b, hidden, person) }
+            overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) { lines(b, hidden, person, kept) }
         }.distinctUntilChanged()
     }
 
-    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject): Flow<PayLoad<OvertimePage>> = with(pay) {
+    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject, kept: PayData.KeptPage<OvertimePage>): Flow<PayLoad<OvertimePage>> = with(pay) {
         if (!b.organizationLoaded) return flowOf(PayLoad.RulesUnavailable)
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
@@ -176,7 +185,7 @@ class OvertimeWork(
         val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
         return combine(rows, context) { r, c -> r to c }
             .distinctUntilChanged()
-            .settled({ (r, _) -> r }) { (r, c), offline ->
+            .settled({ (r, _) -> r }, kept) { (r, c), offline ->
                 val (jobs, managers, viewer) = c
                 when {
                     jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
@@ -196,9 +205,9 @@ class OvertimeWork(
         val unavailable = PayLoad.RulesUnavailable
         val labour = engine.parseBookings(rows[0].documents, zone) ?: return unavailable
         val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
-        val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
+        val requests = pay.overtimeRequests(rows[2]) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
-        val reports = engine.parseOvertimeReports(rows[4].documents) ?: return unavailable
+        val reports = pay.savedOvertimeReports(rows[4].documents) ?: return unavailable
         val bookings = overtimeBookingInputs(engine, labour, site, jobs, zone) ?: return unavailable
         val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(pay.name(u, it)) } }.toMap())
         val lines = engine.payeOvertimeLines(JsonObject(mapOf(
@@ -259,11 +268,12 @@ class OvertimeWork(
         // Saved reports of exactly this range (iOS `rangeReports`), with their rows and Out of date.
         val rangeReports = reports.filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd }
         val outOfDate = engine.overtimeReportsOutOfDate(rangeReports, lines) ?: return unavailable
+        val copy = engine.payePagesCopy() ?: return unavailable
         val saved = rangeReports.mapIndexed { i, report ->
             val by = report.text("generatedBy")
             val byName = by?.let { id -> b.user(id)?.let { engine.personSignatureName(it) ?: return unavailable } }
             val reportRows = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return unavailable
-            OvertimeSavedReport(report.text("id").orEmpty(), report, reportRows, outOfDate[i])
+            OvertimeSavedReport(report.text("id").orEmpty(), report, reportRows, outOfDate[i], pay.generatedText(report, reportRows, copy))
         }
         return PayLoad.Ready(
             page.copy(
@@ -283,6 +293,9 @@ class OvertimeWork(
                 person = person,
                 roster = b.users,
                 timeZone = zone,
+                reportsTitle = copy.savedReportsForRange,
+                // The bookings, requests and reviews the lines come from; a saved report that failed shows none, as on the iPhone.
+                incomplete = rows.take(4).any { it.failedSources > 0 },
             ),
             offline = b.offline || offline,
         )
@@ -303,8 +316,11 @@ class OvertimeWork(
             else OvertimeRequestLineItem(line, booking, theirs[k], stale[k]).also { k++ }
         }
         val skip = items.filter { it.booking == null || !it.theirs }.map { it.bookingId }
-        val title = pay.rangeTitle(request.text("rangeStart").orEmpty(), request.text("rangeEnd").orEmpty()) ?: return null
-        return OvertimeRequestCard(request, title, items.filter { it.bookingId.lowercase() !in done }, skip)
+        val start = request.text("rangeStart").orEmpty()
+        val end = request.text("rangeEnd").orEmpty()
+        val range = pay.rangeTitle(start, end) ?: return null
+        val title = engine.overtimeRequestTitle(start, end) ?: return null
+        return OvertimeRequestCard(request, range, items.filter { it.bookingId.lowercase() !in done }, skip, title)
     }
 
     private fun directJobs(items: List<OvertimeLineItem>, jobs: List<JsonObject>): List<JsonObject> {

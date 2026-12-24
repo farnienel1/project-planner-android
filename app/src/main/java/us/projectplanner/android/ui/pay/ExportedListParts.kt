@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -68,13 +70,13 @@ import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.UserTimesheets
 import us.projectplanner.android.data.exportedRowsShown
 import us.projectplanner.android.data.offline.ActionGate
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.theme.PPSystem
 
 /** What the viewer typed, picked and opened on the Exported list (iOS keeps the same while the app is open). */
@@ -110,15 +112,23 @@ internal fun LazyListScope.exportedList(users: UserTimesheets, ui: ExportedListU
     val shown = exportedRowsShown(users.exported, ui.filter, ::runTitle)
     item(key = "exported.filter") { ExportedFilterCard(ui, users.exportedRuns) }
     when {
-        users.exported.isEmpty() -> item { EmptyCard(stringResource(R.string.pay_empty_exported_title) + "\n" + stringResource(R.string.pay_empty_exported_body), "pay.users.empty") }
-        shown.isEmpty() -> item { EmptyCard(stringResource(R.string.exported_none_match_title) + "\n" + stringResource(R.string.exported_none_match_body), "pay.users.exported.noMatch") }
-        else -> item {
-            PPCard(tag = "pay.users.list") {
-                shown.forEachIndexed { i, sheet ->
-                    if (i > 0) RowDivider(66.dp)
-                    row(sheet)
-                    ExportedRowActions(sheet, sheet.key in ui.open, ui.onToggle, export)
-                    if (sheet.key in ui.open) ExportedVersions(sheet, timeZone, users.todayKey, export)
+        users.exported.isEmpty() -> item {
+            PPCard { UnavailableNotice(Icons.Rounded.Inbox, stringResource(R.string.pay_empty_exported_title), "pay.users.empty", detail = stringResource(R.string.pay_empty_exported_body)) }
+        }
+        shown.isEmpty() -> item {
+            PPCard { UnavailableNotice(Icons.Rounded.Search, stringResource(R.string.exported_none_match_title), "pay.users.exported.noMatch", detail = stringResource(R.string.exported_none_match_body)) }
+        }
+        else -> {
+            // Over the list, which can be long: every row's PDF is off for this one reason.
+            export?.options?.let { exportHeld(it.gate) }
+            item {
+                PPCard(tag = "pay.users.list") {
+                    shown.forEachIndexed { i, sheet ->
+                        if (i > 0) RowDivider(66.dp)
+                        row(sheet)
+                        ExportedRowActions(sheet, sheet.key in ui.open, ui.onToggle, export)
+                        if (sheet.key in ui.open) ExportedVersions(sheet, timeZone, users.todayKey, export)
+                    }
                 }
             }
         }

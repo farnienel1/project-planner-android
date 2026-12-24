@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -21,12 +22,14 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.ClaimReportRow
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PendingClaimEvidence
@@ -120,6 +123,8 @@ class ClaimsControllerTest {
         "payeClaimReviewOutcomeLabel" to { _ -> JsonNull },
         "priceWorkApproverCandidates" to { _ -> JsonArray(listOf(obj("id" to s("m1"), "name" to s("Man Ager"), "level" to s("manager")))) },
         "PAYE_CLAIM_EVIDENCE_MAX" to { _ -> JsonPrimitive(20) },
+        "PRICE_WORK_JOB_NUMBER_MAX" to { _ -> JsonPrimitive(60) },
+        "currencySymbol" to { _ -> s("£") },
         "priceWorkValidationError" to { a -> if (a[0].jsonObject["title"]!!.jsonPrimitive.content.isEmpty()) s("Enter a name.") else JsonNull },
         "formatPayePayrunDay" to { a -> s("day ${a[0].jsonPrimitive.content}") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
@@ -175,8 +180,16 @@ class ClaimsControllerTest {
         assertTrue(c.ui.value.decisions.isEmpty())
     }
 
+    /** `payeClaimReportNotice`'s words; with no answer for them either, Android's own line. */
     @Test
     fun aReportThatCannotBeDrawnSaysSoAndSharesNothing() = runTest {
+        val said = answers(mapOf("payeClaimReportNotice" to { a -> s("made ${a[0].jsonObject["pdfMade"]!!.jsonPrimitive.content}, ${a[0].jsonObject["delivery"]!!.jsonPrimitive.content}") }))
+        val worded = claimsController(Engine(said), Sink())
+        worded.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
+        advanceUntilIdle()
+        assertEquals(ClaimNotice.Text("made false, shared"), worded.ui.value.notice)
+        assertNull(worded.ui.value.share)
+
         val engine = Engine(answers())
         val sink = Sink()
         val c = claimsController(engine, sink)
@@ -191,11 +204,56 @@ class ClaimsControllerTest {
     fun aDrawnReportGoesToTheShareSheet() = runTest {
         val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
         var named: String? = "unset"
-        val c = claimsController(Engine(answers()), Sink(), ClaimPdfMaker { _, name, _ -> named = name; file })
+        val c = claimsController(Engine(answers()), Sink(), ClaimPdfMaker { _, name, _ -> named = name; ClaimPdf(file) })
         c.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
         advanceUntilIdle()
         assertEquals(SharedFile(file, "application/pdf"), c.ui.value.share)
         assertEquals("Pat Paye", named)
+    }
+
+    /** A saved report tapped again: only its own row is being made; evidence the PDF only lists is said beside the share sheet. */
+    @Test
+    fun aSavedReportsRowIsMarkedWhileItIsMadeAndEvidenceNotDrawnIsSaid() = runTest {
+        val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
+        val gate = CompletableDeferred<Unit>()
+        val said = answers(mapOf("payeClaimReportNotice" to { a -> s("ready, ${a[0].jsonObject["notDrawn"]!!.jsonPrimitive.content} listed") }))
+        val c = claimsController(Engine(said), Sink(), ClaimPdfMaker { _, _, _ -> gate.await(); ClaimPdf(file, notDrawn = 2) })
+        c.share(ClaimReportRow("r7", "1 Dec – 24 Dec · £10.00", 1, "saving…", obj("id" to s("r7")), null), words)
+        advanceUntilIdle()
+        assertEquals("r7" to true, c.ui.value.sharing to c.ui.value.busy)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(null, false, ClaimNotice.Text("ready, 2 listed"), SharedFile(file, "application/pdf")), c.ui.value.let { listOf(it.sharing, it.busy, it.notice, it.share) })
+    }
+
+    /** The rulebook's messages go on the card of the form they are about, as on the iPhone; any other under the whole form. */
+    @Test
+    fun theWordsKnowWhichCardAMessageBelongsOn() = runTest {
+        val asked = mutableSetOf<String>()
+        val rulebook = object : RulebookEngine by Engine(emptyMap()) {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.Value(
+                when (function.also(asked::add)) {
+                    "JOB_MANAGER_LEVEL_LABELS" -> obj("admin" to s("Admin"))
+                    "claimEvidenceHeadingText" -> s("heading for ${args[0].jsonObject["kind"]!!.jsonPrimitive.content}")
+                    else -> s(function)
+                },
+            )
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+        }
+        val read = ClaimWords.load(rulebook, "expense")!!
+        assertEquals("heading for expense", read.formEvidenceHeading)
+        assertEquals(
+            listOf(ClaimCard.DETAILS, ClaimCard.DETAILS, ClaimCard.DATES, ClaimCard.APPROVER, ClaimCard.AMOUNT, ClaimCard.EVIDENCE, null),
+            listOf(
+                "PAYE_CLAIM_TITLE_MESSAGE", "PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE", "PRICE_WORK_DATES_MESSAGE", "PRICE_WORK_APPROVER_REQUIRED_MESSAGE",
+                "PAYE_CLAIM_AMOUNT_MESSAGE", "EXPENSE_EVIDENCE_REQUIRED_MESSAGE", "anything else",
+            ).map(read::cardOf),
+        )
+        // Fails without the fix: Expenses asked for a "Generate report" label the rulebook does not have, and never got its words.
+        assertNotNull(ClaimWords.load(rulebook, "priceWork"))
+        val packed = Json.parseToJsonElement(File("../core/rulebook/src/main/assets/canonical/canonical-manifest.json").readText())
+            .jsonObject["exports"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertEquals("every name is one the packed rulebook has", emptySet<String>(), asked - packed)
     }
 
     @Test
@@ -210,6 +268,7 @@ class ClaimsControllerTest {
         assertEquals("day 2026-12-11", ui.fromText)
         assertEquals("Enter a name.", ui.draftError)
         assertNull("not shown until something is typed", ui.shownError)
+        assertEquals(listOf("GBP", "£", 60), listOf(ui.currency, ui.currencySymbol, ui.jobNumberMax))
         form.edit { it.copy(title = "Tiling") }
         advanceUntilIdle()
         assertNull(form.ui.value!!.draftError)
@@ -682,5 +741,76 @@ class ClaimsControllerTest {
         // cancelChildren() ends it so the test can finish. close() only clears the form; it doesn't stop that follow-up.
         form.close()
         coroutineContext.cancelChildren()
+    }
+
+    /** Android closed the app behind the camera or a file picker: the page gives the form back what was typed and picked. */
+    @Test
+    fun aFormComesBackAsItWasLeftWhenAndroidClosedTheApp() = runTest {
+        val engine = Engine(editAnswers())
+        val store = Store().apply { gate = CompletableDeferred() }
+        val work = PayeClaimFormWork(engine, editor(engine, Sink(), store), session, "priceWork", claims)
+        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertNull("closed: nothing to keep", first.filled())
+        first.open(item)
+        advanceUntilIdle()
+        first.edit { it.copy(title = "Tiling, day 2", amount = "12") }
+        first.removeKept(keptReceipt)
+        val here = pdfPick()
+        val gone = pdfPick()
+        first.addEvidence(here)
+        advanceUntilIdle()
+        first.addEvidence(gone)
+        advanceUntilIdle()
+        val filled = first.filled()!!
+        gone.source.file.delete()
+
+        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(again.reopen(filled))
+        advanceUntilIdle()
+        val ui = again.ui.value!!
+        assertEquals(item, ui.editing)
+        assertEquals("Tiling, day 2" to "12", ui.fields.title to ui.fields.amount)
+        assertEquals("the receipt taken off stays off", emptyList<JsonObject>(), ui.kept)
+        assertEquals("a pick gone from the phone is left out", listOf(here), ui.pending)
+        assertTrue(ui.canSave)
+
+        // Still open (the phone was only turned): what was typed since stays.
+        again.edit { it.copy(title = "Tiling, day 3") }
+        assertTrue(again.reopen(filled))
+        advanceUntilIdle()
+        assertEquals("Tiling, day 3", again.ui.value!!.fields.title)
+
+        // While it is being saved nothing is kept: a form brought back then could save the same thing twice.
+        again.save()
+        advanceUntilIdle()
+        assertTrue("held mid-upload", again.ui.value!!.saving != null)
+        assertNull(again.filled())
+        // The save's fields have no canned answer: it was not saved, so the form is kept again.
+        store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertNotNull(again.filled())
+        assertTrue("what an older app kept is not guessed at", !ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED).reopen("{}"))
+    }
+
+    /** A claim's id is made in the save: a tap on Add while the form is closing would add the same claim again. */
+    @Test
+    fun aTapAfterTheClaimIsSavedAddsNothingMore() = runTest {
+        val canned = HashMap(answers()).apply {
+            put("PRICE_WORK_ITEMS_COLLECTION") { _ -> s("priceWorkItems") }
+            put("priceWorkWriteFields") { _ -> obj("userId" to s("u2"), "title" to s("Tiling")) }
+        }
+        val engine = Engine(canned)
+        val sink = Sink()
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        form.edit { it.copy(title = "Tiling") }
+        advanceUntilIdle()
+        form.save()
+        advanceUntilIdle()
+        assertTrue("saved", form.ui.value!!.done)
+        form.save()
+        advanceUntilIdle()
+        assertEquals(1, sink.sets.size)
     }
 }

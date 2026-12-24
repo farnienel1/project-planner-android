@@ -61,6 +61,7 @@ class MaterialRequestRulesTest {
         assertEquals(engine.materialOrderTypedRecipientsMessage(), tooMany.message)
         val none = engine.materialOrderRecipientCheck(emptyList(), emptyList(), "ada@org.test")!!
         assertEquals("Choose a wholesaler contact or add an email address.", none.message)
+        assertEquals(none.message, engine.materialOrderNoRecipientMessage())
         val invalid = engine.materialOrderRecipientCheck(listOf("not an email"), emptyList(), null)!!
         assertEquals("invalid", invalid.reason)
     }

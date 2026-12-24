@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.WholesalerHistoryFilter
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -44,7 +45,7 @@ class WholesalerHistoryContentTest {
         rule.setContent {
             WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = {}, query = "", onSearch = { asked = it }, totals = WholesalerTotals(7, 12))
         }
-        rule.onNodeWithTag("wholesalers.count").assertTextEquals("7")
+        rule.onNodeWithTag("wholesalers.count.value").assertTextEquals("7")
         rule.onNodeWithText("Leeds", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("wholesalers.search").performTextInput("lee")
         assertEquals("lee", asked)
@@ -60,13 +61,20 @@ class WholesalerHistoryContentTest {
     @Test fun aWholesalersFiguresAndRecentActivity() {
         var opened = 0
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = sent, onHistory = { opened++ }) }
-        rule.onNodeWithTag("wholesaler.subtitle").assertTextEquals("Electrical · Leeds")
-        rule.onNodeWithTag("wholesaler.totalOrders").assertTextEquals("1")
-        rule.onNodeWithTag("wholesaler.lastOrder").assertTextEquals("3 days ago")
+        rule.onNodeWithTag("wholesaler.headingNote").assertTextEquals("Electrical · Leeds")
+        rule.onNodeWithTag("wholesaler.totalOrders.value").assertTextEquals("1")
+        rule.onNodeWithTag("wholesaler.lastOrder.value").assertTextEquals("3 days ago")
         rule.onNodeWithTag("wholesaler.history").performClick()
         assertEquals(1, opened)
         rule.onNodeWithTag("wholesaler.page").performScrollToNode(hasTestTag("wholesaler.recent.s1"))
         rule.onNodeWithText("Required Monday 14 December at 08:00", useUnmergedTree = true).assertExists()
+    }
+
+    /** The three figures at the top: none of their words is split or cut, at the largest text on a small phone either. */
+    @Test fun theFiguresAreWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = sent) }) {
+            for (stat in listOf("totalOrders", "contacts", "lastOrder")) rule.assertTextsNotCut("wholesaler.$stat")
+        }
     }
 
     /** Someone who may not read the sends sees no figures of them; no answer from the rulebook says so and can be tried again. */
@@ -77,7 +85,7 @@ class WholesalerHistoryContentTest {
         rule.onNodeWithTag("wholesaler.totalOrders").assertDoesNotExist()
         rule.onNodeWithTag("wholesaler.history").assertDoesNotExist()
         rule.runOnIdle { shown = WholesalerActivityUi.RulesUnavailable }
-        rule.onNodeWithTag("wholesaler.totalOrders").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.totalOrders.value").assertTextEquals("—")
         rule.onNodeWithTag("wholesaler.activity.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("wholesaler.activity.retry").performClick()
         assertEquals(1, retried)
@@ -86,8 +94,8 @@ class WholesalerHistoryContentTest {
     /** Nothing held and the server has not said so: "—", never a 0 that may be wrong. */
     @Test fun ordersNotReadYetAreNotCountedAsNone() {
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = WholesalerActivityUi.Shown(null, null, emptyList(), emptyList(), emptyList())) }
-        rule.onNodeWithTag("wholesaler.totalOrders").assertTextEquals("—")
-        rule.onNodeWithTag("wholesaler.lastOrder").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.totalOrders.value").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.lastOrder.value").assertTextEquals("—")
         rule.onNodeWithTag("wholesaler.recent").assertDoesNotExist()
     }
 

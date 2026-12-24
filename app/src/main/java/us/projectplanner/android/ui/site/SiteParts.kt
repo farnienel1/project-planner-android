@@ -5,10 +5,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,9 +19,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.ui.components.LocalOnNavy
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
 import java.time.ZoneId
@@ -92,19 +90,12 @@ fun SiteChip(text: String) {
     )
 }
 
-/** The navy header's stats row (iOS `PPStat`): value over label, divided. */
+/** The navy header's figures (iOS `PPStat`), 18 under what is above them: value, label, and amber when it is worth a look. */
 @Composable
-fun HeaderStats(stats: List<Triple<String, String, Boolean>>, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 18.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        stats.forEach { (value, label, highlight) ->
-            Column(Modifier.weight(1f)) {
-                // `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (highlight) PPColor.WarningAmber else Color.White)
-                Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary)
-            }
-        }
-    }
-}
+fun HeaderStats(stats: List<Triple<String, String, Boolean>>, tag: String) = NavyStats(
+    stats.mapIndexed { index, (value, label, highlight) -> NavyStat(value, label, "$tag.$index", tint = statTint(highlight)) },
+    Modifier.padding(top = 18.dp).testTag(tag),
+)
 
 /** A short eyebrow line above a navy page's title ("P100 · Project"); in [PPInk.Ink2] under the system bar ([LocalOnNavy]). */
 @Composable

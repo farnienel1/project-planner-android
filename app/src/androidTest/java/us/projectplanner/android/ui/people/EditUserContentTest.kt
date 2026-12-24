@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertHasNoClickAction
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +44,11 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.profile.PhotoAlert
+import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -52,6 +60,8 @@ import us.projectplanner.android.ui.textOf
 @RunWith(AndroidJUnit4::class)
 class EditUserContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     // A roster row as the rulebook's user reader gives it: `displayName` is what the page names the person by
@@ -111,7 +121,6 @@ class EditUserContentTest {
         override fun setTradeCustom(text: String) { calls += "tradeCustom $text" }
     }
 
-    /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
     /** Parity A59: "Qualifications" under the trade opens the person's qualifications, for whoever may edit them. */
     @Test fun qualificationsOpenFromTheSetupCard() {
         var opened = 0
@@ -121,6 +130,42 @@ class EditUserContentTest {
         assertEquals(1, opened)
     }
 
+    /** iOS `userInfoHeader`: the camera on the photo, for whoever may change it, and its "Profile photo" choice and alert. */
+    @Test fun theCameraChangesThePersonsPhoto() {
+        val taps = mutableListOf<String>()
+        var state by mutableStateOf(ProfilePhotoUi())
+        val photo = { EditUserPhoto(state, { taps += "change" }, null, { taps += "library" }, { taps += "close" }, { taps += "ok" }) }
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(loaded().copy(canChangePhoto = true))), Recorder(), onCancel = {}, photo = photo()) }) { _ ->
+            rule.onNodeWithTag("editUser.camera").assertUsable()
+            rule.onNodeWithTag("editUser.name").assertUsable()
+        }
+        rule.onNodeWithTag("editUser.camera").performClick()
+        assertEquals(listOf("change"), taps)
+
+        rule.runOnIdle { state = ProfilePhotoUi(choosing = true) }
+        // No camera on this phone: "Take Photo" is not offered.
+        rule.onNodeWithTag("editUserDialogModifier.takePhoto").assertDoesNotExist()
+        rule.onNodeWithText("Photo Library").performClick()
+        rule.onNodeWithTag("editUserDialogModifier.cancel").performClick()
+        assertEquals(listOf("change", "library", "close"), taps)
+
+        rule.runOnIdle { state = ProfilePhotoUi(uploading = true) }
+        rule.onNodeWithTag("editUser.photoUploading").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.camera").assertIsNotEnabled()
+
+        rule.runOnIdle { state = ProfilePhotoUi(alert = PhotoAlert.Updated) }
+        rule.onNodeWithText("Profile photo updated.").assertIsDisplayed()
+        rule.onNodeWithTag("editUserDialogModifier.ok").performClick()
+        assertEquals("ok", taps.last())
+    }
+
+    @Test fun theCameraIsNotShownToWhoeverMayNotChangeThePhoto() {
+        rule.setContent { EditUserContent(PageState.Ready(ui()), Recorder(), onCancel = {}) }
+        rule.onNodeWithTag("editUser.avatar").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.camera").assertDoesNotExist()
+    }
+
+    /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
     @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
         val actions = Recorder()
         val notice = "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it."
@@ -278,6 +323,25 @@ class EditUserContentTest {
         }
     }
 
+    /** RULEBOOK §8 `privatePay`: pay that could not be read is said, with Retry, never shown as "no rate" to type over. */
+    @Test fun payThatCouldNotBeReadSaysSoWithRetryAndNoRateField() {
+        var asked = 0
+        val unread = loaded().let { it.copy(summary = it.summary.copy(pay = ProfilePay.NotLoaded)) }
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(unread)), NoEditUserActions, onCancel = {}, refresh = PageRefresh(refreshing = false) { asked++ })
+        }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.payNotLoaded"))
+            rule.textOf("editUser.payNotLoaded.text").assertTextNotCut()
+            if (condition.dark) rule.textOf("editUser.payNotLoaded.text").assertStandsOutInDark()
+            rule.onNodeWithTag("editUser.detail.employment").assertDoesNotExist()
+            val before = asked
+            rule.onNodeWithTag("editUser.payNotLoaded.retry").assertUsable().performClick()
+            assertEquals(before + 1, asked)
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.trade"))
+            rule.onNodeWithTag("editUser.dayRate").assertDoesNotExist()
+        }
+    }
+
     /** iOS Edit user's "Delete user" row and its "Delete user?" alert (parity A56). */
     @Test fun deleteUserAsksFirstAndPassesTheAnswer() {
         val actions = Recorder()
@@ -350,13 +414,17 @@ class EditUserContentTest {
 
     @Test fun giveAppAccessAsksForTheEmail() {
         val calls = mutableListOf<String>()
+        var typed by mutableStateOf("")
         val account = object : AccountActions {
-            override fun typeAppAccessEmail(email: String) { calls += email }
+            // Kept as the real page keeps it: a box that forgets what was typed is told "" again by the keyboard.
+            override fun typeAppAccessEmail(email: String) { calls += email; typed = email }
             override fun giveAppAccess() { calls += "send" }
             override fun closeAppAccess() { calls += "close" }
         }
-        val shown = AccountActionsUi(appAccess = appAccess, form = AppAccessForm("", "Enter an email address."))
-        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account) }
+        rule.setContent {
+            val shown = AccountActionsUi(appAccess = appAccess, form = AppAccessForm(typed, "Enter an email address."))
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account)
+        }
         rule.onNodeWithTag("editUser.giveAppAccess.email").performTextInput("gus@x.test")
         rule.onNodeWithTag("editUser.giveAppAccess.error").assertTextEquals("Enter an email address.")
         rule.onNodeWithTag("editUser.giveAppAccess.send").assertUsable().performClick()

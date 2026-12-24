@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.site
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +74,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.rememberPhonePicker
 
 /*
  * Uploading a RAMS, an H&S document or the company's own toolbox talk (parity A54). iOS: `ProjectHealthSafetyView.swift`
@@ -137,7 +137,7 @@ internal fun UploadYourOwn(onClick: () -> Unit) {
 internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, onPicked: (Uri) -> Unit) {
     val form by uploading.form.collectAsStateWithLifecycle()
     // Outside the page, so an answer from the picker is heard after the phone turned.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onPicked) }
+    val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onPicked) }
     form?.let { open ->
         val page by uploading.page.collectAsStateWithLifecycle()
         val saving by uploading.saving.collectAsStateWithLifecycle()

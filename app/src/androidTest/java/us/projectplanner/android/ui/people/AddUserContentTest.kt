@@ -20,6 +20,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
@@ -124,6 +127,15 @@ class AddUserContentTest {
         assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
     }
 
+    /** iOS `accountTypeCard` (AddUserView.swift:619–636): each type's icon in its family's colours. */
+    @Test fun eachTypeHasItsFamilysIcon() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), NoAddUserActions, onClose = {}) }
+        listOf("admin" to PPFamily.Plan, "manager" to PPFamily.People, "operative" to PPFamily.Trade).forEach { (type, family) ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.$type"))
+            rule.assertFamilyTile("addUser.accountType.$type", family, 44.dp)
+        }
+    }
+
     @Test fun anOperativeOnlyAddShowsTheOperativeTypeOnly() {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1), operativeOnly = true)), NoAddUserActions, onClose = {}) }
         rule.onNodeWithTag("addUser.accountType.operative").assertUsable()
@@ -195,6 +207,20 @@ class AddUserContentTest {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 4)).copy(tradeReview = "Roofer")), NoAddUserActions, onClose = {}) }
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasText("Roofer"))
         rule.onNodeWithText("Trade").assertIsDisplayed()
+    }
+
+    /** iOS's gradient tiles (AddUserView.swift:194, :1056; StaffTradeTypeFormSection.swift:78), not pale squares. */
+    @Test fun theGhostTheTradeAndTheLeaveSwitchHaveTheIphonesIcons() {
+        var step by mutableStateOf(1)
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = step)).copy(tradeShown = true)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostToggle"))
+        rule.assertFamilyTile("addUser.ghostToggle", PPFamily.Trade, 30.dp)
+        rule.runOnIdle { step = 2 }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeType"))
+        rule.assertFamilyTile("addUser.tradeType", PPFamily.Trade, 32.dp)
+        rule.runOnIdle { step = 3 }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.annualLeaveAllowance"))
+        rule.assertFamilyTile("addUser.annualLeaveAllowance", PPFamily.Trade, 30.dp)
     }
 
     /** iOS `TradeTypeInventory.suggestions`: six at most, and a tap fills the box. */

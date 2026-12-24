@@ -121,6 +121,8 @@ sealed interface ExportOutcome {
         val stamped: Int,
         /** Every sheet was stamped or left out by the rules, and each stamped one went in an email that was confirmed. */
         val allSent: Boolean,
+        /** A sheet could not be stamped as exported, or nobody can say whether it was. Says nothing about the emails. */
+        val stampFailed: Boolean = false,
     ) : ExportOutcome
 }
 
@@ -782,6 +784,7 @@ class TimesheetExporter(
             left = listOfNotNull(stopped.takeIf { onlyDoubt }) + reasons + left.messages.map { (said, names) -> "$said (${names.joinToString()})" },
             stamped = stamped.size,
             allSent = stopped == null && unconfirmed.isEmpty() && delivery.allSent,
+            stampFailed = stopped != null || unconfirmed.isNotEmpty(),
         )
     }
 

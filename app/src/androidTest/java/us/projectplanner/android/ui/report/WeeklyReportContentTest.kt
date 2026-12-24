@@ -1,7 +1,11 @@
 package us.projectplanner.android.ui.report
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -42,6 +46,8 @@ class WeeklyReportContentTest {
         rule.onNodeWithText("Weekly Report").assertIsDisplayed()
         rule.onNodeWithTag("report.range").assertIsDisplayed()
         rule.onNodeWithTag("report.thisWeek.selected", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("report.thisWeek.notSelected", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("report.lastWeek.notSelected", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()
     }
 
@@ -49,7 +55,57 @@ class WeeklyReportContentTest {
         show()
         rule.onNodeWithTag("report.lastWeek").performClick()
         rule.onNodeWithTag("report.invoicing").performClick()
-        assertEquals(listOf(QuickRange.LastWeek, QuickRange.Invoicing), picks)
+        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.custom"))
+        rule.onNodeWithTag("report.custom").performClick()
+        assertEquals(listOf(QuickRange.LastWeek, QuickRange.Invoicing, QuickRange.Custom), picks)
+    }
+
+    /** iOS: Start and End show only while Custom range is picked. */
+    @Test fun theTwoDaysShowOnlyForACustomRange() {
+        var quick by mutableStateOf(QuickRange.ThisWeek)
+        rule.setContent {
+            WeeklyReportContent(WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, quick, thisWeek, false), onClose = {}, onPick = { quick = it }, onCustom = { _, _ -> })
+        }
+        rule.onNodeWithTag("report.start").assertDoesNotExist()
+        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.custom"))
+        rule.onNodeWithTag("report.custom").performClick()
+        rule.onNodeWithTag("report.start.day", useUnmergedTree = true).assertTextEquals("7 Dec 2026")
+        rule.onNodeWithTag("report.end.day", useUnmergedTree = true).assertTextEquals("13 Dec 2026")
+    }
+
+    /** iOS `brandHeader`: PROJECT PLANNER, the company, its logo or WEEKLY REPORT, and the chosen days. */
+    @Test fun theHeadingNamesTheCompanyAndShowsItsLogoWhenThereIsOne() {
+        var heading by mutableStateOf(ReportHeading("Acme Ltd"))
+        rule.setContent {
+            WeeklyReportContent(WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, QuickRange.ThisWeek, thisWeek, false, heading = heading), onClose = {}, onPick = {}, onCustom = { _, _ -> })
+        }
+        rule.onNodeWithTag("report.brand.name").assertTextEquals("PROJECT PLANNER")
+        rule.onNodeWithTag("report.brand.organization").assertTextEquals("Acme Ltd")
+        rule.onNodeWithText("WEEKLY").assertIsDisplayed()
+        rule.onNodeWithText("REPORT").assertIsDisplayed()
+        rule.onNodeWithTag("report.range").assertTextEquals("7 Dec 2026  →  13 Dec 2026")
+        heading = heading.copy(logo = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888))
+        rule.onNodeWithTag("report.brand.logo").assertIsDisplayed()
+        rule.onNodeWithTag("report.brand.words").assertDoesNotExist()
+    }
+
+    @Test fun theHeadingAndTheParagraphFitEveryPhone() = rule.showUnderEachCondition(content = {
+        WeeklyReportContent(
+            WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, QuickRange.Custom, invoicing, false, heading = ReportHeading("Northern Mechanical and Electrical Contractors Ltd")),
+            onClose = {}, onPick = {}, onCustom = { _, _ -> },
+        )
+    }) {
+        listOf("report.brand.name", "report.brand.organization", "report.range").forEach { tag ->
+            rule.onNodeWithTag(tag).assertIsDisplayed()
+            rule.assertTextsNotCut(tag)
+        }
+        listOf("report.start", "report.end").forEach { tag ->
+            rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.quick"))
+            rule.onNodeWithTag(tag).assertUsable()
+            rule.assertTextsNotCut(tag)
+        }
+        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.calculatedWhen"))
+        rule.onNodeWithTag("report.calculatedWhen", useUnmergedTree = true).assertTextNotCut()
     }
 
     private var generated = 0

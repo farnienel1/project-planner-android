@@ -1,7 +1,9 @@
 package us.projectplanner.android.ui.people
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -34,6 +36,9 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
+import us.projectplanner.android.ui.nav.whileOpen
 
 /**
  * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
@@ -68,6 +73,8 @@ class AddUserControllerTest {
 
     private class Adding(var result: AddUserResult = AddUserResult.Created(null)) : UserAdding {
         override val connection = MutableStateFlow(true)
+        /** Held until this completes, when there is one: adding still running. */
+        var running: CompletableDeferred<Unit>? = null
         val invites = mutableListOf<Pair<NewInvite, Boolean>>()
         val ghosts = mutableListOf<NewGhost>()
         override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
@@ -76,6 +83,7 @@ class AddUserControllerTest {
         }
         override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
             ghosts += ghost
+            running?.await()
             return result
         }
         var emailProblem: String? = null
@@ -110,6 +118,8 @@ class AddUserControllerTest {
         session: Session = session(),
         invitesOn: Boolean = true,
         extra: List<JsonObject> = emptyList(),
+        contexts: MutableStateFlow<AddUserContextState> = MutableStateFlow(AddUserContextState.Ready(context)),
+        sharing: SharingStarted = SharingStarted.Eagerly,
     ): Setup {
         // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
         val trade = listOf(
@@ -121,8 +131,8 @@ class AddUserControllerTest {
         val engine = Canned(canned.map { it.jsonObject } + trade + extra)
         val adding = Adding()
         val controller = AddUserController(
-            backgroundScope, session, engine, adding, MutableStateFlow(AddUserContextState.Ready(context)), operativeOnly, startAsGhost,
-            invitesOn = invitesOn,
+            backgroundScope, session, engine, adding, contexts, operativeOnly, startAsGhost,
+            invitesOn = invitesOn, sharing = sharing,
         )
         runCurrent()
         return Setup(engine, adding, controller)
@@ -312,6 +322,29 @@ class AddUserControllerTest {
         assertTrue(s.ui().ghostMode)
     }
 
+    /** Known issue #817: Add user opened again showed the person added before, for the rest of the session. */
+    @Test
+    fun openedAgainAfterAddingSomeoneItIsAnEmptyForm() = runTest {
+        val pages = SessionModels { setup(context = context(ghosts = true), invitesOn = false) }
+        val first = pages.open(Routes.ADD_USER)
+        first.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { first.controller.next() }
+        runCurrent()
+        first.controller.create()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), first.ui().form.created)
+        pages.nav.back()
+        val again = pages.open(Routes.ADD_USER)
+        assertNull(again.ui().form.created)
+        assertEquals(1, again.ui().step)
+        assertEquals("", again.ui().form.firstName)
+        // iOS: `AddUserView`'s fields are its own `@State`, so a half-typed form left by Back is gone too.
+        again.controller.update { it.copy(firstName = "Ann") }
+        runCurrent()
+        pages.nav.back()
+        assertEquals("", pages.open(Routes.ADD_USER).ui().form.firstName)
+    }
+
     @Test
     fun withInvitesOffAndNoGhostsNothingCanBeAdded() = runTest {
         val s = setup(context = context(ghosts = false), invitesOn = false)
@@ -331,6 +364,46 @@ class AddUserControllerTest {
         runCurrent()
         // `addUserLeaveDays` (1.128.0, P231): blank is the organisation's figure.
         assertEquals(25.0, s.adding.ghosts.single().leave.daysPerYear!!, 0.0)
+    }
+
+    /** The page takes a moment to show the person was added: a tap on Add in that moment adds nobody twice. */
+    /** Known issue #817: each visit went on listening until sign-out. */
+    @Test
+    fun oncePageClosesItListensToNothingAndAddingStillEnds() = runTest {
+        val pageOpen = MutableStateFlow(true)
+        val contexts = MutableStateFlow<AddUserContextState>(AddUserContextState.Ready(context(ghosts = true)))
+        val s = setup(invitesOn = false, contexts = contexts, sharing = whileOpen(pageOpen))
+        assertEquals("it listens with nobody looking: another page may be over it", 1, contexts.subscriptionCount.value)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.adding.running = CompletableDeferred()
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(1, s.adding.ghosts.size)
+        pageOpen.value = false
+        runCurrent()
+        assertEquals("closed: nothing is read or asked", 0, contexts.subscriptionCount.value)
+        s.adding.running!!.complete(Unit)
+        runCurrent()
+        // Still one, and the answer is kept: a tap on this visit's button would not add them again.
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(1, s.adding.ghosts.size)
+    }
+
+    @Test
+    fun aTapAfterThePersonIsAddedAddsNobodyTwice() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(1, s.adding.ghosts.size)
     }
 
     @Test

@@ -240,6 +240,8 @@ class AddUserController(
     private val operativeOnly: Boolean,
     startAsGhost: Boolean = false,
     private val invitesOn: Boolean = UserAdder.INVITES_ON,
+    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). Adding runs in [scope], whatever this says. */
+    sharing: SharingStarted = SharingStarted.Eagerly,
 ) : AddUserActions {
     private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
@@ -251,7 +253,7 @@ class AddUserController(
 
     val ui: StateFlow<PageState<AddUserUi>> = combine(contexts, form, adding.connection) { c, f, online -> Inputs(c, f, online) }
         .mapLatest<Inputs, PageState<AddUserUi>> { inputs -> page(inputs) }
-        .stateIn(scope, SharingStarted.Eagerly, PageState.Loading)
+        .stateIn(scope, sharing, PageState.Loading)
 
     private suspend fun page(inputs: Inputs): PageState<AddUserUi> = when (val c = inputs.context) {
         AddUserContextState.Loading -> PageState.Loading
@@ -526,7 +528,8 @@ class AddUserController(
     override fun create(nameConfirmed: Boolean) {
         val c = context ?: return
         val f = form.value
-        if (f.saving) return
+        // [AddUserForm.created]: the person is made; a tap before the page has changed would make them again.
+        if (f.saving || f.created != null) return
         val ui = (ui.value as? PageState.Ready)?.value ?: return
         form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
         scope.launch {

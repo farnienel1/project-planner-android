@@ -188,6 +188,17 @@ internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions
     }
 }
 
+/** Why the button or the PDFs cannot be pressed (`offlineAvailability`), under them; nothing while they can. */
+internal fun LazyListScope.exportHeld(gate: ActionGate) {
+    if (gate == ActionGate.Enabled) return
+    item(key = "export.held") {
+        Text(
+            (gate as? ActionGate.Disabled)?.message ?: stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("pay.users.export.held"),
+        )
+    }
+}
+
 /** Under the Signed off list: the tax-id switch (admins), the button, and the note about the viewer's own sheet. */
 internal fun LazyListScope.timesheetExportSection(rows: List<SheetRow>, export: TimesheetExportActions?) {
     val options = export?.options ?: return
@@ -222,18 +233,7 @@ internal fun LazyListScope.timesheetExportSection(rows: List<SheetRow>, export: 
                 )
             }
         }
-        // Why it cannot be pressed (`offlineAvailability`), under the button.
-        val held = when (val gate = options.gate) {
-            is ActionGate.Disabled -> gate.message
-            ActionGate.RulesUnavailable -> null
-            ActionGate.Enabled -> ""
-        }
-        if (held != "") item {
-            Text(
-                held ?: stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("pay.users.export.held"),
-            )
-        }
+        exportHeld(options.gate)
     }
     options.ownSheetNotice?.let { notice ->
         item {

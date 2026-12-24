@@ -17,7 +17,7 @@ sealed interface DocumentRead {
     data object Missing : DocumentRead
     data class Failed(val error: Throwable) : DocumentRead {
         /** The security rules said no, as opposed to no answer (no connection). */
-        val refused: Boolean get() = (error as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        val refused: Boolean get() = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
     }
 }
 

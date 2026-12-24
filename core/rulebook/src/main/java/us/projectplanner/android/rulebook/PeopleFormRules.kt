@@ -77,17 +77,34 @@ data class EditUserSections(
 data class EditUserAccess(val canEdit: Boolean, val sections: EditUserSections, val targetIsSuperAdmin: Boolean)
 
 /**
- * `editUserAccess(viewer, target, { creatorUserId, organizationId })` (1.128.0, P226): who may edit whom on Edit user and
- * which sections show. [viewer] and [target] are users documents as stored, each with its `id`; [creatorUserId] the open
+ * The invitation the viewer sent the person, as `canChangeLineManager` takes it (RULEBOOK 1.33.0 §11): [accepted] once it
+ * was used to join, [invitedBy] the sender's users id. iOS: `FirebaseBackend.loadSentInvitation`'s answer.
+ */
+data class SentInvitation(val accepted: Boolean, val invitedBy: String)
+
+/**
+ * `editUserAccess(viewer, target, { creatorUserId, organizationId, invitation })` (1.128.0, P226): who may edit whom on
+ * Edit user and which sections show. [viewer] and [target] are users documents as stored, each with its `id`; [creatorUserId] the open
  * organisation's `creatorUserId` (the creator counts as the Super Admin even without `isSuperAdmin` stored);
- * [organizationId] the open organisation (an Operatives manager edits only an operative of this company). iOS:
+ * [organizationId] the open organisation (an Operatives manager edits only an operative of this company); [invitation] the
+ * one the viewer sent the person, if any: until it is accepted an Operatives manager may change that operative's line
+ * manager (`sections.lineManagers`; iOS `EditUserView.mayChangeLineManager`, `canChangeLineManager`). iOS:
  * `UserStore.canOpenEditProfile` / `canEditTargetUserPermissions` and `EditUserView`'s section conditions (Swift; no
  * wrapper yet); `targetIsSuperAdmin` is iOS `isOrganizationCreator` or `isSuperAdmin` (`EditUserView`'s Super Admin card).
  */
-suspend fun RulebookEngine.editUserAccess(viewer: JsonObject, target: JsonObject, creatorUserId: String?, organizationId: String?): EditUserAccess? {
+suspend fun RulebookEngine.editUserAccess(
+    viewer: JsonObject,
+    target: JsonObject,
+    creatorUserId: String?,
+    organizationId: String?,
+    invitation: SentInvitation? = null,
+): EditUserAccess? {
     val options = JsonObject(buildMap {
         put("creatorUserId", creatorUserId?.let(::JsonPrimitive) ?: JsonNull)
         if (organizationId != null) put("organizationId", JsonPrimitive(organizationId))
+        if (invitation != null) {
+            put("invitation", JsonObject(mapOf("accepted" to JsonPrimitive(invitation.accepted), "invitedBy" to JsonPrimitive(invitation.invitedBy))))
+        }
     })
     val o = answer("editUserAccess", viewer, target, options) as? JsonObject ?: return null
     val s = o["sections"] as? JsonObject ?: return null

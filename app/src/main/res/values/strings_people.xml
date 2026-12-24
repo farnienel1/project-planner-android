@@ -67,6 +67,8 @@
     <string name="person_trade">Trade</string>
     <string name="person_employment">Employment</string>
     <string name="person_employment_and_rate">Employment and rate</string>
+    <!-- Their private pay could not be read (web `PAY_DETAILS_NOT_LOADED_LABEL`). -->
+    <string name="person_pay_not_loaded">Pay details not loaded</string>
     <string name="person_day_rate">Day rate</string>
     <string name="person_hourly_rate">Hourly rate</string>
     <string name="person_rate_per_day">%1$s/day</string>

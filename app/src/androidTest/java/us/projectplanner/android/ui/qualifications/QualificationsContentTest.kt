@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,6 +45,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
@@ -54,6 +56,8 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class QualificationsContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val chips = listOf(QualificationChip("All", "All", 3), QualificationChip("Electrical", "Electrical", 1), QualificationChip("Other", "Other", 1))
     private val ecs = LibraryRowUi("Q1", "ECS Gold Card", "JIB · EL-ECS")
@@ -375,7 +379,9 @@ class QualificationsContentTest {
     @Test fun thePickerAddsAndTakesBackThenDone() {
         val calls = mutableListOf<String>()
         var ui by mutableStateOf(QualificationPickerUi(library(), emptySet(), ""))
-        rule.setContent { QualificationPickerContent(ui, onSearch = { calls += "search $it" }, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
+        // The box keeps what is typed, as the page's own model does: left empty, the phone's keyboard clears it again.
+        val search = { text: String -> calls += "search $text"; ui = ui.copy(query = text) }
+        rule.setContent { QualificationPickerContent(ui, onSearch = search, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
         rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsNotSelected().performClick()
         ui = ui.copy(picked = setOf("Q1"))
         rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsSelected()

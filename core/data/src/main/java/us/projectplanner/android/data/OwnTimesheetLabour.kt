@@ -91,13 +91,19 @@ data class SheetLabourTotals(
     val note: String? = null,
 )
 
-/** A notes-card row of the person's sheet (iOS `TimesheetNoticeRow`, amber). */
-data class SheetNotice(val id: String, val text: String)
+/** A notes-card row of a sheet (iOS `TimesheetNoticeRow`): amber, or blue ([info]). */
+data class SheetNotice(val id: String, val text: String, val info: Boolean = false)
+
+/** Which pay input could not be read (iOS `PayInputsLoad.blockMessage`): the pay-rate history, or the person's private pay. */
+enum class PayInputFailed { HISTORY, PROFILE }
 
 /** The labour part of the person's own sheet. */
 sealed interface SheetLabour {
-    /** The pay run's bookings or pay inputs are not in yet (`timesheetSnapshotReady`'s words); [failed]: their read failed. */
-    data class Waiting(val message: String, val failed: Boolean) : SheetLabour
+    /**
+     * The pay run's bookings or pay inputs are not in yet (`timesheetSnapshotReady`'s words); [failed]: the bookings' read
+     * failed. [payFailed]: a pay input's did, for which the rulebook has only its "loading" words.
+     */
+    data class Waiting(val message: String, val failed: Boolean, val payFailed: PayInputFailed? = null) : SheetLabour
 
     /** The rules could not work the lines out (`calculationFailed`): `TIMESHEET_LINES_FAILED_MESSAGE`, never £0 shown as real. */
     data class Failed(val message: String) : SheetLabour
@@ -145,6 +151,8 @@ data class OwnLabourInputs(
     val bookingsFromServer: Boolean,
     val payProfileLoaded: Boolean,
     val rateHistoryLoaded: Boolean,
+    /** Not loaded because its read failed, not because it is still to come. */
+    val payFailed: PayInputFailed? = null,
 )
 
 /**
@@ -185,7 +193,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         ) ?: return null
         if (ready.flag("ready") != true) {
             val message = ready.text("message") ?: return null
-            return SheetLabour.Waiting(message, failed = ready.flag("failed") == true)
+            return SheetLabour.Waiting(message, failed = ready.flag("failed") == true, payFailed = inputs.payFailed)
         }
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, timeZone) ?: return null
         val linesInput = linesInput(inputs, policyState, start, end)

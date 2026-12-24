@@ -117,21 +117,32 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun quoteAndOrderAreOffOffline() {
-        show(online = false)
+        show(ready.copy(onlineOnly = "Connect to the internet to change this"), online = false)
         rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithTag("materialsSendList.order").assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Connect to the internet to change this")
+    }
+
+    /** With a connection and a recipient the reasons are known but not shown. */
+    @Test fun nothingIsSaidWhileQuoteAndOrderCanBePressed() {
+        show(ready.copy(onlineOnly = "Connect to the internet to change this", noRecipient = "Choose a wholesaler contact or add an email address."))
+        rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").assertDoesNotExist()
     }
 
     @Test fun someoneTheRulebookRefusesCannotPressQuoteOrOrder() {
-        show(ready.copy(maySend = false))
+        show(ready.copy(maySend = false, refused = "Only admins and managers can send quotes and orders."))
         rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithTag("materialsSendList.order").assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Only admins and managers can send quotes and orders.")
     }
 
-    @Test fun noRecipientMeansNoSend() {
-        show(selection = ticked.copy(contactIds = emptySet()))
+    /** Quote and Order wait for a recipient, and say so (the iPhone only greys them). */
+    @Test fun noRecipientMeansNoSendAndSaysWhy() {
+        show(ready.copy(noRecipient = "Choose a wholesaler contact or add an email address."), selection = ticked.copy(contactIds = emptySet()))
         rule.onNodeWithTag("materialsSendList.counts").assertTextEquals("2 items · 0 recipients")
         rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Choose a wholesaler contact or add an email address.")
     }
 
     @Test fun noRulesAnswerSaysSoAndTryAgainAsksAgain() {
@@ -200,6 +211,14 @@ class MaterialsSendEmailContentTest {
         show(ready.copy(sent = SendConfirmation(MaterialRequestType.Quote, itemCount = 2, recipientCount = 1)))
         rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Quote sent")
         rule.onNodeWithTag("materialsSendConfirmation.detail").assertTextEquals("Sent to 1 recipient · 2 items")
+        rule.onNodeWithTag("materialsSendConfirmation.refused").assertDoesNotExist()
+    }
+
+    /** Web's words for the addresses the email service refused (`MaterialsSendListSheet.tsx`, owner decision 3 Nov). */
+    @Test fun anAddressTheServiceRefusedIsNamedOnTheSentPage() {
+        show(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, itemCount = 1, recipientCount = 1, refused = listOf("a@x.test", "b@x.test"))))
+        rule.onNodeWithTag("materialsSendConfirmation.detail").assertTextEquals("Sent to 1 recipient · 1 item")
+        rule.onNodeWithTag("materialsSendConfirmation.refused").assertTextEquals("Not sent to a@x.test, b@x.test: The email was not sent")
     }
 
     /** Launch checklist 6.7: at the largest text, in dark mode and on a small phone, Quote, Order and Add can be reached. */
@@ -215,7 +234,8 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun theSentPageStaysUsableUnderEachCondition() {
-        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1)), ticked, online = true) }) { _ ->
+        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1, listOf("one@other.test"))), ticked, online = true) }) { _ ->
+            rule.onNodeWithTag("materialsSendConfirmation.refused").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.headline").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.detail").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.done").assertUsable()

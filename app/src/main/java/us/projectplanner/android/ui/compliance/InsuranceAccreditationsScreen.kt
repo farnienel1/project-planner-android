@@ -2,7 +2,6 @@ package us.projectplanner.android.ui.compliance
 
 import android.content.Context
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.FolderZip
@@ -26,6 +25,8 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -117,7 +118,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
     private val editor: ComplianceEditor,
     private val zipper: ComplianceZipper,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<ComplianceData?>(null)
     private val _controller = MutableStateFlow<ComplianceController?>(null)
 
@@ -158,6 +159,11 @@ class InsuranceAccreditationsViewModel @Inject constructor(
                 File(context.cacheDir, name).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
             }
         }
+    }
+
+    /** iOS `InsuranceAccreditationsView`: its form, its Remove question and `selected` are the view's own. */
+    override fun startAgain() {
+        _controller.value?.pageClosed()
     }
 
     /**
@@ -259,7 +265,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         }
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.pickFrom(it, unreadable) }
     }
     val page = (state as? SiteState.Ready)?.value

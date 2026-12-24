@@ -90,6 +90,18 @@ class TimesheetListRulesTest {
         assertEquals(runs.sortedWith(compareByDescending<Pair<String, String>> { it.first }.thenByDescending { it.second }), runs)
     }
 
+    /** My Timesheets lists a run nobody opened (iOS `selectablePayPeriods(settings:)`): 120 back, and those of a schedule the organisation used before. */
+    @Test fun runsWithNoSheetAreGivenForThisScheduleAndTheOneBefore() = runTest {
+        val weekly = """"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"sunday""""
+        suspend fun runs(more: String) = engine.selectableTimesheetPaymentRunPeriods(engine.parseInvoicing(json("{$weekly$more}"))!!, emptyList(), "2026-12-08", zone)!!
+            .map { it.word("startDayKey") to it.word("endDayKey") }
+        val alone = runs("")
+        assertEquals(121, alone.size)
+        assertEquals("2026-12-07" to "2026-12-13", alone.first())
+        val before = runs(""","paymentRunHistory":[{"paymentRunMode":"date_ranges","paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"recordedAtDayKey":"2026-10-05"}]""")
+        assertTrue("the schedule before", before.containsAll(alone + ("2026-09-01" to "2026-09-15")))
+    }
+
     private suspend fun step(sheet: String, more: String = ""): JsonObject = engine.timesheetNextStep(
         json("""{"sheet":$sheet,"viewerRole":"person","selfSigned":false,"change":null,"revision":{"due":false,"label":null},"revisionLabel":null,"lineManagerName":"Mia Manager","hasInvoiceDays":true,"hasLineManager":true$more}"""),
     )!!

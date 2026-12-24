@@ -79,18 +79,25 @@ data class ScheduleHoursUi(
         private const val DAY = 24 * 60
 
         fun of(hours: DayTotalHours, bookings: List<PricedBooking>, leaveSlot: String?): ScheduleHoursUi {
-            val pieces = bookings.flatMap { booking ->
-                (booking.result["segments"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { segment ->
-                    val start = minutes(segment.text("clockStart")) ?: return@mapNotNull null
-                    val end = minutes(segment.text("clockEnd")) ?: return@mapNotNull null
-                    // Hours past midnight are told as the next day's clock ("01:00"): to the end of this day here.
-                    ScheduleHoursPiece(start, if (end <= start) DAY else end, overtime = segment.text("kind") != "standardWindow")
-                }
-            }
+            val pieces = bookings.flatMap { piecesOf(it.result) }
             val rest = hours.unpaidBreak?.takeIf { bookings.any { it.booking.flag("isBreakRemoved") != true } }
-            val from = rest?.let { maxOf(it.startMinutes, pieces.minOfOrNull { p -> p.start } ?: DAY) } ?: 0
-            val to = rest?.let { minOf(it.endMinutes, pieces.maxOfOrNull { p -> p.end } ?: 0) } ?: 0
-            return ScheduleHoursUi(hours, pieces, rest, if (to > from) ScheduleHoursPiece(from, to, overtime = false) else null, leaveSlot)
+            return ScheduleHoursUi(hours, pieces, rest, rest?.let { breakOn(pieces, it.startMinutes, it.endMinutes) }, leaveSlot)
+        }
+
+        /** One booking's stretches on the bar: its `payrollHoursResult` segments. */
+        fun piecesOf(result: JsonObject): List<ScheduleHoursPiece> =
+            (result["segments"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { segment ->
+                val start = minutes(segment.text("clockStart")) ?: return@mapNotNull null
+                val end = minutes(segment.text("clockEnd")) ?: return@mapNotNull null
+                // Hours past midnight are told as the next day's clock ("01:00"): to the end of this day here.
+                ScheduleHoursPiece(start, if (end <= start) DAY else end, overtime = segment.text("kind") != "standardWindow")
+            }
+
+        /** The unpaid break's stretch inside the hours drawn (iOS `breakRange`); null when it is outside them. */
+        fun breakOn(pieces: List<ScheduleHoursPiece>, start: Int, end: Int): ScheduleHoursPiece? {
+            val from = maxOf(start, pieces.minOfOrNull { it.start } ?: DAY)
+            val to = minOf(end, pieces.maxOfOrNull { it.end } ?: 0)
+            return if (to > from) ScheduleHoursPiece(from, to, overtime = false) else null
         }
 
         /** The rulebook's "07:30" as a place on the bar. */
@@ -139,10 +146,7 @@ private fun BookedHours(ui: ScheduleHoursUi) {
             }
         },
     )
-    Column {
-        HoursBar(ui)
-        ClashAxis(HoursWindow, HoursLabels)
-    }
+    HoursTimeline(ui.pieces, ui.breakPiece)
     ui.unpaidBreak?.let {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp, 4.dp).background(BreakOrange, RoundedCornerShape(2.dp)))
@@ -202,7 +206,7 @@ private fun hoursTitleWidth(standard: String): Int =
         widestWord(standard, MaterialTheme.typography.bodySmall),
     )
 
-private val TitleTile = 34.dp
+private val TitleTile = 31.dp
 private val TitleGap = 13.dp
 
 @Composable
@@ -217,15 +221,24 @@ private fun HoursTitle(leave: Boolean, standard: String) {
     }
 }
 
+/** iOS `ScheduleHoursTimelineBar` with its hours under it ("Total hours", and Book yourself in's hours page). */
+@Composable
+internal fun HoursTimeline(pieces: List<ScheduleHoursPiece>, breakPiece: ScheduleHoursPiece?) {
+    Column {
+        HoursBar(pieces, breakPiece)
+        ClashAxis(HoursWindow, HoursLabels)
+    }
+}
+
 /** iOS `ScheduleHoursTimelineBar`: standard hours blue, hours at a multiplier orange, the unpaid break over them. */
 @Composable
-private fun HoursBar(ui: ScheduleHoursUi) {
+private fun HoursBar(pieces: List<ScheduleHoursPiece>, breakPiece: ScheduleHoursPiece?) {
     val ground = ClashGround
     val standard = StandardBrush
     Canvas(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(8.dp)).testTag("schedule.hours.bar")) {
         drawRect(ground)
         fun x(minutes: Int) = HoursWindow.fraction(minutes) * size.width
-        for (piece in ui.pieces) {
+        for (piece in pieces) {
             val width = x(piece.end) - x(piece.start)
             // Wholly before 6:00 or after 18:00: off the bar, as on the iPhone.
             if (width <= 0f) continue
@@ -233,7 +246,7 @@ private fun HoursBar(ui: ScheduleHoursUi) {
             val area = Size(width.coerceAtLeast(4.dp.toPx()), size.height)
             if (piece.overtime) drawRect(OvertimeOrange, at, area) else drawRect(standard, at, area)
         }
-        ui.breakPiece?.let {
+        breakPiece?.let {
             val inset = 3.dp.toPx()
             val width = x(it.end) - x(it.start)
             if (width > 0f) drawRoundRect(BreakOrange, Offset(x(it.start), inset), Size(width.coerceAtLeast(2.dp.toPx()), size.height - inset * 2), CornerRadius(2.dp.toPx()))

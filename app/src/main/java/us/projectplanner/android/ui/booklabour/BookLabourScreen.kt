@@ -26,14 +26,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +78,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BlockUi
 import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
+import us.projectplanner.android.ui.booking.BreakWarningSheet
 import us.projectplanner.android.ui.booking.CheckDaysSheet
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.HoursBreakdownCard
@@ -86,17 +92,23 @@ import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.schedulewizard.conflictRowUi
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 
 /*
  * Book labour (slice S7): iOS BookLabourFlowView.swift, opened from Daily Overview's "Book labour" capsules. The words,
@@ -128,6 +140,13 @@ data class BookLabourActions(
     val onClockBreak: (Boolean) -> Unit = {},
     val onClockSave: () -> Unit = {},
     val onClockAdvanced: () -> Unit = {},
+    /** Book yourself in's hours page. */
+    val onHoursSlot: (String) -> Unit = {},
+    val onHoursField: (TimeField) -> Unit = {},
+    val onHoursStart: (Int) -> Unit = {},
+    val onHoursEnd: (Int) -> Unit = {},
+    val onHoursRate: (Double) -> Unit = {},
+    val onHoursSave: () -> Unit = {},
 )
 
 @Composable
@@ -166,6 +185,7 @@ fun BookLabourScreen(
     val sheet by m.sheet.collectAsStateWithLifecycle()
     val second by m.secondBooking.collectAsStateWithLifecycle()
     val breakAsk by m.breakAsk.collectAsStateWithLifecycle()
+    val hoursAsk by m.hoursAsk.collectAsStateWithLifecycle()
     BackHandler(onBack = m::back)
     Box(Modifier.fillMaxSize()) {
         BookLabourContent(
@@ -192,6 +212,12 @@ fun BookLabourScreen(
                 onClockBreak = m::clockBreak,
                 onClockSave = m::clockSave,
                 onClockAdvanced = m::clockAdvanced,
+                onHoursSlot = m::hoursSlot,
+                onHoursField = m::hoursField,
+                onHoursStart = m::hoursStart,
+                onHoursEnd = m::hoursEnd,
+                onHoursRate = m::hoursRate,
+                onHoursSave = m::hoursSave,
             ),
             selfBooking,
         )
@@ -218,6 +244,7 @@ fun BookLabourScreen(
     }
     second?.let { SecondBookingDialog(it, onAdd = m::confirmSecondBooking, onCancel = m::cancelSecondBooking) }
     breakAsk?.let { BreakWarningDialog(it, onSave = m::confirmBreak, onBack = m::cancelBreak) }
+    hoursAsk?.let { BreakWarningSheet(it.warning, it.timeline, onKeepBreak = m::hoursKeepBreak, onPayFullDay = m::hoursPayFullDay, onGoBack = m::hoursGoBack) }
     BookLabourAlertHost(alert, onDone = m::alertDone)
 }
 
@@ -300,13 +327,14 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                 title = stringResource(if (selfBooking) R.string.book_yourself_title else R.string.book_labour_title),
                 tag = "bookLabourFlow",
                 onBack = actions.onBack,
-                // Book yourself in has no unbooked figures (iOS's sheet opens on its title and the day).
+                // iOS opens Book yourself in as a sheet with the system's bar: its title, no figures.
+                systemBar = selfBooking,
                 header = { ready?.takeUnless { selfBooking }?.let { Band(it) } },
             ) {
                 if (ui == BookLabourUi.NotAllowed) {
-                    item { StateCard(stringResource(R.string.jobgrid_locked_title), stringResource(R.string.jobgrid_locked), "bookLabourFlow.notAllowed") }
+                    item { StateCard(Icons.Rounded.Lock, stringResource(R.string.jobgrid_locked_title), stringResource(R.string.jobgrid_locked), "bookLabourFlow.notAllowed") }
                 } else if (ui == BookLabourUi.NoAccess) {
-                    item { StateCard(stringResource(R.string.book_labour_no_access_title), stringResource(R.string.book_labour_no_access_message), "bookLabourFlow.noAccess") }
+                    item { StateCard(Icons.Rounded.VisibilityOff, stringResource(R.string.book_labour_no_access_title), stringResource(R.string.book_labour_no_access_message), "bookLabourFlow.noAccess") }
                 } else stateItems(state, "bookLabourFlow") { r ->
                     when (val step = r.step) {
                         BookLabourStep.People -> peopleItems(r, actions)
@@ -317,7 +345,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                         }
                         BookLabourStep.Other -> {
                             if (r.locations.isEmpty()) {
-                                item { StateCard(stringResource(R.string.book_labour_no_locations_title), stringResource(R.string.book_labour_no_locations_message), "bookLabourFlow.noLocations") }
+                                item { StateCard(Icons.Rounded.Tune, stringResource(R.string.book_labour_no_locations_title), stringResource(R.string.book_labour_no_locations_message), "bookLabourFlow.noLocations") }
                             } else {
                                 item { PartyCard(r) }
                                 item { BookTo(r, selected = BookToColumn.OTHER, actions) }
@@ -326,7 +354,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                             }
                         }
                         is BookLabourStep.Jobs -> jobItems(r, step.smallWorks, actions)
-                        is BookLabourStep.Slot -> {
+                        is BookLabourStep.Slot -> if (r.selfBooking) r.hours?.let { bookYourselfHoursItems(r, it, actions) } else {
                             item { PartyCard(r) }
                             item { SlotCard(r, actions) }
                         }
@@ -360,20 +388,16 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
 
 @Composable
 private fun Band(r: BookLabourUi.Ready) {
+    // iOS `bookLabourBand` (BookLabourFlowView.swift:729–741): the day on every step; the figures over the list of people.
+    NavyPageTitle(r.dayLine, "bookLabourFlow", Modifier.padding(top = 8.dp))
     if (r.step != BookLabourStep.People || r.list != BookLabourList.LIST) return
-    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        BandStat(r.people.size, stringResource(R.string.book_labour_stat_unbooked), PPColor.Danger, "bookLabourFlow.stat.unbooked")
-        if (r.coverCount > 0) BandStat(r.coverCount, stringResource(R.string.book_labour_stat_half_day), PPInk.Amber, "bookLabourFlow.stat.halfDay")
-    }
-}
-
-@Composable
-private fun BandStat(value: Int, label: String, tint: Color, tag: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag(tag)) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
-        Text(" $value ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
-    }
+    NavyStats(
+        listOfNotNull(
+            NavyStat("${r.people.size}", stringResource(R.string.book_labour_stat_unbooked), "bookLabourFlow.stat.unbooked", tint = PPFamily.Alert.top),
+            if (r.coverCount > 0) NavyStat("${r.coverCount}", stringResource(R.string.book_labour_stat_half_day), "bookLabourFlow.stat.halfDay", tint = PPColor.WarningAmber) else null,
+        ),
+        Modifier.padding(top = 14.dp), compact = true,
+    )
 }
 
 // MARK: - Step 1
@@ -381,7 +405,7 @@ private fun BandStat(value: Int, label: String, tint: Color, tag: String) {
 private fun androidx.compose.foundation.lazy.LazyListScope.peopleItems(r: BookLabourUi.Ready, actions: BookLabourActions) {
     when (r.list) {
         BookLabourList.EMPTY -> item {
-            StateCard(stringResource(R.string.book_labour_empty_title), stringResource(R.string.book_labour_empty_message), "bookLabourFlow.empty")
+            StateCard(Icons.Rounded.CheckCircleOutline, stringResource(R.string.book_labour_empty_title), stringResource(R.string.book_labour_empty_message), "bookLabourFlow.empty")
         }
         BookLabourList.LIST -> {
             item { PeopleCard(r, actions) }
@@ -497,7 +521,7 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
 /** iOS `bookLabourAvatar`: blue for people booked onto jobs as operatives, purple otherwise. */
 @Composable
 private fun PersonAvatar(name: String, labour: Boolean) {
-    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet)
+    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet, initials = nameInitials(name))
 }
 
 @Composable
@@ -758,6 +782,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
     if (r.jobsTotal == 0) {
         item {
             StateCard(
+                if (smallWorks) Icons.Rounded.Construction else Icons.Rounded.FolderOpen,
                 stringResource(if (smallWorks) R.string.book_labour_no_live_small_works else R.string.book_labour_no_live_projects),
                 stringResource(R.string.book_labour_create_work),
                 "bookLabourFlow.noJobs",
@@ -843,7 +868,7 @@ private fun SlotCard(r: BookLabourUi.Ready, actions: BookLabourActions) {
 
 /** iOS `ManagerTimeSlot.displayName`: "FULL DAY", "AM", "PM"; anything else as the rulebook words it. */
 @Composable
-private fun slotLabel(value: String): String = when (value) {
+internal fun slotLabel(value: String): String = when (value) {
     WizardSlot.FULL_DAY -> stringResource(R.string.book_labour_slot_full_day)
     "AM" -> stringResource(R.string.book_labour_slot_am)
     "PM" -> stringResource(R.string.book_labour_slot_pm)
@@ -977,13 +1002,7 @@ private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: 
 // MARK: - States
 
 @Composable
-private fun StateCard(title: String, message: String, tag: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
-    }
+private fun StateCard(icon: ImageVector, title: String, message: String, tag: String) = PPCard {
+    // iOS `bookLabourStatePage` (BookLabourFlowView.swift:718–727): the state centred in a card at least 220 tall.
+    Box(Modifier.fillMaxWidth().heightIn(min = 220.dp), contentAlignment = Alignment.Center) { UnavailableNotice(icon, title, tag, detail = message) }
 }

@@ -51,7 +51,7 @@ class FileShares(
     private val folder: () -> File,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    /** The phone's own type for an extension, for a file whose first bytes the rulebook does not know. */
+    /** The phone's own type for an extension. */
     private val typeOf: (extension: String) -> String? = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
 ) {
     private val _state = MutableStateFlow<FileShare?>(null)
@@ -85,7 +85,9 @@ class FileShares(
                             FileShare.Waiting(request, ViewerPhase.RulesUnavailable)
                         } else {
                             val file = withContext(io) { place(outcome.file, name) { named = it } }
-                            FileShare.Ready(request, file, outcome.contentType ?: typeOf(file.extension.lowercase()) ?: ANY_TYPE)
+                            // The file's or the record's own ending, never the "pdf" [fileName] gives a file without one.
+                            val ending = extension(outcome.name) ?: extension(request.name)
+                            FileShare.Ready(request, file, ViewerFiles.otherType(ofExtension = ending?.let { typeOf(it.lowercase()) }, fromServer = outcome.serverType, detected = outcome.contentType))
                         }
                     }
                 }
@@ -121,7 +123,6 @@ class FileShares(
 
     companion object {
         private const val PREFIX = "share-"
-        private const val ANY_TYPE = "application/octet-stream"
 
         /** A file name holds 255 bytes; a longer one loses its end, never its extension. */
         private const val LONGEST_NAME = 60

@@ -32,6 +32,7 @@ import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
+import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.platformConfigAppPath
@@ -72,6 +73,9 @@ class SessionDataViewModel @Inject constructor(
      */
     val platformConfigSnapshots: Flow<PlatformConfigSnapshot> = flow { emit(engine.platformConfigAppPath()) }
         .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path) }
+
+    /** The pages open now: which forms read, and which lists start again ([OpenPages]). */
+    val openPages = OpenPages()
 
     private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
 

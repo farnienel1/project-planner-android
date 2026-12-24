@@ -27,8 +27,18 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.familyTileIn
+import us.projectplanner.android.ui.theme.PPFamily
+import kotlin.math.abs
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import org.junit.Assert.assertTrue
 
@@ -79,9 +89,13 @@ class JobDetailContentTest {
 
     @Test fun theHeroAndTiles() {
         show(ready())
-        rule.onNodeWithTag("job.title").assertTextEquals("P-104")
-        rule.onNodeWithText("High Street").assertIsDisplayed()
-        rule.onNodeWithTag("job.hero.client").assertTextEquals("Acme")
+        // iOS `detailRootTitle` in the bar, then `detailHeroCard`: the client over the job number, the site name under it.
+        rule.onNodeWithTag("job.title").assertTextEquals("Project")
+        rule.onNodeWithTag("job.hero.client").assertTextEquals("ACME")
+        rule.onNodeWithTag("job.hero.number").assertTextEquals("P-104")
+        rule.onNodeWithTag("job.hero.site").assertTextEquals("High Street")
+        val tops = listOf("client", "number", "site").map { rule.onNodeWithTag("job.hero.$it").getUnclippedBoundsInRoot().top }
+        assertEquals("the client first, the site last", tops.sorted(), tops)
         rule.onNodeWithTag("job.hero.type").assertTextEquals("CAT A")
         rule.onNodeWithText("Open tasks").assertIsDisplayed()
         rule.onNodeWithTag("job.tile.Scheduling.badge", useUnmergedTree = true).assertTextEquals("1")
@@ -89,6 +103,52 @@ class JobDetailContentTest {
         rule.onNodeWithText("My Tasks").assertIsDisplayed()
         rule.onNodeWithTag("job.tile.Deadlines").performClick()
         assertEquals(listOf(JobTile.Deadlines), opened)
+    }
+
+    /**
+     * iOS `overviewTiles` and `PPManageTileLabel`: Home's quick-action tiles, four in a row on the page itself (no card),
+     * the count on the icon's top right corner, 6 out.
+     */
+    @Test fun theManageTilesAreHomesQuickActionTiles() {
+        val tiles = listOf(JobTile.Scheduling, JobTile.Tasks, JobTile.Materials, JobTile.HealthSafety, JobTile.Deadlines)
+        show(ready().copy(tiles = tiles.map { JobTileUi(it, if (it == JobTile.Scheduling) 12 else null, danger = it == JobTile.Scheduling) }))
+        rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.tile.Scheduling"))
+        val tops = tiles.map { rule.onNodeWithTag("job.tile.$it").getUnclippedBoundsInRoot().top }
+        assertEquals("the first four side by side", 1, tops.take(4).distinct().size)
+        assertTrue("the fifth in the next row", tops[4] > tops[0])
+
+        rule.onNodeWithTag("job.tile.Materials").assertUsable()
+        rule.assertLiftedTile("job.tile.Materials", PPFamily.Trade)
+        // No card: the page itself shows by the tile's edge, beside the name's empty second line.
+        val pixels = rule.onNodeWithTag("job.tile.Materials").captureToImage().toPixelMap()
+        val edge = with(rule.density) { pixels[2.dp.roundToPx(), pixels.height - 14.dp.roundToPx()] }
+        val off = listOf(edge.red - PPInk.Page.red, edge.green - PPInk.Page.green, edge.blue - PPInk.Page.blue).maxOf { abs(it) }
+        assertTrue("the tile's edge is $edge, not the page's ${PPInk.Page}", off <= 3f / 255f)
+
+        val icon = rule.familyTileIn("job.tile.Scheduling").getUnclippedBoundsInRoot()
+        val badge = rule.onNodeWithTag("job.tile.Scheduling.badge", useUnmergedTree = true).assertTextEquals("12").getUnclippedBoundsInRoot()
+        assertEquals("6 past the icon's right edge", icon.right.value + 6f, badge.right.value, 1f)
+        assertEquals("6 above its top", icon.top.value - 6f, badge.top.value, 1f)
+        assertTrue("at least 20 high: ${badge.height}", badge.height >= 19.5.dp)
+    }
+
+    /** iOS `openVariationCount` on the Variations tile: how many are open, and no badge at none or while it is not known. */
+    @Test fun theVariationsTileShowsHowManyAreOpen() {
+        var open by mutableStateOf<Int?>(4)
+        rule.setContent {
+            val job = ready().let { it.copy(smallWorks = true, tiles = it.tiles + JobTileUi(JobTile.Variations, open, danger = false)) }
+            JobDetailContent(job, onBack = {}, onOpenTile = { opened += it }, onOpenLocation = {})
+        }
+        rule.onNodeWithTag("job.title").assertTextEquals("Small work")
+        rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.tile.Variations"))
+        rule.onNodeWithTag("job.tile.Variations.badge", useUnmergedTree = true).assertTextEquals("4")
+        rule.onNodeWithTag("job.tile.Variations").performClick()
+        assertEquals(listOf(JobTile.Variations), opened)
+        listOf(0, null).forEach { none ->
+            open = none
+            rule.waitForIdle()
+            rule.onNodeWithTag("job.tile.Variations.badge", useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 
     /** P32 (1.144.0): the Active users tile, last in Manage, with how many people were booked on the job. */
@@ -141,6 +201,13 @@ class JobDetailContentTest {
         rule.onNodeWithTag("job.details.manager").assertDoesNotExist()
         rule.onNodeWithText("No description added").assertIsDisplayed()
         rule.onNodeWithText("Address, map and directions").assertIsDisplayed()
+    }
+
+    /** Known issue #799: this page follows the job by itself and has no pull to refresh, so it doesn't ask for one. */
+    @Test fun aMissingJobSaysWhatToDo() {
+        show(JobUi.NotFound)
+        rule.onNodeWithTag("job.notFound").assertIsDisplayed()
+        rule.onNodeWithText("Go back and try again.").assertIsDisplayed()
     }
 
     @Test fun noRulesSaysSo() {
@@ -210,15 +277,18 @@ class JobDetailContentTest {
         }) { condition ->
             rule.onNodeWithTag("job.back").assertUsable().performClick()
             rule.onNodeWithTag("job.title").assertUsable().assertTextNotCut()
+            listOf("client", "number", "site").forEach { rule.onNodeWithTag("job.hero.$it").assertUsable().assertTextNotCut() }
             rule.onNodeWithTag("job.hero.complete").assertUsable()
             rule.onNodeWithTag("job.hero.daysLeft").assertUsable()
             listOf(JobTile.Scheduling, JobTile.Tasks, JobTile.Deadlines).forEach { tile ->
                 rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.tile.${tile.name}"))
                 rule.onNodeWithTag("job.tile.${tile.name}").assertUsable()
-                tileNames(tile).forEach { it.assertTextMatchesIosLimit(lines = 2, ellipsis = true) }
+                // As Home's tiles, a quarter of the phone wide: a word still too wide at 85 % is broken, as SwiftUI does
+                // (`.lineLimit(2, reservesSpace: true)` after `.minimumScaleFactor(0.85)`, PPHomeComponents.swift:360–361).
+                tileNames(tile).forEach { it.assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true) }
             }
             rule.onNodeWithTag("job.tile.Tasks").performClick()
-            if (condition.dark) rule.textOf("job.tile.Tasks").assertStandsOutInDark()
+            if (condition.dark) tileNames(JobTile.Tasks).forEach { it.assertStandsOutInDark() }
             rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.location"))
             rule.onNodeWithTag("job.location").assertUsable().performClick()
         }

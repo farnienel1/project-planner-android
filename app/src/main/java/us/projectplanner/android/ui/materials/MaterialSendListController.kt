@@ -33,11 +33,14 @@ import us.projectplanner.android.rulebook.materialOneOffNeedsNameMessage
 import us.projectplanner.android.rulebook.materialOneOffRecipient
 import us.projectplanner.android.rulebook.materialOneOffRecipientsWith
 import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
+import us.projectplanner.android.rulebook.materialOrderNoRecipientMessage
 import us.projectplanner.android.rulebook.materialOrderOneWholesalerTitle
+import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
 import us.projectplanner.android.rulebook.materialOrderWholesalerCheck
 import us.projectplanner.android.rulebook.materialResendReviewCopy
 import us.projectplanner.android.rulebook.materialWhatsAppLine
 import us.projectplanner.android.rulebook.materialWhatsAppRows
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.partitionMaterialsForResend
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.resendHeadline
@@ -156,8 +159,11 @@ data class ResendReviewUi(
         get() = (alreadyQuoted + alreadyOrdered).map { it.id }.filterNot { it in excluded } + fresh.map { it.id }
 }
 
-/** iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only). */
-data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int)
+/**
+ * iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only).
+ * [refused]: the addresses the email service refused, named on the page as web's `MaterialsSendListSheet` names them.
+ */
+data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int, val refused: List<String> = emptyList())
 
 /**
  * The Send list's email part (iOS `MaterialsSendListSheet`'s one-off rows, plain-text switch, Quote and Order).
@@ -181,6 +187,12 @@ data class SendEmailUi(
     val tooMany: String? = null,
     val maySend: Boolean? = null,
     val offlineAllowed: Boolean? = null,
+    /** Why Quote and Order are off for this person (`MATERIAL_ORDER_SEND_REFUSED_MESSAGE`); null while they may send. */
+    val refused: String? = null,
+    /** Why they are off without a connection (`OFFLINE_ONLINE_ONLY_MESSAGE`); null when they work offline. */
+    val onlineOnly: String? = null,
+    /** Why they are off while nobody is chosen (`MATERIAL_ORDER_NO_RECIPIENT_MESSAGE`); the screen shows it only then. */
+    val noRecipient: String? = null,
     /** The rulebook did not answer one of the above: "Couldn't load the rules — try again" (Try again asks again). */
     val rulesUnavailable: Boolean = false,
     val sending: Boolean = false,
@@ -237,9 +249,13 @@ class MaterialSendListController(
         scope.launch {
             val may = sending.maySend(s)
             val offline = sending.offlineAllowed()
+            val refused = if (may == false) engine.materialOrderSendRefusedMessage() else null
+            val onlineOnly = if (offline == false) engine.offlineOnlineOnlyMessage() else null
+            val noRecipient = engine.materialOrderNoRecipientMessage()
             _email.update {
                 it.copy(
-                    maySend = may, offlineAllowed = offline, rulesUnavailable = may == null || offline == null,
+                    maySend = may, offlineAllowed = offline, refused = refused, onlineOnly = onlineOnly, noRecipient = noRecipient,
+                    rulesUnavailable = may == null || offline == null,
                 )
             }
             readTyped()
@@ -344,7 +360,7 @@ class MaterialSendListController(
         val s = session ?: return
         val ui = _email.value
         val lines = selectedLines(list)
-        if (lines.isEmpty() || recipientCount() == 0 || ui.sending || ui.review != null) return
+        if (lines.isEmpty() || recipientCount() == 0 || ui.sending || ui.sent != null || ui.review != null) return
         val contactIds = _selection.value.contactIds
         val tickedWholesalers = list.wholesalers.filter { wholesaler ->
             (wholesaler["contacts"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.text("id") in contactIds }
@@ -438,7 +454,7 @@ class MaterialSendListController(
         val result = sending.send(s, input)
         Feedback.saved(FeedbackOutcomes.materialEmail(result))
         _email.update {
-            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount))
+            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount, result.refused))
             else it.copy(sending = false, error = result)
         }
     }

@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.WholesalerHistoryFilter
 import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -59,26 +58,11 @@ import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
-import us.projectplanner.android.ui.theme.PPFont
 
 // A wholesaler's figures, "Recent activity" and quote and order history (parity A51): iOS `WholesalerDetailView`'s hero
 // stats and `activitySection`, and `WholesalerSendHistoryView`. Words as iOS; what is listed, and every figure, is the
 // rulebook's ([WholesalerActivityUi]).
-
-/** iOS `statTile`: the figure on one line, shrinking to 55 %, over its label. */
-@Composable
-internal fun RowScope.WholesalerStat(value: String, label: String, tag: String) {
-    Column(Modifier.weight(1f)) {
-        Text(
-            value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(MaterialTheme.typography.headlineMedium.fontSize, minScale = 0.55f),
-            modifier = Modifier.testTag(tag),
-        )
-        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
-    }
-}
 
 /** iOS `quickActions`: "Quote & order history", opening [WholesalerHistoryContent]. */
 @Composable

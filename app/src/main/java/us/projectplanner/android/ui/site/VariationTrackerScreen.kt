@@ -101,7 +101,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.ui.clients.OverviewTitle
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -130,7 +131,7 @@ class VariationTrackerViewModel @Inject constructor(
     private val reads: UserDeleteReads,
     private val notices: VariationNotices,
     private val editor: VariationEditor,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val actions = MutableStateFlow<VariationTrackerActions?>(null)
 
@@ -151,12 +152,17 @@ class VariationTrackerViewModel @Inject constructor(
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope, withTracker = true)
         val changes = VariationTrackerActions(
             shared.engine, writer, offlineGate, connectivity.isOnline, session,
-            VariationRenumbering(shared.engine, writer, reads, notices, session), editor,
+            VariationRenumbering(shared.engine, writer, reads, notices, session), editor, jobId,
         )
         actions.value = changes
         val controller = VariationTrackerController(viewModelScope, jobId, changes)
         _controller.value = controller
         viewModelScope.launch { state.collect { controller.setTracker((it as? SiteState.Ready)?.value?.tracker) } }
+    }
+
+    /** iOS `VariationTrackerView`: "Change number" is the view's own. */
+    override fun startAgain() {
+        _controller.value?.closeNumber()
     }
 }
 
@@ -239,10 +245,10 @@ internal fun VariationTrackerContent(
             if (page != null && tracker != null) {
                 OverviewTitle(
                     eyebrow = jobLine(page.job.jobNumber, page.job.siteName),
-                    count = tracker.count,
+                    count = "${tracker.count}",
                     label = pluralStringResource(R.plurals.variation_tracker_count, tracker.count),
-                    subtitle = null,
                     tag = "variationTracker.header",
+                    modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
                     stringResource(R.string.variation_tracker_totals, SiteText.hours(tracker.hours), tracker.materials, tracker.evidence),

@@ -4,12 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -58,7 +62,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -75,11 +78,13 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.rulebook.TaskFilterSet
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
-import us.projectplanner.android.ui.components.HeroTile
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -88,8 +93,11 @@ import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
+import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.RulesRetry
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -103,7 +111,15 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
+import androidx.compose.foundation.lazy.LazyListScope
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -258,12 +274,85 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
 }
 
 @Composable
-private fun EmptyTasks(title: String, body: String, tag: String) {
+private fun EmptyTasks(title: String, body: String, tag: String, icon: Boolean = false) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon) {
+                IconTile(Icons.Rounded.Checklist, PPFamily.Plan, size = 58.dp, lifted = true)
+                Spacer(Modifier.height(14.dp))
+            }
             // iOS empty state: `.title3` rounded semibold (TasksDetailView.swift:398–400).
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+/** iOS `projectStatChip` (ProjectDetailView.swift:2819–2834): the count in 18 medium over its name in 10, centred on a small card. */
+@Composable
+private fun JobTaskCount(key: String, label: String, count: Int) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(horizontal = 6.dp, vertical = 10.dp).testTag("jobTasks.stat.$key"),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        val colour = when (key) {
+            "overdue" -> RevampColors.RequiredPillFg
+            "completed" -> RevampColors.ActiveGreen
+            else -> RevampColors.UpcomingAmber
+        }
+        Text("$count", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = colour)
+        Text(label, fontSize = 10.sp, color = RevampColors.Muted, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * No tasks on a job's Tasks page, as iOS draws it (ProjectDetailView.swift:3159–3198): a clipboard on a pale tile, the
+ * words, and on the Active tab "Create a task" ([onCreate]), which opens the same form as the bar's "+". Null: another
+ * tab, or somebody who may not create tasks, who has no "+" either.
+ */
+@Composable
+private fun EmptyJobTasks(title: String, body: String, onCreate: (() -> Unit)?) {
+    PPCard(tag = "jobTasks.empty", radius = 18.dp) {
+        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(RevampColors.BlueTint).testTag("jobTasks.empty.icon"),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Rounded.Assignment, contentDescription = null, tint = RevampColors.Blue, modifier = Modifier.size(28.dp)) }
+            Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(body, fontSize = 12.sp, lineHeight = 16.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+            onCreate?.let {
+                Button(
+                    onClick = it,
+                    // White words need iOS's own `blueFill`: on its lighter dark mode blue they are too faint.
+                    colors = ButtonDefaults.buttonColors(containerColor = RevampColors.BlueFill, contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("jobTasks.empty.create"),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.job_tasks_create), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * iOS `TasksDetailView.errorState` (and `ProjectDetailView`'s): the tasks could not be read, so never "no tasks". Retry
+ * asks for them again ([refresh]); the page's loading row shows meanwhile, as iOS's store is loading then.
+ */
+private fun LazyListScope.tasksNotLoaded(refresh: PageRefresh?, tag: String) = item {
+    if (refresh?.refreshing == true) {
+        LoadingRow(tag)
+        return@item
+    }
+    Spacer(Modifier.height(12.dp))
+    PPCard(tag = "$tag.failed") {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
+            Text(stringResource(R.string.tasks_load_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+            refresh?.let { Button(onClick = it.onRefresh, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.tasks_retry)) } }
         }
     }
 }
@@ -273,7 +362,7 @@ private fun EmptyTasks(title: String, body: String, tag: String) {
 private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
     TasksHubUi.Loading -> PageState.Loading
     TasksHubUi.RulesUnavailable -> PageState.RulesUnavailable
-    is TasksHubUi.Ready -> PageState.Ready(this, offline)
+    is TasksHubUi.Ready -> PageState.Ready(this, offline && !failed)
 }
 
 @Composable
@@ -287,8 +376,9 @@ fun TasksHubScreen(
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`): both are live listeners
-    // here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`) and Retry
+    // (`TaskStoreAnswers.retry`): the live reads that failed are asked for again and what is waiting is sent (online only).
+    // The ones that work are kept (known issue #85), so the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     TasksHubContent(
         ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
@@ -317,16 +407,8 @@ internal fun TasksHubContent(
         refresh = refresh,
         header = {
             if (ready != null) {
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    ready.tabs.forEach { (key, label, count) ->
-                        val colour = when (key) {
-                            "overdue" -> if (count > 0) PPInk.Red else PPInk.Slate
-                            "completed" -> PPInk.Green
-                            else -> PPInk.Amber
-                        }
-                        HeroTile("$count", label, colour, Modifier.weight(1f), tag = "tasks.stat.$key")
-                    }
-                }
+                // iOS `tasksNavyHeader` (TasksDetailView.swift:317–327): overdue in amber while there is any.
+                NavyStats(ready.tabs.map { (key, label, count) -> NavyStat("$count", label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
                 if (ready.scopes.isNotEmpty()) {
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ready.scopes.forEach { (key, label) -> HeaderChip(label, ready.scope == key, "tasks.scope.$key") { onScope(key) } }
@@ -343,7 +425,9 @@ internal fun TasksHubContent(
         stateItems(ui.pageState(), "tasks") { hub ->
             // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
             hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }
-            if (hub.tasks.isEmpty()) {
+            if (hub.failed) {
+                tasksNotLoaded(refresh, "tasks")
+            } else if (hub.tasks.isEmpty()) {
                 item {
                     val mine = hub.scope == "mine"
                     val (title, body) = when (hub.tab) {
@@ -353,7 +437,7 @@ internal fun TasksHubContent(
                         else R.string.tasks_empty_active_everyone to R.string.tasks_empty_active_everyone_body
                     }
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(stringResource(title), stringResource(body), "tasks.empty")
+                    EmptyTasks(stringResource(title), stringResource(body), "tasks.empty", icon = true)
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -369,7 +453,7 @@ private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
     // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
     JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
-    is JobTasksUi.Ready -> PageState.Ready(this, offline)
+    is JobTasksUi.Ready -> PageState.Ready(this, offline && !failed)
 }
 
 @Composable
@@ -380,10 +464,15 @@ fun JobTasksScreen(
     jobId: String,
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "jobTasks.refresh"),
 ) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    // Android closed the app with New task open (behind the camera, say): it opens again as it was.
+    val filled = rememberFilledForm(jobId) { viewModel.filled() }
+    LaunchedEffect(ui is JobTasksUi.Ready) { if (ui is JobTasksUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     if (c != null && form != null) {
@@ -391,7 +480,10 @@ fun JobTasksScreen(
         TaskFormHost(c, form)
     } else {
         TaskToastHost(c) {
-            JobTasksContent(ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask)
+            JobTasksContent(
+                ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask,
+                refresh = PageRefresh(refreshing) { refresher.refresh() },
+            )
         }
     }
     c?.let { TaskAlertHost(it) }
@@ -406,6 +498,8 @@ internal fun JobTasksContent(
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
     onNewTask: () -> Unit = {},
+    /** Retry when the tasks could not be read. Not a pull: iOS's job page has no `.refreshable`. */
+    refresh: PageRefresh? = null,
 ) {
     val ready = ui as? JobTasksUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -419,15 +513,8 @@ internal fun JobTasksContent(
         actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
         header = {
             if (ready != null) {
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    ready.counts.forEach { (key, label, count) ->
-                        val colour = when (key) {
-                            "overdue" -> PPInk.Red
-                            "completed" -> PPInk.Green
-                            else -> PPInk.Amber
-                        }
-                        HeroTile("$count", label, colour, Modifier.weight(1f), tag = "jobTasks.stat.$key")
-                    }
+                EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                    ready.counts.forEach { (key, label, count) -> JobTaskCount(key, label, count) }
                 }
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HeaderChip(stringResource(R.string.job_tasks_assigned_to_me), ready.pill == "mine", "jobTasks.pill.mine") { onPill("mine") }
@@ -443,15 +530,16 @@ internal fun JobTasksContent(
         if (ui == JobTasksUi.NotFound) {
             // iOS `ProjectsView.projectDetailDestination` for a job it can't find, the same words as the job's page.
             item {
-                Spacer(Modifier.height(12.dp))
-                EmptyTasks(stringResource(R.string.job_unavailable), stringResource(R.string.job_unavailable_body), "jobTasks.notFound")
+                UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobTasks.notFound", detail = stringResource(R.string.job_unavailable_body))
             }
             return@PPPage
         }
         stateItems(ui.pageState(), "jobTasks") { job ->
             // RULEBOOK 1.91.0 §34: the main screen's filters and sort, without project / small works (iOS `ProjectDetailView`).
             job.filter?.let { filter -> item { TaskFilterSortBar(filter, "jobTasks", { showingFilters = true }, onSort, onFilters) } }
-            if (job.tasks.isEmpty()) {
+            if (job.failed) {
+                tasksNotLoaded(refresh, "jobTasks")
+            } else if (job.tasks.isEmpty()) {
                 item {
                     val (title, body) = when (job.pill) {
                         "completed" -> R.string.job_tasks_empty_completed to R.string.job_tasks_empty_completed_body
@@ -460,7 +548,7 @@ internal fun JobTasksContent(
                         else -> R.string.job_tasks_empty_active to R.string.job_tasks_empty_active_body
                     }
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(stringResource(title), stringResource(body), "jobTasks.empty")
+                    EmptyJobTasks(stringResource(title), stringResource(body), onNewTask.takeIf { job.canCreate && job.pill == "active" })
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -484,6 +572,9 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val actions by viewModel.actions.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    // As [JobTasksScreen]: the form or the complete step that was open when Android closed the app.
+    val filled = rememberFilledForm(taskId) { viewModel.filled() }
+    LaunchedEffect(ui is TaskDetailUi.Ready) { if (ui is TaskDetailUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value
@@ -498,7 +589,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     }
     if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
-        TaskCompleteHost(c, completing)
+        TaskCompleteHost(c, completing, hero = (ui as? TaskDetailUi.Ready)?.card?.let { it.title to it.jobLine })
         return
     }
     if (c != null) {

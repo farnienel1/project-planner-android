@@ -24,7 +24,7 @@ object LiveListenerCoverage {
         "managers" to "OrganizationData.managers",
         "clients" to "OrganizationData.clients",
         "subcontractors" to "OrganizationData.subcontractors",
-        "operativeDayRateHistory" to "PayData, while its page is open",
+        "operativeDayRateHistory" to "PayData, EditUserData (one person), while their page is open",
         "warningResolutions" to "ScheduleSources",
         "acceptedBookingClashes" to "ScheduleSources",
         "dismissedWarnings" to "ScheduleSources",

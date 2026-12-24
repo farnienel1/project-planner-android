@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -25,6 +26,8 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.ui.AppRoot
 import us.projectplanner.android.ui.applock.AndroidDeviceLock
 import us.projectplanner.android.ui.applock.AppLockService
+import us.projectplanner.android.ui.components.AppNameInitials
+import us.projectplanner.android.ui.components.LocalNameInitials
 import us.projectplanner.android.ui.feedback.FeedbackHost
 import us.projectplanner.android.ui.offline.NotSyncedOpener
 import us.projectplanner.android.ui.push.PushTapInbox
@@ -42,6 +45,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var appLock: AppLockService
     @Inject lateinit var deviceLock: AndroidDeviceLock
     @Inject lateinit var appearance: AppearancePreference
+    @Inject lateinit var nameInitials: AppNameInitials
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,7 +65,7 @@ class MainActivity : FragmentActivity() {
                 onDispose {}
             }
             ProjectPlannerTheme {
-                AppRoot()
+                CompositionLocalProvider(LocalNameInitials provides nameInitials.names) { AppRoot() }
             }
         }
     }

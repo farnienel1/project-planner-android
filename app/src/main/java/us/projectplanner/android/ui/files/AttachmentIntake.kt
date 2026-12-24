@@ -165,10 +165,10 @@ fun rememberAttachmentPicker(
             }
         }
     }
-    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(listOfNotNull(it)) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(listOfNotNull(it)) }
-    val libraryOfSeveral = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { adopt(it) }
-    val severalFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { adopt(it) }
+    val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(listOfNotNull(it)) }
+    val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { adopt(listOfNotNull(it)) }
+    val libraryOfSeveral = rememberPhonePicker(ActivityResultContracts.PickMultipleVisualMedia()) { adopt(it) }
+    val severalFiles = rememberPhonePicker(ActivityResultContracts.OpenMultipleDocuments()) { adopt(it) }
     val many = several != null
 
     return remember(camera, library, files, libraryOfSeveral, severalFiles, many) {

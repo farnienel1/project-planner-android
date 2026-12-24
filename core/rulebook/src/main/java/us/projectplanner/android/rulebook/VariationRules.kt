@@ -39,13 +39,25 @@ suspend fun RulebookEngine.variationParentIdForms(jobId: String): List<String>? 
     (call("variationParentIdForms", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.textOrNull() ?: return null }?.takeIf { it.isNotEmpty() }
 
-/** `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`. */
+/**
+ * `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`.
+ * Null when it fails on one ([readEach]): the list's totals (hours, cost), the Excel file and a new number are made from
+ * every variation stored.
+ */
 suspend fun RulebookEngine.parseVariationDocuments(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseVariationDocument", documents)
 
 /** `parseVariationLogDocument(parentId, data)`: the variations of a job's `settings/variations_{id}` copy. iOS: same name. */
 suspend fun RulebookEngine.parseVariationLogDocument(parentId: String, data: JsonObject?): List<JsonObject>? =
     call("parseVariationLogDocument", args(JsonPrimitive(parentId), data ?: JsonNull)).valueOrNull().objects()
+
+/**
+ * `variationLogItems(parentId, data)`: the entries of a job's `settings/variations_{id}` log as stored, each with its id
+ * (the stored one, else the rulebook's, never random). iOS: same name (`FirebaseBackend+Variations.swift`).
+ */
+suspend fun RulebookEngine.variationLogItems(parentId: String, data: JsonObject?): List<StoredDocument>? =
+    call("variationLogItems", args(JsonPrimitive(parentId), data ?: JsonNull)).valueOrNull().objects()
+        ?.map { StoredDocument(it["id"].textOrNull() ?: return null, it["row"] as? JsonObject ?: return null) }
 
 /**
  * `mergeVariationSources(collection, fallback, itemDocs)`: one row per variation id, the newest copy. iOS:

@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,12 +25,18 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.ProfilePhotoSaver
+import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
+import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.whileOpen
+import us.projectplanner.android.ui.profile.PhotoTarget
+import us.projectplanner.android.ui.profile.ProfilePhotoChange
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -42,6 +51,8 @@ class EditUserViewModel @Inject constructor(
     private val adder: UserAdder,
     private val auth: AuthRepository,
     private val connectivity: Connectivity,
+    photos: ProfilePhotoSaver,
+    private val serverReads: UserDeleteReads,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -74,14 +85,30 @@ class EditUserViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountActionsUi())
     val accountActions: AccountActions get() = accountController.value ?: NoAccountActions
 
-    fun open(session: Session, shared: SessionDataViewModel, id: String) {
+    private var photoTarget: PhotoTarget? = null
+
+    /**
+     * The camera on the person's photo (iOS `uploadPickedProfilePhoto`). An upload goes on when the page is left, as the
+     * iPhone's does.
+     */
+    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { photoTarget }
+
+    override fun onCleared() = photoChange.close()
+
+    /** [pageOpen]: false once the page has closed; from then nothing is read or asked for it, but a save goes on to its end. */
+    fun open(session: Session, shared: SessionDataViewModel, id: String, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (controller.value != null) return
+        val sharing = whileOpen(pageOpen)
+        photoTarget = PhotoTarget(session, shared.engine, id)
         val people = peopleData(session, shared, config, this)
-        val data = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
+        val data = EditUserData(
+            shared.engine, shared.listener, session, people, shared.organization(session),
+            invitations = SentInvitations(shared.engine, serverReads),
+        )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
         accountController.value = AccountActionsController(
-            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources),
+            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing,
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

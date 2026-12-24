@@ -2,16 +2,22 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,28 +65,44 @@ class PeopleDataTest {
         "userEmails" to listOf(doc(patMail)),
     )
 
-    /** [failing] collections whose reads fail (a refused or offline read: no documents, one failed source). */
-    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val failing: Set<String> = emptySet()) : PlannedListener {
+    /**
+     * [failing] collections and document paths whose reads fail (a refused or offline read: no documents, one failed
+     * source); [held] single documents that answer only once their gate opens.
+     */
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>,
+        private val failing: Set<String> = emptySet(),
+        private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+    ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
             else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flow {
+            held[path]?.await()
+            emit(if (path in failing) PlannedRows(emptyList(), true, 1) else PlannedRows(stored[path].orEmpty(), false, 0))
+        }
     }
 
     private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PeopleData =
         pages(uid, docs, config, failing).first
 
     /** Manage Users' data and Edit user's, on the same roster. */
-    private suspend fun pages(uid: String, docs: Map<String, List<StoredDocument>>, config: JsonObject? = null, failing: Set<String> = emptySet()): Pair<PeopleData, EditUserData> {
+    private suspend fun pages(
+        uid: String,
+        docs: Map<String, List<StoredDocument>>,
+        config: JsonObject? = null,
+        failing: Set<String> = emptySet(),
+        held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+    ): Pair<PeopleData, EditUserData> {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw)
-        val listener = Listener(docs, failing)
+        val listener = Listener(docs, failing, held)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
         val people = PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
@@ -129,6 +151,68 @@ class PeopleDataTest {
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
+    }
+
+    /**
+     * Known issue #462: Mia looks after operatives. Max is a manager who works as an operative: web, the iPhone
+     * (`userDeleteRefusal` with `staffAccountRole`) and `firestore.rules` (`manageableOperative`) let her neither edit nor
+     * delete him, on his page or on his row in Manage users. Ollie is only an operative: hers to delete on both.
+     */
+    @Test fun anOperativesManagerDeletesOperativesOnly() = runTest(timeout = 120.seconds) {
+        val max = doc(
+            "max", "organizationId" to "orgA", "role" to "manager", "firstName" to "Max", "surname" to "Mode", "email" to "max@example.test",
+            "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operativeMode" to true),
+        )
+        val (_, edit) = pages("mia", stored() + ("users" to stored().getValue("users") + max))
+        suspend fun ready(id: String) = edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
+        fun EditUserState.Ready.answers() = Triple(canEdit, canDelete, deleteAllowed)
+        assertEquals(Triple(false, false, false), ready("max").answers())
+        assertEquals(Triple(true, true, true), ready("ollie").answers())
+        // Herself: neither.
+        assertEquals(Triple(false, false, false), ready("mia").answers())
+    }
+
+    /**
+     * Parity A56: the camera on the person's photo. An admin, and nobody else: Mia edits Ollie, but the server refuses her
+     * his photo (§24: the person or an admin; proposal P779), so she is not offered it.
+     */
+    @Test fun anAdminChangesAPersonsPhoto() = runTest(timeout = 120.seconds) {
+        suspend fun ready(viewer: String, id: String) = pages(viewer, stored()).second.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
+        assertTrue(ready("ada", "ollie").canChangePhoto)
+        assertTrue(ready("ada", "mia").canChangePhoto)
+        val mia = ready("mia", "ollie")
+        assertEquals(true to false, mia.canEdit to mia.canChangePhoto)
+        // View only: the person's own page in Manage users (they change it on My Profile), and somebody not theirs to edit.
+        assertEquals(false, ready("mia", "mia").canChangePhoto)
+        assertEquals(false, ready("mia", "ada").canChangePhoto)
+    }
+
+    /**
+     * Parity A56: Edit user's pay rows. Their type and rate as stored, what a change starts from, and the previous rates
+     * newest first, kept to this person's rows; a history the server refused is never taken for an empty one.
+     */
+    @Test fun editUsersPayRowsAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        fun rate(id: String, user: String, amount: Int, at: String) =
+            doc(id, "userId" to user, "operativeId" to "", "dayRate" to amount, "payBasis" to "day", "effectiveAt" to Timestamp(Instant.parse(at).epochSecond, 0))
+        val rows = listOf(rate("r1", "ollie", 150, "2026-09-01T00:00:00Z"), rate("r0", "ollie", 140, "2026-05-11T00:00:00Z"), rate("r9", "gus", 999, "2026-06-01T00:00:00Z"))
+        val docs = stored() + ("operativeDayRateHistory" to rows)
+        suspend fun pay(viewer: String, docs: Map<String, List<StoredDocument>>, failing: Set<String> = emptySet(), until: (EditPay) -> Boolean): EditPay {
+            val state = pages(viewer, docs, failing = failing).second.state("ollie").first { s -> s is EditUserState.Ready && s.pay?.let(until) == true }
+            return (state as EditUserState.Ready).pay!!
+        }
+        val ada = pay("ada", docs) { it.history != null }
+        assertEquals("self_employed", ada.terms.type)
+        assertEquals("Effective immediately", ada.employmentDate)
+        assertEquals(150.0, ada.amount.amount!!, 0.0)
+        assertEquals("£", ada.currencySymbol)
+        assertTrue(ada.canChange)
+        assertEquals(listOf("£150.00", "£140.00"), ada.previousRates.map { it.amount })
+        assertEquals(listOf("r0", "r1"), ada.history!!.map { it.text("id") })
+        assertTrue("a manager who looks after operatives sets an operative's pay", pay("mia", docs) { true }.canChange)
+        val refused = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(3_000) { pay("ada", docs, failing = setOf("operativeDayRateHistory")) { it.history != null } }
+        }
+        assertNull("a refused read is never an empty history", refused)
     }
 
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
@@ -203,6 +287,24 @@ class PeopleDataTest {
         val notice = syncNotice("ada", docs)
         assertTrue("got $notice", notice is AccountTypeSyncNotice.Shown)
         assertEquals(listOf("mia"), (notice as AccountTypeSyncNotice.Shown).people.map { it.text("id") })
+    }
+
+    /** Known issue #392: Bea's `members` entry is under her second account, which is asked for on its own and answers later. */
+    @Test fun nobodyIsNamedWhileSomebodyIsStillBeingAskedFor() = runTest(timeout = 120.seconds) {
+        fun bea(id: String, org: String) =
+            doc(id, "organizationId" to org, "role" to "admin", "adminAccess" to true, "firstName" to "Bea", "surname" to "Boss", "email" to "bea@example.test", "passwordSet" to true, "isActive" to true)
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "gus" to "operative", "bea-old" to "admin")) +
+            mapOf("users" to stored().getValue("users") + bea("bea", "orgA"), "users/bea-old" to listOf(bea("bea-old", "orgB")))
+        val gate = CompletableDeferred<Unit>()
+        val people = pages("ada", docs, held = mapOf("users/bea-old" to gate)).first.people
+        people.first { it is PeopleState.Ready && "bea" in it.ids("admins") }
+        val named = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(3_000) { people.first { it is PeopleState.Ready && it.accountTypeSync is AccountTypeSyncNotice.Shown } }
+        }
+        assertNull("named too early: $named", named)
+        gate.complete(Unit)
+        val answered = people.first { it is PeopleState.Ready && it.accountTypeSync !is AccountTypeSyncNotice.Loading } as PeopleState.Ready
+        assertEquals(AccountTypeSyncNotice.Hidden, answered.accountTypeSync)
     }
 
     @Test fun noOrganisationDocumentOrANonAdminViewerShowsNothing() = runTest(timeout = 120.seconds) {
@@ -318,6 +420,29 @@ class PeopleDataTest {
         val docs = stored() + ("organizations/orgA/payProfiles/ollie" to listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25)))
         val s = person("ada", "ollie", docs, config) as PersonState.Ready
         assertEquals(ProfilePay.Shown("self_employed", "hourly", "£25.00"), s.pay)
+    }
+
+    /**
+     * Private pay the server refused, or did not answer for in time, is said to be not loaded, never "no rate": Edit
+     * user would then start from none and save an hourly person's new amount as a day rate.
+     */
+    @Test fun payThatCouldNotBeReadIsNeverNoRate() = runTest(timeout = 120.seconds) {
+        val config = FirestoreJson.document(mapOf("privatePay" to true))
+        val path = "organizations/orgA/payProfiles/ollie"
+        val docs = stored() + (path to listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25)))
+        val (people, edit) = pages("ada", docs, config, failing = setOf(path))
+        val known = { s: PersonState -> s is PersonState.Ready && s.pay !is ProfilePay.Loading }
+        val refused = people.person("ollie").first(known) as PersonState.Ready
+        assertEquals(ProfilePay.NotLoaded, refused.pay)
+        assertNull(refused.paySource)
+        val page = edit.state("ollie").first { it is EditUserState.Ready && it.summary.pay !is ProfilePay.Loading } as EditUserState.Ready
+        assertEquals(ProfilePay.NotLoaded, page.summary.pay)
+        assertNull("so nothing of it can be saved", page.pay)
+        // The same refused read says nothing while the pay is still on the users document.
+        val off = pages("ada", docs, failing = setOf(path)).first.person("ollie").first(known) as PersonState.Ready
+        assertEquals(ProfilePay.Shown("self_employed", "day", "£150.00"), off.pay)
+        // No profile at all, answered by the server: the stored document counts, as before.
+        assertTrue((person("ada", "ollie", stored(), config) as PersonState.Ready).pay is ProfilePay.Shown)
     }
 
     @Test fun aGhostIsMarked() = runTest(timeout = 120.seconds) {

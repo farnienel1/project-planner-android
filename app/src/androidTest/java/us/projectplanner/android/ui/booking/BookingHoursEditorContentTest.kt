@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -40,6 +42,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 /**
  * Edit booking for hand-made states. Every figure and label below stands in for a rulebook answer (the controller copies
@@ -107,7 +112,7 @@ class BookingHoursEditorContentTest {
         saveLabel = "Save · 11.75 hours",
     )
 
-    private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
+    private fun show(ui: BookingEditorUi) = rule.setContent { ProjectPlannerTheme { BookingHoursEditorContent(ui, actions) } }
 
     @Test fun theEditorShowsTheRulebooksFigures() {
         show(ready)
@@ -115,6 +120,7 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.subtitle").assertTextEquals("Wed 9 Dec · J100 High St")
         rule.onNodeWithTag("bookingEditor.total").assertTextEquals("11.75 hours")
         rule.onNodeWithText("10.5h on site").assertIsDisplayed()
+        rule.assertTextSize("bookingEditor.total", 22.sp)
         rule.onNodeWithTag("bookingEditor.dayTimes").assertTextEquals("07:30 – 18:00")
         rule.onNodeWithTag("bookingEditor.timeline").assertExists()
         rule.onNodeWithTag("bookingEditor.slot.CUSTOM").performScrollTo().assertIsSelected()
@@ -335,6 +341,8 @@ class BookingHoursEditorContentTest {
         )
         rule.setContent { BreakWarningContent(ready, warning, actions) }
         rule.onNodeWithTag("bookingEditor.breakWarning.message").assertTextEquals(warning.message)
+        // iOS `UnpaidBreakWarningSheet` (BookingHoursEditSheet.swift:2120).
+        rule.assertFamilyTile("bookingEditor.breakWarning.icon", PPFamily.Alert, 44.dp)
         rule.onNodeWithText("30 mins deducted, as set").assertIsDisplayed()
         rule.onNodeWithText("11.75h").assertIsDisplayed()
         rule.onNodeWithText("12.5h").assertIsDisplayed()

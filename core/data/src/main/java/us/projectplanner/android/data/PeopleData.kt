@@ -111,10 +111,16 @@ sealed interface PeopleState {
     ) : PeopleState
 }
 
-/** The pay part of a profile: hidden (the viewer may not see it), loading, or shown. */
+/** The pay part of a profile: hidden (the viewer may not see it), loading, not read, or shown. */
 sealed interface ProfilePay {
     data object Hidden : ProfilePay
     data object Loading : ProfilePay
+
+    /**
+     * Their pay is private and could not be read: refused, failed, or no answer from the server within the wait. Never
+     * shown as "no rate": Edit user would then save an hourly person's new amount as a day rate.
+     */
+    data object NotLoaded : ProfilePay
 
     /** [employmentType] `normalizeEmploymentType` of the stored value (`paye`, `self_employed`); [basis] `day` or `hourly`; [rate] `formatMoney` of the rulebook's `rate`, null when none is set. */
     data class Shown(val employmentType: String?, val basis: String, val rate: String?) : ProfilePay
@@ -167,6 +173,8 @@ sealed interface PersonState {
          * none, a link the rulebook refuses, or no answer: the initials show, as iOS before the photo loads.
          */
         val photoUrl: String? = null,
+        /** What [pay] was read from, for Edit user's own starting values; null unless [pay] is [ProfilePay.Shown]. */
+        val paySource: PaySource? = null,
     ) : PersonState
 }
 
@@ -260,7 +268,7 @@ class PeopleData(
         .shareIn(scope, sharing, 1)
 
     private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, org.storedRoster) { users, claims, roster -> Triple(users, claims, roster) }
-        .mapLatest { (users, claims, roster) -> buildPeople(users, claims, roster) }
+        .mapLatestAgain(org.asked, { it == PeopleState.RulesUnavailable }) { (users, claims, roster) -> buildPeople(users, claims, roster) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -298,20 +306,30 @@ class PeopleData(
 
     /**
      * What the two async notices wait for; [organization] the organisation document, null when none or not read;
-     * [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice).
+     * [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice), null until
+     * everybody on it has been asked for ([wholeUsers]).
      */
     private data class Notices(
         val members: MembersRead,
         val pay: RosterPayProfiles,
         val stored: List<StoredDocument>,
         val organization: JsonObject?,
-        val roster: List<JsonObject>,
+        val roster: List<JsonObject>?,
     )
 
+    /**
+     * The organisation's users once everybody `members` names has been asked for ([OrganizationData.wholeRoster]), null
+     * until then: from a list that may still lack somebody, a person whose entry is under a second document on their
+     * email would be named on the user type notice for a moment (known issue #392). Admins only, as the notice is.
+     */
+    private val wholeUsers: Flow<List<JsonObject>?> =
+        if (session.permissionLevel != ADMIN_LEVEL) flowOf(null)
+        else org.wholeRoster.map { (it as? Live.Rows)?.items }.onStart { emit(null) }.distinctUntilChanged()
+
     // Starts with both notices loading, so the lists never wait for the organisation document or the pay profiles.
-    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument, org.users) { m, p, docs, live, users ->
-        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull(), (users as? Live.Rows)?.items.orEmpty())
-    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, emptyList())) }
+    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument, wholeUsers) { m, p, docs, live, users ->
+        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull(), users)
+    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, null)) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
         .mapLatest { (state, n) ->
@@ -416,38 +434,36 @@ class PeopleData(
         data object Loading : PayProfileRead
         data object RulesUnavailable : PayProfileRead
 
-        /**
-         * [profile] the parsed pay profile, null when none (or refused): the stored document then shows. [offline]: an
-         * id had only the phone's cache when the wait ran out.
-         */
-        data class Read(val profile: JsonObject?, val offline: Boolean = false) : PayProfileRead
+        /** The server refused it or could not be reached; [offline]: it had not answered when the wait ran out. */
+        data class NotLoaded(val offline: Boolean) : PayProfileRead
+
+        /** [profile] the parsed pay profile, null when the server has none: the stored document then shows. */
+        data class Read(val profile: JsonObject?) : PayProfileRead
     }
 
     /**
-     * `payProfiles/{id}`, else of a `formerUserIds` id (iOS `payEditorRecord`), live; read only when the viewer may see
-     * the pay, so a refused read is never asked for. In order, the first document found. An id with only the phone's
-     * cache and no document waits up to [waitMs] for the server; after that it counts as missing (offline) and the next
-     * id is looked at, so a cached former-id profile still shows.
+     * `payProfiles/{id}`, else of a `formerUserIds` id (iOS `payEditorRecord`), live ([listenPayProfiles]: a refusal
+     * under an old login means none is stored there); read only when the viewer may see the pay. In order, the first
+     * document found, the phone's copy of it included. An id with no document that failed, or that the server has not
+     * answered for within [waitMs], is [PayProfileRead.NotLoaded]: an older profile never stands in for it (as
+     * [payProfileAnswer]). The listener stays open, so the pay shows once the server answers.
      */
     private fun payProfile(ids: List<String>): Flow<PayProfileRead> = flow {
-        val paths = ids.map { pid -> pid to (engine.payProfilePath(session.organizationId, pid) ?: run { emit(PayProfileRead.RulesUnavailable); return@flow }) }
+        val paths = ids.map { pid -> engine.payProfilePath(session.organizationId, pid) ?: run { emit(PayProfileRead.RulesUnavailable); return@flow } }
         if (paths.isEmpty()) { emit(PayProfileRead.Read(null)); return@flow }
         emit(PayProfileRead.Loading)
-        val reads = combine(paths.map { (pid, path) -> listener.listenDocument(path).map { pid to it } }) { it.toList() }
-        combine(reads, waited()) { answers, waited -> answers to waited }.collect { (answers, waited) ->
-            var offline = false
-            for ((pid, rows) in answers) {
+        combine(listener.listenPayProfiles(paths), waited()) { answers, waited -> answers to waited }.collect { (answers, waited) ->
+            for ((index, rows) in answers.withIndex()) {
                 val doc = rows.documents.firstOrNull()
                 if (doc != null) {
-                    emit(engine.parsePayProfileDocument(pid, doc.data)?.let { PayProfileRead.Read(it, offline) } ?: PayProfileRead.RulesUnavailable)
+                    emit(engine.parsePayProfileDocument(ids[index], doc.data)?.let { PayProfileRead.Read(it) } ?: PayProfileRead.RulesUnavailable)
                     return@collect
                 }
-                if (rows.fromCache && rows.failedSources == 0) {
-                    if (!waited) { emit(PayProfileRead.Loading); return@collect }
-                    offline = true
-                }
+                // A failure is asked first: the listener reports it as "from the phone's copy" too.
+                if (rows.failedSources > 0) { emit(PayProfileRead.NotLoaded(offline = false)); return@collect }
+                if (rows.fromCache) { emit(if (waited) PayProfileRead.NotLoaded(offline = true) else PayProfileRead.Loading); return@collect }
             }
-            emit(PayProfileRead.Read(null, offline))
+            emit(PayProfileRead.Read(null))
         }
     }
 
@@ -468,12 +484,17 @@ class PeopleData(
         val unavailable = PersonState.RulesUnavailable
         val zone = session.timeZone
 
+        var paySource: PaySource? = null
         val pay: ProfilePay = when {
             engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> when {
                 privatePay == null -> return unavailable
                 privatePay == Waiting || profileRead is PayProfileRead.Loading -> ProfilePay.Loading
+                privatePay == true && profileRead is PayProfileRead.NotLoaded -> ProfilePay.NotLoaded
+                // The switch has just come on and the profile is not asked for yet: never the shared document's blank.
+                privatePay == true && profileRead is PayProfileRead.NotRead -> ProfilePay.Loading
                 else -> {
                     val profile = (profileRead as? PayProfileRead.Read)?.profile
+                    paySource = PaySource(profile, privatePay == true)
                     val shown = engine.payEditorStartingValues(person, profile, privatePay == true) ?: return unavailable
                     val stored = shown["pay"] as? JsonObject ?: return unavailable
                     // The rate is the rulebook's `rate` (it picks the day or hourly rate by the basis); the basis only
@@ -504,8 +525,9 @@ class PeopleData(
             failedSources = lists.sumOf { (it as Live.Rows).failedSources },
             offline = lists.any { (it as Live.Rows).failedSources > 0 } ||
                 (waited && lists.any { (it as Live.Rows).fromCache }) ||
-                (profileRead as? PayProfileRead.Read)?.offline == true,
+                (profileRead as? PayProfileRead.NotLoaded)?.offline == true,
             photoUrl = engine.safeExternalUrl(person.text("profilePhotoURL"))?.value,
+            paySource = paySource,
         )
     }
 

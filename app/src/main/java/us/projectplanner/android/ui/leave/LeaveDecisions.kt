@@ -22,6 +22,7 @@ import us.projectplanner.android.data.LeaveDeciding
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -224,10 +225,15 @@ class LeaveDecisionsController(
 
 /** The decisions of the page it is opened on (Annual leave's Team page, or a Team person's leave page). */
 @HiltViewModel
-class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDecider) : ViewModel() {
+class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDecider) : ViewModel(), StartsAgain {
     private val _controller = MutableStateFlow<LeaveDecisionsController?>(null)
     /** Null until the page is open. */
     val controller: StateFlow<LeaveDecisionsController?> = _controller.asStateFlow()
+
+    /** iOS `HolidayView.declineDraft`: the view's own. */
+    override fun startAgain() {
+        _controller.value?.cancelDecline()
+    }
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (_controller.value != null) return

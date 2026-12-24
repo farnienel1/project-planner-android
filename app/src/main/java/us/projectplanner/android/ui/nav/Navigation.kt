@@ -8,6 +8,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,12 +18,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import us.projectplanner.android.R
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.UUID
 import us.projectplanner.android.ui.components.PPInk
 
 /**
@@ -30,7 +34,25 @@ import us.projectplanner.android.ui.components.PPInk
  * [PageRegistry]; [args] are plain strings (ids, day keys), so the stack survives rotation and process death.
  */
 data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
+    /**
+     * Which opening of the page this is; blank until it is opened. Not part of what the page is: two visits to one list are
+     * equal and share its view model ([StartsAgain]). [PAGES_NEW_EACH_VISIT] have it in their [args] too. It is made as the
+     * page goes on the stack, because a push tap can close a page and open the same one in one step, which the page itself
+     * never notices; a page above it, a rotation and a saved stack keep it.
+     */
+    var visit: String = ""
+        private set
+
     fun arg(name: String): String? = args[name]
+
+    /** This page as it goes on the stack: a new visit. */
+    internal fun opened(): Page {
+        val id = UUID.randomUUID().toString()
+        return (if (route in PAGES_NEW_EACH_VISIT) copy(args = args + (VISIT to id)) else copy()).also { it.visit = id }
+    }
+
+    /** The page and its visit, for the saved stack: the visit's line, then [encode]'s. */
+    internal fun saved(): String = "$visit\n${encode()}"
 
     /** One line: `route|k=v|k=v`, keys and values URL-encoded (a typed document id may hold `|` or `=`). */
     fun encode(): String = (listOf(route) + args.map { (k, v) -> "${esc(k)}=${esc(v)}" }).joinToString("|")
@@ -39,12 +61,38 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
         private fun esc(text: String) = URLEncoder.encode(text, "UTF-8")
         private fun unesc(text: String) = URLDecoder.decode(text, "UTF-8")
 
+        /** The page [saved] wrote. */
+        internal fun restored(text: String): Page = decode(text.substringAfter("\n")).also { it.visit = text.substringBefore("\n") }
+
         fun decode(text: String): Page {
             val parts = text.split("|")
             return Page(parts.first(), parts.drop(1).mapNotNull { p -> p.split("=", limit = 2).takeIf { it.size == 2 }?.let { unesc(it[0]) to unesc(it[1]) } }.toMap())
         }
     }
 }
+
+/**
+ * Pages that open new each time, as the iPhone's sheets do: each visit has its own view model.
+ *
+ * A page's view model is found again by [Page.encode] and lives until sign-out, so without this a form that ended once
+ * (saved, deleted, sent) would still be ended the next time: "New project" closed at once for the rest of the session. These
+ * are the pages that close themselves after a save or a delete, stay on a result, or keep something half typed. A save still
+ * running when its page closes goes on to its end: the old view model stays, only the next visit does not see it.
+ *
+ * Lists are not here: they read for as long as their view model lives, so one more per visit would pile up; they are emptied
+ * when the page has closed instead ([StartsAgain]). Nor are the pages
+ * that already empty themselves for each visit (bookings, Organisation settings, profile, notifications, password, delete
+ * account). A new site audit has its own id ([openNewSiteAudit]); a kept draft is meant to be found again.
+ */
+internal val PAGES_NEW_EACH_VISIT: Set<String> = setOf(
+    Routes.ADD_USER, Routes.EDIT_USER, Routes.PERSON_LEAVE,
+    Routes.JOB_CREATE, Routes.JOB_EDIT, Routes.CLIENT, Routes.TASK, Routes.NOTICE_JOB,
+    Routes.JOB_MATERIAL_SEND_LIST, Routes.MATERIAL_CATALOGUE_ITEM, Routes.WHOLESALER,
+    Routes.PERSONAL_SITE_AUDIT_CREATE,
+)
+
+/** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT]. */
+internal const val VISIT = "visit"
 
 /** Opens and closes pages. Screens get it from [LocalNavigator]. */
 class Navigator internal constructor(
@@ -80,7 +128,7 @@ class Navigator internal constructor(
     val pendingTab: TabRequest? get() = asking.value
 
     fun open(page: Page) {
-        stack.add(page)
+        stack.add(page.opened())
     }
 
     fun open(route: String, vararg args: Pair<String, String?>) =
@@ -162,8 +210,11 @@ class Navigator internal constructor(
     }
 }
 
-/** The saved-state key of the page at [depth] (1 = first page over the tabs). */
-internal fun key(depth: Int, page: Page) = "$depth:${page.encode()}"
+/**
+ * The saved-state key of the page at [depth] (1 = first page over the tabs), its visit in it: the same page closed and opened
+ * again in one step (a push tap) starts with nothing scrolled, typed or open, as the iPhone's new view does.
+ */
+internal fun key(depth: Int, page: Page) = "$depth:${page.encode()}@${page.visit}"
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator: wrap the screen in PageHost") }
 
@@ -182,12 +233,14 @@ fun PageHost(
     page: @Composable (Page) -> Unit,
     /** The open pages, first to last, are all pushed inside the open tab, so its bar stays. */
     insideTab: (List<Page>) -> Boolean = { false },
+    /** Given a way to read the open pages, first to last, as they are at that moment (never a copy one frame old). */
+    onPages: (() -> List<Page>) -> Unit = {},
     /** Always composed under the navigator, whatever page is open (push taps route from here). */
     always: @Composable () -> Unit = {},
 ) {
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Page>, String>(
-        save = { list -> list.map { it.encode() } },
-        restore = { saved -> mutableStateListOf(*saved.map(Page::decode).toTypedArray()) },
+        save = { list -> list.map { it.saved() } },
+        restore = { saved -> mutableStateListOf(*saved.map(Page::restored).toTypedArray()) },
     )) { mutableStateListOf() }
     val holder = rememberSaveableStateHolder()
     // Saved with the stack, so pages below the top keep their drafts across a rotation (only the top page re-reports).
@@ -197,6 +250,7 @@ fun PageHost(
     val navigator = remember(stack, holder, drafts, asking) { Navigator(stack, selectTab, holder::removeState, drafts, asking) }
     CompositionLocalProvider(LocalNavigator provides navigator) {
         always()
+        SideEffect { onPages { stack.toList() } }
         val top = stack.lastOrNull()
         val topPage: (@Composable () -> Unit)? = top?.let { shown ->
             {
@@ -212,7 +266,10 @@ fun PageHost(
             // The tabs keep their saved state (selected tab, scroll) while a page covers them.
             holder.SaveableStateProvider("tabs") { tabs(topPage) }
         } else {
-            topPage()
+            // The app draws edge to edge, so Android no longer makes room for the keyboard by itself: without this it
+            // covers the lower half of the page, the box being typed in and Save included (iOS moves both above it).
+            // A page that already made room pads no more: this space is taken.
+            Box(Modifier.imePadding(), propagateMinConstraints = true) { topPage() }
         }
         navigator.pendingTab?.let { DiscardDraftsAlert(onKeep = navigator::keepEditing, onDiscard = navigator::discardAndShowTab) }
     }

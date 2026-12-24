@@ -14,6 +14,7 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 | `ci-build.sh ["title" body-file]` | Run in a committed worktree, in the background. Pushes the branch, opens a draft PR if there is none, waits for GitHub's Build and prints PASSED or the errors. It stops that PR's own App UI and Firebase runs: they run once, in the combined PR. |
 | `local-build/setup.sh`, `local-build/build.sh` | Compile the app and run every unit test in the container (see "Building here" below). |
 | `local-build/screen-tests.sh` | Run the screen tests in the container, with no phone (see "Screen tests here" below). |
+| `local-build/play-screenshots.sh` | Draws the Google Play phone pictures (`docs/release/play/screenshots/`) from the app's own pages with a made-up company. Not a test, not in the app; run it again when one of those pages changes. |
 | `refresh-pr.sh N SHA` | Merges main into a reviewed PR with a normal push. |
 | `wait-merge.sh N...` | Ends when one of them merges, closes, or loses its merge script. |
 | `refresh-asks.py` | Moves the web requests shipped in 1.144.0-1.147.0 out of `docs/reports/WEB_ASKS_FOR_LAUNCH.md`. Not run yet: run it with the batch docs PR, and add what 1.148.0 and 1.149.0 shipped. |

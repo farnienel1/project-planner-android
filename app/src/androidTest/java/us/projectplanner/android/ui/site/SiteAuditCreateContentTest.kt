@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -24,6 +25,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
@@ -80,10 +86,10 @@ class SiteAuditCreateContentTest {
         ),
     )
 
-    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers()): Recorder {
+    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers(), report: SiteAuditReportUi = SiteAuditReportUi()): Recorder {
         val r = Recorder(ui)
         rule.setContent {
-            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send)
+            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send, report = report)
         }
         return r
     }
@@ -145,6 +151,10 @@ class SiteAuditCreateContentTest {
         var many = 0
         val r = show(base.copy(step = SiteAuditStep.Items), pickers = SiteAuditPickers(many = { many++ }))
         rule.onNodeWithText("No items yet").assertIsDisplayed()
+        // iOS `SiteAuditRevampViews.swift:553`.
+        rule.assertLiftedTile("siteAuditItems.empty.icon", PPFamily.Plan, 56.dp)
+        rule.assertFamilyTile("siteAuditItems.tip", PPFamily.Trade, 31.dp)
+        rule.onNodeWithText("Photos get auto-timestamped so the PDF shows when each was taken.").assertExists()
         rule.onNodeWithTag("siteAuditItems.preview").assertIsNotEnabled()
         rule.onNodeWithTag("siteAuditItems.add").performClick()
         rule.onNodeWithTag("siteAuditItems.multiAdd").performClick()
@@ -219,11 +229,42 @@ class SiteAuditCreateContentTest {
         var opened = 0
         val r = show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, SiteAuditSendActions(open = { opened++ }))
         rule.onNodeWithText("Saved").assertIsDisplayed()
+        // iOS `SiteAuditView.swift:1657`.
+        rule.assertLiftedTile("siteAuditSubmitted.icon", PPFamily.Sites, 78.dp)
         rule.onNodeWithTag("siteAuditSubmitted.discard").assertDoesNotExist()
+        // Its photos have left the phone and no PDF was made here: the audit's own page shares one.
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertDoesNotExist()
         rule.onNodeWithTag("siteAuditSubmitted.open").performClick()
         rule.onNodeWithTag("siteAuditSubmitted.done").performClick()
         assertEquals(1, opened)
         assertEquals(listOf("closed"), r.asked)
+    }
+
+    /** Known issue #696 (1): the PDF is there while the audit still waits to upload, as on the iPhone. */
+    @Test fun aWaitingAuditsPdfIsSharedBeforeItIsUploaded() {
+        val pdf = File.createTempFile("SiteAudit_J-1_", ".pdf").apply { deleteOnExit(); writeBytes(ByteArray(240 * 1024)) }
+        var shared = 0
+        show(
+            base.copy(step = SiteAuditStep.Submitted, draft = draft.copy(items = listOf(item))), SiteAuditSendState.Waiting,
+            SiteAuditSendActions(sharePdf = { shared++ }), report = SiteAuditReportUi(made = pdf),
+        )
+        rule.onNodeWithText("Waiting to upload — will upload when online").assertIsDisplayed()
+        rule.onNodeWithText(pdf.name).assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditSubmitted.pdf.size", useUnmergedTree = true).assertTextEquals("1 item · 240KB")
+        rule.onNodeWithTag("siteAuditSubmitted.share").performClick()
+        assertEquals(1, shared)
+    }
+
+    @Test fun thePdfBeingMadeAndNotMade() {
+        var report by mutableStateOf(SiteAuditReportUi(preparing = true))
+        rule.setContent { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Submitted), Recorder(base), onClose = {}, sending = SiteAuditSendState.Waiting, report = report) }
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertIsNotEnabled()
+        rule.onNodeWithText("Preparing…", useUnmergedTree = true).assertIsDisplayed()
+        rule.runOnIdle { report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed) }
+        rule.onNodeWithTag("siteAuditSubmitted.share.failed").assertExists()
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertIsEnabled()
+        rule.runOnIdle { report = SiteAuditReportUi(notice = SiteAuditReportNotice.RulesUnavailable {}) }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
     }
 
     @Test fun withoutTheRulebookThePageSaysSo() {
@@ -279,10 +320,22 @@ class SiteAuditCreateContentTest {
                 rule.runOnIdle { page = shown }
                 rule.waitForIdle()
                 val (_, name, last) = shown
-                bar[name]?.let { rule.onNodeWithTag(it).assertIsDisplayed() }
+                // The bar is the top of the list, and two of the pages are one list: the one before may have left it scrolled.
+                bar[name]?.let { scroll(name, it); rule.onNodeWithTag(it).assertIsDisplayed() }
                 scroll(name, last)
                 rule.onNodeWithTag(last).assertIsDisplayed()
             }
+        }
+    }
+
+    /** The photos page before the first photo, on its own: the page above starts at its top each time it opens. */
+    @Test fun noPhotosYetUnderEachCondition() {
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Items), Recorder(base.copy(step = SiteAuditStep.Items)), onClose = {}) }) {
+            rule.onNodeWithTag("siteAuditItems.preview").assertIsDisplayed()
+            scroll("siteAuditItems", "siteAuditItems.empty")
+            rule.onNodeWithTag("siteAuditItems.empty").assertIsDisplayed()
+            rule.assertTextsNotCut("siteAuditItems.empty")
+            scroll("siteAuditItems", "siteAuditItems.tip")
         }
     }
 
@@ -300,11 +353,11 @@ class SiteAuditCreateContentTest {
         rule.setContent { JobSiteAuditsContent(PageState.Ready(auditsPage), onBack = {}, onOpen = {}, onAdd = { added++ }) }
         rule.onNodeWithContentDescription("Add site audit").performClick()
         assertEquals(1, added)
-        rule.onNodeWithText("All 2").assertIsDisplayed()
-        rule.onNodeWithTag("siteAudits.chip.Snags").performClick()
+        rule.onNodeWithText("All · 2").assertIsDisplayed()
+        rule.onNodeWithTag("siteAudits.chip.Snags").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.row.s1").assertExists()
         rule.onNodeWithTag("siteAudits.row.g1").assertDoesNotExist()
-        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performClick()
+        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.empty").assertExists()
     }
 }

@@ -29,13 +29,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.textOf
+import androidx.compose.runtime.mutableStateOf
+import us.projectplanner.android.ui.components.PageRefresh
 
 @RunWith(AndroidJUnit4::class)
 class TasksContentTest {
@@ -74,6 +79,8 @@ class TasksContentTest {
         }
         rule.onNodeWithText("Nothing assigned to you").assertIsDisplayed()
         rule.onNodeWithTag("tasks.scope.everyone").assertDoesNotExist()
+        // iOS `emptyStateCard`: the big lifted tile over the words (TasksDetailView.swift:397).
+        rule.assertLiftedTile("tasks.empty", PPFamily.Plan, on = PPInk.Card)
     }
 
     @Test fun aJobsTasksPills() {
@@ -94,12 +101,45 @@ class TasksContentTest {
         rule.onNodeWithText("No overdue tasks").assertIsDisplayed()
     }
 
+    /**
+     * iOS `tasksContent` (ProjectDetailView.swift:3159–3198): the clipboard on every tab; "Create a task", the bar's "+" in
+     * the page, on Active only, for whoever may create one.
+     */
+    @Test fun anEmptyJobOffersCreateATaskOnTheActiveTab() {
+        val empty = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true)
+        val shown = mutableStateOf(empty)
+        rule.setContent { JobTasksContent(shown.value, {}, {}, {}, onNewTask = { picked += "new" }) }
+        rule.onNodeWithTag("jobTasks.empty.icon", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("No active tasks").assertIsDisplayed()
+        rule.onNodeWithText("Create a task").performClick()
+        assertEquals(listOf("new"), picked)
+        for (other in listOf("mine", "overdue", "completed").map { empty.copy(pill = it) } + empty.copy(canCreate = false)) {
+            shown.value = other
+            rule.onNodeWithTag("jobTasks.empty.icon", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithTag("jobTasks.empty.create").assertDoesNotExist()
+        }
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun anEmptyJobStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true), {}, {}, {}, onNewTask = { picked += "new" })
+        }) { condition ->
+            for (stat in listOf("active", "overdue", "completed")) rule.assertTextsNotCut("jobTasks.stat.$stat")
+            rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.empty"))
+            rule.onNodeWithTag("jobTasks.empty.create").assertUsable().performClick()
+            rule.assertTextsNotCut("jobTasks.empty")
+            if (condition.dark) rule.textOf("jobTasks.empty").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "new" }, picked)
+    }
+
     /** Known issue #19: a job that isn't loaded shows "Project unavailable", as its own page, never "no tasks". */
     @Test fun aMissingJob() {
         rule.setContent { JobTasksContent(JobTasksUi.NotFound, {}, {}, {}) }
         rule.onNodeWithTag("jobTasks.notFound").assertIsDisplayed()
         rule.onNodeWithText("Project unavailable").assertIsDisplayed()
-        rule.onNodeWithText("Pull to refresh and try again.").assertIsDisplayed()
+        rule.onNodeWithText("Go back and try again.").assertIsDisplayed()
     }
 
     @Test fun aTaskPage() {
@@ -425,5 +465,24 @@ class TasksContentTest {
             rule.onNodeWithTag("task.completion.image.1.failed", useUnmergedTree = true).assertTextNotCut()
             rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertUsable()
         }
+    }
+
+    /** iOS `TasksDetailView.errorState`: tasks that could not be read are never "no tasks"; Retry asks again and shows loading. */
+    @Test fun tasksThatCouldNotBeReadSayRetry() {
+        val failed = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = true, failed = true)
+        val refreshing = mutableStateOf(false)
+        rule.setContent { TasksHubContent(failed, {}, {}, {}, {}, refresh = PageRefresh(refreshing.value) { refreshing.value = true }) }
+        rule.onNodeWithText("Tasks did not finish loading. Check the connection and try again.").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.empty").assertDoesNotExist()
+        rule.onNodeWithTag("tasks.retry").performClick()
+        rule.onNodeWithTag("tasks.failed").assertDoesNotExist()
+        assertEquals(true, refreshing.value)
+    }
+
+    @Test fun aJobsTasksThatCouldNotBeReadSayRetry() {
+        val failed = JobTasksUi.Ready(tabs, "active", emptyList(), offline = true, failed = true)
+        rule.setContent { JobTasksContent(failed, {}, {}, {}, refresh = PageRefresh(false) { picked += "retry" }) }
+        rule.onNodeWithTag("jobTasks.retry").performClick()
+        assertEquals(listOf("retry"), picked)
     }
 }

@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.tasks
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -97,6 +99,8 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.save").assertIsEnabled().performClick()
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
         rule.onNodeWithTag("taskForm.operative.0").performClick()
+        // Under the people, so below the edge of a short phone.
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.due"))
         rule.onNodeWithTag("taskForm.due.value", useUnmergedTree = true).assertTextEquals("12 Dec")
         rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
         assertEquals(1, saves)
@@ -127,6 +131,20 @@ class TaskEditContentTest {
         rule.onNodeWithText("Max Field").assertExists()
     }
 
+    /** iOS `managerRow` / `operativeRow`: A to Z, each ticked or not, with "trade · email" under the name. */
+    @Test fun twoPeopleWithOneNameAreToldApart() {
+        val people = listOf(
+            PersonChoice("op1", "Sam Hill", "sam.h@example.com", "Plumber"),
+            PersonChoice("op2", "olu ade", "olu@example.com"),
+            PersonChoice("op3", "Sam Hill", "sam.two@example.com", "Electrician"),
+        )
+        rule.setContent { TaskFormContent(form().copy(operatives = people), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.2"))
+        rule.onNodeWithTag("taskForm.operative.0").assertTextEquals("olu ade", "olu@example.com").assertIsOff()
+        rule.onNodeWithTag("taskForm.operative.1").assertTextEquals("Sam Hill", "Plumber · sam.h@example.com").assertIsOn()
+        rule.onNodeWithTag("taskForm.operative.2").assertTextEquals("Sam Hill", "Electrician · sam.two@example.com").assertIsOff()
+    }
+
     @Test fun theRulebooksRefusalsShowUnderTheirFields() {
         rule.setContent {
             TaskFormContent(form(errors = mapOf("title" to "Add a task name.", "dueDate" to "Pick a due date.")), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {})
@@ -151,6 +169,14 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.discard.title").assertTextEquals("Discard changes?")
         rule.onNodeWithTag("taskForm.discard.discard").performClick()
         assertEquals(1, discards)
+    }
+
+    /** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): the task and its job over the checklist. */
+    @Test fun theCompletePageNamesTheTaskAndItsJob() {
+        rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }
+        rule.onNodeWithTag("taskComplete.hero.title", useUnmergedTree = true).assertTextEquals("Fit lights")
+        rule.onNodeWithTag("taskComplete.hero.job", useUnmergedTree = true).assertTextEquals("J-104 · High Street")
+        rule.onNodeWithTag("taskComplete.hero.icon", useUnmergedTree = true).assertExists()
     }
 
     @Test fun completeIsGreyedOutUntilTheChecklistIsTicked() {
@@ -205,7 +231,8 @@ class TaskEditContentTest {
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
-            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.trade", "taskForm.manager.0", "taskForm.operative.1",
+            // The search box is empty, so what it draws is its hint.
+            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.search", "taskForm.people.trade", "taskForm.manager.0", "taskForm.operative.1",
                 "taskForm.due", "taskForm.priority.Urgent", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
@@ -215,7 +242,9 @@ class TaskEditContentTest {
     }
 
     @Test fun theCompleteStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) }) { _ ->
+        rule.showUnderEachCondition(content = { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }) { _ ->
+            rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.hero"))
+            rule.assertTextsNotCut("taskComplete.hero")
             listOf("taskComplete.item.0", "taskComplete.item.1", "taskComplete.hint", "taskComplete.notes", "taskComplete.saveProgress", "taskComplete.confirm").forEach { tag ->
                 rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()

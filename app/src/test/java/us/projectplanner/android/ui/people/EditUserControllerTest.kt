@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -34,6 +35,9 @@ import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
+import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.SensitiveDraft
 
 /**
@@ -77,7 +81,9 @@ class EditUserControllerTest {
         override val connection = MutableStateFlow(true)
         val saves = mutableListOf<UserEdit>()
         val types = mutableListOf<Pair<String, Map<String, Boolean>>>()
-        override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; return answer }
+        /** Held until this completes, when there is one: a save still running. */
+        var running: CompletableDeferred<Unit>? = null
+        override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; running?.await(); return answer }
         override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
             types += kind to screen
             return answer
@@ -117,6 +123,70 @@ class EditUserControllerTest {
         val controller = EditUserController(backgroundScope, session, editing, rules, states)
         runCurrent()
         return Run(controller, editing, rules, states)
+    }
+
+    /** Known issue #817: Edit user opened again after a save closed at once, for the rest of the session. */
+    @Test
+    fun openedAgainAfterASaveItStaysOpenAsStored() = runTest {
+        val pages = SessionModels { start() }
+        val first = pages.open(Routes.EDIT_USER, "id" to "o1")
+        first.controller.setToggle("siteAudit", true)
+        runCurrent()
+        first.controller.save()
+        runCurrent()
+        assertTrue(first.controller.closed.value)
+        pages.nav.back()
+        val again = pages.open(Routes.EDIT_USER, "id" to "o1")
+        assertFalse("it would close at once", again.controller.closed.value)
+        assertFalse(again.ui.hasChanges)
+        // Half changed, then left by Back: as stored again (iOS keeps the drafts in `EditUserView`'s own `@State`).
+        again.controller.setToggle("siteAudit", true)
+        runCurrent()
+        assertTrue(again.ui.hasChanges)
+        pages.nav.back()
+        assertFalse(pages.open(Routes.EDIT_USER, "id" to "o1").ui.hasChanges)
+    }
+
+    @Test
+    fun aSaveStillRunningWhenThePageClosesEndsWithoutTouchingTheNextVisit() = runTest {
+        val editing = FakeEditing().apply { running = CompletableDeferred() }
+        val pages = SessionModels { start(editing = editing) }
+        val first = pages.open(Routes.EDIT_USER, "id" to "o1")
+        first.controller.setToggle("siteAudit", true)
+        runCurrent()
+        first.controller.save()
+        runCurrent()
+        pages.nav.back()
+        val again = pages.open(Routes.EDIT_USER, "id" to "o1")
+        editing.running!!.complete(Unit)
+        runCurrent()
+        assertEquals("it was sent once", 1, editing.saves.size)
+        assertTrue("and it ended", first.controller.closed.value)
+        assertFalse(again.controller.closed.value)
+    }
+
+    /** Known issue #817: each visit went on listening, and asked about 24 rulebook questions per roster change, until sign-out. */
+    @Test
+    fun oncePageClosesItListensToNothingAndASaveStillRunningEnds() = runTest {
+        val pageOpen = MutableStateFlow(true)
+        val editing = FakeEditing().apply { running = CompletableDeferred() }
+        val states = MutableStateFlow<EditUserState>(ready())
+        val controller = EditUserController(backgroundScope, session, editing, FakeRules(), states, sharing = whileOpen(pageOpen))
+        runCurrent()
+        assertEquals("it listens with nobody looking: another page may be over it", 1, states.subscriptionCount.value)
+        controller.setToggle("siteAudit", true)
+        runCurrent()
+        assertTrue((controller.ui.value as PageState.Ready).value.canSave)
+        controller.save()
+        runCurrent()
+        pageOpen.value = false
+        runCurrent()
+        assertEquals("closed: nothing is read or asked", 0, states.subscriptionCount.value)
+        assertFalse(controller.closed.value)
+        editing.running!!.complete(Unit)
+        runCurrent()
+        assertEquals(1, editing.saves.size)
+        assertTrue("the save went on to its answer", controller.closed.value)
     }
 
     @Test

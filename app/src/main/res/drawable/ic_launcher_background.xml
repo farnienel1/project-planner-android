@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's ground: the iPhone icon's navy, light to the lower right, with its faint grid (ic_launcher_foreground). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <path android:pathData="M0,0h1536v1536h-1536z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="256" android:startY="256" android:endX="1280" android:endY="1280" android:startColor="#FF0A1628" android:endColor="#FF1B3A57" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#0867E8F9" android:pathData="M511,0h2v1536h-2zM767,0h2v1536h-2zM1023,0h2v1536h-2zM0,511h1536v2h-1536zM0,767h1536v2h-1536zM0,1023h1536v2h-1536z" />
+</vector>

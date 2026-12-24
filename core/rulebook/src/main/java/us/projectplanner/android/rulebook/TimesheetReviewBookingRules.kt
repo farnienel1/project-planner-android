@@ -112,6 +112,48 @@ suspend fun RulebookEngine.timesheetReviewBookingTombstone(booking: ReviewedBook
         else -> Answered((answer as? JsonObject)?.get("tombstone") as? JsonObject ?: return null)
     }
 
+/** The rate on the ⚙ box of an overtime line, as saved and as it opened, beside the organisation's that day. */
+data class ReviewedOvertimeRate(val typed: Double, val opened: Double, val organization: Double)
+
+/** `timesheetReviewBookingEditWrites`' answer: what the ⚙ changes on its booking. */
+sealed interface ReviewBookingEdit {
+    /** Both empty: the hours are as they were, and nothing is written. */
+    data class Write(val set: JsonObject, val remove: List<String>) : ReviewBookingEdit
+
+    data class Refused(val message: String) : ReviewBookingEdit
+}
+
+/**
+ * `timesheetReviewBookingEditWrites({ booking, startTime, endTime, isBreakRemoved, overtimeRate, slotWindow, timeZone })` over
+ * the [stored] booking. [slotWindow]: the times shown for a booking that stores none (a Full day). [rate]: only from an
+ * overtime line. iOS: `CanonicalBusinessEngine.timesheetReviewBookingEditWrites`.
+ */
+suspend fun RulebookEngine.timesheetReviewBookingEditWrites(
+    booking: ReviewedBooking, stored: JsonObject, start: String, end: String, breakRemoved: Boolean, rate: ReviewedOvertimeRate?,
+    slotWindow: Pair<String, String>, timeZone: String,
+): ReviewBookingEdit? {
+    val answer = call("timesheetReviewBookingEditWrites", args(options(
+        "booking" to JsonObject(stored + mapOf("id" to JsonPrimitive(booking.id), "collection" to JsonPrimitive(booking.collection))),
+        "startTime" to JsonPrimitive(start),
+        "endTime" to JsonPrimitive(end),
+        "isBreakRemoved" to JsonPrimitive(breakRemoved),
+        "overtimeRate" to (rate?.let {
+            options("typed" to JsonPrimitive(it.typed), "opened" to JsonPrimitive(it.opened), "organizationMultiplier" to JsonPrimitive(it.organization))
+        } ?: JsonNull),
+        "slotWindow" to options("start" to JsonPrimitive(slotWindow.first), "end" to JsonPrimitive(slotWindow.second)),
+        "timeZone" to JsonPrimitive(timeZone),
+    ))).valueOrNull() as? JsonObject ?: return null
+    return when (answer.flag("ok")) {
+        true -> {
+            val write = ReviewBookingEdit.Write(answer["set"] as? JsonObject ?: return null, answer.list("remove") ?: return null)
+            // `changed` is the rulebook's own word for it: an answer whose parts disagree is no answer.
+            write.takeIf { answer.flag("changed") == (it.set.isNotEmpty() || it.remove.isNotEmpty()) }
+        }
+        false -> ReviewBookingEdit.Refused(answer.words("error") ?: return null)
+        null -> null
+    }
+}
+
 /** A reviewer's booking change as its sheet records it: `reviewerBookingEdits.{key}` (the app adds the server `editedAt`). */
 data class ReviewerBookingEdit(val key: String, val value: JsonObject)
 
@@ -154,3 +196,7 @@ suspend fun RulebookEngine.reviewerBookingEditRecord(
 
 /** `TIMESHEET_REVIEWER_BOOKING_EDITS_FIELD`'s value, the stored field ([RulebookEngine.reviewerBookingEditRecord]). */
 const val REVIEWER_BOOKING_EDITS = "reviewerBookingEdits"
+
+/** `payrollTimePolicyForDayFromState(state, dayKey)`: the working hours in effect that day. iOS: `PayrollTimePolicyCatalog.policy(for:organization:)`. */
+suspend fun RulebookEngine.payrollTimePolicyForDay(policyState: JsonObject, dayKey: String): JsonObject? =
+    call("payrollTimePolicyForDayFromState", args(policyState, JsonPrimitive(dayKey))).valueOrNull() as? JsonObject

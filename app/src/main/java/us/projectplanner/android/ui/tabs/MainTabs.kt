@@ -22,17 +22,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,16 +46,12 @@ import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.SupervisorAccount
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
@@ -247,13 +242,10 @@ fun MainTabs(
             )
         },
     ) { padding ->
-        // The bar already sits above the system navigation bar, so the tab's own Scaffold must not pad for it again.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(bottom = padding.calculateBottomPadding())
-                .consumeWindowInsets(if (barShown) WindowInsets.navigationBars.only(WindowInsetsSides.Bottom) else WindowInsets(0)),
-        ) {
+        // The space under the tab (the bar, or the system navigation bar while the keyboard hides ours) is taken once: the
+        // tab's own screens must not pad for it again, and the keyboard needs only what it covers above it (see `PageHost`).
+        val under = padding.calculateBottomPadding()
+        Box(Modifier.fillMaxSize().padding(bottom = under).consumeWindowInsets(PaddingValues(bottom = under)).imePadding()) {
             // Each tab keeps its scroll and saved state while another tab is shown.
             // Home's "Main Menu" link opens the Main Menu sheet (iOS `home.mainMenu` → `showingQuickMenu`).
             // Remembered: a static local re-composes every reader when its value changes. `editing` and `openSheet` are
@@ -563,26 +555,6 @@ private fun EditDoneButton(onDone: () -> Unit, modifier: Modifier = Modifier) {
         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(20.dp))  // iOS size 20 (:891)
         // iOS's "Done" has no line limit (:892–893).
         BarName(stringResource(R.string.done), PPColor.Brand, lines = null)
-    }
-}
-
-/** A tab whose screens come in a later phase. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ComingLaterScreen(tab: MainTab) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(tab.label)) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = PPColor.Navy, titleContentColor = Color.White),
-            )
-        },
-    ) { padding ->
-        Text(
-            stringResource(R.string.coming_later),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(padding).padding(16.dp).testTag("comingLater.${tab.tag}"),
-        )
     }
 }
 

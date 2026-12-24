@@ -3,7 +3,6 @@ package us.projectplanner.android.ui.jobedit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -87,13 +87,14 @@ import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.clients.clientEditorHost
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -126,8 +127,9 @@ fun JobFormScreen(
     kind: String,
     onClose: () -> Unit,
     onManageJobTypes: () -> Unit = {},
+    page: Page? = null,
 ) {
-    LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
+    LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onClose() }
@@ -219,7 +221,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
                     JobFormUi.RulesUnavailable -> item {
                         Text(stringResource(R.string.engine_failed), color = PPInk.Ink, modifier = Modifier.padding(24.dp).testTag("jobForm.rulesUnavailable"))
                     }
-                    JobFormUi.NotFound, JobFormUi.NotAllowed -> item { EmptyCard(stringResource(R.string.job_unavailable), "jobForm.unavailable") }
+                    JobFormUi.NotFound, JobFormUi.NotAllowed -> item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobForm.unavailable") }
                     is JobFormUi.Ready -> if (ui.creating) {
                         createBody(ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it })
                     } else {
@@ -328,7 +330,7 @@ private fun CreateHero(smallWorks: Boolean) {
     PPCard(tag = "jobForm.hero") {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.BottomEnd) {
-                IconTile(if (smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (smallWorks) PPFamily.Trade else PPFamily.Sites, size = 52.dp)
+                IconTile(if (smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (smallWorks) PPFamily.Trade else PPFamily.Sites, size = 52.dp, lifted = true)
                 PlusBadge(Modifier.offset(x = 4.dp, y = 4.dp))
             }
             Spacer(Modifier.width(14.dp))
@@ -705,6 +707,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     ui.offlineMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("jobForm.offline")) }
     }
+    // Why Save is grey: the rulebook's one message for an edit (`jobFormRequiredProgress`'s `firstError`), as under Create.
+    ui.requiredMessage?.takeIf { ui.offlineMessage == null }?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("jobForm.saveHint")) }
+    }
     item { SectionHeader(stringResource(R.string.job_form_section_project)) }
     item {
         FormCard {
@@ -748,7 +754,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
 private fun EditHero(ui: JobFormUi.Ready) {
     PPCard(tag = "jobForm.hero") {
         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(if (ui.smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (ui.smallWorks) PPFamily.Trade else PPFamily.Sites, size = 64.dp)
+            IconTile(if (ui.smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (ui.smallWorks) PPFamily.Trade else PPFamily.Sites, size = 64.dp, lifted = true)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // iOS job number (EditProjectView.swift:289–291): `.title3` rounded, bold.

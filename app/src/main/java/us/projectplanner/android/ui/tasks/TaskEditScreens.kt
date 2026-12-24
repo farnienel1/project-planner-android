@@ -13,15 +13,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -52,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.LocalOnNavy
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -269,10 +276,13 @@ internal fun TaskCompleteContent(
     onSaveProgress: () -> Unit,
     onComplete: () -> Unit,
     uploading: Boolean = false,
+    /** The task being completed and its job ("J-104 High Street"), as iOS names them at the top. Null: not read. */
+    hero: Pair<String, String?>? = null,
     proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
     PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy && !uploading) null else onBack, inlineTitle = true) {
+        hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
             item {
@@ -458,7 +468,6 @@ private fun PeopleFilter(search: String, onSearch: (String) -> Unit, trade: Stri
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -471,17 +480,38 @@ private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<
             )
         }
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            people.forEachIndexed { index, person ->
-                val on = picked.any { it.equals(person.id, ignoreCase = true) }
-                Choice(person.name, selected = on, tag = "$tag.$index", role = Role.Checkbox) { onToggle(person.id) }
-            }
+        people.forEachIndexed { index, person ->
+            PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
+        }
+    }
+}
+
+/** iOS `managerRow` / `operativeRow`: the tick box, the name, and "trade · email" under it. */
+@Composable
+private fun PersonRow(person: PersonChoice, on: Boolean, tag: String, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox) { onToggle() }.padding(vertical = 8.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (on) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+            contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            // A surname wider than the line at the largest text is drawn smaller, never split.
+            Text(
+                person.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink,
+                autoSize = WholeWordsAutoSize(14.sp, minScale = 1f, lines = Int.MAX_VALUE),
+            )
+            val detail = person.detail()
+            if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = PPInk.Ink2)
         }
     }
 }
 
 @Composable
-private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Role.RadioButton, onClick: () -> Unit) {
+private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
     // down until it fits whole (`WholeWordsAutoSize`), never split mid-word.
     Text(
@@ -493,7 +523,7 @@ private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Ro
         modifier = Modifier.clip(RoundedCornerShape(12.dp))
             .background(if (selected) PPInk.BlueTint else PPInk.Card)
             .border(if (selected) 1.5.dp else 0.5.dp, if (selected) PPInk.Blue else PPInk.Line, RoundedCornerShape(12.dp))
-            .clickable(role = role, onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(tag),
     )
@@ -554,13 +584,33 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
     )
 }
 
-/** The complete step for [ui], wired to [c]. */
+/** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): a checklist on a green square, the task's title and its job. */
 @Composable
-internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi) {
+private fun CompleteHero(title: String, job: String?) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape).padding(18.dp).testTag("taskComplete.hero"),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(RevampColors.ActiveGreen, Color(0xFF2DA37D)))).testTag("taskComplete.hero.icon"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Checklist, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = RevampColors.Ink, modifier = Modifier.testTag("taskComplete.hero.title"))
+            if (!job.isNullOrBlank()) Text(job, fontSize = 13.sp, color = RevampColors.Muted, modifier = Modifier.testTag("taskComplete.hero.job"))
+        }
+    }
+}
+
+/** The complete step for [ui] of the task [hero] names, wired to [c]. */
+@Composable
+internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi, hero: Pair<String, String?>?) {
     val files = c.files?.ui?.collectAsStateWithLifecycle()?.value
     TaskCompleteContent(
         ui, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask,
         uploading = files?.uploading == true,
+        hero = hero,
         proof = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
     )
 }

@@ -77,6 +77,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
@@ -84,6 +85,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -137,8 +139,8 @@ fun RosterScreen(
 ) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
-    // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the live reads that
+    // failed are asked for again and what is waiting is sent (online only); the ones that work are kept (known issue #85).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     // "+" only when the rulebook says this viewer can add here (`addEntryAvailable`).
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
@@ -167,6 +169,9 @@ internal fun RosterContent(
         title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
         tag = tag,
         onBack = onBack,
+        // iOS: Managers hides the bar and draws its title beside the round back button; Operatives has the bar's small title.
+        startTitle = if (managers) StartTitleStyle.Page else null,
+        glassBack = managers,
         refresh = refresh,
         actions = {
             if (!managers && onAdd != null) {
@@ -177,7 +182,7 @@ internal fun RosterContent(
         },
         header = {
             if (ready != null) {
-                StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
+                StatsRow(ready.counts, Modifier.padding(top = if (managers) 18.dp else 14.dp), tag)
                 SegmentCapsule(ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
             }
         },
@@ -228,7 +233,7 @@ internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, mo
     Column(modifier.padding(end = 12.dp).testTag(tag)) {
         // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
         Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (highlight) PPColor.WarningAmber else Color.White)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
     }
 }
 
@@ -264,7 +269,7 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
 @Composable
 private fun RosterEmpty(title: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
+        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
         Spacer(Modifier.height(14.dp))
         // iOS empty states: `.title3` rounded semibold (ManagersView.swift:252–254, OperativesView.swift:553–555).
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
@@ -352,8 +357,8 @@ fun ManageUsersScreen(
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): live listeners here, kept (known issue
-    // #85); a pull sends what is waiting (online only) and the list stays.
+    // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): the live reads that failed are
+    // asked for again and what is waiting is sent (online only); the ones that work are kept (known issue #85).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
@@ -477,12 +482,7 @@ internal fun ManageUsersContent(
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
-                Text(roleTitle(ready.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 14.dp))
-                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 14.dp)) {
-                    Text("${ready.rows.size}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.count"))
-                    Spacer(Modifier.width(8.dp))
-                    Text(segmentTitle(ready.segment).lowercase(), style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                OverviewTitle(roleTitle(ready.tab), "${ready.rows.size}", segmentTitle(ready.segment).lowercase(), tag, Modifier.padding(top = 14.dp, bottom = 18.dp))
                 if (ready.admin) RoleCapsule(ready.tab, onTab, tag)
                 StatusChips(ready, onSegment, tag)
             }
@@ -516,7 +516,7 @@ internal fun ManageUsersContent(
                         val role = roleTitle(value.tab).lowercase()
                         PPCard(tag = "$tag.empty") {
                             Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
+                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 58.dp, lifted = true)
                                 Spacer(Modifier.height(14.dp))
                                 Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
@@ -598,7 +598,7 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
 @Composable
 private fun AccessDenied(tag: String) {
     Column(Modifier.fillMaxWidth().padding(20.dp).padding(top = 60.dp).testTag("$tag.accessDenied"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Lock, PPFamily.System, size = 52.dp)
+        IconTile(Icons.Rounded.Lock, PPFamily.System, size = 58.dp, lifted = true)
         Spacer(Modifier.height(18.dp))
         // iOS: `.title2` rounded bold (ManageUsersView.swift:745–747).
         Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
@@ -871,6 +871,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
         when (val pay = p.pay) {
             ProfilePay.Hidden -> Unit
             ProfilePay.Loading -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.loading), "pay"))
+            // Private pay that could not be read (web's words on a person's pay), never "no rate".
+            ProfilePay.NotLoaded -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.person_pay_not_loaded), "pay"))
             is ProfilePay.Shown -> {
                 // `employmentType` is the rulebook's `normalizeEmploymentType` answer ("paye" or "self_employed").
                 val employment = when (pay.employmentType) {

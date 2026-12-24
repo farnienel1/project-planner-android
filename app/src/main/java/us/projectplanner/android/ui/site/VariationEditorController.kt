@@ -108,7 +108,7 @@ sealed interface VariationEditorError {
     /** The person has no name and no email to store with it (P596, known issue #519). */
     data object NoName : VariationEditorError
 
-    /** The variation could not be read to edit it, or is only in the older settings copies (known issue #511). */
+    /** The variation could not be read to edit it. */
     data object NotRead : VariationEditorError
 
     /** The variation is saved but [count] of its new files are not on it, and [why] when there is an answer. */
@@ -306,7 +306,7 @@ class VariationEditorController(
         _opening.value = variationId
         val mine = ++sheet
         scope.launch {
-            val read = saving.open(session, variationId)
+            val read = saving.open(session, variationId, page.job.id)
             _opening.update { if (it == variationId) null else it }
             if (sheet != mine) return@launch
             val row = when (read) {
@@ -757,7 +757,7 @@ class VariationEditorController(
         if (variationId == null || (row.queued && row.storagePath.isEmpty())) return
         val mine = sheet
         scope.launch {
-            val removed = withContext(NonCancellable) { sender.remove(variationId, row) }
+            val removed = withContext(NonCancellable) { sender.remove(variationId, row, page?.job?.id) }
             Feedback.saved(FeedbackOutcomes.variation(removed.result))
             when (removed) {
                 is EvidenceRemoved.Off -> if (removed.fileKept && sheet == mine) {
@@ -912,7 +912,7 @@ class VariationEditorController(
         if (_statusBusy.value) return
         _statusBusy.value = true
         scope.launch {
-            val result = withContext(NonCancellable) { saving.setStatus(session, variationId, status) }
+            val result = withContext(NonCancellable) { saving.setStatus(session, variationId, status, page?.job?.id) }
             Feedback.saved(FeedbackOutcomes.variation(result))
             _statusBusy.value = false
             error(result)?.let { show(VariationAlert.About.STATUS, it) }

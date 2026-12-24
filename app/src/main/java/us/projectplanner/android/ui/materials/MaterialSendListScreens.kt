@@ -611,6 +611,10 @@ private fun SendFooter(
                 Text(stringResource(R.string.materials_email_order), fontWeight = FontWeight.SemiBold)
             }
         }
+        // Why neither can be pressed, in the rulebook's words (the iPhone only greys them).
+        (email.refused ?: email.onlineOnly.takeIf { !online } ?: email.noRecipient.takeIf { recipients == 0 })?.let {
+            Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("materialsSendList.emailHeld"))
+        }
         OutlinedButton(
             onClick = onWhatsApp,
             enabled = items > 0 && !email.sending,
@@ -643,7 +647,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
         verticalArrangement = Arrangement.Center,
     ) {
         Spacer(Modifier.height(48.dp))
-        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 56.dp)
+        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 58.dp, lifted = true)
         Spacer(Modifier.height(16.dp))
         Text(
             stringResource(if (sent.type == MaterialRequestType.Quote) R.string.materials_email_quote_sent else R.string.materials_email_order_placed),
@@ -656,6 +660,15 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
             style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
             modifier = Modifier.testTag("materialsSendConfirmation.detail"),
         )
+        // Web's words (owner decision 3 Nov): "Not sent to …: …". The email function gives no reason, so web's own is shown.
+        if (sent.refused.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.materials_email_refused, sent.refused.joinToString(", "), stringResource(R.string.materials_email_refused_reason)),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("materialsSendConfirmation.refused"),
+            )
+        }
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = onDone,

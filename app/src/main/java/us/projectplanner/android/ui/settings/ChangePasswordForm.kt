@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.settings
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import us.projectplanner.android.rulebook.Answered
 
 /**
@@ -35,6 +36,24 @@ data class PasswordForm(
     }
 
     fun cleared(): PasswordForm = PasswordForm(changed = changed)
+}
+
+/**
+ * One press of Save: the checks ([policy] is `passwordPolicyError` of the new password), then [send], which ends the
+ * saving. The form counts as saving from the tap itself, so a second tap while the rules are asked sends nothing: a second
+ * change would be refused for the old password, and say so although the first one worked.
+ */
+internal suspend fun MutableStateFlow<PasswordForm>.saveOnce(policy: suspend (String) -> Answered<String>?, send: suspend (PasswordForm) -> Unit) {
+    val start = value
+    if (start.saving || !start.dirty) return
+    val pressed = start.copy(saving = true, problem = null, failure = null)
+    if (!compareAndSet(start, pressed)) return
+    when (val check = start.check(if (start.new.isEmpty()) null else policy(start.new))) {
+        // Only on the form that was pressed: left meanwhile, it is empty and has nothing to say.
+        is PasswordCheck.Problem -> compareAndSet(pressed, pressed.copy(saving = false, problem = check.problem))
+        PasswordCheck.Incomplete -> compareAndSet(pressed, pressed.copy(saving = false))
+        PasswordCheck.Send -> send(start)
+    }
 }
 
 sealed interface PasswordProblem {

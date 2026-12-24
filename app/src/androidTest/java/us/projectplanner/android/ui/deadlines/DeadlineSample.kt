@@ -48,6 +48,7 @@ internal object DeadlineSample {
 
     fun ready(list: DeadlineListUi, all: List<DeadlineCardUi> = emptyList(), canManage: Boolean = false) = DeadlinesUi.Ready(
         subtitle = "High Street · P-104", list = list, words = words, all = all, reopenLabel = "Reopen", canManage = canManage, offline = false,
+        jobNumber = "P-104", jobName = "High Street",
     )
 
     private val copy = DeadlineCopy(JsonObject(emptyMap()), JsonNull)

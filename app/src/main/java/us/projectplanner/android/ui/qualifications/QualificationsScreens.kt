@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +67,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -75,9 +75,9 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import javax.inject.Inject
 
@@ -137,7 +137,7 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
 class QualificationLibraryViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<QualificationLibraryData?>(null)
     val query = MutableStateFlow("")
     private val section = MutableStateFlow<String?>(null)
@@ -197,6 +197,13 @@ class QualificationLibraryViewModel @Inject constructor(
     fun choose(key: String) {
         section.value = key
     }
+
+    /** iOS `QualificationLibraryBrowser`: `query` and `section` (All) are the view's own, as is the delete question. */
+    override fun startAgain() {
+        query.value = ""
+        section.value = null
+        askDelete(null)
+    }
 }
 
 /** The organisation's list on the Qualifications page ([QualificationsHubScreen], which opens [viewModel]). */
@@ -232,16 +239,10 @@ internal fun QualificationLibraryContent(
         onBack = onBack,
         header = {
             if (ready != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.qualifications_org_eyebrow).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${ready.total}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("qualifications.count"))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(if (ready.total == 1) R.string.qualifications_template else R.string.qualifications_templates),
-                        style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
+                OverviewTitle(
+                    stringResource(R.string.qualifications_org_eyebrow), "${ready.total}",
+                    stringResource(if (ready.total == 1) R.string.qualifications_template else R.string.qualifications_templates), "qualifications", Modifier.padding(top = 14.dp),
+                )
             }
             switcher()
         },
@@ -251,10 +252,10 @@ internal fun QualificationLibraryContent(
                 item {
                     PPCard(tag = "qualifications.empty") {
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.School, PPFamily.People, size = 52.dp)
+                            IconTile(Icons.Rounded.School, PPFamily.People, size = 58.dp, lifted = true)
                             Spacer(Modifier.height(16.dp))
                             // iOS: `.title2` rounded bold (QualificationsManagementView.swift:148–150).
-                            Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(R.string.qualifications_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }

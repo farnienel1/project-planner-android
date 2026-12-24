@@ -58,8 +58,8 @@ class JobActiveUsersContentTest {
         show(page)
         rule.onNodeWithTag("projectActiveOperatives.title").assertTextEquals("Active users")
         rule.onNodeWithText("P-104").assertIsDisplayed()
-        rule.onNodeWithTag("projectActiveOperatives.siteName").assertTextEquals("High Street")
-        rule.onNodeWithTag("projectActiveOperatives.count").assertTextEquals("4 users previously booked on this job")
+        rule.onNodeWithTag("projectActiveOperatives.heading").assertTextEquals("High Street")
+        rule.onNodeWithTag("projectActiveOperatives.headingNote").assertTextEquals("4 users previously booked on this job")
         rule.onNodeWithText("Al Op").assertIsDisplayed()
         rule.onNodeWithText("2 days · 22h").assertIsDisplayed()
         rule.onNodeWithText("1 Jun 2026 – 8 Dec 2026").assertIsDisplayed()
@@ -75,14 +75,14 @@ class JobActiveUsersContentTest {
 
     @Test fun onePersonIsSingular() {
         show(page.copy(users = JobActiveUsers(listOf(jo))))
-        rule.onNodeWithTag("projectActiveOperatives.count").assertTextEquals("1 user previously booked on this job")
+        rule.onNodeWithTag("projectActiveOperatives.headingNote").assertTextEquals("1 user previously booked on this job")
     }
 
     @Test fun nobodyBooked() {
         show(nobody)
         rule.onNodeWithText("No booking history").assertIsDisplayed()
         rule.onNodeWithText("Operatives, staff and subcontractors booked onto High Street will appear here.").assertIsDisplayed()
-        rule.onNodeWithTag("projectActiveOperatives.count").assertTextEquals("0 users previously booked on this job")
+        rule.onNodeWithTag("projectActiveOperatives.headingNote").assertTextEquals("0 users previously booked on this job")
     }
 
     @Test fun offlineNothingIsNeverNobodyBooked() {
@@ -90,19 +90,19 @@ class JobActiveUsersContentTest {
         rule.onNodeWithTag("projectActiveOperatives.notLoaded").assertIsDisplayed()
         rule.onNodeWithTag("projectActiveOperatives.lastUpdated").assertIsDisplayed()
         rule.onNodeWithText("No booking history").assertDoesNotExist()
-        rule.onNodeWithTag("projectActiveOperatives.count").assertDoesNotExist()
+        rule.onNodeWithTag("projectActiveOperatives.headingNote").assertDoesNotExist()
     }
 
     @Test fun offlineThePeopleKnownShowWithoutACount() {
         show(page.copy(complete = false), offline = true)
         rule.onNodeWithText("Al Op").assertIsDisplayed()
-        rule.onNodeWithTag("projectActiveOperatives.count").assertDoesNotExist()
+        rule.onNodeWithTag("projectActiveOperatives.headingNote").assertDoesNotExist()
     }
 
     @Test fun notAllowedShowsWhoItIsForAndNoList() {
         show(page.copy(allowed = false, users = null))
         rule.onNodeWithTag("projectActiveOperatives.unavailable").assertTextEquals("This list is for admins, and for managers assigned to this job.")
-        rule.onNodeWithTag("projectActiveOperatives.count").assertDoesNotExist()
+        rule.onNodeWithTag("projectActiveOperatives.headingNote").assertDoesNotExist()
     }
 
     @Test fun aJobThatIsNotThereSaysSo() {
@@ -144,7 +144,7 @@ class JobActiveUsersContentTest {
 
     @Test fun theListUnderPhoneConditions() {
         rule.showUnderEachCondition(content = { JobActiveUsersContent(PageState.Ready(page), onBack = {}) }) { condition ->
-            rule.onNodeWithTag("projectActiveOperatives.siteName").assertUsable()
+            rule.onNodeWithTag("projectActiveOperatives.heading").assertUsable()
             for (id in listOf("op-op-al", "staff-u-jo", "sub-f-1", "op-6a9632ba-1111")) {
                 val tag = "projectActiveOperatives.row.$id"
                 rule.onNodeWithTag("projectActiveOperatives.page").performScrollToNode(hasTestTag(tag))

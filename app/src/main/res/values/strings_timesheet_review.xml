@@ -18,6 +18,11 @@
     <string name="pay_manager_review_required_body">Please approve, decline or edit each expense and price-work item using the buttons provided.</string>
     <string name="pay_manager_ok">OK</string>
     <string name="pay_manager_remove_booking">Remove booking: %1$s</string>
+    <string name="pay_manager_edit_hours">Edit hours: %1$s</string>
+    <string name="pay_manager_booking_busy">Another change is still being saved. Try again in a moment.</string>
+    <string name="pay_manager_keep_changes">Keep them</string>
+    <string name="pay_manager_keep_revision">Keep it</string>
+    <string name="pay_manager_revision_not_now">This timesheet changed meanwhile, so nothing was done. Check it again.</string>
     <string name="pay_manager_booking_notice">Timesheet review</string>
     <string name="pay_manager_sign_title">Sign Off</string>
     <string name="pay_manager_sign_heading">Manager sign-off</string>

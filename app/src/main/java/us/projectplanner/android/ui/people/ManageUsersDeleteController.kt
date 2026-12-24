@@ -36,7 +36,7 @@ data class RowDeleteTarget(val id: String, val name: String)
 
 /**
  * Manage users' row Delete (parity A55, known issue #250). Every decision is the rulebook's: whether the row offers
- * Delete is [EditUserState.Ready.deleteAllowed], `userDeleteRefusal` alone (iOS `userStore.canDeleteUser(user)`, which
+ * Delete is [EditUserState.Ready.deleteAllowed], `userDeleteRefusal` (iOS `userStore.canDeleteUser(user)`, which
  * asks the same rule), and the delete is [UserDeleting]
  * (`UserDeleter`: `userDeleteRefusal`, `lineManagerChangeBlock`, `userDeleteWrites`, `formerPersonRecordFields`; iOS
  * `UserStore.deleteUser`). Online only, as iOS (`smartCache.isOnline`).
@@ -97,6 +97,13 @@ class ManageUsersDeleteController(
     fun cancel() {
         confirming = null
         _ui.value = _ui.value.copy(confirm = null)
+    }
+
+    /** The page has closed: its menu and its question go. A delete that is running goes on, and what it says is kept. */
+    fun close() {
+        asking?.cancel()
+        dismissMenu()
+        if (!_ui.value.busy) cancel()
     }
 
     /** The alert's Delete: the rulebook's delete, then "Could not delete" with its message when it did not go ahead. */

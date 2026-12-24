@@ -51,7 +51,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.content.Context
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import us.projectplanner.android.data.CompanyLogoChange
@@ -87,10 +86,12 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
@@ -105,7 +106,6 @@ import us.projectplanner.android.ui.settings.asPageState
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
-import java.text.DecimalFormat
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
@@ -228,8 +228,6 @@ class OrgSettingsViewModel @Inject constructor(
     }
 }
 
-private val oneDecimal = DecimalFormat("0.#")
-
 private fun monthShort(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.SHORT, Locale.UK)
 
 internal fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
@@ -263,6 +261,7 @@ internal fun OrgSettingsHubContent(
     val ready = (settings as? AccountLoad.Ready)?.value
     PPPage(
         title = stringResource(R.string.org_title),
+        inlineOver = stringResource(R.string.org_over_title),
         tag = "organisationSettingsHub",
         onBack = onBack,
         header = { ready?.let { Column { OrgHero(it); OrgOwnerLine(people) } } },
@@ -306,11 +305,11 @@ internal fun OrgSettingsHubContent(
                     val h = s.hours
                     FamilyMenuRow(
                         stringResource(R.string.org_working_hours), Icons.Rounded.Schedule, PPFamily.Plan, "organisationSettingsHub.clockFill", { page(OrgSection.Hours) },
-                        stringResource(R.string.org_hours_subtitle, h.dayStart, h.dayEnd, oneDecimal.format(h.paidHours), oneDecimal.format(h.weekdayMultiplier)),
+                        stringResource(R.string.org_hours_subtitle, h.dayStart, h.dayEnd, h.paidHours, oneDecimalText(h.weekdayMultiplier)),
                     )
                     CardDivider(60.dp)
                     val l = s.leave
-                    val days = oneDecimal.format(l.daysPerYear)
+                    val days = oneDecimalText(l.daysPerYear)
                     FamilyMenuRow(
                         stringResource(R.string.org_annual_leave), Icons.Rounded.BeachAccess, PPFamily.Sites, "organisationSettingsHub.beachUmbrellaFill", { page(OrgSection.Leave) },
                         l.regionLabel?.let { stringResource(R.string.org_leave_subtitle_region, days, monthShort(l.startMonth), monthShort(l.endMonth), it) }
@@ -372,6 +371,11 @@ internal fun OrgSettingsHubContent(
 private const val PAGE_ROUTE = Routes.ORGANISATION_SETTINGS_PAGE
 private const val MANAGE_USERS_ROUTE = Routes.MANAGE_USERS
 
+/** The Warnings page's large title and what the page is for (iOS `headerBar`, OrganisationWarningsSettingsView.swift:198–209). */
+@Composable
+internal fun OrgWarningsHeading(tag: String) =
+    NavyPageTitle(stringResource(R.string.org_warnings), tag, Modifier.padding(top = 16.dp), subtitle = stringResource(R.string.org_warnings_header))
+
 @Composable
 private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
@@ -384,10 +388,7 @@ private fun OrgHero(s: OrganisationSettings) {
             }
         }
         Spacer(Modifier.width(14.dp))
-        Column {
-            Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
-            Text(stringResource(R.string.org_country_company, s.countryTitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
-        }
+        NavyPageTitle(s.name, "organisationSettingsHub", subtitle = stringResource(R.string.org_country_company, s.countryTitle))
     }
 }
 
@@ -409,10 +410,10 @@ fun OrgSettingsPageScreen(
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ready = (settings as? AccountLoad.Ready)?.value
     // iOS `PhotosPicker(matching: .images)` and `fileImporter(allowedContentTypes: [.pdf])`.
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val photoPicker = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { viewModel.pickLogo(it, photo = true) }
     }
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pdfPicker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.pickLogo(it, photo = false) }
     }
     if (ready != null && editable(section, ready, edit)) {
@@ -486,7 +487,7 @@ internal fun OrgSettingsPageContent(
             OrgSection.Currency -> R.string.org_currency
             OrgSection.Hours -> R.string.org_working_hours
             OrgSection.Leave -> R.string.org_annual_leave
-            OrgSection.Schedule -> R.string.org_schedule_options
+            OrgSection.Schedule -> R.string.org_schedule_section
             OrgSection.Warnings -> R.string.org_warnings
             OrgSection.CutOff -> R.string.org_material_cut_off
             OrgSection.PayRuns -> R.string.org_payment_runs
@@ -498,10 +499,14 @@ internal fun OrgSettingsPageContent(
         title = title,
         tag = tag,
         onBack = onBack,
-        subtitle = if (section == OrgSection.Warnings) stringResource(R.string.org_warnings_header) else null,
+        header = { if (section == OrgSection.Warnings) OrgWarningsHeading(tag) },
         plainBar = section != OrgSection.Warnings,
     ) {
         stateItems(settings.asPageState(), tag) { s ->
+            // An admin sees this page only when its editor's starting values have no rulebook answer: why nothing can be pressed.
+            if (mayEdit == true && !editable(section, s, OrgEditState(mayEdit = true))) {
+                item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.editUnavailable") }
+            }
             when (section) {
                 OrgSection.Company -> item {
                     SettingsCard {
@@ -541,7 +546,7 @@ internal fun OrgSettingsPageContent(
                             CardDivider()
                             ValueRow(stringResource(R.string.org_hours_day_ends), h.dayEnd, "$tag.dayEnds")
                             CardDivider()
-                            ValueRow(stringResource(R.string.org_hours_paid_day), "${oneDecimal.format(h.paidHours)}h", "$tag.paidHours")
+                            ValueRow(stringResource(R.string.org_hours_paid_day), "${h.paidHours}h", "$tag.paidHours")
                             CardDivider()
                             ValueRow(
                                 stringResource(R.string.org_hours_lunch),
@@ -549,7 +554,7 @@ internal fun OrgSettingsPageContent(
                                 "$tag.lunch",
                             )
                             CardDivider()
-                            ValueRow(stringResource(R.string.org_hours_overtime), "×${oneDecimal.format(h.weekdayMultiplier)}", "$tag.overtime")
+                            ValueRow(stringResource(R.string.org_hours_overtime), "×${oneDecimalText(h.weekdayMultiplier)}", "$tag.overtime")
                         }
                     }
                     item { SettingsFooter(h.paidDayLine, "$tag.paidDayLine") }
@@ -562,9 +567,8 @@ internal fun OrgSettingsPageContent(
                 OrgSection.Leave -> {
                     val l = s.leave
                     item { SettingsFooter(stringResource(R.string.org_leave_applies)) }
-                    item { SettingsFooter(stringResource(R.string.org_leave_elsewhere)) }
                     item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
-                    item { SettingsCard { ValueRow(stringResource(R.string.org_leave_days_per_year), stringResource(R.string.org_leave_days_value, oneDecimal.format(l.daysPerYear)), "$tag.days") } }
+                    item { SettingsCard { ValueRow(stringResource(R.string.org_leave_days_per_year), stringResource(R.string.org_leave_days_value, oneDecimalText(l.daysPerYear)), "$tag.days") } }
                     item { GroupTitle(stringResource(R.string.org_leave_year)) }
                     item {
                         SettingsCard {
@@ -573,7 +577,7 @@ internal fun OrgSettingsPageContent(
                             ReadOnlySwitchRow(stringResource(R.string.org_leave_carry), l.carriesOver, "$tag.carry")
                             if (l.carriesOver) {
                                 CardDivider()
-                                ValueRow(stringResource(R.string.org_leave_carry_max), l.maxCarryOverDays?.let { oneDecimal.format(it) } ?: stringResource(R.string.org_leave_no_limit), "$tag.carryMax")
+                                ValueRow(stringResource(R.string.org_leave_carry_max), l.maxCarryOverDays?.let { oneDecimalText(it) } ?: stringResource(R.string.org_leave_no_limit), "$tag.carryMax")
                             }
                         }
                     }
