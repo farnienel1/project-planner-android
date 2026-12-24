@@ -177,4 +177,55 @@ class LeaveDecisionRulesTest {
         assertEquals("sam@x.test", engine.leaveDecisionRequester(record("p"), roster)?.value?.text("email"))
         assertEquals(Answered<JsonObject>(null), engine.leaveDecisionRequester(objOf("""{"id":"x","status":"pending"}"""), roster))
     }
+
+    // MARK: The other line managers (P664)
+
+    private val withTwoManagers = objsOf(
+        """[{"id":"boss","firstName":"Lee","surname":"Boss","email":"lee@x.test","role":"manager",$active},
+           {"id":"m-kim","firstName":"Kim","surname":"Day","email":"kim@x.test","role":"manager",$active},
+           {"id":"m-gone","firstName":"Gil","surname":"Out","email":"gil@x.test","role":"manager","passwordSet":true,"isActive":false},
+           {"id":"u1","firstName":"Sam","surname":"Fox","email":"sam@x.test","role":"operative","assignedManagerUserIds":["boss","m-kim","m-gone"],$active},
+           {"id":"ad","email":"ad@x.test","role":"admin",$active}]""",
+    )
+
+    private suspend fun peers(kind: String, decider: String = "boss", holidayId: String = "h1", start: String? = "2026-09-08", end: String? = start, slot: String? = "FULL DAY") =
+        engine.leaveDecisionPeerNotices(
+            kind, holidayId, withTwoManagers.single { it.text("id") == "u1" }, "Sam Fox", objOf("""{"id":"$decider"}"""), "Lee Boss", start, end, slot, withTwoManagers,
+        )
+
+    /** One row for each other line manager, in the rulebook's words, with the id the iPhone and the website have always written. */
+    @Test fun theOtherLineManagersAreToldInTheRulebooksWords() = runTest {
+        val words = mapOf(
+            HolidayDecisionNoticeKind.APPROVED to ("approved" to "annual leave request"), HolidayDecisionNoticeKind.DECLINED to ("declined" to "annual leave request"),
+            HolidayDecisionNoticeKind.CANCELLATION_APPROVED to ("approved" to "annual leave cancellation"), HolidayDecisionNoticeKind.CANCELLATION_DECLINED to ("declined" to "annual leave cancellation"),
+        )
+        for ((kind, said) in words) {
+            val (verb, what) = said
+            assertEquals(
+                kind,
+                listOf(objOf(
+                    """{"id":"${engine.notificationDocumentId("lmPeer|Lee Boss|8 Sept 2026 (FULL DAY)|m-kim|$verb")}","type":"line_manager_peer_update","title":"Line manager update",
+                        "message":"Lee Boss $verb Sam Fox's $what. 8 Sept 2026 (FULL DAY)","userId":"m-kim","relatedId":"h1"}""",
+                )),
+                peers(kind),
+            )
+        }
+        val days = engine.holidayDecisionDateText("2026-09-08", "2026-09-10", "AM")
+        assertEquals("Lee Boss approved Sam Fox's annual leave request. $days", peers(HolidayDecisionNoticeKind.APPROVED, end = "2026-09-10", slot = "AM")!!.single().text("message"))
+    }
+
+    /** Never the decider, the person or somebody inactive; an admin who decides leaves both line managers to be told. */
+    @Test fun neverTheDeciderThePersonOrSomeoneInactive() = runTest {
+        suspend fun told(decider: String) = peers(HolidayDecisionNoticeKind.APPROVED, decider)!!.map { it.text("userId") }
+        assertEquals(listOf("m-kim"), told("boss"))
+        assertEquals(listOf("boss"), told("M-KIM"))
+        assertEquals(setOf("boss", "m-kim"), told("ad").toSet())
+    }
+
+    /** Nobody to tell is an answer: no record, no day, a kind the rulebook does not know. */
+    @Test fun nobodyWithoutARecordADayOrAKind() = runTest {
+        assertEquals(emptyList<JsonObject>(), peers(HolidayDecisionNoticeKind.APPROVED, holidayId = " "))
+        assertEquals(emptyList<JsonObject>(), peers(HolidayDecisionNoticeKind.APPROVED, start = null))
+        assertEquals(emptyList<JsonObject>(), peers("maybe"))
+    }
 }

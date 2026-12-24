@@ -80,7 +80,7 @@ class UserEditorRulesEmulatorTest {
 
     /** No email claims, and no stored row is ever read: these people have no Operatives row to copy onto. */
     private object NoClaims : LinkedRowReads {
-        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? = emptyMap()
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims = LinkedRowClaims.Read(emptyMap())
         override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = StoredRowRead.Gone
     }
 

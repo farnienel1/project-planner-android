@@ -29,8 +29,8 @@ data class ExportedVersion(
     val invoiceNumber: String,
     /** The line manager's signature, else the person's (`documentInstantMs`). */
     val signedAtMs: Double?,
-    /** Null: exported without a signed copy, so its total is not known (`timesheetExportedTotal`'s null). */
-    val total: String?,
+    /** Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s null). */
+    val total: String,
     /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original. */
     val difference: String?,
     /** `timesheetRevisionLabel`: "REV 1", '' for the original. */
@@ -86,6 +86,7 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
         val signed = engine.documentInstantsMs(datas.flatMap { listOf(it["managerSignedAt"], it["operativeSignedAt"]) }) ?: return null
         val money = engine.formatMoneyEach(totals.mapNotNull { it.value }, currency)?.iterator() ?: return null
         val original = engine.textConstant("TIMESHEET_ORIGINAL_VERSION_LABEL") ?: return null
+        val noTotal = engine.textConstant("TIMESHEET_REVISION_TOTAL_UNKNOWN") ?: return null
         return rows.mapIndexed { i, (chain, version) ->
             val shownId = chain.shown.text("documentId") ?: return null
             val id = version.text("documentId") ?: return null
@@ -96,7 +97,7 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
                 latest = id == shownId,
                 invoiceNumber = copies[i].text("invoiceNumber").orEmpty(),
                 signedAtMs = (signed[2 * i].value ?: signed[2 * i + 1].value)?.toDouble(),
-                total = if (totals[i].value == null) null else money.next(),
+                total = if (totals[i].value == null) noTotal else money.next(),
                 difference = copies[i].text("differenceText"),
                 revisionLabel = revision,
             )

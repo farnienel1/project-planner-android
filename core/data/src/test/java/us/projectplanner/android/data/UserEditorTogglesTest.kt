@@ -40,7 +40,7 @@ class UserEditorTogglesTest {
     }
 
     private object NoClaims : LinkedRowReads {
-        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? = emptyMap()
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims = LinkedRowClaims.Read(emptyMap())
         override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = StoredRowRead.Gone
     }
 

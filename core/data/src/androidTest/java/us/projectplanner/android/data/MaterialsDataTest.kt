@@ -21,6 +21,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -333,6 +335,14 @@ class MaterialsDataTest {
         assertEquals(emptyList<String>(), ready(data.state("zzzz")).matches?.map { it.row.text("name") })
         assertEquals("c-pipe", ready(data.item("c-pipe"))?.row?.text("id"))
         assertNull(ready(data.item("gone")))
+    }
+
+    /** The header's figures through the real rulebook, of the whole catalogue whatever is searched; the item with no brand of its own is none. */
+    @Test fun theCataloguesThreeFigures() = runTest(timeout = 120.seconds) {
+        val addedDay = Instant.parse("2026-11-02T18:00:00Z").toEpochMilli()
+        val data = MaterialCatalogueData(engine, listener, session("ada"), scope, withCounts = true) { addedDay }
+        assertEquals(Answered(MaterialCatalogueCounts(brands = 1, categories = 3, addedToday = 1)), ready(data.state("")).counts)
+        assertEquals(Answered(MaterialCatalogueCounts(brands = 1, categories = 3, addedToday = 1)), ready(data.state("TE25")).counts)
     }
 
     @Test fun wholesalersAreByNameWithOnePrimaryContact() = runTest(timeout = 120.seconds) {

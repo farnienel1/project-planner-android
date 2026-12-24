@@ -71,9 +71,9 @@ class UserEditorTradeTest {
 
     private class FakeReads(var row: StoredRowRead) : LinkedRowReads {
         val claimReads = mutableListOf<List<String>>()
-        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? {
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims {
             claimReads += emails
-            return emptyMap()
+            return LinkedRowClaims.Read(emptyMap())
         }
         override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = row
     }

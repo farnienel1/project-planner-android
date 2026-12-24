@@ -93,11 +93,57 @@ class UserEditRulesTest {
         assertEquals(AccountTypeChange.Refused("invalid", "Choose a user type."), refused)
     }
 
+    /** iOS `UserStore.transferSuperAdmin`: the organisation, the new Super Admin and the outgoing one, for one batch. */
+    @Test fun theTransferIsOneBatch() = runTest {
+        val founder = JsonObject(admin + ("isSuperAdmin" to JsonPrimitive(true)))
+        val next = objOf("""{"id":"b1","email":"b@x.test","firstName":"Bea","surname":"Boss","organizationId":"org1","role":"admin","isActive":true,"permissions":{"adminAccess":true}}""")
+        val writes = answered(engine.superAdminTransferWrites("org1", "a1", "b1", "a1", listOf(founder, next, manager, operative)))
+        assertEquals(
+            listOf(
+                "organization organizations/org1", "userProfile users/b1", "membership users/b1/orgMemberships/org1",
+                "userProfile users/a1", "membership users/a1/orgMemberships/org1",
+            ),
+            writes.map { "${it.kind} ${it.path}" },
+        )
+        assertEquals(objOf("""{"creatorUserId":"b1","members.b1":"admin"}"""), writes[0].fields)
+        assertEquals(JsonPrimitive(true), writes[1].fields["isSuperAdmin"])
+        assertEquals(JsonPrimitive(true), writes[1].fields["permissions.timesheetSelfSign"])
+        assertEquals(JsonPrimitive(false), writes[3].fields["isSuperAdmin"])
+        assertEquals("they stay an administrator", JsonPrimitive(true), writes[3].fields["adminAccess"])
+        // Ada has no line manager, so she keeps approving her own leave and timesheets.
+        assertEquals(JsonPrimitive(true), writes[4].fields["permissions.annualLeaveSelfBook"])
+        // To themself, or to nobody: refused.
+        assertEquals(null, engine.superAdminTransferWrites("org1", "a1", "a1", "a1", listOf(founder)))
+        assertEquals(null, engine.superAdminTransferWrites("org1", "a1", "", null, listOf(founder)))
+    }
+
     @Test fun superAdminAllowanceAndNames() = runTest {
         assertEquals(true, engine.isSuperAdminAccount(objOf("""{"isSuperAdmin":true}""")))
         assertEquals(true, engine.hasAnnualLeaveAllowance(null))
         assertEquals(false, engine.hasAnnualLeaveAllowance(false))
         assertEquals(JsonPrimitive("Annual leave allowance"), answered(engine.annualLeaveAllowanceCopy())["toggleTitle"])
         assertEquals(false, engine.canWriteMemberName("m1", "o1", writerIsAdmin = false, writerManagesOperative = false))
+    }
+
+    /** Only the Super Admin, on their own page; the company's creator is one with nothing stored. */
+    @Test fun changeSuperAdminIsOfferedToTheSuperAdminAlone() = runTest {
+        val flagged = JsonObject(admin + ("isSuperAdmin" to JsonPrimitive(true)))
+        assertEquals(true, engine.canChangeSuperAdmin(flagged, flagged, null))
+        assertEquals(true, engine.canChangeSuperAdmin(admin, admin, "a1"))
+        assertEquals(false, engine.canChangeSuperAdmin(admin, admin, "b1"))
+        assertEquals(false, engine.canChangeSuperAdmin(flagged, manager, "a1"))
+    }
+
+    /** By email: another administrator who has signed up and is active. */
+    @Test fun whoMayTakeOverIsTheRulebooks() = runTest {
+        suspend fun person(id: String, more: String) =
+            parsed(objOf("""{"id":"$id","email":"$id@x.test","firstName":"$id","surname":"X","organizationId":"org1","role":"admin","permissions":{"adminAccess":true},$more}"""))
+        val roster = listOf(
+            parsed(admin), parsed(manager), parsed(operative), person("z1", """"isActive":true,"passwordSet":true"""), person("b1", """"isActive":true,"passwordSet":true"""),
+            person("c1", """"isActive":false,"passwordSet":true"""), person("d1", """"isActive":true,"passwordSet":false"""),
+        )
+        assertEquals(listOf("b1", "z1"), answered(engine.superAdminSuccessors(roster, "a1")).map { it.text("id") })
+        assertEquals(emptyList<JsonObject>(), engine.superAdminSuccessors(listOf(parsed(admin)), "a1"))
+        assertEquals("You need another administrator first.", engine.superAdminSuccessorEmptyMessage())
     }
 }

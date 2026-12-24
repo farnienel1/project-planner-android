@@ -24,6 +24,8 @@ data class OrganisationHubPeople(
     val owner: AccountLoad<OwnerLine?> = AccountLoad.Loading,
     /** The organisation's day its document was created (`YYYY-MM-DD`), or null when it stores none: no pill. */
     val sinceDayKey: String? = null,
+    /** Under "Roles & permissions" ("2 admin · 3 managers · 14 ops"). Loading: no line yet. */
+    val roleCounts: AccountLoad<String> = AccountLoad.Loading,
 )
 
 /**

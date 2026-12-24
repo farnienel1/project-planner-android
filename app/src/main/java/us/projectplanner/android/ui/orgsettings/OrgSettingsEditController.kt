@@ -142,6 +142,8 @@ data class OrgEditState(
     val reminderSummary: String? = null,
     /** "At a glance" for the payment runs draft (or the server's value while it is clean); null until it comes. */
     val payRunGlance: PayRunGlance? = null,
+    /** The weekly run of the draft in words, under its days ("In arrears: Monday to Sunday (of the previous week)"); null until (or without) an answer. */
+    val payRunWeek: String? = null,
     /** What stops the unsaved payment runs from being saved; null when nothing does, or only the PAYE payday was changed. */
     val payRunCheck: PayRunCheck? = null,
     /** The payment runs draft's "Timesheet reminders" rows; null until they come, `Answered(null)` when the rules gave none. */
@@ -671,12 +673,14 @@ class OrgSettingsEditController(
         }
         val zone = session?.timeZone ?: return
         scope.launch {
-            // iOS `currentRunLine` over the unsaved choices (`activePaymentRunSummary`, the organisation's zone).
-            val glance = when (val current = saves.payRunCurrent(draft, zone)) {
-                null -> PayRunGlance.RulesUnavailable
-                else -> current.value?.let { PayRunGlance.Current(it) } ?: PayRunGlance.NotConfigured
-            }
-            if (currentPayRuns() == draft) mutable.update { it.copy(payRunGlance = glance) }
+            // iOS `glanceLines`: how the unsaved choices read, then `currentRunLine` (`activePaymentRunSummary`, the organisation's zone).
+            val lines = saves.payRunGlanceLines(draft)
+            val weekly = draft.runMode == RUN_RECURRING
+            val week = if (weekly) saves.payRunWeek(draft) else null
+            val current = saves.payRunCurrent(draft, zone)
+            val glance = if (lines == null || current == null || (weekly && week == null)) PayRunGlance.RulesUnavailable
+            else current.value?.let { PayRunGlance.Current(it, lines) } ?: PayRunGlance.NotConfigured
+            if (currentPayRuns() == draft) mutable.update { it.copy(payRunGlance = glance, payRunWeek = week) }
         }
     }
 
@@ -957,8 +961,8 @@ internal fun JsonObject.with(path: List<String>, value: JsonElement): JsonObject
 
 /** "At a glance" on the payment runs page (iOS `currentRunLine`): the rulebook's current run for the draft. */
 sealed interface PayRunGlance {
-    /** `activePaymentRunSummary(...).label`. */
-    data class Current(val label: String) : PayRunGlance
+    /** `activePaymentRunSummary(...).label`, under a line for each run ([lines], `paymentRunGlanceLines`). */
+    data class Current(val label: String, val lines: List<String> = emptyList()) : PayRunGlance
     /** `notConfigured`: the draft has no payment runs. */
     data object NotConfigured : PayRunGlance
     /** No answer: "Couldn't load the rules — try again". */

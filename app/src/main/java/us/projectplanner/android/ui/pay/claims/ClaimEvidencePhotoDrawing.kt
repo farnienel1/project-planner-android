@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import us.projectplanner.android.ui.profile.OTHER_PHOTO_REDRAW
 import us.projectplanner.android.ui.profile.ProfilePhotoJpeg
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,7 +16,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** [file] decoded upright on white with no EXIF ([ProfilePhotoJpeg.redraw], at most 2560 px), ready to draw. Null when it cannot be decoded. */
-internal fun openClaimPhoto(file: File): ClaimPhotoDrawing? = ProfilePhotoJpeg.redraw(file)?.let(::BitmapClaimPhoto)
+internal fun openClaimPhoto(file: File): ClaimPhotoDrawing? = ProfilePhotoJpeg.redraw(file, OTHER_PHOTO_REDRAW.maxLongEdge)?.let(::BitmapClaimPhoto)
 
 /** Where the stamp goes, at the size it has on a photo of 1280 px (iOS `claimStampLayout`, web `auditPhotoStampLayout`). */
 internal data class ClaimStampLayout(val bar: Float, val fontSize: Float, val lines: List<String>)

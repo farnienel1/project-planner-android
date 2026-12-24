@@ -28,6 +28,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
@@ -53,6 +54,7 @@ class EditUserViewModel @Inject constructor(
     private val connectivity: Connectivity,
     photos: ProfilePhotoSaver,
     private val serverReads: UserDeleteReads,
+    private val superAdmins: SuperAdminTransfer,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -108,7 +110,7 @@ class EditUserViewModel @Inject constructor(
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
         accountController.value = AccountActionsController(
-            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing,
+            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

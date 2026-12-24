@@ -73,7 +73,7 @@ private object RunColor {
 @Composable
 private fun largeText(): Boolean = LocalDensity.current.fontScale > 1.3f
 
-/** iOS `atAGlanceCard`: its title, one bullet for the current run, and what to set first. */
+/** iOS `atAGlanceCard`: its title, a bullet for each line of the runs and one for the current run, and what to set first. */
 @Composable
 internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
     val line = when (glance) {
@@ -82,22 +82,33 @@ internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
         PayRunGlance.RulesUnavailable -> stringResource(R.string.engine_failed)
         null -> ""
     }
+    val bullet = @Composable { text: String, color: Color, textTag: String ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.padding(top = 8.dp).size(6.dp).background(PPColor.Brand, CircleShape))
+            Text(text, style = SettingsText.Body, color = color, modifier = Modifier.weight(1f).testTag(textTag))
+        }
+    }
     SettingsCard(Modifier.padding(top = 16.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 stringResource(R.string.org_pay_at_a_glance), style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
                 modifier = Modifier.semantics { heading() },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.padding(top = 8.dp).size(6.dp).background(PPColor.Brand, CircleShape))
-                Text(
-                    line, style = SettingsText.Body, color = if (glance == PayRunGlance.RulesUnavailable) PPInk.RedText else PPInk.Ink,
-                    modifier = Modifier.weight(1f).testTag("$tag.current"),
-                )
-            }
+            (glance as? PayRunGlance.Current)?.lines?.forEachIndexed { i, text -> bullet(text, PPInk.Ink, "$tag.glance.$i") }
+            bullet(line, if (glance == PayRunGlance.RulesUnavailable) PPInk.RedText else PPInk.Ink, "$tag.current")
             Text(stringResource(R.string.org_edit_pay_intro), style = SettingsText.Footnote, color = PPInk.Ink2)
         }
     }
+}
+
+/** A weekly run in words under its two days (iOS `recurringRunDisplaySummary`, footnote on a well). */
+@Composable
+internal fun WeeklyRunNote(text: String, tag: String) {
+    Text(
+        text, style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(SettingsColor.Well)
+            .padding(horizontal = 10.dp, vertical = 6.dp).testTag(tag),
+    )
 }
 
 /** iOS `numberedStep`: the step's number on a brand square, its title and what it is for. */

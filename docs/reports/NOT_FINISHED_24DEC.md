@@ -7,23 +7,21 @@ real phone. Differences only in looks or wording are left out. The number in bra
 ## Still visible but not working: read these first
 The app lets you carry on here and doesn't warn you.
 
-1. Somebody you book without a signal still shows as free until the booking is sent, in Book labour, Quick add and Book people. Before
-   booking them again, tap the offline banner and look under "Waiting to sync" (144).
-2. A new task isn't yours unless you pick your own name; the iPhone puts you on it (782).
-3. Two people changing the files of one task at the same time: the last to save wins, and what the other added comes off the task (669).
-4. A site audit PDF shows a grey box for a photo that could not be loaded: look through it before you send it (77).
-5. A photo in the HEIC format keeps the place where it was taken inside the file, except on timesheets, claims and certificates: set
+1. A new task isn't yours unless you pick your own name; the iPhone puts you on it (782).
+2. Two people changing the files of one task at the same time: the last to save wins, and what the other added comes off the task (669).
+3. A site audit PDF shows a grey box for a photo that could not be loaded: look through it before you send it (77).
+4. A photo in the HEIC format keeps the place where it was taken inside the file, except on timesheets, claims and certificates: set
    the phone's camera to save JPEG (76, 78, 669, 705).
-6. On a variation, picking a material from the catalogue doesn't change the unit: check it before you save (514).
-7. A pay rate typed as "1,250" on Edit user is saved as £1.25: type 1250. The iPhone does the same (150).
-8. Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save
+5. On a variation, picking a material from the catalogue doesn't change the unit: check it before you save (514).
+6. A pay rate typed as "1,250" on Edit user is saved as £1.25: type 1250. The iPhone does the same (150).
+7. Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save
    is refused, on the web app too (643).
-9. Somebody is not told, where the iPhone and web app tell them:
+8. Somebody is not told, where the iPhone and web app tell them:
    - the person's other line managers, when leave is approved or declined (203) or a timesheet is signed off (152)
    - the admins, when an operative is deleted (381)
-10. Before deleting somebody, Android doesn't say how many of their bookings go with them: the ones from today on are deleted, the
+9. Before deleting somebody, Android doesn't say how many of their bookings go with them: the ones from today on are deleted, the
     earlier ones stay (384, 460). A staff record kept under another email stays on the Operatives or Managers list (380).
-11. When a supplier's address is refused, the page after sending a quote or order names it, but the send history still lists that supplier.
+10. When a supplier's address is refused, the page after sending a quote or order names it, but the send history still lists that supplier.
     Check the address, then send it to them again (831).
 
 ## Timesheets and pay
@@ -42,8 +40,9 @@ The app lets you carry on here and doesn't warn you.
   names the change (777). The iPhone does the same.
 
 ## Schedule and bookings
-- A booking changed without a signal stays where it was, with the change written under it; a new one is only under "Waiting to sync". The
-  schedule, hours and totals change once it is sent; the iPhone changes them at once (53).
+- A booking made or changed without a signal shows at once where you book people, but not on Daily Overview, My Schedule or in the totals:
+  those change once it is sent; the iPhone changes them at once (53).
+- Replacing a booking that is itself still waiting to be sent says only that it was not saved: wait until it has gone, then change it (53).
 - Booking a sub contractor without a signal: wait for one (147).
 - The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each
   booking for its overtime (678).
@@ -63,9 +62,8 @@ The app lets you carry on here and doesn't warn you.
   to hide it (695).
 - The date printed on the photo itself: Android shows the day in the audit and its PDF (693).
 - Site audit photos go up full size, so on a weak signal an audit may not finish: it stays on the phone, with "Retry upload" (693).
-- The map with a pin for each job, its card on Home, and the small map on a job's Location page: use the iPhone or web app. Android has a
-  list under Site Map, and a Maps button on the job (25, 171, 630).
-- Setting a job's pin: use the iPhone or web app; Android shows whether one is set (148).
+- A job whose address has no postcode is not on the map until it has a pin: on the Site map press "See which", then "Set pin". Its Location
+  page has no small map until then (689).
 - Sending a new RAMS out to be signed: use the iPhone (706).
 - Searching the RAMS and Other lists: scroll, or use the iPhone (757).
 

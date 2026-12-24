@@ -16,6 +16,7 @@ import org.junit.Test
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.FileReportReason
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.offline.ActionGate
@@ -52,7 +53,7 @@ class FileReportControllerTest {
         val sent = mutableListOf<Triple<String, String, String>>()
         var outcome: FileReportOutcome = FileReportOutcome.Sent
         var hold: CompletableDeferred<Unit>? = null
-        override suspend fun linkLabel(target: FileReportTarget): String? = "Report a problem with this file"
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?): String? = "Report a problem with this file"
         override suspend fun form(): FileReportForm? = form
         override suspend fun sendGate(online: Boolean): ActionGate = when {
             !gateAnswers -> ActionGate.RulesUnavailable

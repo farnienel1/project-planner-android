@@ -129,6 +129,20 @@ class QualificationsEditorTest {
             a[0].jsonObject.let { JsonPrimitive("organizations/${it["organizationId"].string()}/operatives/${it["operativeId"].string()}/qualifications/${it["qualificationId"].string()}/certificates/${it["fileName"].string()}") }
         },
         "taskViewerRole" to { _ -> json("""{"isManager":true}""") },
+        "qualificationNameCheck" to { a ->
+            val asked = a[0].jsonObject
+            val taken = array(asked["library"]).map { it.jsonObject }.any { it["id"] != asked["renamingId"] && it["name"].string().equals(asked["name"].string()?.trim(), ignoreCase = true) }
+            JsonObject(mapOf("canSave" to JsonPrimitive(true), "message" to if (taken) JsonPrimitive("A qualification with this name already exists.") else JsonNull))
+        },
+        "qualificationLibraryWrite" to { a ->
+            val asked = a[0].jsonObject
+            val old = map(asked["stored"])
+            JsonObject(mapOf(
+                "ok" to JsonPrimitive(true), "documentId" to asked["documentId"]!!, "timestampFields" to json("""{"f":["createdAt","updatedAt"]}""")["f"]!!,
+                "serverTimeFields" to JsonArray(emptyList()), "withWriteMetadata" to JsonPrimitive(false),
+                "set" to JsonObject(mapOf("name" to asked["name"]!!, "hasEndDate" to JsonPrimitive(false), "createdAt" to (old["createdAtMs"] ?: asked["nowMs"]!!), "updatedAt" to asked["nowMs"]!!) + old.filterKeys { it == "code" }),
+            ))
+        },
         "fileDeletePermission" to { _ -> json("""{"allowed":true}""") },
     )
 
@@ -143,7 +157,7 @@ class QualificationsEditorTest {
         val editor = QualificationsEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
             { "https://files.test/new.pdf" }, OfflineGate(engine), MutableStateFlow(online),
-            afterwards = CoroutineScope(Dispatchers.Unconfined), nowMs = { 1_000L },
+            afterwards = CoroutineScope(Dispatchers.Unconfined), nowMs = { 1_000L }, newId = { "NEW" },
         )
         return Rig(editor, sink, store, reader)
     }
@@ -366,5 +380,46 @@ class QualificationsEditorTest {
         assertEquals(QualificationOutcome.Saved, r.editor.deleteLibraryEntry(session, "Q1"))
         assertEquals(listOf(listOf("organizations/org1/qualifications/Q1" to null)), r.sink.committed.map { it.toList() })
         assertEquals(stored, r.sink.docs[row])
+    }
+
+    // MARK: - Adding and renaming a library entry
+
+    private val library = listOf("Q1" to "CSCS", "Q2" to "IPAF").map { (id, name) -> QualificationRecord(id, json("""{"name":"$name"}""")) }
+    private fun entry(id: String) = "organizations/org1/qualifications/$id"
+
+    @Test
+    fun aNewLibraryEntryIsMergedUnderANewIdWithItsTimesAsTimestamps() = runTest {
+        val r = rig()
+        assertEquals(QualificationOutcome.Saved, r.editor.saveLibraryEntry(session, null, "First aid", library))
+        val fields = mapOf("name" to "First aid", "hasEndDate" to false, "createdAt" to "TIMESTAMP(1000)", "updatedAt" to "TIMESTAMP(1000)")
+        assertEquals(listOf(entry("NEW") to fields), r.sink.committedMerges)
+        assertTrue(r.sink.committed.flatten().isEmpty() && r.sink.committedUpdates.isEmpty())
+    }
+
+    @Test
+    fun aRenameIsBuiltFromTheEntryOnTheServer() = runTest {
+        val r = rig()
+        r.sink.docs[entry("Q1")] = json("""{"name":"CSCS","code":"CARD"}""")
+        assertEquals(QualificationOutcome.Saved, r.editor.saveLibraryEntry(session, "Q1", "CSCS card", library))
+        val fields = mapOf("name" to "CSCS card", "hasEndDate" to false, "createdAt" to "TIMESTAMP(300000)", "updatedAt" to "TIMESTAMP(1000)", "code" to "CARD")
+        assertEquals(listOf(entry("Q1") to fields), r.sink.committedMerges)
+    }
+
+    @Test
+    fun anEntryDeletedMeanwhileIsNotMadeAgain() = runTest {
+        val r = rig()
+        assertTrue(r.editor.saveLibraryEntry(session, "Q1", "CSCS card", library) !is QualificationOutcome.Saved)
+        assertTrue(r.sink.committedMerges.isEmpty())
+    }
+
+    @Test
+    fun aTakenNameNoConnectionOrNoRuleWritesNothing() = runTest {
+        val taken = rig()
+        assertEquals(QualificationOutcome.Refused("A qualification with this name already exists."), taken.editor.saveLibraryEntry(session, null, " ipaf ", library))
+        val offline = rig(online = false)
+        assertEquals(QualificationOutcome.Offline("Connect to the internet to change this"), offline.editor.saveLibraryEntry(session, null, "First aid", library))
+        val rigs = listOf("qualificationNameCheck", "qualificationLibraryWrite").map { rig(without = it) }
+        for (r in rigs) assertEquals(QualificationOutcome.RulesUnavailable, r.editor.saveLibraryEntry(session, null, "First aid", library))
+        assertTrue((rigs + taken + offline).all { it.sink.committedMerges.isEmpty() })
     }
 }

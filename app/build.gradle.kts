@@ -121,6 +121,45 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // The picture tests draw the app's own pages, so they need its words, colours and fonts.
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+// Picture tests (docs/PICTURE_TESTS.md): part of testDebugUnitTest. They compare with app/src/test/pictures;
+// -PrecordPictures stores new ones instead, and is only ever typed by a person.
+val robolectricAndroid: Configuration by configurations.creating {
+    isTransitive = false
+    isCanBeConsumed = false
+}
+
+/** Robolectric reads Android 16 from the file Gradle fetched (its version is in libs.versions.toml), and fetches nothing itself. */
+class PinnedAndroid(@get:Classpath val file: FileCollection) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=${file.singleFile.parent}")
+}
+val recordPictures = providers.gradleProperty("recordPictures").isPresent
+if (recordPictures && System.getenv("CI") == "true") throw GradleException("Pictures are stored on your own computer, never by CI (docs/PICTURE_TESTS.md).")
+tasks.withType<Test>().configureEach {
+    if (recordPictures) {
+        systemProperty("pictures.record", "true")
+        // Always draw them again, never replay an earlier recording.
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("recording pictures") { true }
+    } else {
+        inputs.dir("src/test/pictures").withPropertyName("pictures").withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    // Only this run's differences, never an earlier one's.
+    val differences = layout.buildDirectory.dir("reports/pictures").get().asFile
+    doFirst { differences.deleteRecursively() }
+    jvmArgumentProviders.add(PinnedAndroid(robolectricAndroid))
+    // Nothing in a picture may come from a server: a proxy that isn't there.
+    listOf("http", "https").forEach { systemProperty("$it.proxyHost", "127.0.0.1"); systemProperty("$it.proxyPort", "9") }
+    maxHeapSize = "2g"
+    // What Robolectric reaches inside Java.
+    jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+    listOf(
+        "jdk.internal.access", "java.io", "java.lang", "java.lang.reflect", "java.net", "java.nio", "java.text", "java.util", "java.util.concurrent",
+    ).forEach { jvmArgs("--add-opens=java.base/$it=ALL-UNNAMED") }
 }
 
 // A local release build with no upload key comes out unsigned: say so loudly, so it is never taken for an upload.
@@ -178,6 +217,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    robolectricAndroid(libs.robolectric.android16)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)

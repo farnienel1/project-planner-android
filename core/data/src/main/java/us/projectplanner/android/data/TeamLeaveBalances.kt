@@ -32,10 +32,7 @@ data class TeamPersonBalance(
     val remaining: Double?,
     /** Approved leave this leave year: what "Days booked" adds up. */
     val taken: Double,
-    /**
-     * The allowance [remaining] is out of. Null without an allowance, and while this leave year has manual adjustments:
-     * no rulebook answer gives the total with them, and Kotlin does not add them up (proposal P676).
-     */
+    /** The allowance [remaining] is out of, this leave year's adjustments in it (`allowance`, P676). Null without one. */
     val allowance: Double?,
     /** The figure on the row: [remaining], or the days taken without an allowance. */
     val figureText: String,
@@ -176,13 +173,12 @@ internal object TeamLeave {
     /** `annualLeaveBalance`'s answer as the row reads it; null when it lacks a figure (never filled in). */
     private fun figuresOf(balance: JsonObject): Figures? {
         val hasAllowance = (balance["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
-        val adjusted = balance.number("adjustmentDays") ?: return null
         return Figures(
             hasAllowance = hasAllowance,
             remaining = if (hasAllowance) balance.number("remaining") ?: return null else null,
             taken = balance.number("taken") ?: return null,
             used = balance.number("usedThisYear") ?: return null,
-            allowance = if (hasAllowance && adjusted == 0.0) balance.number("allowanceBeforeAdjustments") ?: return null else null,
+            allowance = if (hasAllowance) balance.number("allowance") ?: return null else null,
         )
     }
 }

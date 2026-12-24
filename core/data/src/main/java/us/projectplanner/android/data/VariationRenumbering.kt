@@ -376,9 +376,6 @@ class VariationRenumbering(
     private fun JsonObject.key() = text("id").orEmpty().lowercase()
 }
 
-/** An instant as a stored Firestore Timestamp reads ([FirestoreJson]). */
-private fun instant(epochMs: Long) = JsonObject(mapOf("seconds" to JsonPrimitive(Math.floorDiv(epochMs, 1000L)), "nanoseconds" to JsonPrimitive(Math.floorMod(epochMs, 1000L) * 1_000_000)))
-
 /** The fields with the milliseconds at each of their `timestampFields` as a stored Timestamp reads. Null when a path does not lead to an instant. */
 private fun VariationSaveFields.dated(): JsonObject? =
     timestampFields.fold<String, JsonElement?>(fields) { at, path -> at?.dated(path.split('.')) } as? JsonObject

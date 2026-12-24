@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,6 +20,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.BookingSavePayload
+import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingSavePlan
@@ -99,12 +103,18 @@ class BookLabourDataTest {
         return Session("admin-uid", "bo@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
     }
 
-    private suspend fun ready(session: Session, selfBooking: Boolean = false, days: List<String> = listOf(day), focused: List<String> = emptyList()): Pair<BookLabourData, BookLabourSnapshot> {
+    private suspend fun ready(
+        session: Session,
+        selfBooking: Boolean = false,
+        days: List<String> = listOf(day),
+        focused: List<String> = emptyList(),
+        waiting: List<OutboxEntry> = emptyList(),
+    ): Pair<BookLabourData, BookLabourSnapshot> {
         val listener = Listener(stored)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
-        val sources = ScheduleSources(engine, org, listener, session, scope, now)
+        val sources = ScheduleSources(engine, org, listener, session, scope, now, queue = MutableStateFlow(waiting))
         val overview = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(emptyList())), scope, nowMs = now)
         val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days, focusedUserIds = focused)
         // Real time: the engine answers from another process.
@@ -187,6 +197,56 @@ class BookLabourDataTest {
             assertEquals("projects", it.jobCollection)
         }
         assertTrue(input.requests.all { it.dayKey == day && it.timeSlot == "FULL DAY" })
+    }
+
+    /** A booking made on this phone with no signal, as the queue keeps it: the day as a Timestamp field in milliseconds. */
+    private fun waiting(id: String, collection: String, vararg fields: Pair<String, String>, uid: String = "admin-uid"): OutboxEntry {
+        val payload = BookingSavePayload(
+            collection = collection, documentId = id, isCreate = true,
+            set = JsonObject(mapOf(*fields).mapValues { JsonPrimitive(it.value) } + mapOf(
+                "id" to JsonPrimitive(id), "date" to JsonPrimitive(tuesday.seconds * 1000), "timeSlot" to JsonPrimitive("FULL DAY"), "isBreakRemoved" to JsonPrimitive(false),
+            )),
+            timeZone = zone, timestampFields = listOf("date"),
+        )
+        return OutboxEntry(
+            id = "q-$id", actionId = "booking.create", operation = OutboxOperation.BOOKING_SAVE, organizationId = "orgA", userId = uid, entityId = id,
+            payload = Json { encodeDefaults = true }.encodeToJsonElement(BookingSavePayload.serializer(), payload) as JsonObject, createdAtMs = 1L,
+        )
+    }
+
+    /**
+     * RULEBOOK §2 "Who is free, on the phone that made the change" (P689, known issue #144 (12)): somebody booked with no
+     * signal is off the list at once, a manager's own booking too; another account's waiting booking changes nothing.
+     */
+    @Test fun somebodyBookedOfflineIsNotOfferedAgain() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val bo = waiting("n-bo", "managerSiteBookings", "userId" to "admin-uid", "locationType" to "office")
+        val ollie = waiting("n-ollie", "bookings", "operativeId" to "ollie-uid", "projectId" to "job-1", "status" to "Confirmed")
+        val notMine = waiting("n-ann", "bookings", "operativeId" to "OP-ANN", "projectId" to "job-1", "status" to "Confirmed", uid = "somebody-else")
+        val (_, snap) = ready(session, waiting = listOf(bo, ollie, notMine))
+        assertEquals(setOf("ann-uid", "mia-uid"), snap.candidates.map { it.userId }.toSet())
+        assertEquals(listOf("n-ollie"), snap.labour.items.map { it.text("id") })
+        assertEquals(listOf("n-bo"), snap.schedule.items.map { it.text("id") })
+    }
+
+    /** Known issue #53, P152: Book yourself in asks about the booking you already made with no signal. */
+    @Test fun bookYourselfInAsksAboutAWaitingBooking() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val bo = waiting("n-bo", "managerSiteBookings", "userId" to "admin-uid", "locationType" to "office")
+        val (data, snap) = ready(session, selfBooking = true, waiting = listOf(bo))
+        val asked = mutableListOf<Pair<String, String>>()
+        val saver = object : BookingSaving by NoSaver {
+            override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? {
+                asked += collection to id
+                assertEquals("office", stored.text("locationType"))
+                return Answered(BookingSaveExisting(id, collection, "admin-uid", day, "FULL DAY", mayDelete = mayDelete))
+            }
+        }
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, snap.candidates, BookLabourPlace("office", "Office"), ScheduleHoursChoice("FULL DAY"), emptyMap(), saver)
+        }
+        assertEquals(listOf("managerSiteBookings" to "n-bo"), asked)
+        assertEquals(listOf("n-bo"), input!!.existing.map { it.id })
     }
 
     /** From a warning ("Book labour for this day", iOS `focusedUserIds`): the people it names come first, under any id. */

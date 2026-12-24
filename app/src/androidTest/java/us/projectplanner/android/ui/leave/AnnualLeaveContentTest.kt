@@ -296,16 +296,17 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.balance.ring").assertIsDisplayed().assertContentDescriptionEquals("5 days taken")
     }
 
-    @Test fun anAdjustedBalanceHasNoAllowanceTile() {
-        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"))))
-        rule.onNodeWithTag("leave.balance.allowance").assertDoesNotExist()
+    /** iOS `tile("Allowance", summary.entitlementDays)`: there in a year with adjustments too, with them in it (P676). */
+    @Test fun anAdjustedBalanceShowsTheWholeAllowance() {
+        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = "27", adjusted = "+2 days"))))
+        rule.onNode(hasText("27") and hasAnyAncestor(hasTestTag("leave.balance.allowance")), useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
     }
 
     /** iOS `HolidayView` → `AnnualLeaveAdjustmentsCard(showAuthor: false)`: the person sees amount, reason and day, no author. */
     @Test fun myAdjustmentsCardHasNoAuthor() {
         val card = AdjustmentsCardUi("Adjustments this leave year", null, listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, caption = "1 Sept 2026")))
-        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"), card)))
+        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = "27", adjusted = "+2 days"), card)))
         scrollTo("leave.adjustment.adj-1")
         rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()
         rule.onNodeWithTag("leave.adjustment.adj-1").assertTextContains("Long service").assertTextContains("1 Sept 2026").assertTextContains("+2 days")
@@ -339,7 +340,7 @@ class AnnualLeaveContentTest {
         val answer = JsonObject(mapOf(
             "hasAllowance" to JsonPrimitive(true), "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
             "shownTaken" to JsonPrimitive(5), "shownPending" to JsonPrimitive(0.5), "adjustmentDays" to JsonPrimitive(0),
-            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(25),
         ))
         val notes = JsonObject(emptyMap())
         assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null)))
@@ -366,7 +367,7 @@ class AnnualLeaveContentTest {
      */
     @Test fun myLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            AnnualLeaveContent(ready().copy(balance = BalanceUi.Shown(hero.copy(ring = 0.22f))), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
+            AnnualLeaveContent(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = "27", adjusted = "+2 days", ring = 0.22f))), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
         }) { condition ->
             rule.onNodeWithTag("leave.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("leave.balance.headline").assertUsable().assertTextNotCut()
@@ -543,7 +544,7 @@ class AnnualLeaveContentTest {
         val people = listOf(
             ollie,
             TeamPersonRow("bob", "Bob Fox", "General", TeamRowBalance("3", hasAllowance = false, allowance = null, over = false)),
-            TeamPersonRow("amy", "Amy Ash", "Plumber", TeamRowBalance("-2", hasAllowance = true, allowance = null, over = true)),
+            TeamPersonRow("amy", "Amy Ash", "Plumber", TeamRowBalance("-2", hasAllowance = true, allowance = "26", over = true)),
             TeamPersonRow("cat", "Cat Coe", "Plumber"),
         )
         showTeam(ready(page = LeavePage.Team, people = people))
@@ -557,7 +558,7 @@ class AnnualLeaveContentTest {
         text("bob.balance", "3")
         text("bob.balanceNote", "Days taken this leave year")
         text("amy.balance", "-2")
-        text("amy.balanceNote", "days left")
+        text("amy.balanceNote", "of 26 left")
         scrollTo("leave.person.cat")
         rule.onNodeWithTag("leave.person.cat.balance", useUnmergedTree = true).assertDoesNotExist()
     }

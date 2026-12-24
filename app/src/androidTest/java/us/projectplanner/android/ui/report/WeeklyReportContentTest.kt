@@ -27,6 +27,10 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import us.projectplanner.android.rulebook.PaymentRunRow
 
 @RunWith(AndroidJUnit4::class)
 class WeeklyReportContentTest {
@@ -58,6 +62,54 @@ class WeeklyReportContentTest {
         rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.custom"))
         rule.onNodeWithTag("report.custom").performClick()
         assertEquals(listOf(QuickRange.LastWeek, QuickRange.Invoicing, QuickRange.Custom), picks)
+    }
+
+    /** The rulebook's words for two runs, and for a weekly one (`paymentRunScheduleRows`). */
+    private val twoRuns = listOf(PaymentRunRow("Period 1", "1st – 15th of each month"), PaymentRunRow("Period 2", "16th – 31st of each month"))
+    private val weekly = listOf(PaymentRunRow("Schedule", "In arrears: Wednesday to Wednesday (of the previous week)"))
+
+    private fun card(runs: List<PaymentRunRow>): @Composable () -> Unit = {
+        WeeklyReportContent(
+            WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, QuickRange.ThisWeek, thisWeek, false, paymentRuns = runs),
+            onClose = {}, onPick = { picks += it }, onCustom = { _, _ -> },
+        )
+    }
+
+    private fun toCurrentPeriod() = rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.payrunCard"))
+
+    /** iOS `invoicingPeriodCard`: a line for each payment run above the current period. */
+    @Test fun theCardListsThePaymentRuns() {
+        var runs by mutableStateOf(twoRuns)
+        rule.setContent { card(runs)() }
+        toCurrentPeriod()
+        rule.onNodeWithTag("report.paymentRun.0").assertTextEquals("Period 1", "1st – 15th of each month")
+        rule.onNodeWithTag("report.paymentRun.1").assertTextEquals("Period 2", "16th – 31st of each month")
+        runs = weekly
+        rule.onNodeWithTag("report.paymentRun.0").assertTextEquals("Schedule", "In arrears: Wednesday to Wednesday (of the previous week)")
+        rule.onNodeWithTag("report.paymentRun.1").assertDoesNotExist()
+        // Two dates not set yet: no line, and the current period stays.
+        runs = emptyList()
+        rule.onNodeWithTag("report.paymentRun.0").assertDoesNotExist()
+        rule.onNodeWithTag("report.currentPeriod").assertExists()
+    }
+
+    /** iOS: a tap on a payment run does nothing; only the green part is a button. */
+    @Test fun onlyTheCurrentPeriodPicksTheRange() {
+        rule.setContent(card(twoRuns))
+        toCurrentPeriod()
+        rule.onNodeWithTag("report.paymentRun.0").assertHasNoClickAction()
+        rule.onNodeWithTag("report.paymentRun.1").performTouchInput { click() }
+        assertEquals(emptyList<QuickRange>(), picks)
+        rule.onNodeWithTag("report.currentPeriod").performClick()
+        assertEquals(listOf(QuickRange.Invoicing), picks)
+    }
+
+    @Test fun thePaymentRunsFitEveryPhone() = rule.showUnderEachCondition(content = card(twoRuns + weekly)) {
+        listOf("report.paymentRun.0", "report.paymentRun.1", "report.paymentRun.2", "report.currentPeriod").forEach { tag ->
+            rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.invoicingCard"))
+            rule.onNodeWithTag(tag).assertUsable()
+            rule.assertTextsNotCut(tag)
+        }
     }
 
     /** iOS: Start and End show only while Custom range is picked. */
@@ -227,7 +279,8 @@ class WeeklyReportContentTest {
 
     @Test fun noRulesSaysSo() {
         rule.setContent { WeeklyReportContent(WeeklyReportUi.RulesUnavailable, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
-        rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed().assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("report.invoicingCard").assertDoesNotExist()
     }
 
     @Test fun whileItOpensItSaysSoAsTheIphone() {

@@ -100,7 +100,7 @@ Needs Android 10 or later.
 
 | Not named | Why |
 |---|---|
-| A map of all jobs | Site map is a list on this branch (A44, known issue #25) |
+| A map of all jobs | Built since this page was written (A44), not tried on a real phone yet. Add it to the text after that trial |
 | Share links for insurance documents | Waits for the website (A47, P110) |
 | Making an account in the app | Accounts start from the company's invitation, on the website |
 | A number on the app's icon for new notices | Needs a Cloud Function change (A14, P5) |

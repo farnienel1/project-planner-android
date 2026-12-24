@@ -98,7 +98,10 @@ import us.projectplanner.android.data.DataParityServer
 import us.projectplanner.android.data.FirestoreDataParityServer
 import us.projectplanner.android.ui.settings.SharedPreferencesDataParityLogStore
 import us.projectplanner.android.data.HttpNagerDateSource
+import us.projectplanner.android.data.MapTileSource
 import us.projectplanner.android.data.NagerDateSource
+import us.projectplanner.android.data.OsmTileSource
+import us.projectplanner.android.data.PostcodeLookup
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.CatalogueUploadRunner
@@ -180,6 +183,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
@@ -875,6 +879,11 @@ object DataModule {
         reads: UserDeleteReads,
     ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
 
+    /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
+    @Provides @Singleton
+    fun provideSuperAdminTransfer(engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, connectivity: Connectivity): SuperAdminTransfer =
+        SuperAdminTransfer(engine, writer, reads, connectivity.isOnline)
+
     /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton
     fun provideServerReads(): UserDeleteReads = FirestoreUserDeleteReads(Firebase.firestore)
@@ -1410,4 +1419,12 @@ object DataModule {
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
     fun provideNagerDateSource(@ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(context.cacheDir)
+
+    /** The maps' pictures from OpenStreetMap (no key), kept in the app's cache folder as its tile policy asks. */
+    @Provides @Singleton
+    fun provideMapTiles(@ApplicationContext context: Context): MapTileSource = OsmTileSource(context.cacheDir)
+
+    /** The site map's postcode lookups on postcodes.io (no key; only the postcode is sent), as iOS and web. */
+    @Provides @Singleton
+    fun providePostcodeLookup(@ApplicationContext context: Context, engine: RulebookEngine): PostcodeLookup = PostcodeLookup(engine, context.filesDir)
 }

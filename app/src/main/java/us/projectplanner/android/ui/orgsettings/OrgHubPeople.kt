@@ -96,3 +96,11 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
 /** Under "Schedule options": iOS `scheduleOptionsSubtitle`, counting `enabledScheduleLocations`. */
 @Composable
 internal fun scheduleOptionsSubtitle(locations: List<String>): String = pluralStringResource(R.plurals.org_schedule_options_count, locations.size, locations.size)
+
+/** Under "Roles & permissions": iOS `roleCountsSubtitle`. Nothing while the roster is still loading. */
+@Composable
+internal fun roleCountsSubtitle(people: OrganisationHubPeople): String? = when (val counts = people.roleCounts) {
+    AccountLoad.Loading -> null
+    AccountLoad.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is AccountLoad.Ready -> counts.value
+}

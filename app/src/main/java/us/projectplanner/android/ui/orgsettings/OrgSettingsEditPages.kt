@@ -637,6 +637,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
                 weekly -> {
                     ChoiceRow(stringResource(R.string.org_pay_start_day), weekdays, d.recurringStart, "$tag.start", enabled, valueColor = MenuBlue) { actions.payRuns(d.copy(recurringStart = it)) }
                     ChoiceRow(stringResource(R.string.org_pay_end_day), weekdays, d.recurringEnd, "$tag.end", enabled, valueColor = MenuBlue) { actions.payRuns(d.copy(recurringEnd = it)) }
+                    edit.payRunWeek?.let { WeeklyRunNote(it, "$tag.week") }
                 }
                 else -> d.ranges.forEachIndexed { index, (start, end) ->
                     if (index > 0) CardDivider()
@@ -725,7 +726,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
 // MARK: Rows
 
 private const val RUN_DATE_RANGES = "date_ranges"
-private const val RUN_RECURRING = "recurring_timeframe"
+internal const val RUN_RECURRING = "recurring_timeframe"
 
 /**
  * iOS `paymentRunModeButton`: a circle (filled with a tick when chosen), the title, what it means and an example; the

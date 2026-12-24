@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -36,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.QualificationChip
@@ -87,31 +89,100 @@ class QualificationsContentTest {
         rule.onNodeWithTag("qualifications.noMatch").assertTextEquals("No qualifications match that search.")
     }
 
-    // MARK: - Deleting from the library
+    // MARK: - Adding to and changing the library
 
-    @Test fun whoeverKeepsTheLibraryDeletesAfterAQuestion() {
-        var delete by mutableStateOf(LibraryDeleteUi(allowed = true, enabled = true))
-        var deleted = 0
-        rule.setContent {
-            QualificationLibraryContent(library(), "", onBack = {}, onSearch = {}, onChip = {}, delete, onAskDelete = { delete = delete.copy(asking = it) }, onDelete = { deleted++ })
-        }
-        rule.onNodeWithTag("qualifications.row.Q1.delete").performClick()
-        rule.onNodeWithText("Delete “ECS Gold Card”?").assertIsDisplayed()
-        rule.onNodeWithTag("qualifications.delete.cancel").performClick()
-        rule.onNodeWithTag("qualifications.delete").assertDoesNotExist()
-        assertEquals(0, deleted)
-        rule.onNodeWithTag("qualifications.row.Q1.delete").performClick()
-        rule.onNodeWithTag("qualifications.delete.confirm").performClick()
-        assertEquals(1, deleted)
+    private val keeper = LibraryKeeperUi(allowed = true, enabled = true)
+
+    @Test fun whoeverKeepsTheLibraryAddsAndTapsARowToEditIt() {
+        var ui by mutableStateOf(library())
+        val done = mutableListOf<String>()
+        rule.setContent { QualificationLibraryContent(ui, "", onBack = {}, onSearch = {}, onChip = {}, keeper, onAdd = { done += "add" }, onEdit = { done += it.key }) }
+        rule.onNodeWithTag("qualifications.add").assertTextEquals("Add").performClick()
+        rule.onNodeWithTag("qualifications.row.Q1").performClick()
+        ui = library(rows = emptyList(), total = 0)
+        rule.onNodeWithText("Add organisation qualification templates. Staff can then assign them on My Qualifications, with their own expiry dates and certificates.").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.createNew").assertTextEquals("Create New Qualification").performClick()
+        assertEquals(listOf("add", "Q1", "add"), done)
     }
 
-    @Test fun nobodyElseSeesTheBinAndOfflineItIsOffWithTheReason() {
-        var delete by mutableStateOf(LibraryDeleteUi())
-        rule.setContent { QualificationLibraryContent(library(), "", onBack = {}, onSearch = {}, onChip = {}, delete) }
-        rule.onNodeWithTag("qualifications.row.Q1.delete").assertDoesNotExist()
-        delete = LibraryDeleteUi(allowed = true, enabled = false, message = "Connect to the internet to change this")
-        rule.onNodeWithTag("qualifications.row.Q1.delete").assertIsNotEnabled()
+    @Test fun nobodyElseCanChangeTheLibraryAndOfflineItIsOffWithTheReason() {
+        var ui by mutableStateOf(library())
+        var who by mutableStateOf(LibraryKeeperUi())
+        rule.setContent { QualificationLibraryContent(ui, "", onBack = {}, onSearch = {}, onChip = {}, who) }
+        rule.onNodeWithTag("qualifications.add").assertDoesNotExist()
+        rule.onNodeWithTag("qualifications.row.Q1").assertHasNoClickAction()
+        who = LibraryKeeperUi(allowed = true, enabled = false, message = "Connect to the internet to change this")
+        rule.onNodeWithTag("qualifications.add").assertIsNotEnabled()
+        rule.onNodeWithTag("qualifications.row.Q1").assertIsNotEnabled()
         rule.onNodeWithTag("qualifications.message").assertTextEquals("Connect to the internet to change this")
+        ui = library(rows = emptyList(), total = 0)
+        rule.onNodeWithTag("qualifications.createNew").assertIsNotEnabled()
+        rule.onNodeWithTag("qualifications.message").assertTextEquals("Connect to the internet to change this")
+        who = LibraryKeeperUi()
+        rule.onNodeWithTag("qualifications.createNew").assertDoesNotExist()
+    }
+
+    private class EntryRecorder : LibraryEntryActions {
+        val done = mutableListOf<String>()
+        override fun type(name: String) { done += "type $name" }
+        override fun save() { done += "save" }
+        override fun cancel() { done += "cancel" }
+        override fun askDelete() { done += "ask" }
+        override fun cancelDelete() { done += "keep" }
+        override fun delete() { done += "delete" }
+    }
+
+    @Test fun theAddFormSavesOnceTheNameMayBe() {
+        val actions = EntryRecorder()
+        var ui by mutableStateOf(LibraryEntryUi())
+        rule.setContent { LibraryEntryContent(ui, actions) }
+        for (words in listOf("Add Qualification", "Qualification Details", "Qualification Name", "Expiration dates and certificates are set when someone assigns this qualification on My Qualifications.")) {
+            rule.onNodeWithText(words).assertIsDisplayed()
+        }
+        rule.onNodeWithTag("qualificationEntry.delete").assertDoesNotExist()
+        rule.onNodeWithTag("qualificationEntry.save").assertIsNotEnabled()
+        rule.onNodeWithTag("qualificationEntry.name").performTextInput("IPAF")
+        ui = LibraryEntryUi(name = "IPAF", canSave = true, message = "A qualification with this name already exists.")
+        rule.onNodeWithTag("qualificationEntry.message").assertTextEquals("A qualification with this name already exists.")
+        rule.onNodeWithTag("qualificationEntry.save").assertTextEquals("Save").performClick()
+        ui = ui.copy(saving = true, message = null)
+        rule.onNodeWithTag("qualificationEntry.save").assertTextEquals("Save").assertIsNotEnabled()
+        rule.onNodeWithTag("qualificationEntry.cancel").assertIsNotEnabled()
+        ui = ui.copy(saving = false)
+        rule.onNodeWithTag("qualificationEntry.cancel").performClick()
+        assertEquals(listOf("type IPAF", "save", "cancel"), actions.done)
+    }
+
+    @Test fun theEditFormSaysWhatTheEntryIsAndDeletesAfterAQuestion() {
+        val actions = EntryRecorder()
+        var ui by mutableStateOf(LibraryEntryUi(entry = ecs.copy(detail = "Electrical · JIB · EL-ECS"), name = "ECS Gold Card"))
+        rule.setContent { LibraryEntryContent(ui, actions) }
+        rule.onNodeWithText("Edit Qualification").assertIsDisplayed()
+        rule.onNodeWithTag("qualificationEntry.note").assertTextEquals("Electrical · JIB · EL-ECS")
+        rule.onNodeWithTag("qualificationEntry.delete").performClick()
+        ui = ui.copy(asking = true)
+        rule.onNodeWithText("Delete “ECS Gold Card”?").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.delete.cancel").performClick()
+        rule.onNodeWithTag("qualifications.delete.confirm").performClick()
+        ui = ui.copy(asking = false, saving = true)
+        rule.onNodeWithTag("qualificationEntry.save").assertTextEquals("Saving…").assertIsNotEnabled()
+        rule.onNodeWithTag("qualificationEntry.delete").assertIsNotEnabled()
+        assertEquals(listOf("ask", "keep", "delete"), actions.done)
+    }
+
+    @Test fun theAddAndEditFormFitsEveryPhone() {
+        var ui by mutableStateOf(LibraryEntryUi())
+        val edit = LibraryEntryUi(entry = ecs.copy(detail = "Electrical · JIB · EL-ECS"), name = "ECS Gold Card, a long name", canSave = true, message = "Could not save qualifications. Please try again.")
+        rule.showUnderEachCondition(content = { LibraryEntryContent(ui, EntryRecorder()) }) { _ ->
+            ui = LibraryEntryUi()
+            rule.waitForIdle()
+            for (tag in listOf("name", "note")) reach("qualificationEntry", tag).assertUsable()
+            ui = edit
+            rule.waitForIdle()
+            for (tag in listOf("name", "note", "delete", "deleteNote", "message")) reach("qualificationEntry", tag).assertUsable()
+            // The bar scrolls with the page: back up to it.
+            for (tag in listOf("cancel", "save")) reach("qualificationEntry", tag).assertUsable()
+        }
     }
 
     // MARK: - The form
@@ -306,7 +377,7 @@ class QualificationsContentTest {
 
     /** Whoever keeps the library is told where to fill it, on the form and in the picker, not whom to ask. */
     @Test fun aKeeperWithAnEmptyLibraryIsToldWhereToFillIt() {
-        val words = "No qualification templates yet. To create one for the organisation, use the iPhone or web app."
+        val words = "No qualification templates yet. To create one for the organisation, tap Add in Organisation Qualifications."
         var mine by mutableStateOf(true)
         var picker by mutableStateOf(false)
         rule.setContent {
@@ -341,7 +412,7 @@ class QualificationsContentTest {
 
     private object Reports : FileReports {
         override val online = MutableStateFlow(true)
-        override suspend fun linkLabel(target: FileReportTarget) = "Report a problem with this file"
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?) = "Report a problem with this file"
         override suspend fun form(): FileReportForm? = null
         override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = FileReportOutcome.Sent
@@ -420,7 +491,7 @@ class QualificationsContentTest {
         var picker by mutableStateOf(true)
         rule.showUnderEachCondition(content = {
             if (picker) QualificationPickerContent(QualificationPickerUi(library(), setOf("Q1"), ""), {}, {}, {}, {})
-            else QualificationLibraryContent(library(), "", {}, {}, {}, LibraryDeleteUi(allowed = true, enabled = true)) { QualificationsHubSwitch(true) {} }
+            else QualificationLibraryContent(library(), "", {}, {}, {}, keeper) { QualificationsHubSwitch(true) {} }
         }) { _ ->
             picker = true
             rule.waitForIdle()
@@ -428,7 +499,7 @@ class QualificationsContentTest {
             rule.onNodeWithTag("qualificationPicker.done").assertUsable()
             picker = false
             rule.waitForIdle()
-            reach("qualifications", "row.Q1.delete").assertUsable()
+            for (tag in listOf("add", "row.Q1")) reach("qualifications", tag).assertUsable()
             for (tag in listOf("tab.organisation", "tab.mine")) reach("qualifications", tag).assertUsable()
         }
     }
