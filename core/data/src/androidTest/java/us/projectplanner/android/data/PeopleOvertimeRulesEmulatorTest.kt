@@ -307,8 +307,13 @@ class PeopleOvertimeRulesEmulatorTest {
 
     // MARK: - Edit user
 
-    private suspend fun App.edit(id: String): EditUserState.Ready =
-        found("Edit user", EditUserData(engine, listener, session, people, org).state(id)) { (it as? EditUserState.Ready)?.takeIf { page -> !page.offline && page.linkedRow != null } }
+    private fun App.sent() = SentInvitations(engine, FirestoreUserDeleteReads(who.db))
+
+    /** Edit user as the app opens it, once it is all read and [ready]. */
+    private suspend fun App.edit(id: String, ready: (EditUserState.Ready) -> Boolean = { true }): EditUserState.Ready =
+        found("Edit user", EditUserData(engine, listener, session, people, org, invitations = sent()).state(id)) {
+            (it as? EditUserState.Ready)?.takeIf { page -> !page.offline && page.linkedRow != null && ready(page) }
+        }
 
     private fun App.editor() = UserEditor(engine, writer, listener, MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(reader)))
 
@@ -355,7 +360,7 @@ class PeopleOvertimeRulesEmulatorTest {
         }
     }
 
-    /** Line managers: an admin's to change; the app refuses a manager with Operatives, and the rules once the person has joined. */
+    /** Line managers of somebody who has joined: an admin's to change; the app and the rules refuse a manager with Operatives. */
     @Test fun lineManagersAreSavedByAdminsOnly() = runBlocking<Unit> {
         rig()
         val change = LineManagerPick(listOf(pip.uid), none = false)
@@ -372,6 +377,49 @@ class PeopleOvertimeRulesEmulatorTest {
             assertTrue("$out", out is UserEditSave.Failed)
             assertEquals(max.uid, stored("users/$id")!!.text("assignedManagerUserId"))
         }
+    }
+
+    /**
+     * Known issue #150 (8), RULEBOOK §11: a manager with Operatives changes the line manager of an operative they invited,
+     * from Android and from the iPhone (which files the invitation under their email), until that person joins.
+     */
+    @Test fun aManagerChangesTheLineManagerOfSomebodyTheyInvitedUntilTheyJoin() = runBlocking<Unit> {
+        val r = rig()
+        val change = LineManagerPick(listOf(pip.uid), none = false)
+        fun invited(id: String, by: String, used: Boolean = false) = r.seed("invitations", "sent-$id", rigObj(
+            "email" to "$id@example.test", "organizationId" to r.org, "invitedBy" to by, "role" to "operative", "permissions" to mapOf("operativeMode" to true), "isUsed" to used,
+        ))
+        signedIn(mia) {
+            val fresh = id("invited")
+            val invite = newInvite("$fresh@example.test", "operative", listOf(mia.uid))
+            assertEquals(AddUserResult.Created(null, null, null), adder(fresh, id("invitation")).invite(session, addContext(), invite, nameConfirmed = true))
+            val (iphone, _) = operative("iphone", "passwordSet" to false)
+            invited(iphone, by = mia.email)
+            for (person in listOf(fresh, iphone)) {
+                val page = edit(person) { it.canChangeLineManager }
+                assertEquals(person, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = change)))
+                assertEquals(pip.uid, stored("users/$person")!!.text("assignedManagerUserId"))
+            }
+
+            // They joined: the same page is read only again, and the rules refuse a change sent from the one still open.
+            val open = edit(iphone) { it.canChangeLineManager }
+            r.seed("users", iphone, JsonObject(stored("users/$iphone")!! - "updatedAt" + ("passwordSet" to JsonPrimitive(true))))
+            invited(iphone, by = mia.email, used = true)
+            val back = LineManagerPick(listOf(max.uid), none = false)
+            val late = editor().save(session, UserEdit(open, lineManagers = back))
+            assertTrue("$late", late is UserEditSave.Failed)
+            val joined = edit(iphone) { !it.canChangeLineManager }
+            assertEquals(UserEditSave.Refused(joined.lineManagerLockedMessage), editor().save(session, UserEdit(joined, lineManagers = back)))
+            assertEquals(pip.uid, stored("users/$iphone")!!.text("assignedManagerUserId"))
+
+            // Whoever else invited somebody: none of hers, so theirs stays locked.
+            val (other, _) = operative("theirs", "passwordSet" to false)
+            invited(other, by = admin.uid)
+            assertNull(sent().sentTo(session, "$other@example.test"))
+            assertFalse(edit(other).canChangeLineManager)
+        }
+        // A manager without Operatives may not read invitations at all: no invitation, not an error.
+        signedIn(pip) { assertNull(sent().sentTo(session, "nobody-${r.run}@example.test")) }
     }
 
     /** Change user type, both ways, with the company's own member list and the membership; a manager's jobs lose them. */

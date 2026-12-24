@@ -496,14 +496,18 @@ class OrgSettingsEditController(
         mutable.update { it.copy(newItem = "") }
         val generation = discards
         scope.launch {
+            // What a save that began meanwhile wrote, until the organisation's own copy shows it.
+            var written: ScheduleOptionsDraft? = null
+            fun page() = mutable.value.schedule ?: written ?: currentSchedule()
             while (true) {
-                val now = currentSchedule() ?: return@launch
+                val now = page() ?: return@launch
                 val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
                 val cleaned = saves.cleanedScheduleOptions(added)
                 // Discarded while the rulebook answered: the item is dropped.
                 if (generation != discards) return@launch
                 // A save began meanwhile: the item joins the page as the save leaves it, still to be saved.
                 if (mutable.value.saving != null) {
+                    written = page()
                     mutable.first { it.saving == null }
                     continue
                 }
@@ -511,7 +515,7 @@ class OrgSettingsEditController(
                     mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.Schedule to OrgNote.RulesUnavailable)) }
                     return@launch
                 }
-                if (currentSchedule() != now) continue
+                if (page() != now) continue
                 schedule(cleaned)
                 return@launch
             }

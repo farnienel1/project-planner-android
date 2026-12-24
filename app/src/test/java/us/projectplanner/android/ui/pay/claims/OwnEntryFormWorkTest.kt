@@ -41,6 +41,8 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.OwnEntryForm
+import us.projectplanner.android.ui.pay.OwnEntryFormLook
 
 /** The timesheet entry's form ([OwnEntryFormWork]) with canned rulebook answers: what it opens with, asks and says. */
 class OwnEntryFormWorkTest {
@@ -204,4 +206,30 @@ class OwnEntryFormWorkTest {
     private companion object {
         const val PICKED_BYTES = 98_765
     }
+
+    /** Android closed the app behind the camera: the form comes back for the same entry, so saving it again replaces it. */
+    @Test fun theFormComesBackForTheSameEntryWhenAndroidClosedTheApp() = runTest {
+        val entry = OwnEntryRef("priceWork", "P1", late = true)
+        val first = form(engine(), entry)
+        first.open(null)
+        advanceUntilIdle()
+        first.edit { it.copy(title = "Skirting", jobNumber = "J-1", amount = "12", hasEnd = true, to = "2026-12-12", agreedManager = "Pat Manager") }
+        advanceUntilIdle()
+        val before = OwnEntryForm.before(OwnEntryForm("t1", entry, isNew = true, first, words, OwnEntryFormLook("Add", "Save")).filled()!!)!!
+        assertEquals(entry to true, before.entry to before.isNew)
+
+        val again = form(engine(), before.entry)
+        assertTrue(again.reopen(before.form))
+        advanceUntilIdle()
+        assertEquals(first.ui.value!!.fields, again.ui.value!!.fields)
+        assertEquals(null, again.ui.value!!.editing)
+        assertTrue(again.ui.value!!.canSave)
+    }
+
+    private val words = ClaimWords(
+        "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
+        "Saving changes sends it back to Needs review.", "They are not notified; the report names them.", "Job number", "Evidence",
+        "Photos and PDFs up to 10MB.", "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted",
+        "No evidence", "Up to 20 pieces of evidence.", "Not drawn", "Unreadable", mapOf("admin" to "Admin", "manager" to "Manager"),
+    )
 }

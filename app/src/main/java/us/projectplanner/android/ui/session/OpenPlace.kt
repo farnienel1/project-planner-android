@@ -17,27 +17,54 @@ import us.projectplanner.android.ui.tabs.MainTab
 
 /**
  * Where a person is in the open app: the tab and the pages over it. It stands outside [SessionViewModelScope], so when
- * their access changes and every view model is made again for the new one, they stay where they were (iOS `ContentView`:
- * `selectedTab` changes only when `isValidTabTag` refuses it, and its pages stay open). Another person or company, a gate
- * or a sign-out starts at Home, as before ([rememberOpenPlace]).
+ * their access changes and every view model is made again for the new one, they can go back to where they were (iOS
+ * `ContentView`: `selectedTab` changes only when `isValidTabTag` refuses it, and its pages stay open). Another person or
+ * company, a gate or a sign-out starts at Home, as before ([rememberOpenPlace]).
  *
- * The tab stays whatever changed: the tabs go Home by themselves when the rulebook's pages no longer have it
- * ([us.projectplanner.android.ui.tabs.MainTabs]). The pages open again only when nothing was taken away
- * ([ReopenPages]). Words typed on them and not saved are gone with the old view models (known issue #713).
+ * Under a new access the app starts at Home ([enter]). The tab and its pages come back only once the rulebook says
+ * nothing was taken away ([back]): not while it is asked, and not without an answer, because some tabs have no check of
+ * their own. Words typed on them and not saved are gone with the old view models (known issue #713).
  */
 class OpenPlace(tab: MainTab = MainTab.Home) {
     var tab by mutableStateOf(tab)
 
-    /** The session the open [pages] were opened in; null until the first page host told ([at]). */
-    var session: Session? = null
-        private set
-    var pages: List<Page> = emptyList()
-        private set
+    /** Where the person was in [session], under an earlier access. */
+    class Left(val session: Session, val tab: MainTab, val pages: List<Page>)
 
-    /** The pages open now, first to last, in [session]. */
-    fun at(session: Session, pages: List<Page>) {
+    /** Null when there is nowhere to go back to. */
+    private var left: Left? = null
+
+    // The session, its access count ([AccessCount]) and the open pages as last shown; no session until the first page host told.
+    private var session: Session? = null
+    private var access = 0
+    private var pages: List<Page> = emptyList()
+
+    /** The [pages] open now, first to last, in [session]. */
+    fun at(session: Session, access: Int, pages: List<Page>) {
         this.session = session
+        this.access = access
         this.pages = pages
+    }
+
+    /**
+     * Called before anything of [access] is shown. Another access than the one shown last starts at Home and remembers
+     * where the person was. A second change before the first was answered keeps the first place, unless they went on from Home.
+     */
+    fun enter(access: Int) {
+        val before = session ?: return
+        if (access == this.access) return
+        if (left == null || tab != MainTab.Home || pages.isNotEmpty()) left = Left(before, tab, pages)
+        tab = MainTab.Home
+    }
+
+    /** Where to go back to under [session]: only when [accessTakenAway] answers that nothing was. Null: stay at Home. */
+    suspend fun back(session: Session, engine: RulebookEngine): Left? {
+        val was = left ?: return null
+        val kept = engine.accessTakenAway(was.session, session) == false
+        if (left !== was) return null
+        left = null
+        // Not when they chose another tab meanwhile.
+        return was.takeIf { kept && tab == MainTab.Home }
     }
 
     companion object {
@@ -49,23 +76,26 @@ class OpenPlace(tab: MainTab = MainTab.Home) {
     }
 }
 
+/** The place of [session]; [access] is its count, as in [sessionScopeKey]. */
 @Composable
-fun rememberOpenPlace(session: Session): OpenPlace =
-    rememberSaveable(session.uid, session.organizationId, saver = OpenPlace.Saver) { OpenPlace() }
+fun rememberOpenPlace(session: Session, access: Int): OpenPlace {
+    val place = rememberSaveable(session.uid, session.organizationId, saver = OpenPlace.Saver) { OpenPlace() }
+    // While composing, not in an effect: nothing of the new access is drawn on the old tab first.
+    return remember(place, access) { place.apply { enter(access) } }
+}
 
 /**
- * Under a new access, opens the pages the person had open before it, when the rulebook took nothing away
- * ([accessTakenAway]): every one of them was theirs to open and still is. Otherwise, and without an answer, they stay
- * closed. Not when another page was opened meanwhile (a push tap). Goes in the page host's `always`
- * ([us.projectplanner.android.ui.nav.PageHost]), so it reads [place] before the new, still empty page stack is told to it.
+ * Takes the person back to where they were before their access changed, when [OpenPlace.back] allows it: every page was
+ * theirs to open and still is. Not when a page was opened meanwhile (a push tap). Goes in the page host's `always`
+ * ([us.projectplanner.android.ui.nav.PageHost]).
  */
 @Composable
-internal fun ReopenPages(place: OpenPlace, session: Session, engine: RulebookEngine) {
+internal fun ReturnToPlace(place: OpenPlace, session: Session, engine: RulebookEngine) {
     val nav = LocalNavigator.current
-    val before = remember { place.session }
-    val left = remember { place.pages }
     LaunchedEffect(Unit) {
-        if (before == null || before == session || left.isEmpty()) return@LaunchedEffect
-        if (engine.accessTakenAway(before, session) == false && nav.depth == 0) left.forEach(nav::open)
+        val left = place.back(session, engine) ?: return@LaunchedEffect
+        if (nav.depth != 0) return@LaunchedEffect
+        place.tab = left.tab
+        left.pages.forEach(nav::open)
     }
 }

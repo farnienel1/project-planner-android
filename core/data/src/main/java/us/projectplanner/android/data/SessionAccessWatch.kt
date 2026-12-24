@@ -188,7 +188,7 @@ private suspend fun RulebookEngine.access(user: JsonObject): Access? = Access(
 /**
  * Whether [after] gives the person less than [before], from the same rulebook answers [SessionAccessWatch] compares:
  * another level or role, a toggle that was on and is not now, or a page that is gone. Null without an answer. Only for
- * whether the pages they had open are opened again; what each page shows is that page's own question to the rulebook.
+ * whether the tab and pages they had open come back; what each page shows is that page's own question to the rulebook.
  */
 suspend fun RulebookEngine.accessTakenAway(before: Session, after: Session): Boolean? {
     if (before.uid != after.uid || before.organizationId != after.organizationId || before.permissionLevel != after.permissionLevel) return true
