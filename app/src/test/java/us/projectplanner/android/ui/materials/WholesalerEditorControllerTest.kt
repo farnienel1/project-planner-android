@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -36,6 +39,10 @@ class WholesalerEditorControllerTest {
         override val connection = MutableStateFlow(true)
         var blockedAnswer: WholesalerSave? = null
         val answers = ArrayDeque<WholesalerSave>()
+        /** A slow connection: when set, a save or delete answers with it, once it is completed. */
+        var hold: CompletableDeferred<WholesalerSave>? = null
+        /** Saves that ran to their answer. */
+        var finished = 0
         val saved = mutableListOf<Pair<WholesalerOpened?, WholesalerInput>>()
         val deleted = mutableListOf<String>()
         /** The rulebook's pick after a remove (the first contact), or null for no answer. */
@@ -70,11 +77,13 @@ class WholesalerEditorControllerTest {
         override fun newContactId(): String = "new${++ids}"
         override suspend fun save(session: Session, opened: WholesalerOpened?, input: WholesalerInput): WholesalerSave {
             saved += opened to input
-            return answers.removeFirst()
+            val answer = hold?.await() ?: answers.removeFirst()
+            finished++
+            return answer
         }
         override suspend fun delete(session: Session, id: String): WholesalerSave {
             deleted += id
-            return answers.removeFirst()
+            return hold?.await() ?: answers.removeFirst()
         }
         override suspend fun primaryContactId(contacts: List<WholesalerContactInput>): String? = primary(contacts)
     }
@@ -315,6 +324,92 @@ class WholesalerEditorControllerTest {
         c.retryAlert()
         assertNull(c.alert.value)
         assertEquals(1, editing.saved.size)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's Cancel, never greyed out: a slow save does not
+     * hold the person in the sheet. It carries on, and a late refusal still says so.
+     */
+    @Test fun cancelDuringASaveClosesTheSheetAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.change(c.ui().input.copy(trade = "Electrical"))
+        c.save()
+        assertTrue(c.ui().busy)
+        c.cancel()
+        assertNull(c.editor.value)
+        assertNull(c.alert.value)
+        slow.complete(WholesalerSave.Failed("Missing or insufficient permissions."))
+        assertEquals("the save carried on", "Electrical", editing.saved.single().second.trade)
+        assertEquals(WholesalerAlert.SaveFailed("Missing or insufficient permissions."), c.alert.value)
+        assertNull(c.editor.value)
+    }
+
+    @Test fun aLateNoRulesAnswerAfterCancelDuringASaveOffersNoRetry() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.save()
+        c.cancel()
+        c.openNew()
+        slow.complete(WholesalerSave.RulesUnavailable)
+        assertEquals(WholesalerAlert.RulesUnavailable(retry = null), c.alert.value)
+        assertNull("the sheet opened since stays", c.ui().editingId)
+    }
+
+    /** The first save's answer neither closes nor frees a sheet opened since, which is saving its own. */
+    @Test fun aLateAnswerChangesOnlyTheSheetThatSaved() = runTest(UnconfinedTestDispatcher()) {
+        val first = CompletableDeferred<WholesalerSave>()
+        val second = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = first }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.save()
+        c.cancel()
+        editing.hold = second
+        c.openEdit(bolt)
+        c.change(c.ui().input.copy(trade = "Roofing"))
+        c.save()
+        first.complete(WholesalerSave.Saved)
+        assertTrue("still saving its own", c.ui().busy)
+        assertEquals("Roofing", c.ui().input.trade)
+        second.complete(WholesalerSave.Saved)
+        assertNull(c.editor.value)
+        assertEquals(2, editing.saved.size)
+    }
+
+    /** Cancel, then Back off the page: a save once started is not dropped half way. */
+    @Test fun aSaveFinishesWhenThePageIsLeftMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = WholesalerEditorController(editing, page, session)
+        c.openEdit(bolt)
+        c.save()
+        c.cancel()
+        page.cancel()
+        assertEquals(0, editing.finished)
+        slow.complete(WholesalerSave.Saved)
+        assertEquals(1, editing.finished)
+    }
+
+    @Test fun cancelWaitsForADelete() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.askDelete()
+        c.delete()
+        assertTrue(c.ui().deleting)
+        c.cancel()
+        assertEquals("w2", c.ui().editingId)
+        slow.complete(WholesalerSave.Failed("Missing or insufficient permissions."))
+        assertFalse(c.ui().deleting)
+        c.cancel()
+        assertNull(c.editor.value)
     }
 
     @Test fun removingThePrimaryAsksTheRulebookAndTheLastContactStays() = runTest(UnconfinedTestDispatcher()) {

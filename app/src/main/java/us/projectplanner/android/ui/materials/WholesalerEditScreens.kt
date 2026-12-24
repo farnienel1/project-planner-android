@@ -95,7 +95,7 @@ internal fun WholesalerEditAction(onEdit: () -> Unit) =
  * category, Address · optional, Account number · optional), "STAFF / CONTACTS · N" with each contact's Name, Email,
  * Mobile · WhatsApp (optional), the PRIMARY tag or "Make primary" and "…" › Remove (more than one contact), "Add
  * contact", and on Edit "Delete Wholesaler". Offline, the rulebook's words sit under the bar and Save and Delete are
- * greyed out.
+ * greyed out. Cancel works while a save is on its way, as on iOS, and waits only for a delete.
  */
 @Composable
 internal fun WholesalerEditorContent(
@@ -118,7 +118,7 @@ internal fun WholesalerEditorContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("wholesalerEditor.cancel")) {
+            TextButton(onClick = onCancel, enabled = !ui.deleting, modifier = Modifier.testTag("wholesalerEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = ui.saveEnabled, modifier = Modifier.testTag("wholesalerEditor.save")) {

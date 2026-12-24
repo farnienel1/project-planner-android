@@ -143,6 +143,23 @@ class WholesalerEditContentTest {
         assertEquals(0, deletes)
     }
 
+    /** iOS's Cancel is never greyed out: a slow save does not hold the person in the sheet. A delete is waited for. */
+    @Test fun cancelWorksWhileSavingAndWaitsForADelete() {
+        var cancels = 0
+        var ui by mutableStateOf(WholesalerEditorUi("w2", bolt, checked = bolt, busy = true))
+        rule.setContent {
+            WholesalerEditorContent(
+                ui, onCancel = { cancels++ }, onSave = {}, onChange = {}, onContact = {}, onAddContact = {},
+                onMakePrimary = {}, onRemoveContact = {}, onDelete = {}, onRetry = {},
+            )
+        }
+        rule.onNodeWithTag("wholesalerEditor.save").assertIsNotEnabled()
+        rule.onNodeWithTag("wholesalerEditor.cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancels)
+        ui = ui.copy(deleting = true)
+        rule.onNodeWithTag("wholesalerEditor.cancel").assertIsNotEnabled()
+    }
+
     @Test fun deleteAsksFirst() {
         var deleted = 0
         var cancelled = 0

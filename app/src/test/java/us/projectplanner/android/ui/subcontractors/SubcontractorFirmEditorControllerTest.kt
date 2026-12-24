@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.subcontractors
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -58,6 +62,10 @@ class SubcontractorFirmEditorControllerTest {
     /** `subcontractorFirmReady` and `subcontractorContactReady` as 1.164.0 answers them, and an operative as `subcontractorContactFields` names them. */
     private class FakeEditing(vararg answers: SubcontractorFirmSave) : SubcontractorFirmEditing {
         val answers = ArrayDeque(answers.toList())
+        /** A slow connection: when set, a save answers with it, once it is completed. */
+        var hold: CompletableDeferred<SubcontractorFirmSave>? = null
+        /** Saves that ran to their answer. */
+        var finished = 0
         val saved = mutableListOf<Pair<JsonObject?, SubcontractorFirmInput>>()
         var blockedAnswer: SubcontractorFirmSave? = null
         var hasRules = true
@@ -72,7 +80,9 @@ class SubcontractorFirmEditorControllerTest {
         }
         override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave {
             saved += opened to input
-            return answers.removeFirst()
+            val answer = hold?.await() ?: answers.removeFirst()
+            finished++
+            return answer
         }
     }
 
@@ -81,8 +91,8 @@ class SubcontractorFirmEditorControllerTest {
         permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
-    private fun TestScope.controller(editing: FakeEditing, firms: List<JsonObject> = listOf(firm), vararg silent: String) =
-        SubcontractorFirmEditorController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent.toSet()), editing, backgroundScope, session).also { it.firms = firms }
+    private fun TestScope.controller(editing: FakeEditing, firms: List<JsonObject> = listOf(firm), vararg silent: String, scope: CoroutineScope = backgroundScope) =
+        SubcontractorFirmEditorController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent.toSet()), editing, scope, session).also { it.firms = firms }
 
     @Test fun aNewFirmIsSavedWithItsOperatives() = runTest {
         val editing = FakeEditing(SubcontractorFirmSave.Saved)
@@ -189,6 +199,81 @@ class SubcontractorFirmEditorControllerTest {
         runCurrent()
         assertNull(silent.operative.value)
         assertEquals("Couldn't load the rules — try again", FirmNotSaved(null), silent.notSaved.value)
+    }
+
+    /**
+     * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's Cancel, never greyed out: a slow save does not
+     * hold the person in the firm sheet. It carries on, a late refusal still says so, and a sheet opened since is left alone.
+     */
+    @Test fun cancelDuringAFirmsSaveClosesTheSheetAndALateFailureStillSaysSo() = runTest {
+        val first = CompletableDeferred<SubcontractorFirmSave>()
+        val second = CompletableDeferred<SubcontractorFirmSave>()
+        val editing = FakeEditing().apply { hold = first }
+        val c = controller(editing)
+        c.openFirm(firm)
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        assertTrue(c.save.value.busy)
+        c.cancel()
+        assertNull(c.firm.value)
+
+        editing.hold = second
+        c.openFirm(firm)
+        c.change(c.firm.value!!.input.copy(address = "2 High Street"))
+        runCurrent()
+        assertFalse("a new sheet is not held by the old save", c.save.value.busy)
+        c.saveFirm()
+        runCurrent()
+        first.complete(SubcontractorFirmSave.Failed("Missing or insufficient permissions."))
+        runCurrent()
+        assertEquals(FirmNotSaved("Missing or insufficient permissions."), c.notSaved.value)
+        assertTrue("still saving its own", c.save.value.busy)
+        assertEquals("2 High Street", c.firm.value!!.input.address)
+        second.complete(SubcontractorFirmSave.Saved)
+        runCurrent()
+        assertNull(c.firm.value)
+        assertEquals(2, editing.finished)
+    }
+
+    @Test fun cancelDuringAnOperativesSaveClosesTheSheetAndALateFailureNamesThem() = runTest {
+        val slow = CompletableDeferred<SubcontractorFirmSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val c = controller(editing)
+        c.openOperative(firm, al)
+        runCurrent()
+        c.changeOperative(c.operative.value!!.form.copy(lastName = "Ashe"))
+        runCurrent()
+        c.saveOperative()
+        runCurrent()
+        assertTrue(c.save.value.busy)
+        c.cancel()
+        assertNull(c.operative.value)
+        assertNull(c.notSaved.value)
+        slow.complete(SubcontractorFirmSave.Failed("Missing or insufficient permissions."))
+        runCurrent()
+        assertEquals("the save carried on", listOf("Al Ashe", "Bea Birch"), editing.saved.single().second.contacts.map { it.text("name") })
+        assertEquals(FirmNotSaved("Missing or insufficient permissions.", "Al Ashe"), c.notSaved.value)
+        assertNull(c.operative.value)
+    }
+
+    /** Cancel, then Back off the page: a save once started is not dropped half way. */
+    @Test fun aSaveFinishesWhenThePageIsLeftMeanwhile() = runTest {
+        val slow = CompletableDeferred<SubcontractorFirmSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val c = controller(editing, scope = page)
+        c.openFirm(firm)
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        c.cancel()
+        page.cancel()
+        runCurrent()
+        assertEquals(0, editing.finished)
+        slow.complete(SubcontractorFirmSave.Saved)
+        runCurrent()
+        assertEquals(1, editing.finished)
     }
 
     @Test fun aSaveWaitingForTheServerKeepsTheSheetUntilItAnswers() = runTest {
