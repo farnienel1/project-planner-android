@@ -36,6 +36,9 @@ import us.projectplanner.android.rulebook.partitionMaterialsForResend
 import us.projectplanner.android.rulebook.resendHeadline
 import us.projectplanner.android.rulebook.resendSubheadline
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.materialEmail
 
 /** The WhatsApp sheet's Order / Quote switch; [script] is the rulebook's `requestType`. iOS `MaterialOrderRequest.RequestType`. */
 enum class WhatsAppType(val script: String) { Order("order"), Quote("quote") }
@@ -358,6 +361,7 @@ class MaterialSendListController(
 
     private suspend fun send(type: MaterialRequestType, sending: MaterialEmailSending, s: Session, input: MaterialSendInput) {
         val result = sending.send(s, input)
+        Feedback.saved(FeedbackOutcomes.materialEmail(result))
         _email.update {
             if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount))
             else it.copy(sending = false, error = result)
