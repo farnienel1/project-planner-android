@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booklabour
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -116,7 +117,7 @@ data class BookLabourClockUi(
     val end: String,
     val startMinutes: Int,
     val endMinutes: Int,
-    /** The End wheel has 24:00 at its end (`midnightFinish`): only while the finish is 24:00. */
+    /** The End wheel has 24:00 at its end (`midnightFinish`): the page opened on a 24:00 finish, or the finish is 24:00 now. */
     val midnightFinish: Boolean = false,
     val openField: TimeField?,
     val showBreakToggle: Boolean,
@@ -480,6 +481,9 @@ class BookLabourModel(
             val value = s.text("value") ?: return null
             "$label: $value"
         }
+        // The finish the page opens on: 24:00 can be picked again after another one, as in Edit booking.
+        val key = clockKey(person, place)
+        if (clockShown == null && wheels.midnightFinish) midnightOpenings += key
         // Only a draft the page can show is kept for the quick buttons and the first change.
         clockShown = draft
         return BookLabourClockUi(
@@ -490,7 +494,7 @@ class BookLabourModel(
             end = draft.end,
             startMinutes = BookingEditorController.minutesOf(wheels.start) ?: return null,
             endMinutes = BookingEditorController.finishMinutes(wheels) ?: return null,
-            midnightFinish = wheels.midnightFinish,
+            midnightFinish = wheels.midnightFinish || key in midnightOpenings,
             openField = d.clockField,
             showBreakToggle = draft.showBreakToggle,
             breakRemoved = draft.isBreakRemoved,
@@ -665,6 +669,9 @@ class BookLabourModel(
 
     /** The clock page's hours set per person and job while the page is open (iOS `operativeDrafts`). */
     private val clockSets = HashMap<String, BookLabourDraftSet>()
+
+    /** The person and job whose clock page opened on a 24:00 finish ([clockUi]), also once other hours are kept for them. */
+    private val midnightOpenings: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private fun clockKey(person: BookLabourCandidate, place: BookLabourPlace) = person.userId + "|" + place.job?.text("id")
 

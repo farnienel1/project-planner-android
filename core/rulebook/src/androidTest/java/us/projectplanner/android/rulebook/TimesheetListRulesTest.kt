@@ -29,7 +29,7 @@ class TimesheetListRulesTest {
     private fun JsonObject.word(name: String) = getValue(name).jsonPrimitive.content
 
     private val base = "timesheet_ollie_1794787200"
-    private val signed = """"operativeSignedAt":"2026-11-30T09:00:00Z","managerSignedAt":"2026-12-01T09:00:00Z""""
+    private val signed = """"operativeSignedAt":"2026-11-30T09:00:00Z","operativeSignedByName":"Ollie Op","managerSignedAt":"2026-12-01T09:00:00Z""""
     private val exported = json("""{"userId":"ollie",$signed,"exportedAt":"2026-12-02T09:00:00Z"}""")
     private val copied = json("""{"userId":"ollie",$signed,"exportedAt":"2026-12-03T09:00:00Z","weeklyReportOverride":{"approvedAt":"2026-12-01T09:00:00Z","lines":[]}}""")
 
@@ -98,7 +98,7 @@ class TimesheetListRulesTest {
         val sign = step("{}")
         assertEquals(listOf("Your turn: sign your timesheet", "action", "person"), listOf("text", "tone", "whoseTurn").map { sign.word(it) })
         assertEquals(true, sign.flag("viewerActs"))
-        val waiting = step("""{"operativeSignedAt":"2026-11-30T09:00:00Z"}""")
+        val waiting = step("""{"operativeSignedAt":"2026-11-30T09:00:00Z","operativeSignedByName":"Ollie Op"}""")
         assertEquals(listOf("Waiting for Mia Manager to sign off", "waiting"), listOf("text", "tone").map { waiting.word(it) })
         val off = step("{$signed}")
         assertEquals("Signed off — next: generate your timesheet", off.word("text"))
@@ -111,7 +111,8 @@ class TimesheetListRulesTest {
     }
 
     @Test fun aSheetWhoseSignedBookingIsGoneListsItsChange() = runTest {
-        val sheet = """{"operativeSignedAt":"2026-11-30T09:00:00Z","operativeSignedBookings":[{"bookingId":"b1","collection":"bookings","dayKey":"2026-11-24","fingerprint":"f1"}]}"""
+        // The record of what was signed counts only for the signature it was stored with (`operativeSignedBookingsSignedAt`).
+        val sheet = """{"operativeSignedAt":"2026-11-30T09:00:00Z","operativeSignedByName":"Ollie Op","operativeSignedBookingsSignedAt":"2026-11-30T09:00:00Z","operativeSignedBookings":[{"bookingId":"b1","collection":"bookings","dayKey":"2026-11-24","fingerprint":"f1"}]}"""
         val details = engine.signedTimesheetChangeDetails(json(
             """{"sheet":$sheet,"liveLines":[],"liveBookings":[],"personIds":["ollie"],"liveLoaded":true,"selfSigned":false,"jobs":[],"timeZone":"$zone","entryOptions":{"entryFingerprints":{},"exportedAtStored":false},"currency":"GBP","viewerIsReviewer":false}""",
         ))!!

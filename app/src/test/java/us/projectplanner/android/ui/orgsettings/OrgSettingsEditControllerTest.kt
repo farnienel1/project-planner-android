@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -23,6 +24,11 @@ import us.projectplanner.android.data.UploadSource
 import java.io.File
 import us.projectplanner.android.data.CurrencyChoice
 import us.projectplanner.android.data.CutOffDraft
+import kotlinx.serialization.json.JsonArray
+import us.projectplanner.android.data.SheetDeadlineRow
+import us.projectplanner.android.data.SheetDeadlineEdit
+import us.projectplanner.android.data.LeaveDefaultsDraft
+import us.projectplanner.android.data.LeaveDefaultsBase
 import us.projectplanner.android.data.HoursPreview
 import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
@@ -61,8 +67,22 @@ class OrgSettingsEditControllerTest {
         var postcodeAnswer: String? = "SW1X 9HR"
         override suspend fun postcodeInput(text: String) = postcodeAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
+        var hoursAnswer = true
         override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String) =
-            HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun")
+            HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun").takeIf { hoursAnswer }
+        /** Held until completed, when set: the rulebook still answering. */
+        var weekendHold: CompletableDeferred<Unit>? = null
+        override suspend fun weekendSameAsWeekday(policy: JsonObject, on: Boolean): Map<String, JsonElement>? {
+            weekendHold?.await()
+            return mapOf("countsAsFollowsWeekday" to JsonPrimitive(on), "countsAsStandardHours" to JsonPrimitive(8))
+        }
+        override suspend fun weekendCountsAsStepped(policy: JsonObject, day: String, up: Boolean): Map<String, JsonElement>? {
+            weekendHold?.await()
+            val now = ((policy[day] as? JsonObject)?.get("countsAsStandardHours") as? JsonPrimitive)?.content?.toDouble() ?: return null
+            return mapOf("countsAsStandardHours" to JsonPrimitive(now + if (up) 0.5 else -0.5))
+        }
+        var firstDay: String? = "2026-12-25"
+        override suspend fun firstScheduleDay(session: Session) = firstDay
         override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft) =
             draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() })
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
@@ -107,6 +127,19 @@ class OrgSettingsEditControllerTest {
         override suspend fun cancelScheduledHours(session: Session, base: JsonObject) = saved("cancel")
         override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft) = saved("scheduleOptions")
         override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft) = saved("cutOff")
+        override suspend fun cutOffTimes() = listOf(OrgChoice("570", "09:30"))
+        var leaveMonths = true
+        override suspend fun deadlineRows(draft: PayRunsDraft) =
+            draft.timesheetSubmission.map { SheetDeadlineRow("20th", 19, "", 1020, "17:00", 17, "", 480, "08:00", customised = true, preview = it.toString()) }.takeIf { leaveMonths }
+        var deadlineHold: CompletableDeferred<Unit>? = null
+        override suspend fun withDeadline(draft: PayRunsDraft, index: Int, edit: SheetDeadlineEdit): PayRunsDraft? {
+            deadlineHold?.await()
+            return draft.copy(note = "ignored", timesheetSubmission = JsonArray(listOf(JsonPrimitive("$index:${edit.deadlineDay}")))).takeIf { leaveMonths }
+        }
+        override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int) = draft.copy(timesheetSubmission = JsonArray(listOf(JsonPrimitive("reset $index")))).takeIf { leaveMonths }
+        override suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month, endMonth = if (month == 1) 12 else month - 1).takeIf { leaveMonths }
+        override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month % 12 + 1, endMonth = month).takeIf { leaveMonths }
+        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft) = saved("leave:${draft.days}:${draft.startMonth}-${draft.endMonth}")
         override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
             payRunsCall = Triple(draft, reminderChanged, payeChanged)
             return saved("payRuns")
@@ -193,6 +226,7 @@ class OrgSettingsEditControllerTest {
         cutOff = CutOffDraft(),
         payRuns = payRuns,
         warnings = WarningsDraft(days = 7, fallback = "lookaheadDaysMissing"),
+        leave = LeaveDefaultsBase(LeaveDefaultsDraft("25", 1, 12, carriesOver = false, maxCarry = "", regionId = "GB-ENG-WLS"), emptyList(), null, "5"),
     )
 
     private fun TestScope.controller(saves: FakeSaves = FakeSaves(), edit: OrgSettingsEditBase = base()): Pair<OrgSettingsEditController, FakeSaves> {
@@ -310,6 +344,68 @@ class OrgSettingsEditControllerTest {
         val (c, _) = controller()
         c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
         assertEquals("30-minute steps", c.state.value.hoursPreview!!.error)
+    }
+
+    @Test fun quickPressesOnCountsAsAreEachCounted() = scope {
+        val (c, saves) = controller()
+        c.weekendSameAsWeekday("saturday", false)
+        assertEquals(JsonPrimitive(false), (c.currentHours()!!["saturday"] as JsonObject)["countsAsFollowsWeekday"])
+        saves.weekendHold = CompletableDeferred()
+        c.weekendCountsAsStep("saturday", up = false)
+        c.weekendCountsAsStep("saturday", up = false)
+        saves.weekendHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(JsonPrimitive(7.0), (c.currentHours()!!["saturday"] as JsonObject)["countsAsStandardHours"])
+    }
+
+    /** RULEBOOK §4.3 (1.19.0): Sunday takes Saturday's rules, lunch break included, and nothing of its own stays. */
+    @Test fun sameSetupAsSaturdayCopiesSaturdaysRules() = scope {
+        val (c, _) = controller()
+        fun day(name: String) = c.currentHours()!![name] as JsonObject
+        c.hoursField(listOf("saturday"), JsonObject(mapOf("allHoursAtMultiplierMode" to JsonPrimitive(true), "allHoursMultiplier" to JsonPrimitive(2), "breakPaid" to JsonPrimitive(false), "sameAsSaturday" to JsonPrimitive(false))))
+        c.hoursField(listOf("sunday"), JsonObject(mapOf("allHoursAtMultiplierMode" to JsonPrimitive(false), "countsAsFollowsWeekday" to JsonPrimitive(true), "sameAsSaturday" to JsonPrimitive(false))))
+        c.sundaySameAsSaturday(true)
+        assertEquals(JsonObject(day("saturday") + ("sameAsSaturday" to JsonPrimitive(true))), day("sunday"))
+        // Off again: Sunday keeps what it took.
+        c.sundaySameAsSaturday(false)
+        assertEquals(day("saturday"), day("sunday"))
+    }
+
+    /** No answer is not the same as still loading: the page says "Couldn't load the rules — try again". */
+    @Test fun hoursWithNoAnswerSaySo() = scope {
+        val (c, saves) = controller()
+        assertFalse(c.state.value.hoursUnanswered)
+        saves.hoursAnswer = false
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
+        assertTrue(c.state.value.hoursUnanswered)
+        saves.hoursAnswer = true
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("08:00"))
+        assertFalse(c.state.value.hoursUnanswered)
+    }
+
+    @Test fun aPressStillAnsweringIsDroppedByClear() = scope {
+        val (c, saves) = controller()
+        saves.weekendHold = CompletableDeferred()
+        c.weekendSameAsWeekday("sunday", true)
+        c.discard()
+        saves.weekendHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(null, c.state.value.hours)
+    }
+
+    /** The picker starts on the first day a change may start and never moves a day already picked; opening it changes nothing. */
+    @Test fun theScheduleStartsOnTheFirstDayItMay() = scope {
+        val (c, saves) = controller()
+        c.openSchedule()
+        assertEquals("2026-12-25" to "2026-12-25", c.state.value.firstScheduleDay to c.state.value.hoursFrom)
+        assertFalse(c.state.value.dirty(OrgSettingsSave.Hours, base()))
+        c.hoursFrom("2027-01-04")
+        c.openSchedule()
+        assertEquals("2027-01-04", c.state.value.hoursFrom)
+        c.discard()
+        saves.firstDay = null
+        c.openSchedule()
+        assertEquals("", c.state.value.hoursFrom)
     }
 
     @Test fun scheduleAndCancelGoThroughTheirOwnSaves() = scope {
@@ -765,5 +861,83 @@ class OrgSettingsEditControllerTest {
         late.complete(SettingsSave.Failed("Missing or insufficient permissions.", "permission-denied"))
         assertEquals(listOf("company"), saves.calls)
         assertEquals(OrgNote.Failed("Missing or insufficient permissions."), c.state.value.notes[OrgSettingsSave.Company])
+    }
+
+    @Test fun theLeaveYearsOtherMonthFollowsAndItSaves() = scope {
+        val (c, saves) = controller()
+        c.leaveStart(4)
+        assertEquals(4 to 3, c.state.value.leave!!.let { it.startMonth to it.endMonth })
+        c.leave(c.currentLeave()!!.copy(days = "28"))
+        c.leaveEnd(8)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.Leave, base()))
+        c.save(OrgSettingsSave.Leave)
+        assertEquals(listOf("leave:28:9-8"), saves.calls)
+        assertNull(c.state.value.leave)
+        assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Leave])
+    }
+
+    /** No answer for the month: nothing moves and the page says so. */
+    @Test fun withoutARuleTheLeaveMonthsStay() = scope {
+        val (c, _) = controller(FakeSaves().apply { leaveMonths = false })
+        c.leaveStart(4)
+        assertNull(c.state.value.leave)
+        assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.Leave])
+    }
+
+    @Test fun daysThatAreNoNumberAreRefusedAndTheDraftStays() = scope {
+        val (c, _) = controller(FakeSaves().apply { answer = SettingsSave.LeaveDaysNeeded })
+        c.leave(c.currentLeave()!!.copy(days = "lots"))
+        c.save(OrgSettingsSave.Leave)
+        assertEquals(OrgNote.LeaveDaysNeeded, c.state.value.notes[OrgSettingsSave.Leave])
+        assertEquals("lots", c.state.value.leave!!.days)
+    }
+
+    @Test fun theCutOffTimesAreThere() = scope {
+        val (c, _) = controller()
+        assertEquals(listOf(OrgChoice("570", "09:30")), c.state.value.cutOffTimes)
+        c.discard()
+        assertEquals(1, c.state.value.cutOffTimes!!.size)
+    }
+
+    /** A chosen deadline goes into the draft's rows only, and the rows shown are asked again. */
+    @Test fun aTimesheetDeadlineChangesItsRow() = scope {
+        val (c, saves) = controller()
+        assertEquals(emptyList<SheetDeadlineRow>(), c.state.value.deadlines!!.value)
+        c.payRuns(c.currentPayRuns()!!.copy(note = "typed"))
+        c.deadline(1, SheetDeadlineEdit(deadlineDay = 4))
+        assertEquals(JsonArray(listOf(JsonPrimitive("1:4"))), c.state.value.payRuns!!.timesheetSubmission)
+        assertEquals("typed", c.state.value.payRuns!!.note)
+        assertEquals(1, c.state.value.deadlines!!.value!!.size)
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(JsonArray(listOf(JsonPrimitive("1:4"))), saves.payRunsCall!!.first.timesheetSubmission)
+    }
+
+    /** The run mode was switched while a reminder choice was being worked out: the old mode's rows never reach the new one. */
+    @Test fun aDeadlineAnswerForTheOldRunModeIsDropped() = scope {
+        val (c, saves) = controller()
+        for (answers in listOf(true, false)) {
+            c.payRunMode("date_ranges")
+            val hold = CompletableDeferred<Unit>()
+            saves.deadlineHold = hold
+            saves.leaveMonths = answers
+            c.deadline(0, SheetDeadlineEdit(deadlineDay = 4))
+            c.payRunMode("recurring_timeframe")
+            val switched = c.currentPayRuns()!!
+            assertEquals("recurring_timeframe", switched.runMode)
+            hold.complete(Unit)
+            assertEquals(switched, c.currentPayRuns())
+            assertNull(c.state.value.notes[OrgSettingsSave.PayRuns])
+        }
+    }
+
+    @Test fun aDeadlineResetsAndWithoutARuleItStays() = scope {
+        val (c, saves) = controller()
+        c.deadlineReset(0)
+        assertEquals(JsonArray(listOf(JsonPrimitive("reset 0"))), c.state.value.payRuns!!.timesheetSubmission)
+        saves.leaveMonths = false
+        val before = c.currentPayRuns()
+        c.deadline(0, SheetDeadlineEdit(notifyDay = 1))
+        assertEquals(before, c.currentPayRuns())
+        assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.PayRuns])
     }
 }

@@ -83,6 +83,8 @@ class AnnualLeaveDataTest {
         private val cacheFirst: Set<String> = emptySet(),
         private val serverDelayMs: Long = 0,
         private val offline: Boolean = false,
+        /** Collections whose read failed: what the phone holds, counted as failed. */
+        private val failing: Set<String> = emptySet(),
     ) : PlannedListener {
         private fun answer(keys: List<String>, rows: List<StoredDocument>): Flow<PlannedRows> =
             if (keys.none { it in cacheFirst }) flowOf(PlannedRows(rows, false, 0))
@@ -93,7 +95,8 @@ class AnnualLeaveDataTest {
                 emit(PlannedRows(rows, fromCache = false, failedSources = 0))
             }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            answer(queries.map { it.collection }, queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id })
+            if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
+            else answer(queries.map { it.collection }, queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id })
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = answer(listOf(path), stored[path].orEmpty())
@@ -144,6 +147,15 @@ class AnnualLeaveDataTest {
         val orgConfig = MutableStateFlow<JsonObject?>(FirestoreJson.document(leaveSwitch))
         val org = OrganizationData(engine, listener, session, orgConfig, flowOf(emptyList()), scope, nowMs = now)
         return AnnualLeaveData(engine, org, listener, session, BankHolidays(engine, nager), config, scope, nowMs = now, waitMs = waitMs)
+    }
+
+    /** iOS `holidayStore.errorMessage`: only the leave's own read says so, and the page still shows. */
+    @Test fun aLeaveReadThatFailsSaysSo() = runTest(timeout = 120.seconds) {
+        suspend fun ready(listener: Listener) = data("ollie", listener = listener).state(0).first(::settled) as AnnualLeaveState.Ready
+        assertTrue(ready(Listener(stored(), failing = setOf("holidayBookings"))).leaveFailed)
+        val other = ready(Listener(stored(), failing = setOf("operatives")))
+        assertTrue(!other.leaveFailed && other.failedSources > 0)
+        assertEquals(false, ready(Listener(stored())).leaveFailed)
     }
 
     private fun kind(state: AnnualLeaveState.Ready, key: String) = state.dayKinds.getValue(key).text("kind")
@@ -232,7 +244,7 @@ class AnnualLeaveDataTest {
         assertEquals(listOf("h-pending"), s.waiting.map { it.text("id") })
         // The "Waiting for you" card in the rulebook's words (1.144.0, P20): its day, `leaveDaysInRange` over it (a morning), nobody else off.
         assertEquals(
-            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"))),
+            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"), 0.5)),
             s.waitingWords,
         )
         assertEquals(mapOf("h-pending" to ""), s.alsoOff)

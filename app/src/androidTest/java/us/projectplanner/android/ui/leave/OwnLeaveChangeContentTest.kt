@@ -37,8 +37,8 @@ class OwnLeaveChangeContentTest {
     private fun ready(upcoming: List<LeaveListRow> = listOf(approved)) = LeaveUi.Ready(
         page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1,
         days = (1..31).map { d -> LeaveDayCell("2026-12-%02d".format(d), d, if (d == 21) "approvedHalf" else "none", isToday = false, isWeekend = false, recordId = if (d == 21) "h1" else null, colours = LeaveDayColours(if (d == 21) "approvedHalf" else "none", "selected")) },
-        teamYearLabel = "Jan 2026 – Dec 2026", upcoming = upcoming, requests = emptyList(), waiting = emptyList(), people = emptyList(),
-        teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(), awayToday = 0, soonText = "0 soon", offline = false,
+        teamHero = null, upcoming = upcoming, requests = emptyList(), waiting = emptyList(), team = TeamListUi(),
+        teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(), offline = false,
     )
 
     private val asked = mutableListOf<String>()

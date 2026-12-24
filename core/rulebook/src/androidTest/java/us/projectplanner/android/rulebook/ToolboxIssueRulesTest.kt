@@ -287,7 +287,7 @@ class ToolboxIssueRulesTest {
         for (sample in samples) {
             val args = sample["args"] as? JsonArray ?: JsonArray(listOf(sample.getValue("input")))
             val scheduled = (args.getOrNull(1) as? JsonObject)?.get("scheduled")?.jsonPrimitive?.boolean ?: false
-            assertEquals(sample.name(), sample.getValue("expected").jsonPrimitive.content, engine.toolboxTalkNotNotifiedText(args[0].jsonPrimitive.int, scheduled))
+            assertEquals(sample.name(), listOf(sample.getValue("expected").jsonPrimitive.content), engine.toolboxTalkNotNotifiedTexts(listOf(args[0].jsonPrimitive.int), scheduled))
         }
     }
 

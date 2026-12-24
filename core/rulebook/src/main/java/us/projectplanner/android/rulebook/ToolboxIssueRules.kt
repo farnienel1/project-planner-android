@@ -93,9 +93,14 @@ suspend fun RulebookEngine.toolboxIssueOutcomeCopy(): ToolboxIssueOutcomeCopy? {
     )
 }
 
-/** `toolboxTalkNotNotifiedText(count, { scheduled })` (1.166.0): saved, but [count] people's notices could not be written; "" for none. */
-suspend fun RulebookEngine.toolboxTalkNotNotifiedText(count: Int, scheduled: Boolean): String? =
-    call("toolboxTalkNotNotifiedText", args(JsonPrimitive(count), JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled))))).valueOrNull().asText()
+/**
+ * `toolboxTalkNotNotifiedText(count, { scheduled })` (1.166.0) for each of [counts]: saved, but that many people's notices could
+ * not be written ("" for none).
+ */
+suspend fun RulebookEngine.toolboxTalkNotNotifiedTexts(counts: List<Int>, scheduled: Boolean): List<String>? {
+    val options = JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled)))
+    return batchInTrips(counts.map { RuleCall("toolboxTalkNotNotifiedText", args(JsonPrimitive(it), options)) }).map { it.valueOrNull().asText() ?: return null }
+}
 
 // MARK: - The library
 

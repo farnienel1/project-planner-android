@@ -46,6 +46,8 @@ data class JobActiveUsersInputs(
     val now: Long,
     /** [OrganizationData.downloadStartUnanswered]: the full archive could not be asked for. */
     val downloadUnanswered: Boolean,
+    /** [OrganizationData.formerPeople]: deleted people keep their name on old bookings; null: no rulebook answer. */
+    val formerPeople: List<JsonObject>? = emptyList(),
 )
 
 /** The signed-in person as `canViewJobActiveUsers` reads them: their stored users document with its id. */
@@ -127,6 +129,7 @@ class JobActiveUsersData internal constructor(
             subcontractors = subcontractors.items,
             policyState = policyState,
             timeZone = zone,
+            formerPeople = input.formerPeople ?: return no,
         ) ?: return no
         val complete = rows.sumOf { it.failedSources } + users.failedSources + managers.failedSources + jobs.failedSources == 0 && bookings.none { it.fromCache }
         return SiteState.Ready(JobActiveUsersPage(siteJob, found = true, allowed = true, users = answer, complete = complete), offline = !complete)
@@ -141,8 +144,8 @@ class JobActiveUsersData internal constructor(
                     org.subcontractorBookings, sources.organizationDocument,
                 ),
             ) { it.toList() }
-            return combine(lists, sources.midnight, org.downloadStartUnanswered) { live, now, unanswered ->
-                JobActiveUsersInputs(live[0], live[1], live[2], live[3], live[4], live[5], live[6], live[7], live[8], now, unanswered)
+            return combine(lists, sources.midnight, org.downloadStartUnanswered, org.formerPeople) { live, now, unanswered, former ->
+                JobActiveUsersInputs(live[0], live[1], live[2], live[3], live[4], live[5], live[6], live[7], live[8], now, unanswered, former)
             }
         }
     }

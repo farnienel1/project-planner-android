@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Annual leave, Team: iOS HolidayView.swift teamPeopleSection and teamPersonRow. -->
+    <string name="leave_team_search">Search name or trade</string>
+    <string name="leave_team_sort_by">Sort by</string>
+    <string name="leave_team_sort_first_name">First name</string>
+    <string name="leave_team_sort_surname">Surname</string>
+    <string name="leave_team_trade">Trade</string>
+    <string name="leave_team_all_trades">All trades</string>
+    <string name="leave_team_no_match">No one on the team matches those filters. Clear the trade or search to see your team.</string>
+    <string name="leave_team_of_left">of %1$s left</string>
+    <string name="leave_team_figure_unknown">Not known yet</string>
+    <string name="leave_team_balances_missing">Some balances couldn\'t be loaded, so days booked isn\'t shown. Check the connection.</string>
+</resources>

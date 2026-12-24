@@ -571,8 +571,7 @@ internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> U
 @Composable
 internal fun ToolboxIssueOutcomeAlert(end: ToolboxIssueEnd, onClose: () -> Unit) {
     val lines = when (val outcome = end.outcome) {
-        is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent, ToolboxIssueOutcome.NobodyNew, ToolboxIssueOutcome.Unconfirmed ->
-            end.words ?: listOf(stringResource(R.string.engine_failed))
+        is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent, ToolboxIssueOutcome.NobodyNew, ToolboxIssueOutcome.Unconfirmed -> end.words
         is ToolboxIssueOutcome.Refused -> listOf(outcome.message)
         is ToolboxIssueOutcome.Offline -> listOf(outcome.message)
         ToolboxIssueOutcome.RulesUnavailable -> listOf(stringResource(R.string.engine_failed))

@@ -170,6 +170,8 @@ class BookLabourModelTest {
         /** What the clock page asked `bookLabourOperativeDraft` for (person, hours set); [draftAnswers] false: no answer. */
         val draftAsks = mutableListOf<Pair<String, BookLabourDraftSet?>>()
         var draftAnswers = true
+        /** The hours the rulebook opens the clock page on. */
+        var opens = BookLabourDraftSet("07:30", "16:00", breakRemoved = false)
         /** How long the rulebook takes to answer the draft (virtual time): a slow phone. */
         var draftDelayMs = 0L
         override fun state(): Flow<BookLabourState> = state
@@ -177,7 +179,7 @@ class BookLabourModelTest {
             draftAsks += person.userId to set
             if (draftDelayMs > 0) delay(draftDelayMs)
             if (!draftAnswers) return null
-            return Drafts.draft(set ?: BookLabourDraftSet("07:30", "16:00", breakRemoved = false))
+            return Drafts.draft(set ?: opens)
         }
         override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>) = other
         override suspend fun slots(snapshot: BookLabourSnapshot) = offered
@@ -841,6 +843,25 @@ class BookLabourModelTest {
         h.model.clockSave()
         advanceUntilIdle()
         assertEquals("24:00", source.inputs.single().second.end)
+    }
+
+    /** A page that opened on 24:00 keeps offering it after another finish is picked, also when it is opened again. */
+    @Test
+    fun aPageThatOpenedOnMidnightKeepsOfferingIt() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot()).apply { opens = BookLabourDraftSet("16:00", "24:00", breakRemoved = false) }
+        val h = backgroundScope.harness(source, noClash())
+        assertEquals(24 * 60, annOnTheJob(h).clock!!.endMinutes)
+        h.model.clockEnd(23 * 60)
+        advanceUntilIdle()
+        assertEquals(23 * 60 to true, h.model.ready().clock!!.let { it.endMinutes to it.midnightFinish })
+        h.model.back()
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        assertEquals(23 * 60 to true, h.model.ready().clock!!.let { it.endMinutes to it.midnightFinish })
+        h.model.clockEnd(24 * 60)
+        advanceUntilIdle()
+        assertEquals("24:00", h.model.ready().clock!!.end)
     }
 
     @Test
