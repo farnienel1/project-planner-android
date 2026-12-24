@@ -17,11 +17,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NoteUi
 import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
 import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnNote
+import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.PayData
@@ -75,6 +78,7 @@ class PayViewModel @Inject constructor(
     private val ownSaver: OwnTimesheetSaver,
     private val entriesSaver: OwnTimesheetEntriesSaver,
     private val revisions: OwnTimesheetRevisions,
+    private val ownNotes: OwnTimesheetNotes,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -105,6 +109,22 @@ class PayViewModel @Inject constructor(
 
     /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
     val ownEntries: StateFlow<OwnEntriesUi> = entriesState.asStateFlow()
+
+    /** The notes to the line manager this phone holds, by sheet ([noteOf], A65). */
+    val notes: StateFlow<Map<String, NoteUi>> get() = ownNotes.shown
+
+    fun noteOf(note: OwnNote, held: Map<String, NoteUi>): NoteUi? = session?.let { held[OwnTimesheetNotes.key(it, note.request)] }
+
+    fun noteShown(note: OwnNote) { session?.let { ownNotes.opened(it, note) } }
+
+    /** Over the text on the page: the stored one, unless this phone held one already. */
+    fun noteTyped(note: OwnNote, text: String) { session?.let { ownNotes.typed(it, note.request, seen = note.stored, text = text) } }
+
+    fun noteRetry(note: OwnNote) { session?.let { ownNotes.retry(it, note.request) } }
+
+    fun noteKeepMine(note: OwnNote) { session?.let { ownNotes.keepMine(it, note.request) } }
+
+    fun noteDropMine(note: OwnNote) { session?.let { ownNotes.dropMine(it, note.request) } }
 
     private val entryFormState = MutableStateFlow<OwnEntryForm?>(null)
 

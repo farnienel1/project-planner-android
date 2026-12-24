@@ -31,9 +31,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The line manager's sign-off: use the iPhone or web app (152).
 - Seeing, approving, declining or changing the hours on somebody else's timesheet: use the iPhone or web app; the total shows once it is signed
   off (152).
-- Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
-- Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).

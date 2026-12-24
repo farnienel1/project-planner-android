@@ -43,6 +43,14 @@
     <string name="own_document_utr_accept">Accept</string>
     <string name="own_document_utr_back">Back</string>
     <string name="own_document_done">Done</string>
+    <string name="own_note_saving">Saving…</string>
+    <string name="own_note_offline">Not saved yet. It is kept on this phone and saved when you are back online.</string>
+    <string name="own_note_unconfirmed">The connection dropped while this was being saved. It is kept on this phone until it is.</string>
+    <string name="own_note_other">This note was changed on another device: %1$s</string>
+    <string name="own_note_other_empty">it was emptied</string>
+    <string name="own_note_keep_mine">Keep mine</string>
+    <string name="own_note_use_other">Use the other one</string>
+    <string name="own_note_use_stored">Use the saved note</string>
     <string name="own_version_exported">Exported %1$s</string>
     <string name="own_leave_no_pay">No hours or pay</string>
     <string name="own_leave_not_loaded">Annual leave could not be loaded, so a day off may be missing here. Check your connection, then reopen this page.</string>

@@ -17,6 +17,7 @@ import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.ui.pay.SharedPreferencesNoteDrafts
 import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
@@ -140,6 +141,7 @@ import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
+import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
@@ -1246,6 +1248,11 @@ object DataModule {
         scope = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a timesheet entry save failed", it) },
         signedInUid = { auth.currentUid },
     )
+
+    /** The "Note to manager" while it is typed (parity A65): kept on this phone until it is saved, gone with the account ([ProjectPlannerApp]). */
+    @Provides @Singleton
+    fun provideOwnTimesheetNotes(@ApplicationContext context: Context, saver: OwnTimesheetEntriesSaver): OwnTimesheetNotes =
+        OwnTimesheetNotes(saver, SharedPreferencesNoteDrafts(context), CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * The person's own update to an exported timesheet (parity A65; iOS `MyTimesheetView.createRevisionAndOpen`):

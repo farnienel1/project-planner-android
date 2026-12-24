@@ -192,6 +192,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val correcting by vm.correcting.collectAsStateWithLifecycle()
+            val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             // The document is the person's own: a reviewer's page has no use for it.
             val document = if (person == session.uid) rememberOwnDocument(session, doc) else OwnDocumentActions()
             OwnEntryFormRoute(vm, doc)
@@ -202,8 +203,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     ui = signing.forSheet(doc),
                     open = signOpen,
                     onOpen = { if (it) vm.signOpened(doc); signOpen = it },
-                    // Their own price work or expense save is answered first, so they sign the sheet with it on.
-                    waiting = changing.forSheet(doc).busy,
+                    // Their own price work, expense or note save is answered first, so they sign the sheet with it on.
+                    waiting = changing.forSheet(doc).busy || note.unsaved,
                     onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
                 ),
                 entries = OwnEntriesActions(
@@ -222,6 +223,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     }
                 },
                 document = document,
+                note = note,
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
@@ -733,7 +735,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
-    document: OwnDocumentActions = OwnDocumentActions(),
+    document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
     var viewing by rememberFileViewerRequest()
@@ -811,7 +813,9 @@ internal fun SheetContent(
                     sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
                 )
             }
-            sheet.managerNote?.let { note ->
+            val own = sheet.note
+            if (own != null) item(key = "note") { OwnNoteCard(own, note) }
+            else sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
                 item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
             }
