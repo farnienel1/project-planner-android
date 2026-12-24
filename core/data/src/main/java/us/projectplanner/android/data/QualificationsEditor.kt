@@ -1,8 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -12,8 +14,10 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.QualificationMaps
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -25,10 +29,15 @@ import us.projectplanner.android.rulebook.newQualificationCertificatePath
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.parseQualificationDocument
+import us.projectplanner.android.rulebook.photoPrepareRefusal
+import us.projectplanner.android.rulebook.removedQualificationCertificateIds
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.uploadMaxBytes
+import us.projectplanner.android.rulebook.uploadRefusalMessage
 import us.projectplanner.android.rulebook.withQualificationExpiry
+import java.io.File
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -69,6 +78,15 @@ sealed interface QualificationOutcome {
     /** The rulebook refused it with [message]: the file (`uploadAllowed`), or the row deleted elsewhere. Nothing written. */
     data class Refused(val message: String) : QualificationOutcome
 
+    /**
+     * Saved, but for the expiry date or certificate of [ids]: those qualifications were taken off the person on another
+     * device meanwhile, so nothing was written for them.
+     */
+    data class SavedExcept(val ids: Set<String>) : QualificationOutcome
+
+    /** The server has not answered yet and still may: [answer] gives how it ended, never this again. */
+    data class Waiting(val answer: ServerConfirmation<QualificationOutcome>) : QualificationOutcome
+
     /** The server refused it or it could not be sent; [message] is the platform's, if any. */
     data class Failed(val message: String?) : QualificationOutcome
 }
@@ -84,6 +102,10 @@ sealed interface QualificationOutcome {
  *   `mergeOperativeQualificationWrite`, and write only where the answer differs from the row: the list when an
  *   assignment came or went, and the two maps key by key (web `patchOperativeQualifications`). A row deleted elsewhere is
  *   never made again. The fields are the ones web's rules let a person write on their own row.
+ * - A date or certificate of a qualification no longer on the row is not written ([QualificationOutcome.SavedExcept]);
+ *   one added again starts without the date and link an old removal may have left behind.
+ * - A save waits [waitMs] (iOS `writeWaitSeconds`), then says so ([QualificationOutcome.Waiting]) and goes on in
+ *   [afterwards]. One that failed is looked up on the server first: what is already there was saved.
  * - An expiry day is stored as the start of that day in the organisation's zone (`organizationDayStartMs`), as iOS.
  * - A certificate goes through [StorageUploader] to `qualificationCertificateStoragePath`, a new object every time; then
  *   its download link is written the same way. A file that could not be linked is deleted when `fileDeletePermission`
@@ -97,6 +119,8 @@ class QualificationsEditor(
     private val links: FileLinks,
     private val gate: OfflineGate,
     val online: StateFlow<Boolean>,
+    private val afterwards: CoroutineScope = afterwardsScope(),
+    private val waitMs: Long = WRITE_WAIT_MS,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     /** Whether [actionId] may be pressed now. */
@@ -105,9 +129,33 @@ class QualificationsEditor(
     /** A picked and copied file: `uploadAllowed` for a certificate on its bytes. */
     suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, source)
 
-    /** Before a picked file is copied, when the picker told its size. Null: go on. */
-    suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, fileName, declaredType, sizeBytes)
+    /**
+     * Before a picked file is copied, when the picker told its size. Null: go on. A photo, or a file with no type, is
+     * asked with `photoPrepareRefusal` only: a photo is redrawn before the certificate's own cap is checked (iOS).
+     */
+    suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? {
+        if (declaredType?.startsWith(PHOTO_TYPE) == false) return uploader.checkBeforeCopy(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, fileName, declaredType, sizeBytes)
+        val refusal = engine.photoPrepareRefusal(sizeBytes, null, null) ?: return UploadCheckResult.RulesUnavailable
+        return refusal.value?.let { UploadCheckResult.Refused(it) }
+    }
+
+    /**
+     * A picked copy before it is redrawn, as a logo's: `photoPrepareRefusal`, the type read from its bytes, and the
+     * certificate's cap. Null: not a photo.
+     */
+    suspend fun photoCheck(file: File): LogoPhotoCheck? {
+        val type = (uploader.detectedType(file) ?: return LogoPhotoCheck.RulesUnavailable).value
+        if (type?.startsWith(PHOTO_TYPE) != true) return null
+        when (val refused = uploader.photoPrepareCheck(file)) {
+            is UploadCheckResult.Refused -> return LogoPhotoCheck.Refused(refused.message)
+            UploadCheckResult.RulesUnavailable -> return LogoPhotoCheck.RulesUnavailable
+            null, is UploadCheckResult.Allowed -> Unit
+        }
+        return LogoPhotoCheck.Ready(type, engine.uploadMaxBytes(QUALIFICATION_CERTIFICATE_UPLOAD_KIND) ?: return LogoPhotoCheck.RulesUnavailable)
+    }
+
+    /** `uploadRefusalMessage('qualification_certificate', 'too_large')`: a redrawn photo still over the cap. */
+    suspend fun tooLarge(): String? = engine.uploadRefusalMessage(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, "too_large")
 
     /** Saves [changes] on the `operatives` row [operativeId]. */
     suspend fun save(session: Session, operativeId: String, changes: QualificationChanges): QualificationOutcome {
@@ -120,12 +168,12 @@ class QualificationsEditor(
         val expiry = changes.expiry.mapValues { (_, day) ->
             day?.let { iso(engine.organizationDayStartMs(it, session.timeZone) ?: return QualificationOutcome.RulesUnavailable) }
         }
-        return rowTransaction(session, operativeId) { stored -> planned(stored, changes, added, expiry) }
+        return bounded { settled(session, operativeId) { stored -> planned(stored, changes, added, expiry) } }
     }
 
     /**
      * Uploads [source] as the certificate of [qualificationId] on row [operativeId] and links it. Once the file is in
-     * Storage, the link and any clean-up finish even if the caller is cancelled.
+     * Storage, the link and any clean-up finish even if the caller is cancelled or has stopped waiting.
      */
     suspend fun uploadCertificate(session: Session, operativeId: String, qualificationId: String, source: UploadSource): QualificationOutcome {
         gateOutcome(QUALIFICATIONS_SAVE_ACTION)?.let { return it }
@@ -149,24 +197,15 @@ class QualificationsEditor(
                 return QualificationOutcome.Failed(uploaded.message)
             }
         }
-        return withContext(NonCancellable) {
+        return bounded {
             val url = try {
                 links.downloadUrl(path)
             } catch (e: Exception) {
                 discard(session, path, ms)
-                return@withContext QualificationOutcome.Failed(e.message)
+                return@bounded QualificationOutcome.Failed(e.message)
             }
-            val outcome = rowTransaction(session, operativeId) { stored -> linked(stored, qualificationId, url) }
-            when (outcome) {
-                QualificationOutcome.Saved -> outcome
-                // The answer may be the only thing lost: the server's copy says whether the link is there.
-                is QualificationOutcome.Failed -> when (serverHolds(session, operativeId, url)) {
-                    true -> QualificationOutcome.Saved
-                    false -> outcome.also { discard(session, path, ms) }
-                    null -> outcome
-                }
-                else -> outcome.also { discard(session, path, ms) }
-            }
+            // A failed link whose row could not be read back keeps its file: the link may be there.
+            settled(session, operativeId, onUnlinked = { discard(session, path, ms) }) { stored -> linked(stored, qualificationId, url) }
         }
     }
 
@@ -191,48 +230,141 @@ class QualificationsEditor(
         certificateUrls = urls(row),
     )
 
+    /** What a save leaves the row's fields as, and the ids it could not touch because they are no longer on the row. */
+    private class Plan(val maps: QualificationMaps, val skipped: Set<String> = emptySet())
+
     private suspend fun planned(
         stored: QualificationMaps,
         changes: QualificationChanges,
         added: List<JsonObject>,
         expiry: Map<String, String?>,
-    ): QualificationMaps? {
-        // What was taken off goes first, so a qualification taken off and added again starts without its old date and link.
-        var dates = stored.expiryIso
-        for (id in changes.removed) dates = engine.withQualificationExpiry(dates, id, null) ?: return null
-        for ((id, value) in expiry) dates = engine.withQualificationExpiry(dates, id, value) ?: return null
-        val certificates = engine.mergeQualificationCertificateUrls(
-            stored.certificateUrls, removedIds = (changes.removed + changes.removedCertificates).toList(),
+    ): Plan? {
+        fun key(row: JsonObject) = row.text("id").orEmpty().lowercase()
+        val removed = changes.removed.map { it.lowercase() }.toSet()
+        val dates = expiry.mapKeys { it.key.lowercase() }
+        val unlinked = changes.removedCertificates.map { it.lowercase() }.toSet()
+
+        // What was taken off goes with its date and link.
+        var keptDates = stored.expiryIso
+        for (id in changes.removed) keptDates = engine.withQualificationExpiry(keptDates, id, null) ?: return null
+        val keptLinks = engine.mergeQualificationCertificateUrls(stored.certificateUrls, removedIds = changes.removed.toList()) ?: return null
+        val kept = stored.qualifications.filterNot { key(it) in removed }
+        // One somebody else added meanwhile stays as it is stored, with its date and link.
+        val held = kept.map(::key).toSet()
+        val fresh = added.filterNot { key(it) in held }
+
+        // The assignments this save edits: the builder drops their old date, and sets the one given.
+        val edited = kept.filter { key(it) in dates } + fresh
+        val cleared = engine.removedQualificationCertificateIds(
+            keptLinks, nextUrls = emptyMap(), assignedIds = (kept.filter { key(it) in unlinked } + fresh).mapNotNull { it.text("id") },
         ) ?: return null
-        val kept = stored.qualifications.filterNot { row -> changes.removed.any { it.equals(row.text("id"), ignoreCase = true) } }
-        return engine.mergeOperativeQualificationWrite(
-            previous = QualificationMaps(kept, dates, certificates),
-            next = QualificationMaps(added, dates),
-        )
+        val maps = engine.mergeOperativeQualificationWrite(
+            previous = QualificationMaps(kept, keptDates, keptLinks),
+            next = QualificationMaps(edited, edited.mapNotNull { row -> dates[key(row)]?.let { row.text("id").orEmpty() to it } }.toMap()),
+            removedCertificateIds = cleared,
+        ) ?: return null
+        val known = held + fresh.map(::key)
+        return Plan(maps, (expiry.keys + changes.removedCertificates).filterNot { it.lowercase() in known }.toSet())
     }
 
     /** [stored] with [url] as [id]'s certificate: the old link first, under any spelling, then the new one. */
-    private suspend fun linked(stored: QualificationMaps, id: String, url: String): QualificationMaps? {
+    private suspend fun linked(stored: QualificationMaps, id: String, url: String): Plan? {
+        if (stored.qualifications.none { it.text("id").equals(id, ignoreCase = true) }) return Plan(stored, setOf(id))
         val without = engine.mergeQualificationCertificateUrls(stored.certificateUrls, removedIds = listOf(id)) ?: return null
         val next = engine.mergeQualificationCertificateUrls(without, uploaded = mapOf(id to url)) ?: return null
-        return stored.copy(certificateUrls = next)
+        return Plan(stored.copy(certificateUrls = next))
     }
 
-    private suspend fun rowTransaction(session: Session, operativeId: String, plan: suspend (QualificationMaps) -> QualificationMaps?): QualificationOutcome {
+    /** Runs [work] to its end in [afterwards], whatever becomes of the caller, and waits [waitMs] for it. */
+    private suspend fun bounded(work: suspend () -> QualificationOutcome): QualificationOutcome {
+        val answer = ServerConfirmation.following(afterwards, work)
+        return withTimeoutOrNull(waitMs) { answer.outcome() } ?: QualificationOutcome.Waiting(answer)
+    }
+
+    /**
+     * [rowTransaction], and for one that failed the server's own copy: when the plan has nothing left to change there, it
+     * was saved and only the answer was lost. [onUnlinked]: nothing of it was written, for certain.
+     */
+    private suspend fun settled(
+        session: Session,
+        operativeId: String,
+        onUnlinked: suspend () -> Unit = {},
+        plan: suspend (QualificationMaps) -> Plan?,
+    ): QualificationOutcome {
+        val outcome = rowTransaction(session, operativeId, plan)
+        if (outcome is QualificationOutcome.Failed) return when (val landed = landed(session, operativeId, plan)) {
+            is Landed.Yes -> landed.outcome.also { if (it != QualificationOutcome.Saved) onUnlinked() }
+            Landed.No -> outcome.also { onUnlinked() }
+            Landed.Unknown -> outcome
+        }
+        if (outcome != QualificationOutcome.Saved) onUnlinked()
+        return outcome
+    }
+
+    private sealed interface Landed {
+        class Yes(val outcome: QualificationOutcome) : Landed
+        data object No : Landed
+        data object Unknown : Landed
+    }
+
+    private suspend fun landed(session: Session, operativeId: String, plan: suspend (QualificationMaps) -> Plan?): Landed =
+        when (val read = reader.serverOnly(rowPath(session, operativeId))) {
+            is DocumentRead.Found -> {
+                val row = parsedRow(session, operativeId, FirestoreJson.document(read.data))
+                val before = row?.let(::mapsOf)
+                val after = before?.let { plan(it) }
+                when {
+                    after == null -> Landed.Unknown
+                    difference(row, before, after.maps).isEmpty -> Landed.Yes(outcomeOf(after))
+                    else -> Landed.No
+                }
+            }
+            is DocumentRead.Missing -> Landed.No
+            else -> Landed.Unknown
+        }
+
+    private fun outcomeOf(plan: Plan) = if (plan.skipped.isEmpty()) QualificationOutcome.Saved else QualificationOutcome.SavedExcept(plan.skipped)
+
+    private suspend fun parsedRow(session: Session, operativeId: String, stored: JsonObject): JsonObject? =
+        engine.parseOperatives(listOf(StoredDocument(operativeId, stored)), session.timeZone)?.singleOrNull()
+
+    private suspend fun rowTransaction(session: Session, operativeId: String, plan: suspend (QualificationMaps) -> Plan?): QualificationOutcome {
         val path = rowPath(session, operativeId)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction false
-            val row = engine.parseOperatives(listOf(StoredDocument(operativeId, stored)), session.timeZone)?.singleOrNull() ?: noAnswer()
+            val stored = read(path) ?: return@transaction null
+            val row = parsedRow(session, operativeId, stored) ?: noAnswer()
             val before = mapsOf(row)
-            writeDifference(path, row, before, plan(before) ?: noAnswer())
-            true
+            val after = plan(before) ?: noAnswer()
+            writeDifference(path, difference(row, before, after.maps))
+            after
         }
-        if (result is TransactionResult.Committed && !result.value) return gone()
+        if (result is TransactionResult.Committed) return result.value?.let(::outcomeOf) ?: gone()
         return outcomeOf(result)
     }
 
-    /** Writes on [path] only what [after] has different from the stored [row] ([before]). Nothing different: nothing written. */
-    private fun TransactionWriter.writeDifference(path: String, row: JsonObject, before: QualificationMaps, after: QualificationMaps) {
+    /** What [after] has different from the stored row: map keys to set (moments as ISO) and to take away, and the list. */
+    private class Difference(
+        val list: List<JsonObject>?,
+        val expiry: MapDifference,
+        val certificates: MapDifference,
+    ) {
+        val isEmpty get() = list == null && expiry.isEmpty && certificates.isEmpty
+    }
+
+    private class MapDifference(old: Map<String, String>, val new: Map<String, String>) {
+        val gone = old.keys - new.keys
+        val changed = new.filter { (key, text) -> old[key] != text }
+        val isEmpty get() = gone.isEmpty() && changed.isEmpty()
+    }
+
+    private fun difference(row: JsonObject, before: QualificationMaps, after: QualificationMaps) = Difference(
+        after.qualifications.takeIf { list -> list.map { it.text("id") } != before.qualifications.map { it.text("id") } },
+        MapDifference(before.expiryIso, after.expiryIso.mapValues { iso(Instant.parse(it.value).toEpochMilli()) }),
+        MapDifference(urls(row), after.certificateUrls),
+    )
+
+    /** Writes [difference] on [path]. Nothing different: nothing written. */
+    private fun TransactionWriter.writeDifference(path: String, difference: Difference) {
         val set = LinkedHashMap<String, JsonElement>()
         val remove = mutableListOf<String>()
         val tokens = LinkedHashMap<String, Any?>()
@@ -242,21 +374,18 @@ class QualificationsEditor(
             tokens[token] = timestamp(at.epochSecond, at.nano)
             return JsonPrimitive(token)
         }
-        fun map(field: String, old: Map<String, String>, new: Map<String, String>, value: (String) -> JsonPrimitive) {
-            val gone = old.keys - new.keys
-            val changed = new.filter { (key, text) -> old[key] != text }
-            if (gone.isEmpty() && changed.isEmpty()) return
+        fun map(field: String, difference: MapDifference, value: (String) -> JsonPrimitive) {
+            if (difference.isEmpty) return
             // A key Firestore cannot take in a field path: the whole map, read in this same transaction.
-            if ((gone + changed.keys).any { key -> key.any { it in PATH_RESERVED } }) {
-                set[field] = JsonObject(new.mapValues { value(it.value) })
+            if ((difference.gone + difference.changed.keys).any { key -> key.any { it in PATH_RESERVED } }) {
+                set[field] = JsonObject(difference.new.mapValues { value(it.value) })
                 return
             }
-            changed.forEach { (key, text) -> set["$field.$key"] = value(text) }
-            gone.forEach { remove += "$field.$it" }
+            difference.changed.forEach { (key, text) -> set["$field.$key"] = value(text) }
+            difference.gone.forEach { remove += "$field.$it" }
         }
-        val held = before.qualifications.map { it.text("id") }
-        if (after.qualifications.map { it.text("id") } != held) {
-            set[LIST] = JsonArray(after.qualifications.map { q ->
+        difference.list?.let { list ->
+            set[LIST] = JsonArray(list.map { q ->
                 // The assignment's stored shape on every app: id, name, hasEndDate, and its times as Timestamps.
                 JsonObject(buildMap {
                     for ((key, value) in q) when (key) {
@@ -266,8 +395,8 @@ class QualificationsEditor(
                 })
             })
         }
-        map(EXPIRY, instants(row).mapValues { iso(it.value) }, after.expiryIso.mapValues { iso(Instant.parse(it.value).toEpochMilli()) }, ::moment)
-        map(CERTIFICATES, urls(row), after.certificateUrls) { JsonPrimitive(it) }
+        map(EXPIRY, difference.expiry, ::moment)
+        map(CERTIFICATES, difference.certificates) { JsonPrimitive(it) }
         update(path, RulebookWrite(JsonObject(set), remove), withMetadata = true, tokens = tokens)
     }
 
@@ -307,14 +436,6 @@ class QualificationsEditor(
         ActionGate.RulesUnavailable -> QualificationOutcome.RulesUnavailable
     }
 
-    /** Whether the server's copy of the row holds [url]; null when it could not be read. */
-    private suspend fun serverHolds(session: Session, operativeId: String, url: String): Boolean? =
-        when (val read = reader.serverOnly(rowPath(session, operativeId))) {
-            is DocumentRead.Found -> urls(FirestoreJson.document(read.data)).containsValue(url)
-            is DocumentRead.Missing -> false
-            else -> null
-        }
-
     /** Deletes the file this person just uploaded, when `fileDeletePermission` allows it (best effort). */
     private suspend fun discard(session: Session, path: String, uploadedAtMs: Long) {
         val role = engine.taskViewerRole(session.userDocument) ?: return
@@ -322,6 +443,9 @@ class QualificationsEditor(
     }
 
     private companion object {
+        /** iOS `OperativeQualificationsEditorView.writeWaitSeconds`. */
+        const val WRITE_WAIT_MS = 20_000L
+        const val PHOTO_TYPE = "image/"
         const val LIST = "qualifications"
         const val EXPIRY = "qualificationExpiryDates"
         const val CERTIFICATES = "qualificationCertificateURLs"

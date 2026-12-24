@@ -174,6 +174,11 @@ class QualificationsContentTest {
         rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
         for (tag in listOf("row.Q1.remove", "row.Q1.upload", "add")) reach("myQualifications", tag).assertIsNotEnabled()
         rule.onNodeWithTag("myQualifications.page").performScrollToIndex(0)
+        // A slow server: said, and still nothing to press twice.
+        shown = shown.copy(waiting = true)
+        rule.onNodeWithText("Saving…").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.waiting").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
         shown = form(gold).copy(gate = ActionGate.Disabled("Connect to the internet to change this"), problem = "Upload failed for one of the certificates: This file is empty.")
         rule.onNodeWithTag("myQualifications.offline").assertTextEquals("Connect to the internet to change this")
         rule.onNodeWithTag("myQualifications.problem").assertTextEquals("Upload failed for one of the certificates: This file is empty.")

@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -43,6 +45,10 @@ class QualificationsEditorTest {
     private class FakeReader(var answer: DocumentRead) : DocumentReader {
         override suspend fun serverThenCache(path: String): DocumentRead = answer
         override suspend fun serverOnly(path: String): DocumentRead = answer
+    }
+
+    private companion object {
+        const val MB = 1024L * 1024
     }
 
     private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
@@ -93,16 +99,29 @@ class QualificationsEditorTest {
         "mergeOperativeQualificationWrite" to { a ->
             val (previous, next) = a[0].jsonObject["previous"]!!.jsonObject to a[0].jsonObject["next"]!!.jsonObject
             val rows = (array(previous["qualifications"]) + array(next["qualifications"])).associateBy { it.jsonObject["id"].string() }
+            // `mergeExpiryDates`: the old date of an assignment in `next` goes, then `next`'s dates are laid over.
+            val assigned = array(next["qualifications"]).map { it.jsonObject["id"].string()!!.lowercase() }
+            val unlinked = array(next["removedCertificateIds"]).map { it.string()!!.lowercase() }
             JsonObject(mapOf(
                 "qualifications" to JsonArray(rows.values.toList()),
-                "qualificationExpiryDates" to JsonObject(map(next["qualificationExpiryDates"])),
-                "qualificationCertificateURLs" to JsonObject(map(previous["qualificationCertificateURLs"])),
+                "qualificationExpiryDates" to JsonObject(map(previous["qualificationExpiryDates"]).filterKeys { it.lowercase() !in assigned } + map(next["qualificationExpiryDates"])),
+                "qualificationCertificateURLs" to JsonObject((map(previous["qualificationCertificateURLs"]) + map(next["qualificationCertificateURLs"])).filterKeys { it.lowercase() !in unlinked }),
             ))
         },
+        "removedQualificationCertificateIds" to { a ->
+            fun has(urls: JsonElement, id: String) = map(urls).keys.any { it.equals(id, ignoreCase = true) }
+            JsonArray(array(a[2]).filter { has(a[0], it.string()!!) && !has(a[1], it.string()!!) })
+        },
+        "photoPrepareRefusal" to { a -> if (a[0].jsonObject["sizeBytes"].string()!!.toLong() > 40 * MB) json("""{"message":"This photo is too large."}""") else JsonNull },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "uploadAllowed" to { a ->
             assertEquals("qualification_certificate", a[0].jsonObject["kind"].string())
-            if (a[0].jsonObject["sizeBytes"].string() == "0") json("""{"allowed":false,"reason":"empty","message":"This file is empty."}""") else json("""{"allowed":true,"contentType":"application/pdf"}""")
+            val size = a[0].jsonObject["sizeBytes"].string()!!.toLong()
+            when {
+                size == 0L -> json("""{"allowed":false,"reason":"empty","message":"This file is empty."}""")
+                size > 10 * MB -> json("""{"allowed":false,"reason":"too_large","message":"This file is too large."}""")
+                else -> json("""{"allowed":true,"contentType":"application/pdf"}""")
+            }
         },
         "uploadFileExtension" to { _ -> JsonPrimitive("pdf") },
         "storedFileObjectName" to { a -> a[0].jsonObject.let { JsonPrimitive("${it["uid"].string()}_${it["unixMs"].string()}.${it["extension"].string()}") } },
@@ -123,7 +142,8 @@ class QualificationsEditorTest {
         val reader = FakeReader(DocumentRead.Missing)
         val editor = QualificationsEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
-            { "https://files.test/new.pdf" }, OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L },
+            { "https://files.test/new.pdf" }, OfflineGate(engine), MutableStateFlow(online),
+            afterwards = CoroutineScope(Dispatchers.Unconfined), nowMs = { 1_000L },
         )
         return Rig(editor, sink, store, reader)
     }
@@ -186,7 +206,7 @@ class QualificationsEditorTest {
 
     @Test
     fun anIdAFieldPathCannotHoldIsWrittenInTheWholeMap() = runTest {
-        val r = rig()
+        val r = rig(document = JsonObject(stored + ("qualifications" to JsonArray(array(stored["qualifications"]) + json("""{"id":"BS7671.18","name":"18th Edition","hasEndDate":false}""")))))
         r.editor.save(session, "op1", QualificationChanges(expiry = mapOf("BS7671.18" to "2027-03-01")))
         val map = r.written().getValue("qualificationExpiryDates") as Map<*, *>
         assertEquals(setOf("q1", "Q2", "BS7671.18"), map.keys)
@@ -195,8 +215,79 @@ class QualificationsEditorTest {
     @Test
     fun nothingDifferentWritesNothing() = runTest {
         val r = rig()
-        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", QualificationChanges(removedCertificates = setOf("Q9"))))
+        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", QualificationChanges(removed = setOf("Q9"))))
         assertTrue(r.sink.committedUpdates.isEmpty())
+    }
+
+    /** Another phone took Q9 off after this form was opened: its date and certificate are not put back, nor called saved. */
+    @Test
+    fun whatIsNoLongerHeldIsNotWrittenNorCalledSaved() = runTest {
+        val r = rig()
+        val changes = QualificationChanges(expiry = mapOf("Q9" to "2027-03-01", "Q2" to null), removedCertificates = setOf("Q8"))
+        assertEquals(QualificationOutcome.SavedExcept(setOf("Q9", "Q8")), r.editor.save(session, "op1", changes))
+        assertEquals("the rest is saved", mapOf("qualificationExpiryDates.Q2" to "DELETE"), r.written())
+
+        val file = rig()
+        assertEquals(QualificationOutcome.SavedExcept(setOf("Q9")), file.editor.uploadCertificate(session, "op1", "Q9", pdf()))
+        assertTrue(file.sink.committedUpdates.isEmpty())
+        assertEquals("its file goes", file.store.puts, file.store.deletes)
+    }
+
+    /** What an older removal left behind does not come back with a qualification added again. */
+    @Test
+    fun oneAddedAgainStartsWithoutItsOldDateAndCertificate() = runTest {
+        val left = JsonObject(stored + ("qualifications" to JsonArray(array(stored["qualifications"]).drop(1))))
+        val entry = StoredDocument("Q1", json("""{"name":"CSCS","hasEndDate":false}"""))
+        val r = rig(document = left)
+        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", QualificationChanges(added = listOf(entry))))
+        assertEquals(mapOf("qualificationExpiryDates.q1" to "DELETE", "qualificationCertificateURLs.Q1" to "DELETE"), r.written() - "qualifications")
+        // One another phone added meanwhile keeps what it has.
+        val held = rig()
+        assertEquals(QualificationOutcome.Saved, held.editor.save(session, "op1", QualificationChanges(added = listOf(entry))))
+        assertTrue(held.sink.committedUpdates.isEmpty())
+    }
+
+    /** A weak signal: after 20 seconds the page is told, and the one save still ends as what it came to. */
+    @Test
+    fun aSlowServerIsWaitedForOnceAndThenFollowed() = runTest {
+        val r = rig()
+        r.sink.holdTransactions = true
+        val before = testScheduler.currentTime
+        val outcome = r.editor.save(session, "op1", QualificationChanges(expiry = mapOf("Q2" to null)))
+        assertEquals(20_000L, testScheduler.currentTime - before)
+        assertTrue("got $outcome", outcome is QualificationOutcome.Waiting)
+        r.sink.heldTransaction!!()
+        assertEquals(QualificationOutcome.Saved, (outcome as QualificationOutcome.Waiting).answer.outcome())
+        assertEquals(1, r.sink.committedUpdates.size)
+    }
+
+    @Test
+    fun aSaveWhoseAnswerWasLostIsNotCalledFailed() = runTest {
+        val changes = QualificationChanges(expiry = mapOf("Q2" to null))
+        val row = mapOf(
+            "qualifications" to listOf(mapOf("id" to "Q1", "name" to "CSCS", "hasEndDate" to false), mapOf("id" to "Q2", "name" to "IPAF", "hasEndDate" to true)),
+            "qualificationExpiryDates" to emptyMap<String, Any>(),
+        )
+        val landed = rig().apply {
+            sink.lostReplies.addLast(Refusal("unavailable"))
+            reader.answer = DocumentRead.Found(row, fromCache = false)
+        }
+        assertEquals(QualificationOutcome.Saved, landed.editor.save(session, "op1", changes))
+        val notThere = rig().apply {
+            sink.transactionErrors.addLast(Refusal("unavailable"))
+            reader.answer = DocumentRead.Found(row + ("qualificationExpiryDates" to mapOf("Q2" to mapOf("seconds" to 2000L))), fromCache = false)
+        }
+        assertTrue(notThere.editor.save(session, "op1", changes) is QualificationOutcome.Failed)
+    }
+
+    /** Review of 94ed1862: a photo is redrawn first, so only the 40 MB for photos may refuse it before it is copied (iOS). */
+    @Test
+    fun aPhotoOverTheCertificatesCapIsNotRefusedBeforeItIsRedrawn() = runTest {
+        val editor = rig().editor
+        assertEquals(null, editor.checkBeforeCopy("IMG_0001.jpg", "image/jpeg", 12 * MB))
+        assertEquals(null, editor.checkBeforeCopy("IMG_0001", null, 12 * MB))
+        assertEquals(UploadCheckResult.Refused("This photo is too large."), editor.checkBeforeCopy("IMG_0001.heic", "image/heic", 41 * MB))
+        assertEquals(UploadCheckResult.Refused("This file is too large."), editor.checkBeforeCopy("Card.pdf", "application/pdf", 12 * MB))
     }
 
     @Test
@@ -212,7 +303,7 @@ class QualificationsEditorTest {
 
     @Test
     fun withoutARulebookAnswerNothingIsWritten() = runTest {
-        for (missing in listOf("mergeOperativeQualificationWrite", "withQualificationExpiry", "mergeQualificationCertificateUrls", "parseOperativeDocument", "organizationDayStartMs", "offlineAvailability")) {
+        for (missing in listOf("mergeOperativeQualificationWrite", "removedQualificationCertificateIds", "mergeQualificationCertificateUrls", "parseOperativeDocument", "organizationDayStartMs", "offlineAvailability")) {
             val r = rig(without = missing)
             assertEquals(missing, QualificationOutcome.RulesUnavailable, r.editor.save(session, "op1", QualificationChanges(expiry = mapOf("Q1" to "2027-03-01"))))
             assertTrue(missing, r.sink.committedUpdates.isEmpty())
@@ -253,7 +344,10 @@ class QualificationsEditorTest {
 
         val landed = rig().apply {
             sink.transactionErrors.addLast(Refusal("unavailable"))
-            reader.answer = DocumentRead.Found(mapOf("qualificationCertificateURLs" to mapOf("Q1" to "https://files.test/new.pdf")), fromCache = false)
+            reader.answer = DocumentRead.Found(
+                mapOf("qualifications" to listOf(mapOf("id" to "Q1", "name" to "CSCS", "hasEndDate" to false)), "qualificationCertificateURLs" to mapOf("Q1" to "https://files.test/new.pdf")),
+                fromCache = false,
+            )
         }
         assertEquals(QualificationOutcome.Saved, landed.editor.uploadCertificate(session, "op1", "Q1", pdf()))
         assertTrue(landed.store.deletes.isEmpty())

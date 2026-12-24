@@ -1117,7 +1117,10 @@ object DataModule {
         links: FileLinks,
         gate: OfflineGate,
         connectivity: Connectivity,
-    ): QualificationsEditor = QualificationsEditor(engine, writer, reader, uploader, links, gate, connectivity.isOnline)
+    ): QualificationsEditor = QualificationsEditor(
+        engine, writer, reader, uploader, links, gate, connectivity.isOnline,
+        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A held qualifications save failed", it) },
+    )
 
     /**
      * My Profile's photo Change (parity A18, RULEBOOK §12 P58; iOS `UserStore.updateUserProfilePhoto`): the shared upload

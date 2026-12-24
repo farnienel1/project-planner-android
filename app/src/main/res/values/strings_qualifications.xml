@@ -40,7 +40,9 @@
     <string name="qualifications_edit_failed">Could not save qualifications. %1$s</string>
     <string name="qualifications_edit_try_again">Please try again.</string>
     <string name="qualifications_edit_upload_failed">Upload failed for one of the certificates: %1$s</string>
-    <string name="qualifications_edit_location">The location could not be removed from this photo, so it was not added. Try another photo or a PDF.</string>
+    <string name="qualifications_edit_unreadable">This photo could not be read, so it was not added. Try another photo or a PDF.</string>
+    <string name="qualifications_edit_taken_off">Taken off on another device, so the expiry date or certificate was not saved: %1$s</string>
+    <string name="qualifications_edit_waiting">Waiting for the server to confirm. Check your connection and keep the app open: this page says if it was not saved.</string>
     <!-- iOS AssignQualificationsPickerView. -->
     <string name="qualifications_pick_done">Done</string>
     <string name="qualifications_pick_hint">Search or filter, tap + to choose a qualification, then Done. Set expiry dates and certificates on the cards after you return.</string>

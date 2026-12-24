@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DailyOverviewInput
@@ -46,8 +45,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
-import us.projectplanner.android.ui.pay.claims.LocationStrip
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
 import java.time.LocalDate
@@ -60,6 +58,8 @@ data class QualificationsForm(
     val rows: List<QualificationDraftRow>,
     val hasChanges: Boolean = false,
     val saving: Boolean = false,
+    /** The save goes on, but the server has been slow to answer: the page says so and nothing can be pressed twice. */
+    val waiting: Boolean = false,
     /** The company has no library entries at all, so there is nothing to add. */
     val libraryEmpty: Boolean = false,
     /** `uploadAllowedHint` for a certificate. */
@@ -84,7 +84,7 @@ data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: 
 /**
  * One person's qualifications and the changes to them (iOS `OperativeQualificationsEditorView`): My Qualifications, or,
  * from Edit user, someone else's. What the person pressed is a [QualificationsDraft] over the live row; [QualificationsEditor]
- * saves it. A certificate is copied into the app's cache, checked, and has its location taken out before it is offered.
+ * saves it. A certificate is copied into the app's cache, checked, and a photo is redrawn, before it is offered ([prepareCertificate]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -103,6 +103,7 @@ class QualificationsEditorViewModel @Inject constructor(
     private data class Working(
         val draft: QualificationsDraft = QualificationsDraft(),
         val saving: Boolean = false,
+        val waiting: Boolean = false,
         val problem: String? = null,
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
@@ -127,7 +128,7 @@ class QualificationsEditorViewModel @Inject constructor(
                     MyQualifications.NotLinked -> QualificationsFormUi.NotLinked
                     is MyQualifications.Listed -> QualificationsFormUi.Listed(
                         QualificationsForm(
-                            now.draft.rows(value.items), now.draft.hasChanges, now.saving,
+                            now.draft.rows(value.items), now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
                             hint = now.hint, gate = now.gate, problem = now.problem,
                         ),
@@ -200,47 +201,51 @@ class QualificationsEditorViewModel @Inject constructor(
 
     fun cancel() = change { QualificationsDraft() }
 
-    /** A file picked for [id]: checked with `uploadAllowed`, copied, its location taken out, then offered with Save. */
+    /** A file picked for [id]: copied, a photo redrawn, checked with `uploadAllowed`, then offered with Save. */
     fun attach(id: String, uri: Uri) {
         viewModelScope.launch {
             val facts = pickedFacts(context, uri)
             val name = facts?.name.orEmpty()
-            facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }?.let { return@launch refuse(it) }
+            when (val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }) {
+                is UploadCheckResult.Refused -> return@launch refuse(early.message)
+                UploadCheckResult.RulesUnavailable -> return@launch refuse(context.getString(R.string.engine_failed))
+                null, is UploadCheckResult.Allowed -> Unit
+            }
+            // A file that cannot be copied is checked as an empty one: the rulebook has the words.
             val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
-            val source = UploadSource(copy, name, facts?.type, photo = false)
-            val checked = editor.check(source)
-            if (checked !is UploadCheckResult.Allowed) {
-                copy.delete()
-                return@launch refuse(checked)
+            val picked = UploadSource(copy, name, facts?.type, photo = false)
+            when (val ready = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)) {
+                is CertificatePick.Ready -> change { it.attach(id, ready.source) }
+                is CertificatePick.Refused -> refuse(ready.message)
+                CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))
+                CertificatePick.RulesUnavailable -> refuse(context.getString(R.string.engine_failed))
             }
-            if (withContext(Dispatchers.IO) { stripPhotoLocation(copy, checked.contentType) } == LocationStrip.Failed) {
-                copy.delete()
-                working.update { it.copy(problem = context.getString(R.string.qualifications_edit_location)) }
-                return@launch
-            }
-            change { it.attach(id, source) }
         }
     }
 
-    private fun refuse(result: UploadCheckResult) {
-        val words = (result as? UploadCheckResult.Refused)?.message ?: context.getString(R.string.engine_failed)
-        working.update { it.copy(problem = words) }
-    }
+    private fun refuse(words: String) = working.update { it.copy(problem = words) }
 
     /** Save, in iOS's order: the list and dates, then each certificate. A file that fails stays for the next Save. */
     fun save() {
         val session = session ?: return
         val before = stored.value
-        val row = ((before as? ReadState.Ready)?.value as? MyQualifications.Listed)?.operativeId ?: return
+        val listed = (before as? ReadState.Ready)?.value as? MyQualifications.Listed ?: return
+        val row = listed.operativeId
         val start = working.value
         if (start.saving || !start.draft.hasChanges) return
         working.value = start.copy(saving = true, problem = null)
         viewModelScope.launch {
+            val names = start.draft.rows(listed.items).associate { it.id to it.name }
+            /** What is left to say of [outcome]: "$1 has been taken off on another device…" for what could not be saved. */
+            fun takenOff(outcome: QualificationOutcome.SavedExcept) =
+                context.getString(R.string.qualifications_edit_taken_off, outcome.ids.map { names[it] ?: it }.sorted().joinToString(", "))
             var problem: String? = null
+            var skipped: String? = null
             val changes = start.draft.changes
             if (!changes.isEmpty) {
-                val outcome = editor.save(session, row, changes)
+                val outcome = answered(editor.save(session, row, changes))
                 problem = words(outcome)?.let { context.getString(R.string.qualifications_edit_failed, it) }
+                if (outcome is QualificationOutcome.SavedExcept) skipped = takenOff(outcome)
                 if (problem == null) {
                     // The page keeps showing the presses until the saved row arrives, so nothing flashes back.
                     withTimeoutOrNull(SHOW_SAVED_WAIT_MS) { stored.first { it != before } }
@@ -248,20 +253,34 @@ class QualificationsEditorViewModel @Inject constructor(
                 }
             }
             if (problem == null) for ((id, source) in start.draft.pending) {
-                val failed = words(editor.uploadCertificate(session, row, id, source))
+                val outcome = answered(editor.uploadCertificate(session, row, id, source))
+                val failed = words(outcome)
+                if (outcome is QualificationOutcome.SavedExcept) skipped = takenOff(outcome)
                 if (failed == null) {
                     working.update { it.copy(draft = it.draft.uploaded(id)) }
                     source.file.delete()
                 } else problem = context.getString(R.string.qualifications_edit_upload_failed, failed)
             }
-            Feedback.saved(problem == null)
-            working.update { it.copy(saving = false, problem = problem) }
-            if (problem == null) mutableSaved.update { it + 1 }
+            val left = listOfNotNull(problem, skipped).joinToString("\n").ifEmpty { null }
+            Feedback.saved(left == null)
+            working.update { it.copy(saving = false, problem = left) }
+            if (left == null) mutableSaved.update { it + 1 }
+        }
+    }
+
+    /** [outcome], or, when the server is slow, what it ends as: until then the page says it is waiting and stays shut. */
+    private suspend fun answered(outcome: QualificationOutcome): QualificationOutcome {
+        if (outcome !is QualificationOutcome.Waiting) return outcome
+        working.update { it.copy(waiting = true) }
+        return try {
+            outcome.answer.outcome()
+        } finally {
+            working.update { it.copy(waiting = false) }
         }
     }
 
     private fun words(outcome: QualificationOutcome): String? = when (outcome) {
-        QualificationOutcome.Saved -> null
+        QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
         is QualificationOutcome.Offline -> outcome.message
         is QualificationOutcome.Refused -> outcome.message
         QualificationOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
@@ -284,6 +303,8 @@ class QualificationsEditorViewModel @Inject constructor(
         val record = (everything.value as? ReadState.Ready)?.value?.rows?.firstOrNull { it.id == id } ?: return
         change { it.toggle(record) }
     }
+
+    private val redraw = PhoneLogoRedraw(::pickFolder)
 
     private fun pickFolder(): File = File(context.cacheDir, "qualification-certificates").apply { mkdirs() }
 

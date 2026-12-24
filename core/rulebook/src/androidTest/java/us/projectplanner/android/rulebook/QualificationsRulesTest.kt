@@ -87,6 +87,17 @@ class QualificationsRulesTest {
             engine.mergeOperativeQualificationWrite(previous, QualificationMaps(listOf(ipaf), previous.expiryIso + ("Q2" to "2028-01-01T00:00:00.000Z"))),
         )
         assertEquals(previous, engine.mergeOperativeQualificationWrite(previous, QualificationMaps()))
+        // An assignment in `next` loses its stored date unless `next` has one; a removed certificate's link goes.
+        assertEquals(
+            QualificationMaps(listOf(cscs)),
+            engine.mergeOperativeQualificationWrite(previous, QualificationMaps(listOf(cscs)), removedCertificateIds = listOf("q1")),
+        )
+    }
+
+    @Test fun onlyTheEditedAssignmentsLinksAreRemoved() = runTest {
+        val links = mapOf("q1" to "https://files.test/a.pdf", "Q2" to "https://files.test/b.pdf")
+        assertEquals(listOf("Q1"), engine.removedQualificationCertificateIds(links, emptyMap(), listOf("Q1", "Q3")))
+        assertEquals(emptyList<String>(), engine.removedQualificationCertificateIds(links, links, listOf("Q1", "Q2")))
     }
 
     @Test fun anExpiryIsSetOrClearedUnderEverySpellingOfTheId() = runTest {

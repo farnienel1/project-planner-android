@@ -149,7 +149,8 @@ internal fun MyQualificationsContent(ui: PageState<QualificationsFormUi>, onBack
     val tag = if (mine) "myQualifications" else "personQualifications"
     val form = ((ui as? PageState.Ready)?.value as? QualificationsFormUi.Listed)?.form
     var leaving by rememberSaveable { mutableStateOf(false) }
-    val unsaved = form?.hasChanges == true
+    // A save on its way cannot be thrown away by leaving: it goes on, and the page has its answer when opened again.
+    val unsaved = form?.hasChanges == true && !form.saving
     val back = { if (unsaved) leaving = true else onBack() }
     BackHandler(enabled = unsaved) { leaving = true }
     PPPage(
@@ -165,15 +166,15 @@ internal fun MyQualificationsContent(ui: PageState<QualificationsFormUi>, onBack
                     Icon(Icons.Rounded.Add, stringResource(R.string.qualifications_edit_add), tint = if (form.canEdit) Color.White else Color.White.copy(alpha = 0.55f))
                 }
             }
-            if (!mine || (unsaved && !form.saving)) {
+            if (!mine || unsaved) {
                 TextButton(onClick = if (mine) actions::cancel else onBack, modifier = Modifier.testTag("$tag.cancel")) {
                     Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White)
                 }
             }
-            if (form != null && (!mine || unsaved)) {
+            if (form != null && (!mine || form.hasChanges)) {
                 TextButton(onClick = actions::save, enabled = form.canSave, modifier = Modifier.testTag("$tag.save")) {
                     Text(
-                        stringResource(if (form.saving) R.string.qualifications_edit_saving else R.string.qualifications_edit_save),
+                        stringResource(if (form.saving && !form.waiting) R.string.qualifications_edit_saving else R.string.qualifications_edit_save),
                         color = if (form.canSave) Color.White else Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -217,6 +218,7 @@ private fun NotLinkedCard(mine: Boolean, tag: String) = PPCard(tag = "$tag.notLi
 
 private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag: String, actions: QualificationsFormActions) {
     form.problem?.let { item { QualificationsNote(it, "$tag.problem", PPInk.RedText) } }
+    if (form.waiting) item { QualificationsNote(stringResource(R.string.qualifications_edit_waiting), "$tag.waiting", PPInk.AmberText) }
     // RULEBOOK §2: a save is online only; without an answer nothing can be pressed.
     when (val gate = form.gate) {
         ActionGate.Enabled -> Unit

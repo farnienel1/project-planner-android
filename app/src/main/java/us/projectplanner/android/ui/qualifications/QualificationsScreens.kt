@@ -174,7 +174,7 @@ class QualificationLibraryViewModel @Inject constructor(
         delete.update { it.copy(asking = null, enabled = false, message = null) }
         viewModelScope.launch {
             val message = when (val outcome = editor.deleteLibraryEntry(session, row.key)) {
-                QualificationOutcome.Saved -> null
+                QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
                 is QualificationOutcome.Offline -> outcome.message
                 is QualificationOutcome.Refused -> outcome.message
                 QualificationOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)

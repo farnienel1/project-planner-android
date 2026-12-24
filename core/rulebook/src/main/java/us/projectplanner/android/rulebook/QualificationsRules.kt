@@ -91,17 +91,36 @@ data class QualificationMaps(
 
 /**
  * `mergeOperativeQualificationWrite({ previous, next })`: [next] laid over [previous] (an assignment of [previous] that
- * [next] does not have is kept, so one the person removed is left out of [previous]). iOS:
+ * [next] does not have is kept, so one the person removed is left out of [previous]; the stored date of an assignment in
+ * [next] goes unless [next] has one; the links of [removedCertificateIds] go). iOS:
  * `CanonicalBusinessEngine.mergeOperativeQualificationWrite`. Null: no answer, so nothing is written.
  */
-suspend fun RulebookEngine.mergeOperativeQualificationWrite(previous: QualificationMaps, next: QualificationMaps): QualificationMaps? {
-    val input = JsonObject(mapOf("previous" to previous.json(), "next" to next.json(mapOf("removedCertificateIds" to JsonArray(emptyList())))))
+suspend fun RulebookEngine.mergeOperativeQualificationWrite(
+    previous: QualificationMaps,
+    next: QualificationMaps,
+    removedCertificateIds: List<String> = emptyList(),
+): QualificationMaps? {
+    val removed = JsonArray(removedCertificateIds.map(::JsonPrimitive))
+    val input = JsonObject(mapOf("previous" to previous.json(), "next" to next.json(mapOf("removedCertificateIds" to removed))))
     val answer = call("mergeOperativeQualificationWrite", args(input)).valueOrNull() as? JsonObject ?: return null
     return QualificationMaps(
         answer["qualifications"].objects() ?: return null,
         answer["qualificationExpiryDates"].textMap() ?: return null,
         answer["qualificationCertificateURLs"].textMap() ?: return null,
     )
+}
+
+/**
+ * `removedQualificationCertificateIds(previousUrls, nextUrls, assignedIds)`: which of [assignedIds] had a link in
+ * [previousUrls] and have none in [nextUrls]. iOS: `CanonicalBusinessEngine.removedQualificationCertificateIds`.
+ */
+suspend fun RulebookEngine.removedQualificationCertificateIds(
+    previousUrls: Map<String, String>,
+    nextUrls: Map<String, String>,
+    assignedIds: List<String>,
+): List<String>? {
+    val answer = call("removedQualificationCertificateIds", args(textMap(previousUrls), textMap(nextUrls), JsonArray(assignedIds.map(::JsonPrimitive)))).valueOrNull()
+    return (answer as? JsonArray)?.map { it.textOrNull() ?: return null }
 }
 
 /**
