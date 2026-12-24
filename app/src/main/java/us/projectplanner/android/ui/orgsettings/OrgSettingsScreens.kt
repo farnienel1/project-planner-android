@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -285,13 +286,14 @@ internal fun OrgSettingsHubContent(
                             { onOpen(Routes.INSURANCE_ACCREDITATIONS, emptyMap()) }, c.hubSubtitle,
                             trailing = {
                                 if (c.counts.attention > 0) {
+                                    val spoken = stringResource(R.string.org_compliance_attention, c.counts.attention)
                                     Text(
                                         c.counts.attention.toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = PPInk.OnAmberFill,
                                         modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(50)).background(PPColor.WarningAmber)
-                                            .padding(horizontal = 7.dp, vertical = 2.dp).testTag("organisationSettingsHub.complianceAttention"),
+                                            .padding(horizontal = 7.dp, vertical = 2.dp).testTag("organisationSettingsHub.complianceAttention").semantics { contentDescription = spoken },
                                     )
                                 }
                             },

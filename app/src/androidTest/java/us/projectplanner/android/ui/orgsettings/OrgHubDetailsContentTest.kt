@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
@@ -26,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.CompanyDetailsView
+import us.projectplanner.android.data.ComplianceCounts
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffView
@@ -92,5 +94,16 @@ class OrgHubDetailsContentTest {
         val (a, b) = white(shown) to white(pound)
         assertTrue("the pound sign is drawn", b.size > 20)
         assertTrue("not the pound sign: ${(a intersect b).size} of ${b.size} white points are the same", (a intersect b).size > b.size * 0.9 && a.size < b.size * 1.1)
+    }
+
+    /** iOS `accessibilityLabel("2 need attention")`: a bare "2" says nothing when it is read out. */
+    @Test fun theComplianceCountSaysWhatItCounts() {
+        val page = CompliancePage(
+            title = "Insurance & accreditations", subtitle = "", hubGroup = "Compliance", allowed = true, noAccess = "", viewLabel = "View",
+            counts = ComplianceCounts(4, 1, 1, 2), hubSubtitle = "4 documents", sections = emptyList(),
+        )
+        rule.setContent { Hub(compliance = page) }
+        scrollTo("organisationSettingsHub.insuranceAccreditations")
+        rule.onNodeWithTag("organisationSettingsHub.complianceAttention", useUnmergedTree = true).assertTextEquals("2").assertContentDescriptionEquals("2 need attention")
     }
 }

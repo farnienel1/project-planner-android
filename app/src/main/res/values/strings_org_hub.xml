@@ -4,6 +4,8 @@
     <string name="org_owner_label">OWNER &amp; SUPER ADMIN</string>
     <string name="org_owner_you">%1$s · you</string>
     <string name="org_since">Since %1$s</string>
+    <!-- Spoken for the orange count on Insurance & accreditations. -->
+    <string name="org_compliance_attention">%1$d need attention</string>
     <plurals name="org_schedule_options_count">
         <item quantity="one">%1$d location option in My Schedule</item>
         <item quantity="other">%1$d location options in My Schedule</item>
