@@ -29,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,17 +100,37 @@ internal data class SheetSignActions(
 
 /**
  * The save in progress and the last refusal's words, for the sheet [documentId] only ([forSheet]). [untilSigned]: the
- * words ask whether the signature was saved, so they go once the sheet shows as signed.
+ * words ask whether the signature was saved, so they go once the sheet shows as signed. [closesPage]: that save closed
+ * the Sign Timesheet page ([rememberSignPageOpen]); opening it again takes it back.
  */
-data class SheetSignUi(val documentId: String? = null, val saving: Boolean = false, val message: String? = null, val untilSigned: Boolean = false) {
+data class SheetSignUi(
+    val documentId: String? = null,
+    val saving: Boolean = false,
+    val message: String? = null,
+    val untilSigned: Boolean = false,
+    val closesPage: Boolean = false,
+) {
     fun forSheet(sheetId: String): SheetSignUi = if (documentId == sheetId) this else SheetSignUi()
 
     /** The sheet [sheetId] is opened to be signed (again): the last refusal is answered, unless it asks whether it was saved. */
     fun opened(sheetId: String): SheetSignUi = if (documentId == sheetId && !saving && !untilSigned) SheetSignUi() else this
 }
 
+/**
+ * Whether the Sign Timesheet page of the sheet [doc] is open. An answer that closes it ([SheetSignUi.closesPage]) closes
+ * it on the screen that shows it then, also when the phone was turned while the signature was being saved.
+ */
+@Composable
+internal fun rememberSignPageOpen(doc: String, ui: SheetSignUi): MutableState<Boolean> {
+    val open = rememberSaveable(doc) { mutableStateOf(false) }
+    LaunchedEffect(doc, ui.closesPage) { if (ui.closesPage) open.value = false }
+    return open
+}
+
 /** What one press of the confirm button leaves on the screen: its words, and whether the Sign Timesheet page closes. */
-internal data class SignAnswer(val ui: SheetSignUi, val closesPage: Boolean) {
+internal data class SignAnswer(val ui: SheetSignUi) {
+    val closesPage: Boolean get() = ui.closesPage
+
     companion object {
         /**
          * The page closes once the server has the signature, and when what they sign for changed since they opened it
@@ -129,8 +151,8 @@ internal data class SignAnswer(val ui: SheetSignUi, val closesPage: Boolean) {
                     SignOutcome.Unconfirmed -> words(R.string.pay_sign_unconfirmed)
                 },
                 untilSigned = outcome == SignOutcome.Unconfirmed,
+                closesPage = outcome == SignOutcome.Signed || outcome is SignOutcome.Changed,
             ),
-            closesPage = outcome == SignOutcome.Signed || outcome is SignOutcome.Changed,
         )
     }
 }

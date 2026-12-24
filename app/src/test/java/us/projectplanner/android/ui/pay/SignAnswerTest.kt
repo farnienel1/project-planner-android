@@ -16,13 +16,14 @@ class SignAnswerTest {
     @Test fun changedFiguresCloseThePageWithTheMessage() {
         val changed = answer(SignOutcome.Changed("Check the new figures"))
         assertTrue(changed.closesPage)
-        assertEquals(SheetSignUi("s1", message = "Check the new figures"), changed.ui)
+        assertEquals(SheetSignUi("s1", message = "Check the new figures", closesPage = true), changed.ui)
         assertEquals(SheetSignUi(), changed.ui.opened("s1"))
         assertEquals("another sheet's page leaves it", changed.ui, changed.ui.opened("s2"))
     }
 
     @Test fun onlyASavedSignatureClosesThePageWithoutWords() {
-        assertEquals(SignAnswer(SheetSignUi("s1"), closesPage = true), answer(SignOutcome.Signed))
+        assertEquals(SignAnswer(SheetSignUi("s1", closesPage = true)), answer(SignOutcome.Signed))
+        assertFalse("opened again, it stays open", answer(SignOutcome.Signed).ui.opened("s1").closesPage)
         val kept = mapOf(
             SignOutcome.Offline("no signal") to "no signal", SignOutcome.RulesUnavailable to "rules", SignOutcome.NotLoaded("loading") to "loading",
             SignOutcome.Refused("no") to "no", SignOutcome.NotNow to "not now", SignOutcome.Failed("server") to "server", SignOutcome.Unconfirmed to "may be saved",

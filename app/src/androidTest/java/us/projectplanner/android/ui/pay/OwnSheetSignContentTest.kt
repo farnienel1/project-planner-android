@@ -3,11 +3,15 @@ package us.projectplanner.android.ui.pay
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -390,5 +395,23 @@ class OwnSheetSignContentTest {
             onPage("pay.sign.pad").assertUsable()
             if (condition.dark) for (tag in listOf("signingAs", "statement", "message", "held")) onPage("pay.sign.$tag").assertStandsOutInDark()
         }
+    }
+
+    /** Turning the phone while the signature is being saved: the answer still closes the page, and it can be opened again. */
+    @Test fun theAnswerClosesThePageOnATurnedPhone() {
+        var ui by mutableStateOf(SheetSignUi())
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            val open = rememberSignPageOpen("s1", ui)
+            Text(if (open.value) "open" else "closed", Modifier.testTag("page").clickable { ui = ui.opened("s1"); open.value = true })
+        }
+        rule.onNodeWithTag("page").assertTextEquals("closed").performClick()
+        ui = SheetSignUi("s1", saving = true)
+        rule.onNodeWithTag("page").assertTextEquals("open")
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("page").assertTextEquals("open")
+        ui = SheetSignUi("s1", message = "Check the new figures", closesPage = true)
+        rule.onNodeWithTag("page").assertTextEquals("closed").performClick()
+        rule.onNodeWithTag("page").assertTextEquals("open")
     }
 }
