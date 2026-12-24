@@ -80,6 +80,6 @@
     <!-- Android: iOS's red cross has no words. -->
     <string name="hsu_take_off">Take %1$s off this talk</string>
 
-    <string name="hsu_preview_talk">Preview talk</string>
+    <string name="hsu_preview_talk">Preview / download talk</string>
     <string name="hsu_talk_page">Toolbox Talk</string>
 </resources>

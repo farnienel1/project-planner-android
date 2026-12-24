@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -76,6 +78,7 @@ import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.PendingSignature
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.ToolboxIssueData
 import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.data.ToolboxJob
@@ -88,6 +91,7 @@ import us.projectplanner.android.data.ToolboxSignRequest
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.fileNameSafeText
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.components.EmptyCard
@@ -275,6 +279,8 @@ class HealthSafetyViewModel @Inject constructor(
             issue = { issuer.issue(session, it) },
             addPeople = { issuer.addPeople(session, it) },
         )
+        val files = ToolboxTalkPdfFiles(context.resources) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, files::write)
         val smallWorks = kind == "smallWorks"
         _uploading.value = HealthSafetyUploadController(
             engine = shared.engine,
@@ -293,6 +299,11 @@ class HealthSafetyViewModel @Inject constructor(
 
     /** "Upload RAMS", "Add H&S Document" and "Upload Toolbox Talk"; kept here so the open form survives the phone turning. */
     val uploading: StateFlow<HealthSafetyUploadController?> = _uploading
+
+    private val _pdfs = MutableStateFlow<ToolboxTalkPdfs?>(null)
+
+    /** The toolbox talk PDFs: signed, from the library, and the blank template. */
+    val pdfs: StateFlow<ToolboxTalkPdfs?> = _pdfs
 
     /**
      * The file picked for the open upload page: refused on its size before it is copied (`uploadAllowed`), then copied
@@ -381,6 +392,9 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     var trackingId by rememberSaveable { mutableStateOf<String?>(null) }
     // iOS `showScheduledTalks`: the talks still waiting for their time.
     var scheduledOpen by rememberSaveable { mutableStateOf(false) }
+    // The uploaded talk whose signatures are open (iOS `customSignedTalkIssue`), by id.
+    var signaturesId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pdfs by viewModel.pdfs.collectAsStateWithLifecycle()
     val issuing by viewModel.issuing.collectAsStateWithLifecycle()
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
     val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
@@ -388,7 +402,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     val takingOff by viewModel.takingOff.collectAsStateWithLifecycle()
     val uploading by viewModel.uploading.collectAsStateWithLifecycle()
     val page = (state as? SiteState.Ready)?.value?.let { ready -> withUnconfirmed(ready, unconfirmed) }
-    CompositionLocalProvider(LocalFileReports provides reports) {
+    CompositionLocalProvider(LocalFileReports provides reports, LocalTalkPdfs provides { document, title -> pdfs?.make(document, title) }) {
         HealthSafetyContent(
             state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it },
             onSign = { signingId = it.id },
@@ -424,7 +438,19 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
                 // iOS offers it on a talk that is still scheduled only.
                 onTakeOff = if (page.scheduled.talks.any { it.issue.id == issue.id }) { signer -> viewModel.takeOff(session, jobId, kind, issue, signer.userId) } else null,
                 takingOff = takingOff.filter { it.first == issue.id }.map { it.second }.toSet(),
+                // iOS closes the page first, then opens the PDF or, for an uploaded talk, its signatures.
+                onViewSigned = ToolboxTalkDocument.signed(issue, page.job.siteName)?.let { document ->
+                    {
+                        trackingId = null
+                        if (document.custom) signaturesId = issue.id else pdfs?.make(document)
+                    }
+                },
             )
+        }
+        page?.let { it.issues + it.scheduled.talks.map { talk -> talk.issue } }?.firstOrNull { it.id == signaturesId }?.let { issue ->
+            val document = ToolboxTalkDocument.signed(issue, page.job.siteName) ?: return@let
+            val previewTitle = stringResource(R.string.hsp_signatures_of, issue.title)
+            CustomSignedTalkDialog(issue, onClose = { signaturesId = null }, onPreview = { pdfs?.make(document, previewTitle) }, onShare = { pdfs?.make(document) })
         }
         uploading?.let { HealthSafetyUploading(it, onPicked = viewModel::uploadPicked) }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
@@ -447,6 +473,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+    pdfs?.let { ToolboxTalkPdfOutcome(it) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
     val removeOutcome by viewModel.removeOutcome.collectAsStateWithLifecycle()
@@ -621,13 +648,20 @@ internal fun HealthSafetyContent(
                     }
                 }
                 "library" -> stateItems(library.page, "healthSafety.library") { list ->
-                    // iOS `managerLibrary`. Left out: the blank template (P471).
+                    // iOS `managerLibrary`.
                     toolboxLibraryItems(
                         list.picker, list.incomplete, library.browse.search, library.browse.trade, "healthSafety.library",
                         onSearch = { text -> library.onBrowse { it.copy(search = text) } },
                         onTrade = { trade -> library.onBrowse { it.copy(trade = trade) } },
                         onOpen = { talk -> library.onBrowse { it.copy(openTalkId = talk.id) } },
-                        belowChips = { UploadYourOwn { onUpload(HsUploadKind.Talk) } },
+                        belowChips = {
+                            val pdfs = LocalTalkPdfs.current
+                            val words = LocalContext.current.resources
+                            Column {
+                                BlueGhostButton(stringResource(R.string.hsp_blank_template), Icons.Rounded.Download, "healthSafety.library.blank") { pdfs(ToolboxTalkDocument.blank(words), null) }
+                                UploadYourOwn { onUpload(HsUploadKind.Talk) }
+                            }
+                        },
                     ) { talk ->
                         TalkCardButton(stringResource(R.string.tbs_issue), HS.TealText, PPInk.GreenTint, "healthSafety.library.issue.${talk.id}") { library.onIssue(talk) }
                     }

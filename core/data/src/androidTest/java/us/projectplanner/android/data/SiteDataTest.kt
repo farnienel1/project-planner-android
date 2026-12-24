@@ -352,7 +352,7 @@ class SiteDataTest {
             "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
                 "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
                 "issues" to listOf(mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("a", "b"))),
-                "signatures" to listOf(mapOf("id" to "S1", "issueId" to "I1", "userId" to "a", "status" to "signed")),
+                "signatures" to listOf(mapOf("id" to "S1", "issueId" to "I1", "userId" to "a", "status" to "signed", "signedAt" to "2026-12-08T14:05:00Z", "signatureImageBase64" to "aW5r")),
                 "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "trade" to "Roofing", "version" to 2, "uploadedAt" to "2026-12-01T09:00:00Z")),
             )),
             "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
@@ -367,6 +367,10 @@ class SiteDataTest {
         assertEquals("complete", page.issues.single().status)
         assertEquals("2026-12-07", page.issues.single().weekDayKey)
         assertEquals("7 Dec 2026", page.issues.single().weekText)
+        // The signed talk's PDF: its day and time on the organisation's clock, the signature, the talk's version and status.
+        val signed = page.issues.single().signers.single { it.userId == "a" }
+        assertEquals(listOf("8 Dec 2026, 14:05", "aW5r", 1_796_738_700_000), listOf(signed.signedText, signed.imageBase64, signed.signedAtMs))
+        assertEquals("1", page.issues.single().talkFacts?.version)
         assertEquals(listOf("R1"), page.rams.map { it.id })
         assertEquals("https://files.test/rams.pdf", page.rams.single().url)
         assertEquals(listOf("COSHH"), page.others.map { it.title })
