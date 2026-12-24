@@ -337,7 +337,8 @@ internal fun OrgSettingsHubContent(
                     FamilyMenuRow(
                         stringResource(R.string.org_payment_runs), Icons.Rounded.Description, PPFamily.Plan, "organisationSettingsHub.docTextFill", { page(OrgSection.PayRuns) },
                         if (p.runMode == "recurring_timeframe") stringResource(R.string.org_recurring_subtitle, p.recurringStart, p.recurringEnd)
-                        else p.rangeDays.joinToString(" · ") { (a, b) -> "$a-$b" },
+                        // A run whose days are not set yet is read as 0 to 0 and not listed (iOS `invoicingSettings(from:)`).
+                        else p.rangeDays.filter { (a, b) -> a >= 1 && b >= 1 }.joinToString(" · ") { (a, b) -> "$a-$b" }.ifEmpty { null },
                     )
                 }
             }
