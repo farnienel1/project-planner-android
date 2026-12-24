@@ -309,9 +309,19 @@ class HealthSafetyViewModel @Inject constructor(
                 UploadCheckResult.RulesUnavailable -> return@launch page.pickFailed(HsPickProblem.RulesUnavailable)
                 null, is UploadCheckResult.Allowed -> Unit
             }
-            val copy = copyPicked(context, uri, { File(context.cacheDir, "health-safety").apply { mkdirs() } }, "hs", name)
+            val copy = copyPicked(context, uri, { pickFolder().apply { mkdirs() } }, "hs", name)
                 ?: return@launch page.pickFailed(HsPickProblem.Unreadable)
             page.picked(UploadSource(copy, name, facts?.type, photo = false))
+        }
+    }
+
+    private fun pickFolder() = File(context.cacheDir, "health-safety")
+
+    init {
+        // Copies the app was stopped with (a page deletes its own).
+        viewModelScope.launch(Dispatchers.IO) {
+            val dayAgo = System.currentTimeMillis() - 86_400_000L
+            pickFolder().listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
         }
     }
 
