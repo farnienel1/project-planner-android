@@ -19,7 +19,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The shortcut buttons on the cards ("Book labour for this day", "Book the PM", "Annual leave", "Open operative"): open the page
   from the menu (571).
 - The drawing of the day on a double-booking card: see it on the iPhone (395).
-- Changing the warnings settings of a company whose settings are saved in the old place: use the iPhone or web app (20, 210).
 
 ## Annual leave
 - "Remaining after" and "of 25" for somebody whose leave was adjusted this year: see them on the iPhone (661).
@@ -31,13 +30,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
 - Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
-- An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
   have them sign before you change their level (733).
-- Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
-- The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 
 ## Health & Safety
 - Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
@@ -76,7 +72,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
-- Sending a failed set-up email again: use the iPhone or web app (151).
+- Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 - A manager setting a person's start date: an admin does it (740).
 
@@ -93,9 +89,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The app's real icon is still to come from you, before testers get the build (6).
 
 ## Still visible but not working
-**On the screen, and nothing explains it**
-1. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
-
 **Works, but somebody is not told, and the screen doesn't say so**
-2. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
-3. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+1. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
+2. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).

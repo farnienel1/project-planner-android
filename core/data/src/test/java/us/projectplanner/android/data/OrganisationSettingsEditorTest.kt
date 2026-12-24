@@ -714,7 +714,8 @@ class OrganisationSettingsEditorTest {
             json("""{"id":"u5","displayName":"Pending","pending":true}"""),
         )
         val people = editor().excludablePeople(users)!!
-        assertEquals(listOf("u2", "u3"), people.map { it.id })
+        assertEquals(listOf("u2", "u3"), people.filter { it.current }.map { it.id })
+        assertEquals("the others only name an id already stored", listOf("u4" to "Gone", "u5" to "Pending"), people.filterNot { it.current }.map { it.id to it.name })
         assertEquals("bea@example.test", people[0].name)
         assertEquals(setOf("u2", "inv-u2"), people[0].ids)
         assertNull(editor(engine(silent = setOf("rosterSegment"))).excludablePeople(users))

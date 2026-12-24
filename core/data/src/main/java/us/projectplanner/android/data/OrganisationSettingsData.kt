@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
+import us.projectplanner.android.rulebook.storedWarningDetection
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekdayDayRateNote
 import us.projectplanner.android.rulebook.weekdayPaidDayPreview
@@ -166,10 +167,9 @@ data class OrgSettingsEditBase(
     /** The payment runs draft (the rulebook's defaults with no `invoicing` map stored), or null when a starting value had no rulebook answer: the page stays read only. */
     val payRuns: PayRunsDraft?,
     /**
-     * The warning settings draft (`parseWarningDetection` of the top-level `warningDetection`), or null when the
-     * organisation also stores a nested `settings.warningDetection` map: web and iOS merge the two with
-     * `resolveWarningDetectionRaw`, which the rulebook does not export (P26 item 38, known issue #20), so Android cannot
-     * read such an organisation as they do and the page stays read only rather than save over the nested values.
+     * The warning settings draft (`parseWarningDetection` of the map `resolveWarningDetectionRaw` picks). A save writes
+     * every key to the top-level `warningDetection`, which wins from then on, as on web and iOS. Null: a value of it could not be read,
+     * and the page stays read only.
      */
     val warnings: WarningsDraft? = null,
     /** The Annual leave editor's starting values, or null when one had no rulebook answer (the page stays read only). */
@@ -204,13 +204,8 @@ data class OrganisationSettings(
  * The hub's owner line, "Since" pill and role counts are [OrganisationHubData]'s. Left out because iOS works it out in
  * Swift (proposal P23): the working-hours clamping (`sanitizePolicy`).
  *
- * Warnings: only the top-level `warningDetection` map goes to `parseWarningDetection`. Web and iOS first merge it with
- * `settings.warningDetection` through `resolveWarningDetectionRaw(topLevel, nested)` (it fills
- * `excludedUserIdsFromUnbookedWarnings` from the nested map when the top level has none, and uses the nested map when
- * there is no top-level one). That function is not exported in `canonical-manifest.json`, so Android cannot call it,
- * and copying it into Kotlin would be a second rule: an organisation that stores its warning settings only under
- * `settings.warningDetection` shows the rulebook's defaults here until web exports it (proposal for the owner), and
- * its Warnings page does not save ([OrgSettingsEditBase.warnings] is null).
+ * Warnings: `parseWarningDetection` of the map `resolveWarningDetectionRaw(warningDetection, settings.warningDetection)`
+ * picks (1.157.0), as web and iOS.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrganisationSettingsData(
@@ -301,7 +296,8 @@ class OrganisationSettingsData(
         val summary = engine.activePaymentRunSummary(invoicingRaw, nowIso, zone) ?: return unavailable
         val runLabel = summary.takeUnless { it.flag("notConfigured") == true }?.text("label")
 
-        val detection = engine.parseWarningDetection(org.obj("warningDetection")) ?: return unavailable
+        val storedDetection = (engine.storedWarningDetection(org) ?: return unavailable).value
+        val detection = engine.parseWarningDetection(storedDetection) ?: return unavailable
         val coverage = detection.obj("weekendCoverage")
         fun cover(day: String) = coverage?.obj(day).let { WeekendCoverView(it?.flag("enabled") == true, it?.text("start"), it?.text("end")) }
         val warnings = WarningsView(
@@ -408,8 +404,7 @@ class OrganisationSettingsData(
                     cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday, minutes = engine.materialCutOffClockMinutes(clock)),
                     leave = leaveBase(),
                     payRuns = payRunsDraft(invoicingRaw ?: JsonObject(emptyMap())),
-                    warnings = if (settings?.obj("warningDetection") != null) null
-                    else WarningsDraft.of(detection, coverageSaved = org.obj("warningDetection")?.containsKey("weekendCoverage") == true),
+                    warnings = WarningsDraft.of(detection, coverageSaved = storedDetection?.containsKey("weekendCoverage") == true),
                 )
             }
 

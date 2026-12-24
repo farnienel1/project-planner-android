@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsSelected
@@ -244,6 +246,27 @@ class OrgSettingsContentTest {
     ))
     private val warningsState = OrgEditState(mayEdit = true, warningsPreview = warningsPreview)
 
+    /** iOS `WarningCoverageTimeField`: a time is kept as "08:15"; anything else puts the last time back. */
+    @Test fun aWeekendTimeThatIsNotOneIsPutBack() {
+        val times = mutableListOf<Triple<String, Boolean, String>>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState,
+                OrgEditActions(coverTime = { day, start, text -> times += Triple(day, start, text) }), onBack = {}, people = warningsPeople,
+            )
+        }
+        val start = "orgSettings.warnings.saturday.coverStart"
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag(start))
+        for (wrong in listOf("25:00", "8", "nine", "")) {
+            rule.onNodeWithTag(start).performTextReplacement(wrong)
+            rule.onNodeWithTag(start).performImeAction()
+            rule.onNodeWithTag(start).assertTextContains("07:30")
+        }
+        assertEquals(emptyList<Triple<String, Boolean, String>>(), times)
+        rule.onNodeWithTag(start).performTextReplacement("8:15")
+        assertEquals(listOf(Triple("saturday", true, "08:15")), times)
+    }
+
     @Test fun anAdminEditsTheWarningsAsIos() {
         val admin = settings.copy(edit = warningsBase)
         assertEquals(true, editable(OrgSection.Warnings, admin, warningsState))
@@ -298,6 +321,24 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("warningExcludedUsersPicker.row.u3").performClick()
         assertEquals(listOf(listOf("gone"), listOf("u2", "gone", "u3")), changes)
         rule.assertNoUnnamedToggles()
+    }
+
+    /** iOS `removedUserDetail` and `excludedUsersPreview`: somebody who has left keeps their name, and is not offered again. */
+    @Test fun aRemovedPersonIsShownByName() {
+        val left = AccountLoad.Ready(warningsPeople.value + ExcludablePerson("gone", "Dee Hart", "dee@example.test", setOf("gone"), current = false))
+        val changes = mutableListOf<List<String>>()
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(excluded = { changes += it }), onBack = {}, people = left)
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.manageExcluded").performClick()
+        rule.onNodeWithTag("orgSettings.warnings.row.gone").assertExists()
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").assertIsDisplayed()
+        rule.onNodeWithText("Dee Hart", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("warningExcludedUsersPicker.row.gone").assertDoesNotExist()
+        rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").performClick()
+        assertEquals(listOf(listOf("u2")), changes)
     }
 
     @Test fun aNestedWarningSettingsMapKeepsThePageReadOnly() {

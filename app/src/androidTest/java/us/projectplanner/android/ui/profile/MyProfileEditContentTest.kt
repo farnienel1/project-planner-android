@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.profile
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -152,6 +153,24 @@ class MyProfileEditContentTest {
         }
         rule.onNodeWithText("Could not upload profile photo: Profile photo is too large. It must be 2 MB or smaller.").assertIsDisplayed()
         rule.onNodeWithTag("settingsProfileSheetsModifier.ok").assertIsDisplayed()
+    }
+
+    /** iOS `SensitiveFieldEditor`: a number shown, removed and taken back with Undo is masked again. */
+    @Test fun aNumberTakenBackWithUndoIsMaskedAgain() {
+        val draft = mutableStateOf(SensitiveDraft())
+        rule.setContent {
+            SensitiveEditor(
+                label = "VAT number", placeholder = "If VAT registered", saved = "GB123456789", masked = "•••• 6789", draft = draft.value,
+                enabled = true, tag = "vat", onType = {}, onRemoved = { draft.value = draft.value.copy(removed = it) },
+            )
+        }
+        rule.onNodeWithTag("sensitiveField.vat.value").assertTextEquals("•••• 6789")
+        rule.onNodeWithTag("sensitiveField.vat.toggle").performClick()
+        rule.onNodeWithTag("sensitiveField.vat.value").assertTextEquals("GB123456789")
+        rule.onNodeWithTag("sensitiveField.vat.remove").performClick()
+        rule.onNodeWithTag("sensitiveField.vat.value").assertDoesNotExist()
+        rule.onNodeWithTag("sensitiveField.vat.undo").performClick()
+        rule.onNodeWithTag("sensitiveField.vat.value").assertTextEquals("•••• 6789")
     }
 
     @Test fun changeTheNumberAndSaveStayUsableUnderEachCondition() {

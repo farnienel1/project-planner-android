@@ -25,15 +25,18 @@ internal class ClaimEvidenceFiles(
         data class Stop(val outcome: ClaimOutcome) : Step
     }
 
-    /** The pick-time check of one evidence file (`uploadAllowed` for `paye_claim_evidence`, `photoPrepareRefusal`). */
+    /** The pick-time check of one evidence file, before its photo is redrawn (`uploadAllowed`, `photoPrepareRefusal`). */
+    suspend fun checkPick(source: UploadSource): UploadCheckResult = uploader.checkPick(PAYE_CLAIM_EVIDENCE_KIND, source)
+
+    /** The check of one evidence file as it will be uploaded (`uploadAllowed` for `paye_claim_evidence`, `photoPrepareRefusal`). */
     suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(PAYE_CLAIM_EVIDENCE_KIND, source)
 
     /**
-     * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a file over the
-     * 10 MB cap is refused before it is copied. Null: go on and copy it.
+     * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a PDF over the
+     * 10 MB cap, or a photo too big to redraw (`photoPrepareRefusal`), is refused before it is copied. Null: go on and copy it.
      */
     suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(PAYE_CLAIM_EVIDENCE_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(PAYE_CLAIM_EVIDENCE_KIND, fileName, declaredType, sizeBytes)
 
     /**
      * Uploads one piece; its path is added to [stored] just before the upload starts (for the clean-up of a failed or

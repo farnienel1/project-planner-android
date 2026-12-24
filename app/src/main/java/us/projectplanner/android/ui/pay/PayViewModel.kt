@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.OwnEntryOutcome
@@ -44,6 +43,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
+import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimFormWork
 import us.projectplanner.android.ui.pay.claims.ClaimReportPdf
@@ -51,7 +51,6 @@ import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
 import us.projectplanner.android.ui.pay.claims.OwnEntryFormWork
 import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
@@ -160,12 +159,17 @@ class PayViewModel @Inject constructor(
             form
         }
 
-    private fun claimFormController(work: ClaimFormWork) = ClaimFormController(
-        work, viewModelScope,
-        stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
-        locationRefused = context.getString(R.string.pay_claims_location_not_removed),
-        fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
-    )
+    private fun claimFormController(work: ClaimFormWork): ClaimFormController {
+        val engine = engine ?: error("PayViewModel.open first")
+        val session = session ?: error("PayViewModel.open first")
+        val photos = ClaimEvidencePhotoMaker(engine, work::checkEvidence, session.timeZone, ::claimFolder, context.getString(R.string.pay_claims_photo_unreadable))
+        return ClaimFormController(
+            work, viewModelScope,
+            prepare = photos::prepare,
+            photoName = { context.getString(R.string.pay_claims_photo_name, it) },
+            fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
+        )
+    }
 
     /**
      * Custom date range's two days in order (`payeCustomRange(start, end)`, G71; iOS `CanonicalBusinessEngine.payeCustomRange`).

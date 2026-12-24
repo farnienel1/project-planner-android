@@ -32,9 +32,9 @@ import us.projectplanner.android.rulebook.leaveDayKind
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.myScheduleClashMarkers
+import us.projectplanner.android.rulebook.organizationWarningDetection
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.parseInvoicing
-import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningScopeFor
 
@@ -501,9 +501,7 @@ internal fun scopeInputFor(read: ReadViewer, users: List<JsonObject>, people: Js
 /**
  * `clashScanDays` for the organisation's settings today (iOS `CanonicalBusinessEngine.warningScanWindow`): the warning
  * detection (`parseWarningDetection`) and invoicing (`parseInvoicing`) settings from the organisation document.
- *
- * The rulebook's `resolveWarningDetectionRaw` (top-level `warningDetection`, else `settings.warningDetection`) is not
- * exported; the lookahead fields read here come from the top-level map when there is one, as that function does.
+ * An organisation that keeps its warning settings in the older place is read as web and iOS do ([organizationWarningDetection]).
  */
 internal suspend fun clashScanDaysFor(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? =
     engine.clashScanDays(windowInput(engine, orgData, bookedDayKeys, now, zone) ?: return null)
@@ -517,8 +515,7 @@ internal suspend fun coverageWindowFor(engine: RulebookEngine, orgData: JsonObje
 
 /** The stored detection and invoicing settings, through their readers, as `clashScanDays` / `coverageWindow` take them. */
 private suspend fun windowInput(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? {
-    val raw = (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
-    val detection = engine.parseWarningDetection(raw) ?: return null
+    val detection = engine.organizationWarningDetection(orgData) ?: return null
     val invoicing = engine.parseInvoicing(orgData["invoicing"] as? JsonObject) ?: return null
     return JsonObject(buildMap {
         put("referenceIso", JsonPrimitive(DailyOverviewInput.iso(now)))

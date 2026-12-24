@@ -92,7 +92,7 @@ internal val OrgSection.save: OrgSettingsSave
 
 /**
  * Whether [section] opens as an editor: an admin, a page that saves, (Payment runs) an `invoicing` map on the server,
- * and (Warnings) no nested `settings.warningDetection` map ([OrgSettingsEditBase.warnings], known issue #20).
+ * and (Warnings) settings that could be read ([OrgSettingsEditBase.warnings]).
  */
 internal fun editable(section: OrgSection, settings: OrganisationSettings?, edit: OrgEditState): Boolean {
     val base = settings?.edit ?: return false

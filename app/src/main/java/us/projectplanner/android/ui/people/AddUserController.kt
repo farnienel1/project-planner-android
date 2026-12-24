@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.rosterStatusLabel
 import us.projectplanner.android.rulebook.sameNamePersonContactLabel
 import us.projectplanner.android.rulebook.staffTradeComplete
+import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PageState
@@ -107,6 +108,8 @@ data class AddUserForm(
     val sameName: List<SameNamePerson>? = null,
     /** Saved: the success page. */
     val created: AddUserResult.Created? = null,
+    /** The success page is sending the set-up email again. */
+    val resending: Boolean = false,
 ) {
     companion object {
         const val SELF_EMPLOYED = "self_employed"
@@ -154,6 +157,13 @@ data class AddUserUi(
     val tradeShown: Boolean = false,
     /** The chosen trade needs its own words (`staffTradeComplete(preset, "")` is false): the "Other" text field shows. */
     val tradeCustomShown: Boolean = false,
+    /**
+     * The Review step's Trade row, where the picker showed (`staffTradeLabel`; iOS `reviewRow("Trade")`), and, once a
+     * trade is chosen, its chip in the header on every step (iOS `headerChips`); null: neither.
+     */
+    val tradeReview: String? = null,
+    /** The Review step's days a year (`addUserLeaveDays`: a blank box is the organisation's figure, as iOS `parseAnnualLeaveDaysForInvite`). */
+    val leaveDaysReview: String = "",
     /** The adder may set this person's pay (`canChangePersonPay`); the rate field shows only then. */
     val maySetPay: Boolean,
     /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
@@ -184,10 +194,13 @@ interface AddUserActions {
     fun setToggle(field: String, on: Boolean)
     fun setLineManagers(ids: List<String>, none: Boolean)
     fun setLeaveStart(month: Int)
+    fun setLeaveEnd(month: Int)
     fun next()
     fun back()
     fun create(nameConfirmed: Boolean = false)
     fun dismissSameName()
+    /** The success page's "Send the email again", after a set-up email that did not go. */
+    fun sendEmailAgain() = Unit
 }
 
 object NoAddUserActions : AddUserActions {
@@ -197,6 +210,7 @@ object NoAddUserActions : AddUserActions {
     override fun setToggle(field: String, on: Boolean) = Unit
     override fun setLineManagers(ids: List<String>, none: Boolean) = Unit
     override fun setLeaveStart(month: Int) = Unit
+    override fun setLeaveEnd(month: Int) = Unit
     override fun next() = Unit
     override fun back() = Unit
     override fun create(nameConfirmed: Boolean) = Unit
@@ -370,6 +384,8 @@ class AddUserController(
             tradeTypes = tradeTypes,
             tradeShown = tradeShown,
             tradeCustomShown = tradeCustomShown,
+            tradeReview = if (tradeShown && (f.step == AddUserForm.STEPS || f.tradePreset.isNotBlank())) engine.staffTradeLabel(f.tradePreset.ifBlank { null }, f.tradeCustom.ifBlank { null }) ?: return null else null,
+            leaveDaysReview = if (f.step == AddUserForm.STEPS) days(engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null) else "",
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
             maySetPay = maySetPay,
@@ -471,6 +487,14 @@ class AddUserController(
         }
     }
 
+    /** iOS `endSelection`: the start moves to the month whose `leaveYearEndMonth` is [month], so the year stays 12 months. */
+    override fun setLeaveEnd(month: Int) {
+        scope.launch {
+            val start = (1..12).firstOrNull { engine.leaveYearEndMonth(it) == month } ?: return@launch
+            form.update { it.copy(leaveStart = start, leaveEnd = month) }
+        }
+    }
+
     override fun next() {
         val f = form.value
         if (f.step < AddUserForm.STEPS) form.value = f.copy(step = f.step + 1, errorMessage = null)
@@ -483,6 +507,20 @@ class AddUserController(
 
     override fun dismissSameName() {
         form.update { it.copy(sameName = null) }
+    }
+
+    override fun sendEmailAgain() {
+        val f = form.value
+        val unsent = f.created?.unsent ?: return
+        if (f.resending) return
+        form.value = f.copy(resending = true)
+        scope.launch {
+            val problem = adding.resendSetupEmail(unsent)
+            form.update { now ->
+                val created = now.created ?: return@update now.copy(resending = false)
+                now.copy(resending = false, created = created.copy(emailProblem = problem, unsent = unsent.takeIf { problem != null }))
+            }
+        }
     }
 
     override fun create(nameConfirmed: Boolean) {

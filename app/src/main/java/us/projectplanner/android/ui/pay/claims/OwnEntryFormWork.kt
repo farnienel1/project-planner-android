@@ -80,6 +80,8 @@ class OwnEntryFormWork(
 
     override suspend fun dayText(dayKey: String): String? = engine.formatPayePayrunDay(dayKey)
 
+    override suspend fun checkPick(source: UploadSource): UploadCheckResult = saver.checkPick(source)
+
     override suspend fun checkEvidence(source: UploadSource): UploadCheckResult = saver.checkEvidence(source)
 
     override suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
