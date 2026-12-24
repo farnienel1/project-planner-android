@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -188,6 +189,8 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
  */
 @Composable
 internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String, String) -> Unit {
+    // Files already waiting on the upload sheet when Android closed the app (known issue #810).
+    KeepFilledForm(now = viewModel.docs::filled, reopen = viewModel.docs::reopen)
     // The kind and its label, kept while the picker is open (the activity may be recreated).
     var target by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val launcher = rememberPhonePicker(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
