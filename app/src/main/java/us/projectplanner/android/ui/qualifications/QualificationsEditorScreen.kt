@@ -334,7 +334,7 @@ internal fun QualificationsFilterContent(filter: String, tag: String, onFilter: 
         TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), fontWeight = FontWeight.SemiBold) }
     }
     GroupTitle(stringResource(R.string.qualifications_title))
-    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onFilter)
+    SearchField(filter, stringResource(R.string.qualifications_search), "$tag.search", onChange = onFilter)
 }
 
 /** iOS "Profile not linked", with the rulebook's reason; only the reason while the Operatives list is still coming. */
