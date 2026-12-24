@@ -10,26 +10,33 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.rulebook.DeadlineListWords
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.deadlineCreatedAts
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDisplays
+import us.projectplanner.android.rulebook.deadlineList
+import us.projectplanner.android.rulebook.deadlineListWords
 import us.projectplanner.android.rulebook.deadlineMovedNotes
-import us.projectplanner.android.rulebook.deadlineSummaryLine
-import us.projectplanner.android.rulebook.deadlineTabCounts
+import us.projectplanner.android.rulebook.deadlineReopenLabel
 import us.projectplanner.android.rulebook.deadlinesDocumentId
-import us.projectplanner.android.rulebook.keyLabelList
 import us.projectplanner.android.rulebook.liveCollection
-import us.projectplanner.android.rulebook.parseDeadlineDocument
+import us.projectplanner.android.rulebook.parseDeadlineItems
+import us.projectplanner.android.rulebook.personSignatureName
+import us.projectplanner.android.rulebook.rosterPeople
+import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.scopedDeadlines
+import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.text
 
 /** One deadline with its rulebook answers. */
 data class DeadlineRow(
-    /** The item as `parseDeadlineDocument` read it. */
-    val item: JsonObject,
+    /** The deadline as `parseDeadlineItem` read it, with the stored row it came from (what a change is made on). */
+    val copy: DeadlineCopy,
     /** `deadlineDisplay`: status, label, tone, group, tabs, due text, pill, progress, pace. */
     val display: JsonObject,
     /** `deadlineDayText(dueDayKey, withYear = true)`; empty with no due day. */
@@ -47,7 +54,9 @@ data class DeadlineRow(
      * stored `fileURL` itself stays in [item] (for "Report a problem with this file", as iOS passes it).
      */
     val fileLink: String? = null,
-)
+) {
+    val item: JsonObject get() = copy.item
+}
 
 /** A job's deadlines. */
 sealed interface DeadlinesState {
@@ -57,30 +66,34 @@ sealed interface DeadlinesState {
 
     data class Ready(
         val job: JsonObject,
-        /** In the reader's order (by due day). */
+        /** The deadlines this person sees (`scopedDeadlines`), in the order they are stored; `deadlineList` puts them in order. */
         val rows: List<DeadlineRow>,
-        /** `deadlineTabCounts`. */
-        val counts: Map<String, Int>,
-        /** `DEADLINE_TABS` and `DEADLINE_GROUPS`, in order. */
-        val tabs: List<Pair<String, String>>,
-        val groups: List<Pair<String, String>>,
-        /** `deadlineSummaryLine`. */
-        val summary: String,
+        /** Every users document of the organisation, for `deadlineList` (one person filed under two ids is one choice). */
+        val roster: List<JsonObject>,
+        /** The moment the list is worked out at: the organisation's day it was read on. */
+        val nowMs: Long,
+        /** `DEADLINE_LIST_COPY`, `DEADLINE_GROUPINGS`, `DEADLINE_SORTS`, `DEADLINE_NO_FILTERS`. */
+        val words: DeadlineListWords,
+        /** `DEADLINE_REOPEN_LABEL`. */
+        val reopenLabel: String,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : DeadlinesState
 }
 
+/** What the New / Edit form offers: the trades and the people who can be put on a deadline. */
+data class DeadlineFormChoices(val trades: List<String>, val people: List<DeadlinePerson>)
+
 /**
- * A job's Deadlines (RULEBOOK §23), read only. iOS: `ProjectDeadlinesView` / `DLDeadlinesScreen`. The document is the
- * one the rulebook names (`deadlinesDocumentId` under `settings`, the listen register's `deadlines` entry), read by
- * `parseDeadlineDocument`; every status, tab, count, group and word is `deadlineDisplay` / `deadlineTabCounts` /
- * `deadlineSummaryLine` / `deadlineDayText` / `deadlineMovedNote`.
+ * A job's Deadlines (RULEBOOK §23). iOS: `ProjectDeadlinesView` / `DLDeadlinesScreen`. The document is the one the
+ * rulebook names (`deadlinesDocumentId` under `settings`, the listen register's `deadlines` entry). Each row of its `items`
+ * is read by `parseDeadlineItem` in stored order and never sorted here; [list] is `deadlineList` (1.163.0): the tabs,
+ * summary, filters, sections, order, cards, timeline and empty words. A deadline with no due date stays without one.
  *
  * Who sees which deadline is `scopedDeadlines` (1.148.0, P21, known issue #17; iOS `DLStore.scopedItems`): an operative
  * only those assigned to them under any id they go by (`personIdSet` over the users roster), everyone else the whole
  * job's. The viewer is the session's users document with its id, so the level is this company's (as Add user passes
- * it). The tab counts, summary and groups are worked out on that list, as iOS feeds them. Each deadline's `createdAt` is
+ * it). The detail page's words are `deadlineDisplay` / `deadlineDayText` / `deadlineMovedNote`, with `createdAt` from
  * `deadlineCreatedAt(history)` (P26, iOS `DLModels.createdAt`). Nothing is listed until the roster has loaded.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -121,19 +134,18 @@ class DeadlinesData(
         if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || jobs is Live.RulesUnavailable || doc == null) return no
         if (viewer !is ViewerState.Ready || users !is Live.Rows || jobs !is Live.Rows) return DeadlinesState.Loading
         val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == collection } ?: return DeadlinesState.NotFound
-        val (documentId, rows) = doc
+        val rows = doc.second
         val zone = session.timeZone
-        val parsed = engine.parseDeadlineDocument(documentId, rows.documents.firstOrNull()?.data, jobId, zone) ?: return no
-        val read = (parsed["items"] as? kotlinx.serialization.json.JsonArray)?.map { it as? JsonObject ?: return no } ?: return no
-        val me = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
-        val items = engine.scopedDeadlines(read, me, users.items) ?: return no
+        val stored = rows.documents.firstOrNull()?.data?.get("items") as? JsonArray ?: JsonArray(emptyList())
+        val read = engine.parseDeadlineItems(stored, jobId, zone) ?: return no
+        val seen = engine.scopedDeadlines(read.map { it.item }, signedInPerson(session), users.items) ?: return no
+        val copies = seen.map { item -> read.firstOrNull { it.item == item } ?: return no }
+        val items = copies.map { it.item }
         val createdAts = engine.deadlineCreatedAts(items) ?: return no
         val displays = engine.deadlineDisplays(items, now, zone, createdAts) ?: return no
-        val counts = engine.deadlineTabCounts(items, now, zone, createdAts) ?: return no
-        val summary = engine.deadlineSummaryLine(items, now, zone, createdAts) ?: return no
         val moved = engine.deadlineMovedNotes(items, zone) ?: return no
-        val tabs = engine.keyLabelList("DEADLINE_TABS") ?: return no
-        val groups = engine.keyLabelList("DEADLINE_GROUPS") ?: return no
+        val words = engine.deadlineListWords() ?: return no
+        val reopen = engine.deadlineReopenLabel() ?: return no
         // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
         val fileRefs = items.map { it.text("fileURL") }
         val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
@@ -143,17 +155,53 @@ class DeadlinesData(
             val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(item, display, due, start, moved[index], fileLinks.getOrNull(index))
+            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index))
         }
         return DeadlinesState.Ready(
             job = job,
             rows = deadlineRows,
-            counts = counts,
-            tabs = tabs,
-            groups = groups,
-            summary = summary,
+            roster = users.items,
+            nowMs = now,
+            words = words,
+            reopenLabel = reopen,
             fromCache = rows.fromCache || jobs.fromCache || users.fromCache,
             failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
         )
+    }
+    /** `deadlineList` for [state] with the person's [choices]. Null: no answer. */
+    suspend fun list(state: DeadlinesState.Ready, choices: DeadlineListChoices): JsonObject? = engine.deadlineList(
+        items = state.rows.map { it.item },
+        choices = choices,
+        canManage = mayManageDeadlines(session),
+        contextKind = deadlineContextKind(collection == "smallWorks"),
+        roster = state.roster,
+        nowMs = state.nowMs,
+        timeZone = session.timeZone,
+    )
+
+    /**
+     * What the form offers. Trades as the iPhone: "General", then the rulebook's trades (`STAFF_TRADE_TYPES`). People: the
+     * roster (`rosterPeople`, one per email) that `rosterSegment` calls active, so also somebody with no app login, by the
+     * name a report gives them (`personSignatureName`). The rulebook has no function for either choice yet (web proposals
+     * P631, P633), and both apps keep their own. Null: no answer.
+     */
+    suspend fun formChoices(state: DeadlinesState.Ready): DeadlineFormChoices? {
+        val trades = engine.staffTradeTypes() ?: return null
+        val people = engine.rosterPeople(state.roster)?.people ?: return null
+        val segments = engine.rosterSegments(people) ?: return null
+        val active = people.zip(segments).filter { it.second == ACTIVE }.map { it.first }
+        return DeadlineFormChoices(
+            trades = (listOf(GENERAL_TRADE) + trades.map { it.label }).distinct(),
+            people = active.mapNotNull { person ->
+                val id = person.text("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                DeadlinePerson(id, engine.personSignatureName(person) ?: return null)
+            }.filter { it.name.isNotBlank() }.sortedBy { it.name.lowercase() },
+        )
+    }
+
+    companion object {
+        /** The trade a new deadline opens with, first in the iPhone's and the website's list. */
+        const val GENERAL_TRADE = "General"
+        private const val ACTIVE = "active"
     }
 }

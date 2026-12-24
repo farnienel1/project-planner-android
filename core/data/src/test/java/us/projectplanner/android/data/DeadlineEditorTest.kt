@@ -1,0 +1,335 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.text
+
+/**
+ * Every deadline change ([DeadlineEditor]) over stored lists. `deadlines-canned.json` holds what the packed script answered
+ * in node for each call, with the call's exact arguments: anything else asked fails the test. The real engine is checked
+ * on the emulator (`DeadlineWriteRulesTest`, `DeadlineRulesEmulatorTest`).
+ */
+class DeadlineEditorTest {
+    private val canned = Json.parseToJsonElement(javaClass.getResource("/deadlines-canned.json")!!.readText()).jsonObject
+    private val recorded: Map<Pair<String, JsonArray>, JsonElement> = canned.getValue("calls").jsonArray.map { it.jsonObject }
+        .associate { (it.getValue("function").jsonPrimitive.content to it.getValue("args").jsonArray) to it.getValue("answer") }
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + recorded.keys.map { it.first }.distinct().associateWith { name ->
+        { args -> recorded[name to args] ?: error("$name was not recorded for $args") }
+    }
+    private fun said(name: String) = canned.getValue("said").jsonObject.getValue(name).jsonPrimitive.content
+    private fun list(name: String) = canned.getValue("stored").jsonObject.getValue(name).jsonArray
+
+    private val path = "organizations/org1/settings/deadlines_projects_JOB-1"
+    private val peoplePath = "organizations/org1/settings/deadlineAssignments"
+    private val job = DeadlineJob("job-1", smallWorks = false, name = "Station Rd · C123")
+
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+    private var made = 0
+    private val told = mutableListOf<Pair<String?, List<String>>>()
+    private fun engine(changes: Map<String, (JsonArray) -> JsonElement> = emptyMap(), without: Set<String> = emptySet()) = CannedEngine(answers + changes - without)
+    private fun editor(engine: CannedEngine = engine()) = DeadlineEditor(
+        engine, FirestoreWriter(engine, sink, PendingWrites()), online,
+        notices = { _, _, deadline, before ->
+            assertTrue("told only after the server has the save", sink.committedMerges.isNotEmpty())
+            told += deadline.text("id") to before
+        },
+        newId = { "N-${++made}" }, nowMs = { canned.getValue("nowMs").jsonPrimitive.long },
+    )
+    private fun session(level: String = "manager") = Session(
+        uid = "u-mia", email = null, organizationId = "org1", organizationName = "Test", timeZone = "Europe/London", permissionLevel = level,
+        user = JsonObject(emptyMap()), userDocument = canned.getValue("me").jsonObject,
+    )
+
+    /** The job's list as stored now; the people on its deadlines too, unless this is their first. */
+    private fun store(name: String, people: List<String>? = listOf("u-olly")) {
+        sink.docs[path] = JsonObject(mapOf("items" to list(name), "projectId" to JsonPrimitive("JOB-1"), "older" to JsonPrimitive("kept")))
+        if (people != null) sink.docs[peoplePath] = JsonObject(mapOf("projects" to JsonObject(mapOf("JOB-1" to JsonArray(people.map(::JsonPrimitive)), "JOB-2" to JsonArray(listOf(JsonPrimitive("u-x")))))))
+    }
+
+    /** The deadline as this phone opened it: the row stored then, read by the rulebook. */
+    private fun opened(listName: String = "two", at: Int = 0): DeadlineCopy {
+        val raw = list(listName)[at]
+        return DeadlineCopy(recorded.entries.first { (call, _) -> call.first == "parseDeadlineItem" && call.second[0] == raw }.value.jsonObject, raw)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun writtenItems(): List<Map<String, Any?>> = sink.committedMerges.last().second.getValue("items") as List<Map<String, Any?>>
+    private fun nothingWritten() = sink.committedMerges.isEmpty() && sink.committedUpdates.isEmpty() && sink.committed.all { it.isEmpty() } && sink.written.isEmpty()
+    private fun ms(iso: String) = "TIMESTAMP(${java.time.Instant.parse(iso).toEpochMilli()})"
+
+    private val draft = DeadlineDraft(
+        title = "Second fix", detail = "Sockets", floors = listOf("1st Floor", "Plant deck"), trade = "Electrician", dueDayKey = "2027-01-22", startDayKey = "2027-01-11",
+        critical = true, reminder = true, people = listOf(DeadlinePerson("u-olly", "Olly Operative")),
+    )
+    private val edit = DeadlineDraft(
+        title = "First fix", floors = listOf("Ground Floor"), trade = "General", dueDayKey = "2027-01-08", startDayKey = "2026-12-01", critical = true, reminder = true,
+        people = listOf(DeadlinePerson("u-olly", "Olly Operative"), DeadlinePerson("u-max", "Max Manager")), siteAudit = DeadlineAudit("A-1", "Snagging"),
+    )
+
+    // MARK: - Each write
+
+    /** A new deadline goes after the stored ones, which are written back as they were, and everybody on it is told. */
+    @Test fun aNewDeadlineIsAddedToTheList() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Saved("NEW-1"), editor().create(session(), job, "NEW-1", draft))
+        val (written, fields) = sink.committedMerges.single()
+        assertEquals(path, written)
+        assertEquals(setOf("items", "projectId", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
+        assertEquals(listOf("JOB-1", "SERVER_TIME", "u-mia", "android"), listOf("projectId", "updatedAt", "updatedBy", "updatedFrom").map { fields[it] })
+        val items = writtenItems()
+        assertEquals(listOf("D-1", "D-2", "NEW-1"), items.map { it["id"] })
+        // Kept rows go back as stored, their instants as Timestamps and what they lack still missing.
+        assertEquals(ms("2027-01-08T00:00:00Z"), items[0]["due"])
+        assertEquals(false, "due" in items[1])
+        assertEquals(ms("2027-01-22T00:00:00Z"), items[2]["due"])
+        assertEquals(ms("2027-01-11T00:00:00Z"), items[2]["start"])
+        assertEquals(listOf("1st Floor", "Plant deck"), items[2]["locations"])
+        assertNull(items[2]["completedAt"])
+        val history = items[2]["history"] as List<*>
+        assertEquals(setOf("created", "assigned"), history.map { (it as Map<*, *>)["type"] }.toSet())
+        assertTrue(history.all { (it as Map<*, *>)["at"] == ms("2026-12-24T09:00:00Z") })
+        // Olly was on the job's deadlines already: that document is left alone.
+        assertTrue(sink.committedUpdates.isEmpty() && sink.committed.all { it.isEmpty() })
+        assertEquals(listOf("NEW-1" to emptyList<String>()), told)
+    }
+
+    /** The first deadline of a job, in a company with none: both documents are made. */
+    @Test fun aCompanysFirstDeadlineMakesTheDocuments() = runTest {
+        assertEquals(DeadlineSave.Saved("NEW-1"), editor().create(session(), job, "NEW-1", draft))
+        assertEquals(listOf("NEW-1"), writtenItems().map { it["id"] })
+        val (people, fields) = sink.committed.single().single()
+        assertEquals(peoplePath, people)
+        assertEquals(mapOf("JOB-1" to listOf("u-olly")), fields!!["projects"])
+        assertEquals("u-mia" to "android", fields["updatedBy"] to fields["updatedFrom"])
+    }
+
+    @Test fun anEditSavesTheFormAndTellsWhoWasAdded() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().edit(session(), job, opened(), edit))
+        val first = writtenItems()[0]
+        assertEquals(listOf("u-olly", "u-max"), first["assigneeUserIds"])
+        assertEquals(true, first["isCritical"])
+        assertEquals("the linked audit stays", "A-1" to "Snagging", first["siteAuditId"] to first["siteAuditTitle"])
+        assertEquals(3, (first["history"] as List<*>).size)
+        // This job's people only, as one field of the shared document.
+        val (people, fields) = sink.committedUpdates.single()
+        assertEquals(peoplePath, people)
+        assertEquals(setOf("projects.JOB-1", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
+        assertEquals(listOf("u-max", "u-olly"), (fields["projects.JOB-1"] as List<*>).map { it.toString() }.sorted())
+        assertEquals(listOf("D-1" to listOf("u-olly")), told)
+    }
+
+    @Test fun aNewDayIsSavedWithItsReason() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))
+        val first = writtenItems()[0]
+        assertEquals(ms("2027-01-15T00:00:00Z"), first["due"])
+        assertEquals(ms("2027-01-08T00:00:00Z"), first["originalDue"])
+        val line = (first["history"] as List<*>)[0] as Map<*, *>
+        assertEquals(listOf("rescheduled", "Weather — Road closed", ms("2027-01-08T00:00:00Z"), ms("2027-01-15T00:00:00Z"), "Mia Manager"), listOf("type", "reason", "from", "to", "author").map { line[it] })
+        assertTrue("only the form tells anybody", told.isEmpty())
+    }
+
+    @Test fun progressCompleteAndReopenAreSaved() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().progress(session(), job, opened(), 75))
+        assertEquals("0.75", writtenItems()[0]["progress"].toString())
+        made = 0
+        store("two")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().complete(session(), job, opened()))
+        assertEquals("complete" to ms("2026-12-24T09:00:00Z"), writtenItems()[0].let { it["status"] to it["completedAt"] })
+        made = 0
+        store("completed")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().reopen(session(), job, opened("completed")))
+        assertEquals(listOf("inProgress", null, "0.5"), writtenItems()[0].let { listOf(it["status"], it["completedAt"], it["progress"].toString()) })
+        assertTrue(told.isEmpty())
+    }
+
+    /** A deadline with no due date keeps having none: no day is ever filled in for it. */
+    @Test fun aMissingDueDateStaysMissing() = runTest {
+        store("two")
+        assertEquals(JsonNull, opened(at = 1).item["dueMs"])
+        assertEquals(DeadlineSave.Saved("D-2"), editor().progress(session(), job, opened(at = 1), 25))
+        val undated = writtenItems()[1]
+        assertEquals("D-2", undated["id"])
+        assertTrue("due" in undated && undated["due"] == null)
+        made = 0
+        // Nor does the form choose one: saving it asks for a day.
+        val unchosen = DeadlineDraft(title = "Undated", floors = listOf("Ground Floor"), trade = "General", reminder = true)
+        assertEquals(DeadlineSave.Refused("Choose a due date."), editor().edit(session(), job, opened(at = 1), unchosen))
+    }
+
+    // MARK: - Two people at once
+
+    /** Somebody else changed that deadline after this phone read it: theirs stays, and the page says so. */
+    @Test fun aDeadlineSomebodyElseChangedIsNotWrittenOver() = runTest {
+        store("theirs")
+        val refused = DeadlineSave.Refused(said("progress/theirs"))
+        assertEquals("Not saved — changed or deleted on another device: First fix. Check it and try again.", refused.message)
+        val changes: List<suspend (DeadlineEditor) -> DeadlineSave> = listOf(
+            { it.progress(session(), job, opened(), 75) },
+            { it.complete(session(), job, opened()) },
+            { it.reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed") },
+            { it.edit(session(), job, opened(), edit) },
+        )
+        for (change in changes) {
+            made = 0
+            assertEquals(refused, change(editor()))
+        }
+        assertTrue(nothingWritten())
+        assertTrue(told.isEmpty())
+    }
+
+    /** One deleted meanwhile never comes back. */
+    @Test fun aDeletedDeadlineNeverComesBack() = runTest {
+        store("deleted")
+        assertEquals(DeadlineSave.Refused(said("reschedule/deleted")), editor().reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))
+        made = 0
+        assertEquals(DeadlineSave.Refused(said("edit/deleted")), editor().edit(session(), job, opened(), edit))
+        assertTrue(nothingWritten())
+    }
+
+    /** Somebody else's new deadline, saved after this phone read the list, is kept beside this change. */
+    @Test fun somebodyElsesNewDeadlineIsKept() = runTest {
+        store("two")
+        sink.beforeTransaction = { store("added") }
+        assertEquals(DeadlineSave.Saved("D-1"), editor().progress(session(), job, opened(), 75))
+        assertEquals(listOf("D-1", "D-2", "D-3"), writtenItems().map { it["id"] })
+        assertEquals(ms("2027-02-01T00:00:00Z"), writtenItems()[2]["due"])
+    }
+
+    /** Two quick presses: the second waits for the first, then is made on what the first saved. Both are kept. */
+    @Test fun aSecondQuickPressIsMadeOnTheFirst() = runTest {
+        store("two")
+        sink.holdTransactions = true
+        val engine = engine()
+        val editor = editor(engine)
+        val first = async { editor.progress(session(), job, opened(), 75) }
+        runCurrent()
+        val second = async { editor.complete(session(), job, opened()) }
+        runCurrent()
+        assertEquals("the second waits its turn", 0, engine.calls.count { it == "deadlineCompleted" })
+        sink.holdTransactions = false
+        sink.heldTransaction!!()
+        // What Firestore holds after the first, before the second asks for it.
+        sink.beforeTransaction = { store("afterProgress") }
+        assertEquals(DeadlineSave.Saved("D-1"), first.await())
+        assertEquals(DeadlineSave.Saved("D-1"), second.await())
+        assertEquals("complete", writtenItems()[0]["status"])
+        assertEquals("both are in the history", listOf("completed", "progress", "progress", "created"), (writtenItems()[0]["history"] as List<*>).map { (it as Map<*, *>)["type"] })
+    }
+
+    // MARK: - Refusals
+
+    /** The form's and the reschedule's own refusals, in the rulebook's words, before anything is read or written. */
+    @Test fun theRulebooksRefusalsAreShown() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Refused("Give the deadline a title to continue."), editor().create(session(), job, "NEW-1", draft.copy(title = " ")))
+        made = 0
+        assertEquals(DeadlineSave.Refused("Pick a different date to continue"), editor().reschedule(session(), job, opened(), "2027-01-08", "Weather", ""))
+        made = 0
+        assertEquals(DeadlineSave.Refused("Choose a reason for the new date."), editor().reschedule(session(), job, opened(), "2027-01-15", null, ""))
+        assertEquals(0, sink.transactionRuns)
+    }
+
+    @Test fun offlineNothingIsSaved() = runTest {
+        store("two")
+        online.value = false
+        val message = DeadlineSave.OnlineOnly("Connect to the internet to change this")
+        val editor = editor()
+        assertEquals(message, editor.blocked(session()))
+        assertEquals(message, editor.create(session(), job, "NEW-1", draft))
+        assertEquals(message, editor.complete(session(), job, opened()))
+        assertEquals(0, sink.transactionRuns)
+        online.value = true
+        assertNull(editor.blocked(session()))
+    }
+
+    @Test fun anOperativeChangesNothing() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.NotAllowed, editor().blocked(session("operative")))
+        assertEquals(DeadlineSave.NotAllowed, editor().complete(session("operative"), job, opened()))
+        assertEquals(0, sink.transactionRuns)
+        assertNull(editor().blocked(session("admin")))
+    }
+
+    /** Whichever answer is missing, nothing is written and the page says the rules did not load. */
+    @Test fun withoutTheRulebooksAnswerNothingIsSaved() = runTest {
+        store("two")
+        for (missing in listOf("offlineAvailability", "deadlinesDocumentId", "personSignatureName", "deadlineCompleted", "deadlineListSavePlan", "syncWriteAllowed", "writeMetadataFields")) {
+            made = 0
+            assertEquals(missing, DeadlineSave.RulesUnavailable, editor(engine(without = setOf(missing))).complete(session(), job, opened()))
+        }
+        // An answer that is not one: a changed list whose instants can't be found.
+        made = 0
+        val broken = engine(mapOf("deadlineListSavePlan" to { args ->
+            val plan = answers.getValue("deadlineListSavePlan")(args).jsonObject
+            JsonObject(plan + ("rows" to JsonArray(plan.getValue("rows").jsonArray.map { row -> JsonObject(row.jsonObject + ("timestampFields" to JsonArray(listOf(JsonPrimitive("history.9.at"))))) })))
+        }))
+        assertEquals(DeadlineSave.RulesUnavailable, editor(broken).complete(session(), job, opened()))
+        assertTrue(nothingWritten())
+    }
+
+    @Test fun aServersRefusalIsNotASave() = runTest {
+        store("two")
+        sink.transactionErrors += Refusal("permission-denied")
+        assertEquals(DeadlineSave.Failed("permission-denied"), editor().edit(session(), job, opened(), edit))
+        assertTrue(nothingWritten())
+        assertTrue("nobody is told of a save that never was", told.isEmpty())
+    }
+
+    // MARK: - The notice
+
+    @Test fun thePeopleAddedAreToldInTheRulebooksWords() = runTest {
+        val written = mutableListOf<JsonObject>()
+        val notifier = DeadlineNotifier(
+            engine(), rosters = { canned.getValue("roster").jsonArray.map { it.jsonObject } },
+            rows = { org, actor, inputs, trigger ->
+                assertEquals(listOf("org1", "u-mia", SyncWriteTrigger.USER_ACTION), listOf(org, actor, trigger))
+                written += inputs
+                NoticeReport(written = inputs.size)
+            },
+            scope = CoroutineScope(backgroundScope.coroutineContext),
+        )
+        val deadline = recorded.entries.first { (call, _) -> call.first == "deadlineAssignedNotices" }.key.second[0].jsonObject.getValue("deadline").jsonObject
+        assertEquals(NoticeReport(written = 1), notifier.sendAssigned(session(), job, deadline, listOf("u-olly")))
+        val row = written.single()
+        assertEquals(
+            listOf("deadline_assigned", "Deadline assigned", "Mia Manager assigned you a deadline on Station Rd · C123: First fix", "u-max", "u-mia", "D-1", "org1"),
+            listOf("type", "title", "message", "userId", "actorUserId", "relatedId", "organizationId").map { row.text(it) },
+        )
+        // No roster, or no answer: nobody is told, and nothing is guessed.
+        written.clear()
+        val noRoster = DeadlineNotifier(engine(), { null }, { _, _, inputs, _ -> NoticeReport(written = inputs.size) }, CoroutineScope(backgroundScope.coroutineContext))
+        assertEquals(NoticeReport(notWritten = 1), noRoster.sendAssigned(session(), job, deadline, emptyList()))
+        val noAnswer = DeadlineNotifier(engine(without = setOf("deadlineAssignedNotices")), { emptyList() }, { _, _, inputs, _ -> NoticeReport(written = inputs.size) }, CoroutineScope(backgroundScope.coroutineContext))
+        assertEquals(NoticeReport(rulesUnavailable = true), noAnswer.sendAssigned(session(), job, deadline, emptyList()))
+        assertTrue(written.isEmpty())
+    }
+}
