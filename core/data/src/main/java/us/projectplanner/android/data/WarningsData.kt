@@ -89,7 +89,7 @@ sealed interface WarningRow {
  * word the rulebook's (`warningCard`; [ClashWarningRows]).
  */
 data class ClashCard(
-    /** The group's `resolutionKey`. */
+    /** The group's `resolutionKey`; with its day too where two days' cards would share one. Names the card on the page only. */
     override val key: String,
     /** "operative" or "manager". */
     val kind: String,

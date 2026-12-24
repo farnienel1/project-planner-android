@@ -1,5 +1,5 @@
 {
- "_about": "The packed canonical-business.js undefined asked with node for these stored rows (default working hours, Europe/London), read by ClashWarningRowsTest.kt.",
+ "_about": "The packed canonical-business.js 1.161.0 asked with node for these stored rows (default working hours but for twoLogins; Europe/London), read by ClashWarningRowsTest.kt.",
  "stored": {
   "users": [
    {
@@ -8,6 +8,7 @@
     "surname": "Op",
     "email": "ollie@site.test",
     "role": "operative",
+    "accountKind": "operative",
     "isActive": true,
     "permissions": {},
     "formerUserIds": []
@@ -18,6 +19,7 @@
     "surname": "Manager",
     "email": "mia@site.test",
     "role": "manager",
+    "accountKind": "manager",
     "isActive": true,
     "permissions": {
      "manager": true
@@ -30,6 +32,7 @@
     "surname": "User",
     "email": "",
     "role": "operative",
+    "accountKind": "operative",
     "isActive": false,
     "permissions": {},
     "formerUserIds": []
@@ -166,6 +169,93 @@
    }
   ]
  },
+ "twoLogins": {
+  "users": [
+   {
+    "id": "ada-new",
+    "firstName": "Ada",
+    "surname": "Admin",
+    "email": "ada@site.test",
+    "role": "operative",
+    "accountKind": "operative",
+    "isActive": true,
+    "passwordSet": true,
+    "permissions": {},
+    "formerUserIds": [],
+    "updatedAtMs": 2000
+   },
+   {
+    "id": "ada",
+    "firstName": "Ada",
+    "surname": "Admin",
+    "email": "ada@site.test",
+    "role": "admin",
+    "accountKind": "admin",
+    "isActive": true,
+    "passwordSet": true,
+    "permissions": {},
+    "formerUserIds": [],
+    "updatedAtMs": 1000
+   }
+  ],
+  "labour": [
+   {
+    "id": "b20",
+    "operativeId": "ada-new",
+    "projectId": "job-1",
+    "dateMs": 1796688000000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b21",
+    "operativeId": "ada",
+    "projectId": "job-2",
+    "dateMs": 1796688000000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   }
+  ],
+  "day": {
+   "current": {
+    "standardDayStart": "08:00",
+    "standardDayEnd": "17:00",
+    "unpaidBreakMinutes": 30,
+    "standardPaidHours": 8,
+    "breakWindowStart": "12:00",
+    "breakWindowEnd": "12:30",
+    "weekdayOutsideStandardMultiplier": 1.5,
+    "saturday": {
+     "allHoursAtMultiplierMode": false,
+     "allHoursMultiplier": 2,
+     "definedWindowStart": "07:30",
+     "definedWindowEnd": "13:00",
+     "countsAsStandardHours": 8,
+     "outsideWindowMultiplier": 2,
+     "sameAsSaturday": false,
+     "breakPaid": true
+    },
+    "sunday": {
+     "allHoursAtMultiplierMode": true,
+     "allHoursMultiplier": 2,
+     "definedWindowStart": "07:30",
+     "definedWindowEnd": "16:00",
+     "countsAsStandardHours": 8,
+     "outsideWindowMultiplier": 2,
+     "sameAsSaturday": false,
+     "breakPaid": true
+    },
+    "breakPaid": false
+   },
+   "prior": null,
+   "effectiveFrom": null,
+   "scheduled": null,
+   "history": [],
+   "revision": 0
+  }
+ },
  "decisions": {
   "none": {
    "resolvedKeys": [],
@@ -217,9 +307,11 @@
       "surname": "Op",
       "email": "ollie@site.test",
       "role": "operative",
+      "accountKind": "operative",
       "isActive": true,
       "permissions": {},
-      "formerUserIds": []
+      "formerUserIds": [],
+      "admin": false
      },
      {
       "id": "mia",
@@ -227,11 +319,13 @@
       "surname": "Manager",
       "email": "mia@site.test",
       "role": "manager",
+      "accountKind": "manager",
       "isActive": true,
       "permissions": {
        "manager": true
       },
-      "formerUserIds": []
+      "formerUserIds": [],
+      "admin": false
      },
      {
       "id": "gone",
@@ -239,9 +333,11 @@
       "surname": "User",
       "email": "",
       "role": "operative",
+      "accountKind": "operative",
       "isActive": false,
       "permissions": {},
-      "formerUserIds": []
+      "formerUserIds": [],
+      "admin": false
      }
     ]
    ],
@@ -253,9 +349,11 @@
       "surname": "Op",
       "email": "ollie@site.test",
       "role": "operative",
+      "accountKind": "operative",
       "isActive": true,
       "permissions": {},
       "formerUserIds": [],
+      "admin": false,
       "sameEmailUserIds": []
      },
      {
@@ -264,11 +362,13 @@
       "surname": "Manager",
       "email": "mia@site.test",
       "role": "manager",
+      "accountKind": "manager",
       "isActive": true,
       "permissions": {
        "manager": true
       },
       "formerUserIds": [],
+      "admin": false,
       "sameEmailUserIds": []
      },
      {
@@ -277,9 +377,11 @@
       "surname": "User",
       "email": "",
       "role": "operative",
+      "accountKind": "operative",
       "isActive": false,
       "permissions": {},
       "formerUserIds": [],
+      "admin": false,
       "sameEmailUserIds": []
      }
     ],
@@ -396,9 +498,11 @@
        "surname": "Op",
        "email": "ollie@site.test",
        "role": "operative",
+       "accountKind": "operative",
        "isActive": true,
        "permissions": {},
        "formerUserIds": [],
+       "admin": false,
        "sameEmailUserIds": []
       },
       {
@@ -407,11 +511,13 @@
        "surname": "Manager",
        "email": "mia@site.test",
        "role": "manager",
+       "accountKind": "manager",
        "isActive": true,
        "permissions": {
         "manager": true
        },
        "formerUserIds": [],
+       "admin": false,
        "sameEmailUserIds": []
       },
       {
@@ -420,9 +526,11 @@
        "surname": "User",
        "email": "",
        "role": "operative",
+       "accountKind": "operative",
        "isActive": false,
        "permissions": {},
        "formerUserIds": [],
+       "admin": false,
        "sameEmailUserIds": []
       }
      ],
@@ -1033,9 +1141,11 @@
        "surname": "Op",
        "email": "ollie@site.test",
        "role": "operative",
+       "accountKind": "operative",
        "isActive": true,
        "permissions": {},
        "formerUserIds": [],
+       "admin": false,
        "sameEmailUserIds": []
       },
       {
@@ -1044,11 +1154,13 @@
        "surname": "Manager",
        "email": "mia@site.test",
        "role": "manager",
+       "accountKind": "manager",
        "isActive": true,
        "permissions": {
         "manager": true
        },
        "formerUserIds": [],
+       "admin": false,
        "sameEmailUserIds": []
       },
       {
@@ -1057,9 +1169,11 @@
        "surname": "User",
        "email": "",
        "role": "operative",
+       "accountKind": "operative",
        "isActive": false,
        "permissions": {},
        "formerUserIds": [],
+       "admin": false,
        "sameEmailUserIds": []
       }
      ],
@@ -2272,6 +2386,513 @@
     }
    ],
    "answer": false
+  },
+  {
+   "function": "rosterPeople",
+   "args": [
+    [
+     {
+      "id": "ada-new",
+      "firstName": "Ada",
+      "surname": "Admin",
+      "email": "ada@site.test",
+      "role": "operative",
+      "accountKind": "operative",
+      "isActive": true,
+      "passwordSet": true,
+      "permissions": {},
+      "formerUserIds": [],
+      "updatedAtMs": 2000,
+      "admin": false
+     },
+     {
+      "id": "ada",
+      "firstName": "Ada",
+      "surname": "Admin",
+      "email": "ada@site.test",
+      "role": "admin",
+      "accountKind": "admin",
+      "isActive": true,
+      "passwordSet": true,
+      "permissions": {},
+      "formerUserIds": [],
+      "updatedAtMs": 1000,
+      "admin": true
+     }
+    ]
+   ],
+   "answer": {
+    "people": [
+     {
+      "id": "ada",
+      "firstName": "Ada",
+      "surname": "Admin",
+      "email": "ada@site.test",
+      "role": "admin",
+      "accountKind": "admin",
+      "isActive": true,
+      "passwordSet": true,
+      "permissions": {},
+      "formerUserIds": [],
+      "updatedAtMs": 1000,
+      "admin": true,
+      "sameEmailUserIds": [
+       "ada-new"
+      ]
+     }
+    ],
+    "userIdAliases": {
+     "ada-new": "ada"
+    }
+   }
+  },
+  {
+   "function": "operativeClashCards",
+   "args": [
+    {
+     "bookings": [
+      {
+       "id": "b20",
+       "operativeId": "ada-new",
+       "projectId": "job-1",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b21",
+       "operativeId": "ada",
+       "projectId": "job-2",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      }
+     ],
+     "operatives": [],
+     "users": [
+      {
+       "id": "ada",
+       "firstName": "Ada",
+       "surname": "Admin",
+       "email": "ada@site.test",
+       "role": "admin",
+       "accountKind": "admin",
+       "isActive": true,
+       "passwordSet": true,
+       "permissions": {},
+       "formerUserIds": [],
+       "updatedAtMs": 1000,
+       "admin": true,
+       "sameEmailUserIds": [
+        "ada-new"
+       ]
+      }
+     ],
+     "userIdAliases": {
+      "ada-new": "ada"
+     },
+     "jobs": [
+      {
+       "id": "job-1",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "jobType": null,
+       "collection": "projects"
+      },
+      {
+       "id": "job-2",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "jobType": null,
+       "collection": "smallWorks"
+      }
+     ],
+     "day": {
+      "current": {
+       "standardDayStart": "08:00",
+       "standardDayEnd": "17:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "breakPaid": false
+      },
+      "prior": null,
+      "effectiveFrom": null,
+      "scheduled": null,
+      "history": [],
+      "revision": 0
+     },
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": []
+  },
+  {
+   "function": "managerClashCards",
+   "args": [
+    {
+     "bookings": [
+      {
+       "id": "b20",
+       "operativeId": "ada-new",
+       "projectId": "job-1",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b21",
+       "operativeId": "ada",
+       "projectId": "job-2",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      }
+     ],
+     "operatives": [],
+     "users": [
+      {
+       "id": "ada",
+       "firstName": "Ada",
+       "surname": "Admin",
+       "email": "ada@site.test",
+       "role": "admin",
+       "accountKind": "admin",
+       "isActive": true,
+       "passwordSet": true,
+       "permissions": {},
+       "formerUserIds": [],
+       "updatedAtMs": 1000,
+       "admin": true,
+       "sameEmailUserIds": [
+        "ada-new"
+       ]
+      }
+     ],
+     "userIdAliases": {
+      "ada-new": "ada"
+     },
+     "jobs": [
+      {
+       "id": "job-1",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "jobType": null,
+       "collection": "projects"
+      },
+      {
+       "id": "job-2",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "jobType": null,
+       "collection": "smallWorks"
+      }
+     ],
+     "day": {
+      "current": {
+       "standardDayStart": "08:00",
+       "standardDayEnd": "17:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "breakPaid": false
+      },
+      "prior": null,
+      "effectiveFrom": null,
+      "scheduled": null,
+      "history": [],
+      "revision": 0
+     },
+     "timeZone": "Europe/London",
+     "managerBookings": []
+    }
+   ],
+   "answer": [
+    {
+     "group": {
+      "userId": "ada",
+      "dayKey": "2026-12-08",
+      "items": [
+       {
+        "kind": "operative",
+        "bookingId": "b20",
+        "pairId": "o-b20",
+        "index": 0,
+        "interval": {
+         "start": 480,
+         "end": 1020
+        }
+       },
+       {
+        "kind": "operative",
+        "bookingId": "b21",
+        "pairId": "o-b21",
+        "index": 1,
+        "interval": {
+         "start": 480,
+         "end": 1020
+        }
+       }
+      ],
+      "pairKey": "o-b20|o-b21",
+      "bookingAId": "b20",
+      "bookingBId": "b21",
+      "resolutionKey": "mgr-clash-ada-2026-12-08-0",
+      "severity": "medium"
+     },
+     "name": "Ada Admin",
+     "personLevel": "admin",
+     "dayKey": "2026-12-08",
+     "places": [
+      {
+       "kind": "operative",
+       "index": 0,
+       "label": "C1 One",
+       "time": "FULL DAY"
+      },
+      {
+       "kind": "operative",
+       "index": 1,
+       "label": "C2 Two",
+       "time": "FULL DAY"
+      }
+     ],
+     "entries": [
+      {
+       "bookingId": "b20",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "isSmallWorks": false,
+       "locationLabel": "C1 One",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 480,
+       "endMinutes": 1020,
+       "hoursLabel": "8.5h"
+      },
+      {
+       "bookingId": "b21",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "isSmallWorks": true,
+       "locationLabel": "C2 Two",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 480,
+       "endMinutes": 1020,
+       "hoursLabel": "8.5h"
+      }
+     ],
+     "card": {
+      "kind": "managerClash",
+      "title": "Admin booking clash",
+      "severity": "medium",
+      "severityLabel": "MEDIUM",
+      "sentence": [
+       {
+        "text": "Ada Admin",
+        "strong": true
+       },
+       {
+        "text": " is booked in two places on Tue 8 Dec.",
+        "strong": false
+       }
+      ],
+      "sentenceText": "Ada Admin is booked in two places on Tue 8 Dec.",
+      "dayText": "Tue 8 Dec",
+      "people": [
+       {
+        "id": null,
+        "name": "Ada Admin",
+        "subtitle": "Tue 8 Dec",
+        "badge": null
+       }
+      ],
+      "overlap": {
+       "text": "9h overlap",
+       "window": "08:00–17:00",
+       "peak": null
+      },
+      "entries": [
+       {
+        "bookingId": "b20",
+        "jobNumber": "C1",
+        "title": "One",
+        "time": "All day",
+        "clashing": "9h clashing"
+       },
+       {
+        "bookingId": "b21",
+        "jobNumber": "C2",
+        "title": "Two",
+        "time": "All day",
+        "clashing": "9h clashing"
+       }
+      ],
+      "lines": [],
+      "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+      "bookLabel": null,
+      "dismissible": true
+     },
+     "dismiss": {
+      "kind": "managerClash",
+      "label": "Admin booking clash",
+      "keys": [
+       "mgr-clash-ada-2026-12-08-0"
+      ],
+      "title": "Admin booking clash",
+      "detail": "Ada Admin on Tue 8 Dec 2026: Admin booking clash. C1 (One) · C2 (Two). 9h overlap."
+     }
+    }
+   ]
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "all"
+    },
+    {
+     "jobIds": [
+      "job-1",
+      "job-2"
+     ],
+     "personIds": [
+      "ada"
+     ]
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isClashApproved",
+   "args": [
+    {
+     "userId": "ada",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "kind": "operative",
+       "bookingId": "b20",
+       "pairId": "o-b20",
+       "index": 0,
+       "interval": {
+        "start": 480,
+        "end": 1020
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b21",
+       "pairId": "o-b21",
+       "index": 1,
+       "interval": {
+        "start": 480,
+        "end": 1020
+       }
+      }
+     ],
+     "pairKey": "o-b20|o-b21",
+     "bookingAId": "b20",
+     "bookingBId": "b21",
+     "resolutionKey": "mgr-clash-ada-2026-12-08-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isWarningActive",
+   "args": [
+    {
+     "userId": "ada",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "kind": "operative",
+       "bookingId": "b20",
+       "pairId": "o-b20",
+       "index": 0,
+       "interval": {
+        "start": 480,
+        "end": 1020
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b21",
+       "pairId": "o-b21",
+       "index": 1,
+       "interval": {
+        "start": 480,
+        "end": 1020
+       }
+      }
+     ],
+     "pairKey": "o-b20|o-b21",
+     "bookingAId": "b20",
+     "bookingBId": "b21",
+     "resolutionKey": "mgr-clash-ada-2026-12-08-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": true
   }
  ]
 }

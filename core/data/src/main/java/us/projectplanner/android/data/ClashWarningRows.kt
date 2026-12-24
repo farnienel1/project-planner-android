@@ -17,6 +17,15 @@ import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 
 /**
+ * The roster's rows as `rosterPeople` folds them for Warnings: it keeps a person's admin login before a newer one and reads
+ * that from `admin` (`RosterDocument`), which web (`rosterDocument`) and iOS (`unbookedPeopleOnePerEmail`) pass. Here it is
+ * the reader's own answer, `accountKind` (`parseUserDocument`). `listed`, the last tie-break but one, is not passed (known
+ * issue #10).
+ */
+internal fun withAdminMarks(users: List<JsonObject>): List<JsonObject> =
+    users.map { user -> JsonObject(user + ("admin" to JsonPrimitive(user.text("accountKind") == "admin"))) }
+
+/**
  * Warnings' double bookings (parity A34; rulebook 1.159.0, P544). Who is double booked, on which day, every word of the
  * card and what its Dismiss writes are the rulebook's, from one call for each family: `operativeClashCards` and
  * `managerClashCards` over the readers' rows as they are, the folded roster (`rosterPeople`, as web's Warnings page) and
@@ -51,7 +60,7 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
         jobIdOf: suspend (booking: JsonObject, collection: String) -> Maybe<String>?,
     ): Families {
         val none = Families(null, null)
-        val folded = engine.rosterPeople(users) ?: return none
+        val folded = engine.rosterPeople(withAdminMarks(users)) ?: return none
         val input = JsonObject(mapOf(
             "bookings" to JsonArray(labour),
             "operatives" to JsonArray(operatives),
@@ -90,7 +99,7 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
                 val hidden = engine.isClashGroupApproved(group, hiding) ?: return null
                 if (isApproved) approved += card else if (!hidden) active += card
             }
-            return Family(active, approved)
+            return Family(active, approved).withOwnKeys()
         }
 
         suspend fun managerFamily(): Family? {
@@ -113,10 +122,20 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
                 val isActive = engine.isWarningActive(group, decisions) ?: return null
                 if (isApproved) approved += card else if (isActive) active += card
             }
-            return Family(active, approved)
+            return Family(active, approved).withOwnKeys()
         }
 
         return Families(operativeFamily(), managerFamily())
+    }
+
+    /**
+     * Two days of one run of night bookings can start with the same pair, so with the same `resolutionKey`: the later card
+     * then carries its day in its [ClashCard.key], or the page could not tell the two apart. What is written stays the pairs'.
+     */
+    private fun Family.withOwnKeys(): Family {
+        val seen = HashSet<String>()
+        fun own(cards: List<ClashCard>) = cards.map { if (seen.add(it.key)) it else it.copy(key = "${it.key}|${it.dayKey}").also { card -> seen.add(card.key) } }
+        return Family(own(active), own(approved))
     }
 
     /** The rulebook's row as the page's card. Null when a word, its key or its Dismiss is missing. */

@@ -103,6 +103,41 @@ class ClashWarningRowsTest {
         assertEquals(0 to 0, dismissed.manager!!.active.size to dismissed.manager!!.approved.size)
     }
 
+    /**
+     * An admin with two logins on one email, the plain one written last, and one booking under each: the fold is told
+     * which login is the admin's (`admin`), so it is an admin's clash (Medium), as on web and iOS. Without that mark there is
+     * no admin card at all (review of #396). The clash is worked out on the organisation's own 08:00–17:00 day.
+     */
+    @Test fun anAdminWithTwoLoginsKeepsTheirClash() = runTest {
+        val two = canned.getValue("twoLogins").jsonObject
+        fun list(name: String) = two.getValue(name).jsonArray.map { it.jsonObject }
+        val families = ClashWarningRows(CannedEngine(answers), "Europe/London").rows(
+            setOf("2026-12-08"), two.getValue("day"), list("users"), rows("operatives"), rows("jobs"), list("labour"), emptyList(),
+            canned.getValue("scopes").jsonObject.getValue("all").jsonObject, canned.getValue("decisions").jsonObject.getValue("none").jsonObject,
+        ) { booking, _ -> Maybe(booking.text("projectId")) }
+        assertEquals(emptyList<ClashCard>(), families.operative!!.active)
+        val card = families.manager!!.active.single()
+        assertEquals("Admin booking clash" to "medium", card.title to card.severity)
+        assertEquals(listOf("b20", "b21"), card.bookings.map { it.id })
+        assertEquals(ClashOverlap("9h overlap", "08:00–17:00", null), card.overlap)
+        assertEquals(listOf("mgr-clash-ada-2026-12-08-0"), card.dismiss!!.keys)
+    }
+
+    /**
+     * Two days of one run of night bookings can share a first pair, so a `resolutionKey`: the page could then not tell the
+     * cards apart (a list with one key twice stops the app). Each card gets its own, and still writes its own pairs.
+     */
+    @Test fun twoDaysWithTheSameKeyAreTwoCards() = runTest {
+        val sameKey = changed("operativeClashCards") { row ->
+            JsonObject(row + ("group" to JsonObject(row.getValue("group").jsonObject + ("resolutionKey" to JsonPrimitive("b1|b2")))))
+        }
+        // The groups differ from the recorded ones only by that key, so the decisions answer as for the recorded groups.
+        val answers = sameKey + mapOf("isClashGroupApproved" to { _: JsonArray -> JsonPrimitive(false) })
+        val active = families(answers = answers).operative!!.active
+        assertEquals(listOf("b1|b2", "b1|b2|2026-12-09"), active.map { it.key })
+        assertEquals(listOf(listOf("b1|b2"), listOf("b3|b4", "b3|b5", "b4|b5")), active.map { it.dismiss!!.keys })
+    }
+
     /** A manager who looks after Mia only (`isWarningRowInScope`). */
     @Test fun onlyTheClashesInTheViewersScopeAreListed() = runTest {
         val scoped = families(scope = "miaOnly")

@@ -338,6 +338,32 @@ class ScheduleDataTest {
         assertTrue(ask.detail, ask.detail.startsWith("Ollie Op on Tue 8 Dec 2026: Operative booking clash.") && ask.detail.endsWith("8.5h overlap."))
     }
 
+    /**
+     * An admin with two logins on one email, the plain one written last, and one booking under each: one admin's card
+     * (Medium), as on web and iOS, never none (review of #396). The overlap is on the organisation's own working day.
+     */
+    @Test fun anAdminWithTwoLoginsKeepsTheirClash() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "payrollTimePolicy" to mapOf("standardDayStart" to "08:00", "standardDayEnd" to "17:00"))),
+            "users" to stored.getValue("users") + listOf(
+                doc("amy", "organizationId" to "orgA", "email" to "amy@example.test", "role" to "admin", "firstName" to "Amy", "surname" to "Two", "passwordSet" to true, "updatedAt" to day("2026-01-01")),
+                doc("amy2", "organizationId" to "orgA", "email" to "amy@example.test", "role" to "operative", "firstName" to "Amy", "surname" to "Two", "passwordSet" to true, "updatedAt" to day("2026-12-01")),
+            ),
+            "bookings" to listOf(
+                doc("b1", "operativeId" to "amy", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+                doc("b2", "operativeId" to "amy2", "projectId" to "job-2", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            ),
+        )
+        val state = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled()
+        assertTrue("got $state", state is WarningsState.Ready)
+        val card = (state as WarningsState.Ready).active.single() as ClashCard
+        assertEquals("manager" to "medium", card.kind to card.severity)
+        assertEquals("Admin booking clash", card.title)
+        assertEquals("Amy Two is booked in two places on Tue 8 Dec.", card.sentence.joinToString("") { it.text })
+        assertEquals(setOf("b1", "b2"), card.bookings.map { it.id }.toSet())
+        assertEquals(ClashOverlap("9h overlap", "08:00–17:00", null), card.overlap)
+    }
+
     /** A dismissed double booking is on neither list (`isClashGroupApproved` over every resolved key). */
     @Test fun aDismissedClashIsGone() = runTest(timeout = 120.seconds) {
         val ask = ((warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready).active.single() as ClashCard).dismiss!!
