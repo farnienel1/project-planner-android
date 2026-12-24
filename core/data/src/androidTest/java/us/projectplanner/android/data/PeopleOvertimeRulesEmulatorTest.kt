@@ -501,7 +501,8 @@ class PeopleOvertimeRulesEmulatorTest {
             // The rulebook tells nobody about a day that has passed, so the same booking is sent as if it were next week's.
             val delete = removed.single { it.bookingId == gone }
             assertEquals(NoticeReport(), cancelledNotifier().send(delete))
-            val told = cancelledNotifier().send(delete.copy(stored = JsonObject(delete.stored + ("date" to at(sunday.plusWeeks(2))))))
+            val nextWeek = rigObj("seconds" to sunday.plusWeeks(2).atTime(LocalTime.NOON).atZone(ZoneId.of(WriterRulesRig.ZONE)).toEpochSecond())
+            val told = cancelledNotifier().send(delete.copy(stored = JsonObject(delete.stored + ("date" to nextWeek))))
             assertTrue("$told", told.written == 1 && told.notWritten == 0)
             // Max runs the job himself, so nobody is left to tell; an admin's change is told to Max.
             assertEquals(if (who === max) 0 else 1, hoursChanged(max, trimmed).size)
