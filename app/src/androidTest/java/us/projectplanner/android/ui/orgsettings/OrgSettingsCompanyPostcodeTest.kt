@@ -1,34 +1,49 @@
 package us.projectplanner.android.ui.orgsettings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CurrencyView
 import us.projectplanner.android.data.CutOffDraft
 import us.projectplanner.android.data.CutOffView
 import us.projectplanner.android.data.LeaveDefaultsView
+import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
+import us.projectplanner.android.data.OrgSettingsSave
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.PayRunsView
 import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Company details' office postcode: typed through `postcodeInputValue` (iOS `UKPostcodeText.inputValue`). */
@@ -83,6 +98,41 @@ class OrgSettingsCompanyPostcodeTest {
         rule.onNodeWithTag("orgSettings.company.abbreviation").performTextInput("a")
         assertEquals(listOf("a"), typed)
         assertEquals(emptyList<CompanyDraft>(), drafts)
+    }
+
+    /** iOS `showAbbreviationLimitToast`: the message shows when more is typed than is kept, then goes. */
+    @Test fun aFourthCharacterSaysOnlyThree() {
+        var edit by mutableStateOf(OrgEditState(mayEdit = true))
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.company.abbreviationLimit").assertDoesNotExist()
+        rule.mainClock.autoAdvance = false
+        edit = edit.copy(abbreviationLimits = 1)
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNodeWithTag("orgSettings.company.abbreviationLimit").assertTextEquals("Only 3 characters for the abbreviation")
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("orgSettings.company.abbreviationLimit").assertDoesNotExist()
+    }
+
+    /** iOS `regionBlocksSave`: a new country with no region picked: the prompt is red and Save is off. */
+    @Test fun aCountryWithNoRegionTurnsThePromptRedAndSaveOff() {
+        val prompt = "Choose a region"
+        val choices = CompanyChoices(listOf(OrgChoice("GB", "United Kingdom"), OrgChoice("IE", "Ireland")), listOf(OrgChoice("IE", "Ireland")), prompt, regionBlocksSave = true)
+        val changed = OrgEditState(mayEdit = true, gates = mapOf(OrgSettingsSave.Company to ActionGate.Enabled), company = base.company.copy(countryCode = "IE", regionId = ""), companyChoices = choices)
+        var edit by mutableStateOf(changed)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.company.save").assertIsNotEnabled()
+        rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasTestTag("orgSettings.company.regionPrompt"))
+        assertEquals(PPInk.RedText, promptColour())
+        edit = changed.copy(companyChoices = choices.copy(regionBlocksSave = false))
+        rule.onNodeWithTag("orgSettings.company.save").assertIsEnabled()
+        assertEquals(PPInk.Ink2, promptColour())
+    }
+
+    private fun promptColour(): Color {
+        val laid = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithTag("orgSettings.company.regionPrompt").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+        return laid.single().layoutInput.style.color
     }
 
     /** iOS `CompanyDetailsEditView`: the company's name, the abbreviation, then the office and country, each with its title and note. */

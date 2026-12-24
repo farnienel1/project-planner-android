@@ -36,10 +36,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -182,6 +185,7 @@ private fun EditorScreen(
     }
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
+    var filter by rememberListFilter(viewModel::filterList)
     val certificate = stringResource(R.string.qualifications_edit_certificate_title)
     val actions = remember(viewModel, certificate) {
         object : QualificationsFormActions {
@@ -193,7 +197,7 @@ private fun EditorScreen(
             // The viewer opens only a link `safeExternalUrl` accepts.
             override fun view(url: String) { viewing = FileViewerRequest(url, certificate, noun = "certificate") }
             override fun report(file: FileReportTarget) { reporting = file }
-            override fun filter(text: String) = viewModel.filterList(text)
+            override fun filter(text: String) { filter = text }
             override fun removeCertificate(id: String) = viewModel.removeCertificate(id)
             override fun save() = viewModel.save()
             override fun cancel() = viewModel.cancel()
@@ -201,7 +205,7 @@ private fun EditorScreen(
     }
     // The view model outlives the page (it is the session's), so leaving puts the form back as saved.
     CompositionLocalProvider(LocalFileReports provides reports) {
-        MyQualificationsContent(ui, onBack = { viewModel.cancel(); viewModel.filterList(""); onBack() }, mine = personId == null, actions = actions, switcher = switcher)
+        MyQualificationsContent(ui, onBack = { viewModel.cancel(); onBack() }, mine = personId == null, actions = actions, switcher = switcher, filter = filter)
     }
     if (picking) {
         val picker by viewModel.picker.collectAsStateWithLifecycle()
@@ -216,9 +220,23 @@ private fun EditorScreen(
 }
 
 /**
+ * What is typed in "Filter list" (iOS `@State qualificationSearchText`): the page's own, so a rotation keeps it and leaving the
+ * page, whichever way, ends it. [onFilter] hears each change, and "" once the page is gone.
+ */
+@Composable
+internal fun rememberListFilter(onFilter: (String) -> Unit): MutableState<String> {
+    val filter = rememberSaveable { mutableStateOf("") }
+    val tell by rememberUpdatedState(onFilter)
+    LaunchedEffect(filter.value) { tell(filter.value) }
+    DisposableEffect(Unit) { onDispose { tell("") } }
+    return filter
+}
+
+/**
  * One state of the form, with no live data (tests). [mine]: My Qualifications, where Cancel puts the form back as saved;
  * otherwise Edit user's page, where Cancel leaves it (iOS). Leaving with unsaved changes asks first. [switcher]: the
- * Qualifications page's tabs, for whoever keeps the library ([QualificationsHubScreen]).
+ * Qualifications page's tabs, for whoever keeps the library ([QualificationsHubScreen]). [filter]: what is typed in
+ * "Filter list" ([rememberListFilter]); the form's rows are what it finds.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -228,6 +246,7 @@ internal fun MyQualificationsContent(
     mine: Boolean = true,
     actions: QualificationsFormActions = object : QualificationsFormActions {},
     switcher: (@Composable () -> Unit)? = null,
+    filter: String = "",
 ) {
     val tag = if (mine) "myQualifications" else "personQualifications"
     val form = ((ui as? PageState.Ready)?.value as? QualificationsFormUi.Listed)?.form
@@ -279,7 +298,7 @@ internal fun MyQualificationsContent(
     }
     if (filtering && form != null) {
         ModalBottomSheet(onDismissRequest = { filtering = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = PPInk.Page, modifier = Modifier.testTag("$tag.filterSheet")) {
-            QualificationsFilterContent(form.filter, "$tag.filterSheet", actions::filter, onDone = { filtering = false })
+            QualificationsFilterContent(filter, "$tag.filterSheet", actions::filter, onDone = { filtering = false })
         }
     }
     if (leaving) AlertDialog(
@@ -335,6 +354,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
         EmptyCard(
             stringResource(when {
                 form.filter.isNotBlank() -> R.string.qualifications_filter_none
+                form.libraryEmpty && form.keepsLibrary -> R.string.qualifications_keeper_no_templates
                 !mine && form.libraryEmpty -> R.string.person_qualifications_no_templates
                 !mine -> R.string.person_qualifications_empty
                 form.libraryEmpty -> R.string.my_qualifications_no_templates
@@ -450,7 +470,12 @@ internal fun QualificationPickerContent(ui: QualificationPickerUi, onSearch: (St
     ) {
         stateItems(ui.library, tag) { lib ->
             if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
-                item { EmptyCard(stringResource(if (lib.total == 0) R.string.qualifications_pick_none else R.string.qualifications_pick_all_held), "$tag.empty") }
+                val words = when {
+                    lib.total > 0 -> R.string.qualifications_pick_all_held
+                    ui.keepsLibrary -> R.string.qualifications_keeper_no_templates
+                    else -> R.string.qualifications_pick_none
+                }
+                item { EmptyCard(stringResource(words), "$tag.empty") }
                 return@stateItems
             }
             item { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }

@@ -178,11 +178,11 @@ fun SettingsCard(modifier: Modifier = Modifier, tag: String? = null, border: Col
 
 /** iOS `SettingsHubChrome.footer`: footnote, secondary, 4 points in, 12 below. */
 @Composable
-fun SettingsFooter(text: String, tag: String? = null) {
+fun SettingsFooter(text: String, tag: String? = null, color: Color = PPInk.Ink2) {
     Text(
         text,
         style = SettingsText.Footnote,
-        color = PPInk.Ink2,
+        color = color,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }

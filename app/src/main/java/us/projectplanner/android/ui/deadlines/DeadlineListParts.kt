@@ -78,6 +78,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.ppDynamic
 
 // The parts of the Deadlines list (iOS `DLComponents.swift`), drawn from `deadlineList`'s answer. Nothing is decided here.
 
@@ -88,6 +89,16 @@ internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
     "green" -> PPInk.Green to PPInk.GreenTint
     "primary" -> PPColor.Brand to PPInk.BlueTint
     else -> PPInk.Slate to PPInk.SlateTint
+}
+
+/** iOS `DLDetailHero.heroGradient(for:)`: a deadline page's card, top left to bottom right. Display only. */
+internal fun deadlineHeroColours(tone: String): List<Color> = when (tone) {
+    "red" -> listOf(ppDynamic(Color(0xFFEF6257), Color(0xFFC3453B)), ppDynamic(Color(0xFFD13B31), Color(0xFF8E2C25)))
+    "amber" -> listOf(ppDynamic(Color(0xFFF0A03A), Color(0xFFC07C21)), ppDynamic(Color(0xFFD9821A), Color(0xFF8E5A12)))
+    "green" -> listOf(ppDynamic(Color(0xFF22B87C), Color(0xFF178A5C)), ppDynamic(Color(0xFF12A46A), Color(0xFF0E6B46)))
+    "grey" -> listOf(ppDynamic(Color(0xFF7D8A9C), Color(0xFF5A6676)), ppDynamic(Color(0xFF667488), Color(0xFF434D5B)))
+    // iOS `HS.heroBlue`.
+    else -> listOf(ppDynamic(Color(0xFF3F86FF), Color(0xFF3A6FE0)), ppDynamic(Color(0xFF2F6BFF), Color(0xFF2A55C4)), ppDynamic(Color(0xFF1E4FD8), Color(0xFF1B3A93)))
 }
 
 /** Under the header: the search, Filter with how many are on, and the grouping (iOS `segments`). */

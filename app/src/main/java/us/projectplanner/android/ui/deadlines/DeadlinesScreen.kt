@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -275,25 +276,16 @@ internal fun DeadlineDetailContent(
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(
-                title = card?.title ?: stringResource(R.string.deadline_title),
+                title = stringResource(R.string.deadline_title),
                 tag = "deadline",
                 onBack = onBack,
-                subtitle = card?.let { listOf(it.dueText, it.dueDay).filter(String::isNotBlank).joinToString(" · ") },
                 actions = {
                     if (can != null) OnNavyCircleButton(36.dp, "deadline.edit", { if (can.enabled) can.onEdit() }, stringResource(R.string.deadline_edit), Icons.Rounded.Edit, 18.dp)
                 },
-                // iOS `DLDetailHero` under the job's name: the critical path flag, the moved note when `movedNote` is not empty, and the countdown ring.
+                // iOS `HSNavBar(title: "Deadline", subtitle: contextTitle)`.
                 header = {
-                    if (card != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (ui.subtitle.isNotBlank()) Text(ui.subtitle, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("deadline.job"))
-                            if (card.critical) CriticalFlag(ui.words["criticalPath"].orEmpty(), "deadline.critical", ink = Color.White, ground = Color.White.copy(alpha = 0.22f))
-                            if (card.movedNote.isNotEmpty()) {
-                                Text(card.movedNote, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("deadline.moved"))
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        DeadlineRing(card)
+                    if (card != null && ui.subtitle.isNotBlank()) {
+                        Text(ui.subtitle, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("deadline.job"))
                     }
                 },
             ) {
@@ -303,6 +295,7 @@ internal fun DeadlineDetailContent(
                         return@stateItems
                     }
                     val (ink, tint) = toneColour(card.tone)
+                    item { DeadlineHero(card, ui.words["criticalPath"].orEmpty()) }
                     item { GroupTitle(stringResource(R.string.deadline_progress_caps)) }
                     item {
                         PPCard(tag = "deadline.progress") {
@@ -371,9 +364,39 @@ internal fun DeadlineDetailContent(
 }
 
 /**
+ * iOS `DLDetailHero`: the critical path flag, the deadline's name, when it is due, the moved note when there is one, and the
+ * countdown ring, on the colour of the rulebook's tone (`deadlineDisplay`). In large text the ring goes under the words.
+ */
+@Composable
+private fun DeadlineHero(card: DeadlineCardUi, criticalPath: String) {
+    val words: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (card.critical) CriticalFlag(criticalPath, "deadline.critical", ink = Color.White, ground = Color.White.copy(alpha = 0.22f))
+            Text(card.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("deadline.name"))
+            Text(
+                listOf(card.dueText, card.dueDay).filter(String::isNotBlank).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f), modifier = Modifier.testTag("deadline.dueLine"),
+            )
+            if (card.movedNote.isNotEmpty()) {
+                Text(card.movedNote, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.testTag("deadline.moved"))
+            }
+        }
+    }
+    val box = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp).clip(RoundedCornerShape(20.dp))
+        .background(Brush.linearGradient(deadlineHeroColours(card.tone))).padding(18.dp).testTag("deadline.hero")
+    if (LocalDensity.current.fontScale > 1.3f) Column(box, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        words(Modifier)
+        DeadlineRing(card)
+    } else Row(box, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        words(Modifier.weight(1f))
+        DeadlineRing(card)
+    }
+}
+
+/**
  * iOS `DLCountdownRing`: the work done, drawn solid over where it should be by today (faint; not on a completed one), around
- * the rulebook's short countdown. Its small word ("to go", "overdue") is the phone's own on iOS; here the due line under the
- * title says it, and is what a screen reader reads.
+ * the rulebook's short countdown. Its small word ("to go", "overdue") is the phone's own on iOS; here the due line with it
+ * says it, and is what a screen reader reads.
  */
 @Composable
 private fun DeadlineRing(card: DeadlineCardUi) {
