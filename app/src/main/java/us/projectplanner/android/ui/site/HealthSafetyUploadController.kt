@@ -1,0 +1,260 @@
+package us.projectplanner.android.ui.site
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.HEALTH_SAFETY_UPLOAD_KIND
+import us.projectplanner.android.data.HsNewDocument
+import us.projectplanner.android.data.HsUploadOutcome
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.staffTradeTypes
+import us.projectplanner.android.rulebook.toolboxTalkPicker
+import us.projectplanner.android.rulebook.uploadAllowedHint
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.util.Locale
+import java.util.UUID
+
+/** Which of the three upload pages is open (iOS `HSRamsUploadSheet`, `HSOtherDocumentUploadSheet`, `HSUploadTalkSheet`). */
+enum class HsUploadKind { Rams, Other, Talk }
+
+/** iOS `HSOtherDocumentUploadSheet`'s two categories, as stored. */
+internal val HS_DOCUMENT_CATEGORIES = listOf("trade", "site_wide")
+
+/** Why a picked file was not taken. */
+sealed interface HsPickProblem {
+    /** The rulebook's words (`uploadAllowed`). */
+    data class Refused(val message: String) : HsPickProblem
+    data object RulesUnavailable : HsPickProblem
+    /** The picked file could not be read. */
+    data object Unreadable : HsPickProblem
+    /** A photo whose location could not be removed: never uploaded (as every other upload page). */
+    data object LocationNotRemoved : HsPickProblem
+    /** A toolbox talk takes a PDF only (iOS picks `.pdf`). */
+    data object PdfNeeded : HsPickProblem
+}
+
+/**
+ * What was typed and picked. [id] is the new row's, made once, so Save pressed again after a lost answer adds nothing
+ * twice. [trade] is the choice's stored value ("" for none); [reviewDay] null is today, as iOS's picker starts.
+ */
+data class HsUploadForm(
+    val kind: HsUploadKind,
+    val id: String,
+    val title: String = "",
+    val trade: String? = null,
+    val category: String = HS_DOCUMENT_CATEGORIES.first(),
+    val issuableToClient: Boolean = true,
+    val purpose: String = "",
+    val reviewDay: String? = null,
+    val file: UploadSource? = null,
+    /** The picked file is being copied and checked. */
+    val reading: Boolean = false,
+    val problem: HsPickProblem? = null,
+) {
+    /** iOS: Publish and Save need only the title; Save to library needs all four parts. */
+    val complete: Boolean get() = title.isNotBlank() && !reading && (kind != HsUploadKind.Talk || (file != null && purpose.isNotBlank()))
+}
+
+/** The page's rulebook answers. */
+data class HsUploadPage(
+    /** `uploadAllowedHint('health_safety')`: what may be picked. */
+    val hint: String,
+    /** The trades to choose from, as stored and as shown; empty for the page whose trade is typed. */
+    val trades: List<StaffTradeType>,
+    /** The review date chosen, or today on the organisation's calendar. */
+    val reviewDay: String,
+    val reviewText: String,
+)
+
+/**
+ * The state behind "Upload RAMS", "Add H&S Document" and "Upload Toolbox Talk" (parity A54). Every list, day and refusal
+ * is the rulebook's; this only holds what was typed and picked and hands it to `HealthSafetyUploads`. One per Health &
+ * Safety page. Unlike the iPhone the page stays open until the save is answered, so nothing typed is lost to a failure.
+ *
+ * The trades: a RAMS takes General and `STAFF_TRADE_TYPES` (iOS `StaffTradeType.pickerCases`), or none; a talk takes the
+ * talk library's own (`toolboxTalkPicker`'s chips), so it is filed under a group that is there.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HealthSafetyUploadController(
+    private val engine: RulebookEngine,
+    private val timeZone: String,
+    private val scope: CoroutineScope,
+    private val uploads: Uploads,
+    /** Removes a picked photo's location, as the other upload pages (`stripPhotoLocation`). */
+    private val stripLocation: suspend (UploadSource, contentType: String) -> LocationStrip,
+    private val discard: (UploadSource) -> Unit = { it.file.delete() },
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { UUID.randomUUID().toString().uppercase(Locale.ROOT) },
+) {
+    /** What the page asks of `HealthSafetyUploads` for its job. */
+    interface Uploads {
+        suspend fun check(source: UploadSource): UploadCheckResult
+        suspend fun isPdf(contentType: String): Boolean?
+        suspend fun save(document: HsNewDocument, file: UploadSource?): HsUploadOutcome
+    }
+
+    private val _form = MutableStateFlow<HsUploadForm?>(null)
+
+    /** The open page; null while none is. */
+    val form: StateFlow<HsUploadForm?> = _form
+
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving
+
+    private val _outcome = MutableStateFlow<Pair<HsUploadKind, HsUploadOutcome>?>(null)
+
+    /** The last save the page still has to word (an alert); null when there is nothing to say. */
+    val outcome: StateFlow<Pair<HsUploadKind, HsUploadOutcome>?> = _outcome
+
+    private var saveJob: Job? = null
+
+    private data class Fixed(val hint: String, val trades: List<StaffTradeType>)
+
+    private suspend fun askFixed(kind: HsUploadKind): Fixed? {
+        val hint = engine.uploadAllowedHint(HEALTH_SAFETY_UPLOAD_KIND) ?: return null
+        val trades = when (kind) {
+            HsUploadKind.Other -> emptyList()
+            HsUploadKind.Rams -> listOf(StaffTradeType(GENERAL, GENERAL)) + (engine.staffTradeTypes() ?: return null)
+            HsUploadKind.Talk -> talkTrades() ?: return null
+        }
+        return Fixed(hint, trades)
+    }
+
+    /** The library's chips without the first ("All"): General, then its trades in order. */
+    private suspend fun talkTrades(): List<StaffTradeType>? =
+        engine.toolboxTalkPicker(NO_TALKS, NO_TALKS, "", null)?.trades?.drop(1)?.takeIf { it.isNotEmpty() }?.map { StaffTradeType(it, it) }
+
+    val page: StateFlow<PageState<HsUploadPage>> = _form.filterNotNull().map { it.kind to it.reviewDay }.distinctUntilChanged()
+        .mapLatest { (kind, reviewDay) ->
+            val fixed = askFixed(kind) ?: return@mapLatest PageState.RulesUnavailable
+            val day = reviewDay ?: today() ?: return@mapLatest PageState.RulesUnavailable
+            val text = engine.dayKeyTextEach(listOf(day))?.singleOrNull() ?: return@mapLatest PageState.RulesUnavailable
+            PageState.Ready(HsUploadPage(fixed.hint, fixed.trades, day, text))
+        }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    private suspend fun today(): String? = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), timeZone)
+
+    fun open(kind: HsUploadKind) {
+        if (_form.value == null) _form.value = HsUploadForm(kind, newId())
+    }
+
+    fun edit(change: (HsUploadForm) -> HsUploadForm) {
+        if (!_saving.value) _form.update { it?.let(change) }
+    }
+
+    /** A file was chosen and is being copied; the one before stays until the new one is taken. */
+    fun pickStarted() = edit { it.copy(reading = true, problem = null) }
+
+    /** The picked file could not be taken, before its copy was made. */
+    fun pickFailed(problem: HsPickProblem) = edit { it.copy(reading = false, problem = problem) }
+
+    /** The picked file's copy: checked (`uploadAllowed`), a talk's for being a PDF, and a photo's location removed. */
+    suspend fun picked(source: UploadSource) {
+        val open = _form.value
+        val problem = try {
+            open?.let { problemWith(source, it.kind) }
+        } catch (e: CancellationException) {
+            discard(source)
+            throw e
+        }
+        var replaced: UploadSource? = source
+        _form.update { form ->
+            // The page was closed, or opened again, while the file was read.
+            replaced = source
+            if (form == null || form.id != open?.id) return@update form
+            if (problem != null) return@update form.copy(reading = false, problem = problem)
+            replaced = form.file
+            form.copy(file = source, reading = false, problem = null)
+        }
+        replaced?.let(discard)
+    }
+
+    private suspend fun problemWith(source: UploadSource, kind: HsUploadKind): HsPickProblem? = when (val checked = uploads.check(source)) {
+        is UploadCheckResult.Refused -> HsPickProblem.Refused(checked.message)
+        UploadCheckResult.RulesUnavailable -> HsPickProblem.RulesUnavailable
+        is UploadCheckResult.Allowed -> when {
+            kind == HsUploadKind.Talk -> when (uploads.isPdf(checked.contentType)) {
+                true -> null
+                false -> HsPickProblem.PdfNeeded
+                null -> HsPickProblem.RulesUnavailable
+            }
+            stripLocation(source, checked.contentType) == LocationStrip.Failed -> HsPickProblem.LocationNotRemoved
+            else -> null
+        }
+    }
+
+    /** Publish RAMS, Save document or Save to library. [onOutcome] hears every answer (feedback). */
+    fun save(onOutcome: (HsUploadOutcome) -> Unit = {}) {
+        val form = _form.value ?: return
+        val page = (page.value as? PageState.Ready)?.value ?: return
+        if (!form.complete || !_saving.compareAndSet(expect = false, update = true)) return
+        saveJob = scope.launch {
+            try {
+                val outcome = uploads.save(document(form, page), form.file)
+                onOutcome(outcome)
+                if (outcome == HsUploadOutcome.Saved || outcome == HsUploadOutcome.AlreadySaved) {
+                    _form.value = null
+                    form.file?.let(discard)
+                }
+                if (outcome != HsUploadOutcome.Saved) _outcome.value = form.kind to outcome
+            } catch (e: CancellationException) {
+                form.file?.let(discard)
+                throw e
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+
+    private fun document(form: HsUploadForm, page: HsUploadPage): HsNewDocument {
+        val title = form.title.trim()
+        val trade = form.trade?.trim()?.ifEmpty { null }
+        return when (form.kind) {
+            HsUploadKind.Rams -> HsNewDocument.Rams(form.id, title, trade, page.reviewDay)
+            HsUploadKind.Other -> HsNewDocument.Other(form.id, title, trade, form.category, form.issuableToClient)
+            HsUploadKind.Talk -> {
+                // iOS starts on General, which a talk stores as no trade at all.
+                val general = page.trades.first().value
+                val chosen = trade ?: general
+                HsNewDocument.Talk(form.id, title, chosen, chosen.takeIf { it != general }, form.purpose.trim())
+            }
+        }
+    }
+
+    /** Back or Cancel: nothing is saved, and an upload that is still going is stopped and its file deleted again. */
+    fun close() {
+        val form = _form.value ?: return
+        _form.value = null
+        if (_saving.value) saveJob?.cancel() else form.file?.let(discard)
+    }
+
+    fun dismissOutcome() {
+        _outcome.value = null
+    }
+
+    private companion object {
+        /** iOS and web store this word for a document of no one trade. */
+        const val GENERAL = "General"
+        val NO_TALKS = JsonArray(emptyList())
+    }
+}

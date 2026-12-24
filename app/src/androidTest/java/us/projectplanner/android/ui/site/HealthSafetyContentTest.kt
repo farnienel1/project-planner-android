@@ -470,7 +470,7 @@ class HealthSafetyContentTest {
         assertEquals(1, issuing)
     }
 
-    /** iOS `managerHub`: the fourth tile and the two quick actions (the uploads are not on Android yet). */
+    /** iOS `managerHub`: the fourth tile and the two talk actions (the uploads: [HealthSafetyUploadContentTest]). */
     @Test fun theHubIssuesATalkAndOpensTheScheduledOnes() {
         val opened = mutableListOf<String>()
         val scheduled = HsScheduledTalks("Scheduled Toolbox Talks", "No scheduled toolbox talks.", listOf(HsScheduledTalk(page.issues.first(), "Ladders", "Scheduled for 17 Dec 2026, 08:00", "3 recipients")))

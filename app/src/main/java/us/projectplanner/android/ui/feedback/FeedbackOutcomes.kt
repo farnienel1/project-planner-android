@@ -15,6 +15,7 @@ import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxRemindOutcome
@@ -153,6 +154,12 @@ object FeedbackOutcomes {
         IssueRemoveOutcome.Saved -> saved
         IssueRemoveOutcome.NothingToRemove -> null
         IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
+    }
+
+    /** A new RAMS, H&S document or company talk (parity A54): iOS `Feedback.saved(saved)` after `addRams` and the others. */
+    fun healthSafetyUpload(result: HsUploadOutcome): SaveFeedback = when (result) {
+        HsUploadOutcome.Saved, HsUploadOutcome.AlreadySaved -> saved
+        else -> refused
     }
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */

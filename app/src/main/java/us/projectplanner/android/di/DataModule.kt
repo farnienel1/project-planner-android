@@ -69,6 +69,7 @@ import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.OrganisationSettingsEditor
 import us.projectplanner.android.data.OrgSettingsSaves
+import us.projectplanner.android.data.HealthSafetyUploads
 import us.projectplanner.android.data.HttpDownloader
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
@@ -102,6 +103,7 @@ import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxIssuer
+import us.projectplanner.android.data.ToolboxRecipientRemover
 import us.projectplanner.android.data.ToolboxReminderSender
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
@@ -646,6 +648,25 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): ToolboxReminderSender = ToolboxReminderSender(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * A new RAMS, H&S document or company toolbox talk on a job (parity A54; iOS `uploadHealthSafetyFile` and
+     * `saveHealthSafetyData`): online only, through `healthSafetyFileStoragePath` and `healthSafetyDocumentWriteFields`.
+     */
+    @Provides @Singleton
+    fun provideHealthSafetyUploads(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): HealthSafetyUploads = HealthSafetyUploads(engine, writer, reader, uploader, links, gate, connectivity.isOnline)
+
+    /** One person taken off a scheduled toolbox talk (known issue #580; iOS `removeRecipient`). */
+    @Provides @Singleton
+    fun provideToolboxRecipientRemover(engine: RulebookEngine, writer: FirestoreWriter): ToolboxRecipientRemover = ToolboxRecipientRemover(engine, writer)
 
     /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
