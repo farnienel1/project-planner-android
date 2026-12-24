@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.EditUserAccess
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
@@ -219,7 +220,7 @@ internal fun withoutOrganization(fromCache: Boolean, failedSources: Int, offline
 
 /** The person's membership of the open company (`users/{id}/orgMemberships/{org}`), which says whether they are active here. */
 internal sealed interface MembershipRead {
-    /** Somebody at home here, the viewer themself, or a viewer `firestore.rules` do not let read it: only an admin may. */
+    /** Somebody at home here, the viewer themself, or a viewer who may not change it either, so does not read it. */
     data object NotAsked : MembershipRead
     data object Unread : MembershipRead
     data class Read(val rows: PlannedRows) : MembershipRead
@@ -240,18 +241,18 @@ internal sealed interface ActiveHere {
  * `organizationMemberActive` for [stored], somebody at home in another company, from their membership of this one.
  * Their account's `isActive` is the other company's, and [UserEditor] writes only the membership for them
  * (`userActiveWrites`). A membership the server says is not there is an answer (active, as the rule has it); one that
- * could not be read is not.
+ * could not be read is not. [mayRead]: this viewer reads it ([EditUserData]).
  */
 internal suspend fun activeHere(
     engine: RulebookEngine,
     session: Session,
     stored: JsonObject,
     organization: JsonObject,
-    viewerIsAdmin: Boolean,
+    mayRead: Boolean,
     read: MembershipRead,
     offline: Boolean,
 ): ActiveHere {
-    if (!viewerIsAdmin) return ActiveHere.NotTold
+    if (!mayRead) return ActiveHere.NotTold
     val rows = (read as? MembershipRead.Read)?.rows ?: return ActiveHere.Waiting(EditUserState.Loading)
     val membership = rows.documents.firstOrNull()?.data
     if (membership == null && (rows.fromCache || rows.failedSources > 0)) {
@@ -293,11 +294,12 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
  * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo; the pay rows are [editPay]'s. Kotlin decides nothing of its own.
  *
- * Somebody at home in another company opens too, as on web and iPhone (`editUserAccess`: an admin edits them, others view):
- * their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
+ * Somebody at home in another company opens too, as on web and iPhone (`editUserAccess`: an admin and the company's creator
+ * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company:
  * the toggles, trade and leave settings are refused at save (`homeCompanyEditRefusal`), and where the rulebook has no
- * answer yet the page has nothing to press: pay, VAT and UTR, photo, mobile and Delete (known issue #877, proposal P796).
+ * answer yet the page has nothing to press: pay, VAT and UTR, photo, mobile and Delete, and Change Super Admin on the viewer's
+ * own page in a second company (known issue #877, proposal P796).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -321,7 +323,7 @@ class EditUserData(
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
         // Somebody else at home in another company; null until the roster is read. The security rules refuse this company
-        // their tax ids, so those are not asked for; their membership here is, by an admin (nobody else may read it).
+        // their tax ids, so those are not asked for; their membership here is, by whoever may change it.
         val away: Flow<Boolean?> = stored.map { people -> people?.let { it.visiting && id != session.uid } }.distinctUntilChanged()
         val sensitiveDoc: Flow<SensitiveRead> = away.flatMapLatest { theirs ->
             when (theirs) {
@@ -331,10 +333,15 @@ class EditUserData(
             }
         }
         val membership: Flow<MembershipRead> = away.flatMapLatest { theirs ->
-            if (theirs != true || session.permissionLevel != ADMIN_LEVEL) flowOf(MembershipRead.NotAsked)
-            else listener.listenDocument("users/$id/orgMemberships/${session.organizationId}")
-                .map<PlannedRows, MembershipRead> { MembershipRead.Read(it) }
-                .onStart { emit(MembershipRead.Unread) }
+            if (theirs != true) flowOf(MembershipRead.NotAsked)
+            else combine(stored, organization) { people, company -> readsMembership(accessTo(people?.person, company)) }
+                .distinctUntilChanged()
+                .flatMapLatest { reads ->
+                    if (!reads) flowOf(MembershipRead.NotAsked)
+                    else listener.listenDocument("users/$id/orgMemberships/${session.organizationId}")
+                        .map<PlannedRows, MembershipRead> { MembershipRead.Read(it) }
+                        .onStart { emit(MembershipRead.Unread) }
+                }
         }
         // The person's own roster row's inputs (1.146.0, P303): read alongside, never holding the page back.
         val rowInputs: Flow<RowInputs> = combine(
@@ -359,6 +366,22 @@ class EditUserData(
 
     /** [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [visiting]: at home in another company. */
     private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean)
+
+    /** The signed-in person as `editUserAccess` takes them. */
+    private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+
+    /** `editUserAccess` for [person] before the page is built; null while either is not read, or with no answer. */
+    private suspend fun accessTo(person: JsonObject?, organization: Live): EditUserAccess? {
+        val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return null
+        return engine.editUserAccess(viewerRow, person ?: return null, company.text("creatorUserId"), session.organizationId)
+    }
+
+    /**
+     * Whether the page reads the person's membership of this company and says if they are active in it: an admin, and whoever
+     * else `editUserAccess` lets change it, the company's creator whatever their own user type is.
+     */
+    private fun readsMembership(access: EditUserAccess?): Boolean =
+        session.permissionLevel == ADMIN_LEVEL || access?.sections?.adminMembershipWrite == true
 
     private fun withId(document: StoredDocument) = JsonObject(document.data + ("id" to JsonPrimitive(document.id)))
 
@@ -385,8 +408,6 @@ class EditUserData(
         val people = inputs.stored ?: return EditUserState.Loading
         val storedRoster = people.roster
         val stored = people.person ?: return EditUserState.NotFound(summary.offline)
-        val viewer = session.userDocument + ("id" to JsonPrimitive(session.uid))
-        val viewerRow = JsonObject(viewer)
 
         val level = engine.permissionLevelOf(stored) ?: return unavailable
         val isSelf = id == session.uid
@@ -406,7 +427,7 @@ class EditUserData(
         // Somebody else whose own company is another one: whether they are active here is their membership's answer. The
         // signed-in person's own row already has it (`organizationSessionUser`).
         val away = people.visiting && !isSelf
-        val here = if (away) activeHere(engine, session, stored, creatorDoc, viewerIsAdmin, inputs.membership, summary.offline) else null
+        val here = if (away) activeHere(engine, session, stored, creatorDoc, readsMembership(access), inputs.membership, summary.offline) else null
         if (here is ActiveHere.Waiting) return here.state
         val person = if (here is ActiveHere.Known) JsonObject(summary.person + ("isActive" to JsonPrimitive(here.active))) else summary.person
 
@@ -480,8 +501,9 @@ class EditUserData(
         // One photo is on the account for every company, and no rule says another company's admin may change it (P796).
         val canChangePhoto = access.canEdit && !away && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
 
-        // Asked only on the viewer's own page, the one place the rule offers it.
-        val superAdminChange = if (isSelf) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster) ?: return unavailable).change else null
+        // Asked only on the viewer's own page, the one place the rule offers it. Not in a second company: their own record is
+        // the other company's, so it can't be passed on from there ([SuperAdminTransfer], P796).
+        val superAdminChange = if (isSelf && !people.visiting) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster) ?: return unavailable).change else null
 
         return EditUserState.Ready(
             summary = if (people.visiting) summary.copy(person = person, pay = ProfilePay.Hidden, paySource = null) else summary,

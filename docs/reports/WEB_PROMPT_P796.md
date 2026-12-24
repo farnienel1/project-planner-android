@@ -5,8 +5,9 @@ was read in the code on 24 Dec 2026 at rulebook 1.174.0; nobody has tried it.
 
 **What 1.174.0 settled.** A change made in company B must never change the person in company A. `homeCompanyEditRefusal`
 refuses a toggle, the trade and the leave settings outside the person's own company. Name, line manager, user type and
-Active are kept for each company. Six things have no rule yet. **Android opens Edit user for such a person and leaves 1 to
-4 out until this is answered** (known issue #877); web and the iPhone offer all of them today.
+Active are kept for each company. Seven things have no rule yet. **Android opens Edit user for such a person and leaves 1
+to 4 out until this is answered**, and it does not offer Change Super Admin on your own page in a second company (7) (known
+issue #877); web and the iPhone offer 1 to 4 today.
 
 The example in each: Sam's own company is A. Company B lists Sam too, and an admin of B opens Sam there.
 
@@ -85,6 +86,26 @@ asks it. Its input, `users/{uid}/orgMemberships/{orgId}`, may be read by admins 
 still say they cannot), but not by managers, and not as a list. Please say where the lists should take it from, for
 example a map on the organisation beside `members`.
 
+## 7. Change Super Admin
+
+`superAdminTransferWrites` writes both people's one account, `users/{from}` and `users/{to}`, and never asks whose they are.
+
+**The person passing it on.** `canChangeSuperAdmin` is true for a company's creator on their own page, also when their own
+company is another one. Sam's own company is A, Sam made B and passes B on: the plan sets `role: 'admin'`,
+`adminAccess: true` and `isSuperAdmin: false` on Sam's account. As we read `firestore.rules`, an admin may write that on
+their own account, so a Sam who is A's Super Admin loses the mark there; a Sam who is no admin in A is refused, and the whole
+change with it. Android's transfer goes by the accounts of the open company, so there it always ended in a refusal; the row
+is now not shown.
+
+**The person it is passed to.** `superAdminSuccessors` offers every admin on the roster, a visiting one too. Ann, the Super
+Admin of B and at home there, passes it to Sam, an admin in B: `isSuperAdmin: true` goes onto Sam's account, and Sam reads as
+Super Admin in A. As we read `firestore.rules` (`adminUpdateKeepsTopAccount`), that is refused unless Ann is A's Super Admin
+too, so most of the time nothing is changed and the pass fails. Android offers a visiting admin as web does.
+
+Please check both against the rules, and say whether the accounts of a person of another company are left as
+they are (their membership here and the company's `creatorUserId` then say it alone), or whether such a person can neither
+pass it on nor be chosen, with a sentence.
+
 **Contract samples:** for 1, a day rate with `privatePay` off (refused); the same with it on (goes on); the employment type
 only; the person's own company; an account that names no company. For 2 to 5, the same person asked for in their own company
-and in the other one.
+and in the other one. For 7, the same for the person passing it on and for the one chosen.
