@@ -35,7 +35,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
-/** The name, employment type and day rate on Edit user (parity A56): what shows, what a tap hands over, the phone conditions. */
+/** The name, mobile, employment type and day rate on Edit user (parity A56): what shows, what a tap hands over, the phone conditions. */
 @RunWith(AndroidJUnit4::class)
 class EditUserPayContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -50,6 +50,7 @@ class EditUserPayContentTest {
     private val actions = object : EditUserActions by NoEditUserActions {
         override fun setFirstName(text: String) { calls += "first $text" }
         override fun setSurname(text: String) { calls += "surname $text" }
+        override fun setMobile(text: String) { calls += "mobile $text" }
         override fun setEmploymentType(type: String) { calls += "type $type" }
         override fun setRate(text: String) { calls += "rate $text" }
         override fun closeQuestion() { calls += "close" }
@@ -61,6 +62,7 @@ class EditUserPayContentTest {
     private fun Rows(pay: EditPayUi) = Surface(color = PPInk.Card) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             NameRows(NameEdit("Olly", "Op"), EditUserDraft(), "Acme Build", enabled = true, actions, "editUser")
+            MobileRow("07700 900100", EditUserDraft(), enabled = true, actions, "editUser")
             EmploymentRows(pay, enabled = true, actions, "editUser")
             RateField(pay, enabled = true, actions, "editUser")
             PreviousRates(pay.previousRates, "editUser")
@@ -72,13 +74,23 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.firstName").assertTextContains("Olly").performTextReplacement("Ollie")
         rule.onNodeWithTag("editUser.surname").assertTextContains("Op").performTextReplacement("Opp")
         rule.onNodeWithTag("editUser.nameNote").assertTextEquals("The name Acme Build uses for them. Their other companies keep their own.")
+        rule.onNodeWithTag("editUser.mobile").performScrollTo().assertTextContains("07700 900100").performTextReplacement("07700 900123")
         rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertTextContains("Self-Employed").performClick()
         rule.onNodeWithTag("editUser.employment.paye").performClick()
         rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertTextContains("200.00").performTextReplacement("220")
         // Not a rate: refused at the field, so nothing is handed over.
         rule.onNodeWithTag("editUser.dayRate.field").performTextReplacement("abc")
         rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("220")
-        assertEquals(listOf("first Ollie", "surname Opp", "type paye", "rate 220"), calls)
+        assertEquals(listOf("first Ollie", "surname Opp", "mobile 07700 900123", "type paye", "rate 220"), calls)
+    }
+
+    @Test fun aPersonWithNoMobileHasOptionalInTheField() {
+        rule.setContent { MobileRow("", EditUserDraft(), enabled = true, actions, "editUser") }
+        rule.onNodeWithText("Mobile number").assertExists()
+        rule.onNodeWithText("Optional").assertExists()
+        rule.onNodeWithTag("editUser.mobile").performTextReplacement("1")
+        rule.onNodeWithText("Optional").assertDoesNotExist()
+        assertEquals(listOf("mobile 1"), calls)
     }
 
     @Test fun thePreviousRatesAreNewestFirstAndAClearedOneIsNotSet() {
@@ -155,7 +167,7 @@ class EditUserPayContentTest {
     @Test fun theRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { Rows(pay.copy(rateError = required)) }) { condition ->
             rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertUsable()
-            for (tag in listOf("editUser.firstName", "editUser.surname", "editUser.dayRate.field")) rule.onNodeWithTag(tag).performScrollTo()
+            for (tag in listOf("editUser.firstName", "editUser.surname", "editUser.mobile", "editUser.dayRate.field")) rule.onNodeWithTag(tag).performScrollTo()
             for (tag in listOf("editUser.nameNote", "editUser.payRateRequired", "editUser.payBasisNote")) {
                 rule.onNodeWithTag(tag).performScrollTo()
                 rule.textOf(tag).assertTextNotCut()

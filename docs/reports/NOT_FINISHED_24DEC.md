@@ -91,7 +91,7 @@ The app lets you carry on here and doesn't warn you.
 
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
-| Edit user | Changing somebody's email or mobile (150) | Use the iPhone or web app | Web, P776 |
+| Edit user | Changing somebody's email (150) | Use the iPhone or web app | Web, P776 |
 | Edit user | Changing the employment type and the pay rate in one go: Android asks when the new type starts, and the new rate starts today, as on the iPhone (150) | To choose the rate's day too, save one first, then the other | You: whether every app should ask for both days |
 | Edit user | Somebody whose main company is another one can't be opened (734) | Use the iPhone or web app | Web, P730 |
 | Operatives, Managers, Manage users | Searching or filtering the list (251) | Scroll the list, or use the iPhone or web app | Web, P350 |

@@ -50,12 +50,12 @@ class EditUserPayTest {
         history = emptyList(),
     )
 
-    private fun ready(pay: EditPay? = pay(), canEdit: Boolean = true, canWriteName: Boolean = true): EditUserState.Ready {
-        val person = json("""{"id":"o1","firstName":"Olly","surname":"Op"}""")
+    private fun ready(pay: EditPay? = pay(), canEdit: Boolean = true, canWriteName: Boolean = true, ghost: Boolean = false): EditUserState.Ready {
+        val person = json("""{"id":"o1","firstName":"Olly","surname":"Op","mobileNumber":"07700 900100"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
-            level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = canEdit,
+            level = "operative", isSelf = false, viewerIsAdmin = true, ghost = ghost, superAdmin = false, canEdit = canEdit,
             sections = EditUserSections(true, true, true, true, true, true, true), canChangeLineManager = true, canWriteName = canWriteName,
             permissionRows = emptyList(), candidates = emptyList(), selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
@@ -323,6 +323,50 @@ class EditUserPayTest {
         val saved = run.editing.saves.single()
         assertEquals(NameEdit("Olly", "Opp"), saved.name)
         assertNull(saved.pay)
+    }
+
+    @Test fun aMobileChangeSavesWithNoQuestion() = runTest {
+        val run = start()
+        assertEquals("07700 900100", run.ui.mobile)
+        act(run) { setMobile("07700 900100 ") }
+        assertFalse("only a space more", run.ui.canSave)
+        act(run) { setMobile("07700 900123") }
+        assertEquals("07700 900123", run.ui.mobile)
+        act(run) { save() }
+        val saved = run.editing.saves.single()
+        assertEquals("07700 900123", saved.mobile)
+        assertNull(saved.name)
+        assertNull(saved.pay)
+    }
+
+    @Test fun aClearedMobileIsAChange() = runTest {
+        val run = start()
+        act(run) { setMobile("") }
+        assertTrue(run.ui.canSave)
+        act(run) { save() }
+        assertEquals("", run.editing.saves.single().mobile)
+    }
+
+    /** The iPhone: read only for whoever may not edit the person, and no mobile row on somebody without the app. */
+    @Test fun aMobileNotTheirsToChangeIsNeverSaved() = runTest {
+        for (state in listOf(ready(canEdit = false), ready(ghost = true))) {
+            val run = start(state)
+            assertNull(run.ui.mobile)
+            act(run) { setMobile("07700 900123") }
+            assertFalse(run.ui.canSave)
+        }
+    }
+
+    /** Saved, their roster row not: the second Save copies the row, and the mobile is not written again. */
+    @Test fun aSecondSaveForTheRosterRowNeverRepeatsTheMobile() = runTest {
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("refused"))
+        val run = start(editing = editing)
+        act(run) { setMobile("07700 900123") }
+        act(run) { save() }
+        editing.answer = UserEditSave.Saved()
+        act(run) { save() }
+        assertEquals(listOf("07700 900123", null), editing.saves.map { it.mobile })
+        assertTrue(editing.saves.last().retryRow)
     }
 
     /** Saved, their roster row not: the page stays, and the second Save copies the row without writing the pay again. */
