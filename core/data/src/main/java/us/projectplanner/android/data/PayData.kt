@@ -72,6 +72,7 @@ import us.projectplanner.android.rulebook.latestTimesheetVersions
 import us.projectplanner.android.rulebook.lineManagerLabels
 import us.projectplanner.android.rulebook.overtimeHubAccess
 import us.projectplanner.android.rulebook.overtimeLinesTotal
+import us.projectplanner.android.rulebook.overtimePendingRequests
 import us.projectplanner.android.rulebook.overtimePersonIds
 import us.projectplanner.android.rulebook.overtimeUserSubjects
 import us.projectplanner.android.rulebook.overlayPayProfile
@@ -2039,8 +2040,8 @@ class PayData(
         engine.parseOvertimeRequests(rows.documents)?.sortedByDescending { (it["createdAtMs"] as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
 
     /**
-     * The person's requests that wait for an answer (iOS `OvertimeRangesView`, "WAITING FOR APPROVAL"), for whoever may see
-     * their overtime. A read that failed shows none, as on the iPhone.
+     * The person's requests that wait for an answer (`overtimePendingRequests`; iOS `OvertimeRangesView`, "WAITING FOR
+     * APPROVAL"), for whoever may see their overtime. A read that failed shows none, as on the iPhone.
      */
     fun overtimeWaiting(personId: String): Flow<PayLoad<List<OvertimeWaiting>>> {
         val kept = KeptPage<List<OvertimeWaiting>>()
@@ -2049,7 +2050,7 @@ class PayData(
                 listener.listen(orgId, live("overtimeRequests", "userId", listOf(personId))).distinctUntilChanged()
                     .settled({ listOf(it) }, kept) { rows, offline ->
                         val unavailable = PayLoad.RulesUnavailable
-                        val waiting = (overtimeRequests(rows) ?: return@settled unavailable).filter { it.text("status") == "pending" }
+                        val waiting = engine.overtimePendingRequests(overtimeRequests(rows) ?: return@settled unavailable) ?: return@settled unavailable
                         PayLoad.Ready(
                             waiting.map { request ->
                                 val start = request.text("rangeStart").orEmpty()

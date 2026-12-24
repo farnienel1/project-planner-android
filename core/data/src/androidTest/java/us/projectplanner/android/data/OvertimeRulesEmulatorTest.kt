@@ -36,6 +36,7 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.overtimePendingRequests
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.payeOvertimeLines
@@ -203,16 +204,19 @@ class OvertimeRulesEmulatorTest {
 
     /**
      * A fresh pair of Sam's bookings and his pending request naming both: Mon 7 Dec 07:30–19:00 (kept) and Sun 6 Dec
-     * 08:00–12:00 (all overtime, struck: a ✓ on it removes the booking). Returns (requestId, b1, b2).
+     * 08:00–12:00 (all overtime, struck: a ✓ on it removes the booking). Returns (requestId, b1, b2). With [gone] both
+     * bookings have been deleted since.
      */
-    private fun pending(stale: Boolean = false): Triple<String, String, String> {
+    private fun pending(stale: Boolean = false, gone: Boolean = false): Triple<String, String, String> {
         val tag = UUID.randomUUID().toString().take(8)
         val (b1, b2, request) = Triple("b1-$tag", "b2-$tag", "r-$tag")
         fun booking(day: Long, start: String, end: String) = json(
             """{"operativeId":"$samUid","projectId":"j1","date":{"__seconds":$day},"timeSlot":"CUSTOM_HOURS","workStartTime":"$start","workEndTime":"$end","status":"Confirmed","bookedBy":"$leeUid"}""",
         )
-        seed("organizations/$ORG/bookings", b1, booking(1796601600, "07:30", "19:00"))
-        seed("organizations/$ORG/bookings", b2, booking(1796515200, "08:00", "12:00"))
+        if (!gone) {
+            seed("organizations/$ORG/bookings", b1, booking(1796601600, "07:30", "19:00"))
+            seed("organizations/$ORG/bookings", b2, booking(1796515200, "08:00", "12:00"))
+        }
         if (stale) {
             // As the JVM test's r0: only b1, sent before b1's finish moved from 18:00 to 19:00, so b1 reads
             // `changedSinceRequest` and both lines can be sent again.
@@ -347,6 +351,21 @@ class OvertimeRulesEmulatorTest {
         val review = db.document("organizations/$ORG/overtimeReviews/${samUid}_$b1").get().await()
         assertEquals(leeUid, review.getString("reviewedBy"))
         assertTrue(review.get("reviewedAt") is Timestamp)
+    }
+
+    /** P97: nothing is left to decide, and the Return still answers the request, against web's own rules. */
+    @Test fun theLineManagerReturnsARequestWhoseBookingsWereAllDeleted() = runBlocking<Unit> {
+        val db = db(leeDb)
+        val (request, b1, b2) = pending(gone = true)
+        val page = page(db, request, mine = false)
+        assertEquals(listOf(request), TestEngine.engine.overtimePendingRequests(page.requests, page.rangeStart to page.rangeEnd)!!.map { it.text("id") })
+        val result = actions(db, leeUid, "manager").returnRequest(page, request, JsonObject(emptyMap()))
+        assertTrue("$result", result is OvertimeWriteResult.Saved)
+        val stored = db.document("organizations/$ORG/overtimeRequests/$request").get().await()
+        assertEquals("approved", stored.getString("status"))
+        assertEquals(leeUid, stored.getString("decidedBy"))
+        assertEquals(setOf(b1, b2), (stored.get("droppedBookingIds") as List<*>).toSet())
+        assertFalse(db.document("organizations/$ORG/deletedBookings/$b1").get().await().exists())
     }
 
     @Test fun aManagerWhoIsNotTheLineManagerCannotReturn() = runBlocking<Unit> {
