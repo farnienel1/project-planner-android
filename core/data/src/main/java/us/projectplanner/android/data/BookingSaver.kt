@@ -42,7 +42,6 @@ import us.projectplanner.android.rulebook.OfflineReplaceDecision
 import us.projectplanner.android.rulebook.OfflineReplaceResult
 import us.projectplanner.android.rulebook.QueuedReplaceTarget
 import us.projectplanner.android.rulebook.ReplaceLiveTarget
-import us.projectplanner.android.rulebook.ReplaceTargetOutcome
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -52,7 +51,6 @@ import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
 import us.projectplanner.android.rulebook.bookingPersonIdForWrite
 import us.projectplanner.android.rulebook.bookingRefusalWords
 import us.projectplanner.android.rulebook.bookingReplaceWrites
-import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.bookingSavePlan
 import us.projectplanner.android.rulebook.bookingWriteTimings
@@ -378,9 +376,8 @@ data class BookingSaveReport(
  *   `bookingWriteWaitSeconds` with `WRITE_TIMINGS.bookingFirstWaitSeconds` (1.124.0, P37; iOS `BookingWriteSession`):
  *   the save shares one budget, and after one timeout every later wait is short.
  * - **Replace**: online, the new booking and each replaced booking's delete with its tombstone in one transaction
- *   (`bookingReplaceWrites`), or nothing when one of them was already removed or changed; in day order, and a booking
- *   already replaced on an earlier day is not replaced again (an overnight booking: iOS `alreadyReplaced`); a day whose
- *   bookings were all replaced already is a plain create.
+ *   (`bookingReplaceWrites`); in day order, and a booking already replaced on an earlier day is not replaced again (an
+ *   overnight booking: iOS `alreadyReplaced`); a day whose bookings were all replaced already is a plain create.
  * - **Offline**: `offlineAvailability('booking.create')` (and `'booking.replace'` when the plan replaces) decide before
  *   anything is written; then each create is queued (`BookingSavePayload.create`, the outbox's `booking.create`) and
  *   each Replace as one item with each replaced booking's `bookingDeleteFingerprint`. Online, a Replace of a booking
@@ -715,23 +712,16 @@ class BookingSaver(
     }
 
     /**
-     * The online Replace (web `commitBookingReplace`, iOS `FirebaseBackend.createBookingReplacing` /
-     * `runReplaceTransaction`): one transaction that first reads each replaced booking and its tombstone and asks
-     * `offlineReplaceReplayDecision` what each one is now against the copy the booker saw ([ReplaceTargetOutcome]). Only
-     * when every one is still there, unchanged, does it create the new booking and delete them, each with its tombstone
-     * (`bookingReplaceWrites`). Otherwise nothing is written, and the first one in order that cannot be deleted gives
-     * the words, as web and the iPhone: already removed (`BOOKING_REPLACE_ALREADY_GONE_MESSAGE`), changed, or not theirs
-     * to remove. The rule's `createOnly`, and an `apply` that leaves out a booking already removed, are for a Replace
-     * queued offline ([BookingReplay]), never here.
-     *
-     * Firestore may run the transaction again after a save whose reply was lost: its replaced bookings are then all
-     * gone and the new booking (or its tombstone) is there, so the rule answers `alreadyApplied` and it reads as saved,
-     * with the follow-ups of the run that wrote it.
-     *
-     * A server refusal is read by `offlineReplaceRefusalDecision`: not-found or permission-denied reads and decides once
-     * more, as the queue does. It waits at most `WRITE_TIMINGS.ackSeconds` (iOS `FirestoreWriteAck.defaultTimeoutSeconds`);
-     * a transaction is never queued, so one that has not answered by then is "not confirmed", and if it commits later
-     * its follow-ups still run (iOS `onLateApply`).
+     * The online Replace (iOS `FirebaseBackend.createBookingReplacing` / `runReplaceTransaction`): one transaction that
+     * first reads each replaced booking and its tombstone, then does exactly what `offlineReplaceReplayDecision` (the
+     * rule a queued Replace replays through, RULEBOOK §2) answers for the copies the booker saw: `apply` creates the new
+     * booking and deletes, each with its tombstone (`bookingReplaceWrites`), only the bookings it lists (one already
+     * removed elsewhere is left out); `createOnly` creates the new booking alone (every replaced booking already gone);
+     * `refuseChanged` / `refusePermission` write nothing. A server refusal is read by `offlineReplaceRefusalDecision`:
+     * not-found or permission-denied reads and decides once more, as the queue does. It waits at most
+     * `WRITE_TIMINGS.ackSeconds` (iOS `FirestoreWriteAck.defaultTimeoutSeconds`); a transaction is never queued, so one
+     * that has not answered by then is "not confirmed", and if it commits later its follow-ups still run (iOS
+     * `onLateApply`). Where the iPhone refuses a Replace whose booking is already gone, Android follows the rulebook.
      */
     private suspend fun replaceOnline(session: Session, built: Built, targets: List<Target>, run: SaveRun): BookingRequestResult {
         val document = built.document!!
@@ -741,45 +731,33 @@ class BookingSaver(
         ) ?: return BookingRequestResult.NotSaved(null, rulesUnavailable = true)
         val words = run.words
         val writes = answer.value ?: return BookingRequestResult.NotSaved(words.replaceNotSaved)
-        val newTombstone = engine.bookingTombstonePath(session.organizationId, newRef.bookingId)?.value
-            ?: return BookingRequestResult.NotSaved(null, rulesUnavailable = true)
         val queued = targets.map { QueuedReplaceTarget(it.row.collection, it.row.id, it.fingerprint) }
         val transaction = scope.async {
-            // What the last run that wrote had decided and read, for a later run that finds it already saved.
-            var wrote: ReplaceCommit? = null
             var outcome: ReplaceOnline = ReplaceOnline.Done(TransactionResult.RulesUnavailable)
             for (attempt in 1..2) {
                 val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
                     val rows = writes.deletes.map { d ->
                         ReplaceLiveTarget(d.collection, d.bookingId, read(d.path), read(d.tombstonePath) != null, mayDelete = null)
                     }
-                    suspend fun decide(exists: Boolean, tombstoned: Boolean) = engine.offlineReplaceReplayDecision(
+                    val decision = engine.offlineReplaceReplayDecision(
                         booking = newRef,
                         queuedReplaced = queued,
                         newBookingDeleted = false,
-                        newBookingExists = exists,
-                        newBookingTombstoned = tombstoned,
+                        newBookingExists = false,
+                        newBookingTombstoned = false,
                         replaced = rows,
                         mayCreate = null,
                         timeZone = session.timeZone,
                     ) ?: noAnswer()
-                    var decision = decide(exists = false, tombstoned = false)
-                    // Every one gone: this Replace itself, when an earlier run was saved and its reply was lost.
-                    if (decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
-                        decision = decide(exists = read(writes.bookingPath) != null, tombstoned = read(newTombstone) != null)
-                    }
-                    when {
-                        decision.decision == OfflineReplaceDecision.ALREADY_APPLIED -> wrote ?: ReplaceCommit(decision, rows)
-                        decision.stoppedBy() != null || decision.decision != OfflineReplaceDecision.APPLY -> ReplaceCommit(decision, rows)
-                        else -> {
-                            createDocument(writes.bookingPath, document)
-                            writes.deletes.forEach { d ->
+                    if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
+                        createDocument(writes.bookingPath, document)
+                        writes.deletes.filter { d -> decision.deletes.any { it.collection == d.collection && it.bookingId.equals(d.bookingId, ignoreCase = true) } }
+                            .forEach { d ->
                                 delete(d.path)
                                 create(d.tombstonePath, d.tombstone, withMetadata = false, serverTimeFields = listOf(BookingReplay.TOMBSTONE_DELETED_AT))
                             }
-                            ReplaceCommit(decision, rows).also { wrote = it }
-                        }
                     }
+                    ReplaceCommit(decision, rows)
                 }
                 if (result is TransactionResult.Failed) {
                     val refusal = engine.offlineReplaceRefusalDecision(result.code)
@@ -801,14 +779,10 @@ class BookingSaver(
         followUps(session, targets, result)
         return when (result) {
             is ReplaceOnline.Done -> when (val r = result.result) {
-                is TransactionResult.Committed -> when (r.value.decision.stoppedBy()) {
-                    null -> when (r.value.decision.decision) {
-                        OfflineReplaceDecision.APPLY, OfflineReplaceDecision.ALREADY_APPLIED -> BookingRequestResult.Saved
-                        else -> BookingRequestResult.NotSaved(words.replaceNotSaved)
-                    }
-                    ReplaceTargetOutcome.ALREADY_GONE -> BookingRequestResult.NotSaved(words.replaceAlreadyGone)
-                    ReplaceTargetOutcome.REFUSE_CHANGED -> BookingRequestResult.NotSaved(words.replaceChanged)
-                    ReplaceTargetOutcome.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(words.replaceRefused)
+                is TransactionResult.Committed -> when (r.value.decision.decision) {
+                    OfflineReplaceDecision.APPLY, OfflineReplaceDecision.CREATE_ONLY, OfflineReplaceDecision.ALREADY_APPLIED -> BookingRequestResult.Saved
+                    OfflineReplaceDecision.REFUSE_CHANGED -> BookingRequestResult.NotSaved(words.replaceChanged)
+                    OfflineReplaceDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(words.replaceRefused)
                     else -> BookingRequestResult.NotSaved(words.replaceNotSaved)
                 }
                 TransactionResult.RulesUnavailable -> BookingRequestResult.NotSaved(null, rulesUnavailable = true)
@@ -836,16 +810,12 @@ class BookingSaver(
     /** The Replace transaction's decision and the bookings it read (the server's copies) to reach it. */
     private data class ReplaceCommit(val decision: OfflineReplaceResult, val read: List<ReplaceLiveTarget>)
 
-    /** The [ReplaceTargetOutcome] of the first replaced booking, in order, that is not to be deleted: an online Replace stops there. */
-    private fun OfflineReplaceResult.stoppedBy(): String? = targets.firstOrNull { it.outcome != ReplaceTargetOutcome.DELETE }?.outcome
-
     /**
      * After a committed Replace (now or late): the follow-ups for the bookings it deleted, if any, each with the copy the
      * transaction read from the server (as every other delete path passes it), not the screen's.
      */
     private suspend fun followUps(session: Session, targets: List<Target>, outcome: ReplaceOnline) {
         val committed = ((outcome as? ReplaceOnline.Done)?.result as? TransactionResult.Committed)?.value ?: return
-        if (committed.decision.stoppedBy() != null) return
         val deleted = targets.map { it.row }.mapNotNull { row ->
             val decided = committed.decision.deletes.any { it.collection == row.collection && it.bookingId.equals(row.id, ignoreCase = true) }
             if (!decided) return@mapNotNull null

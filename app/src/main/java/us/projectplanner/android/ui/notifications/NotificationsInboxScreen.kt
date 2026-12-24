@@ -162,8 +162,10 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
         "annualLeave" -> InboxTarget.Tab("AnnualLeave")
         "annualLeavePending" -> InboxTarget.Tab("AnnualLeave", teamLeave = true)
         "annualLeavePerson" -> InboxTarget.Tab("AnnualLeave", then = (userId ?: related)?.let { Page(Routes.PERSON_LEAVE, mapOf("id" to it)) }, teamLeave = true)
-        "projectDetail", "projectScheduling" -> job("projects") ?: InboxTarget.Tab("Projects")
-        "smallWorksDetail", "smallWorksScheduling" -> job("smallWorks") ?: InboxTarget.Tab("SmallWorks")
+        "projectDetail" -> job("projects") ?: InboxTarget.Tab("Projects")
+        "projectScheduling" -> job("projects", JobTile.Scheduling) ?: InboxTarget.Tab("Projects")
+        "smallWorksDetail" -> job("smallWorks") ?: InboxTarget.Tab("SmallWorks")
+        "smallWorksScheduling" -> job("smallWorks", JobTile.Scheduling) ?: InboxTarget.Tab("SmallWorks")
         "jobMaterials" -> findJob(related?.let { "id" to it }, JobTile.Materials) ?: jobsTab
         "healthSafety" -> findJob(related?.let { "id" to it }, JobTile.HealthSafety) ?: jobsTab
         "variations" -> findJob(related?.let { "id" to it }, JobTile.Variations) ?: jobsTab
@@ -179,6 +181,7 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
         "userEdit" -> InboxTarget.Open(Routes.MANAGE_USERS, listOfNotNull(related?.let { "id" to it }).toMap())
         "tasks" -> InboxTarget.Open(Routes.TASKS)
         "qualifications" -> InboxTarget.Open(Routes.QUALIFICATIONS)
+        // iOS also passes the week, and for a team notice the person and the list; these pages take none yet (known issue #220).
         "timesheetMine" -> timesheets(Routes.MY_TIMESHEETS)
         "timesheetTeamAwaiting", "timesheetTeamSigned" -> timesheets(Routes.USER_TIMESHEETS)
         // No person: the signed-in one ([Routes.OVERTIME_PERSON] without `person`).

@@ -3,8 +3,9 @@ package us.projectplanner.android.data
 /**
  * RULEBOOK §1 "Live screens": where this app holds the listener for every `LIVE_COLLECTIONS` row with `listen: true`
  * (`screenMustListen`), so a save made elsewhere shows with no refresh. The twin of iOS `IOSLiveListenerCoverage`
- * (`Core/OrgLiveListeners.swift`). `LiveListenerCoverageTest` compares it with the packed script, so a collection web
- * adds to the list fails the tests until this app listens to it. App plumbing, not a rule: nothing reads it to decide
+ * (`Core/OrgLiveListeners.swift`). `LiveListenerCoverageTest` compares it with the packed script: a collection web
+ * adds to the list fails that test until it is named here, with the class that listens to it, or in [notShown] or
+ * [missing] with why there is none. App plumbing, not a rule: nothing reads it to decide
  * anything.
  */
 object LiveListenerCoverage {
@@ -53,6 +54,10 @@ object LiveListenerCoverage {
     /** `listen: true` collections no page here shows, so no listener is needed until one does. Collection id → why. */
     val notShown: Map<String, String> = mapOf(
         "skills" to "the skills catalogue is retired, as on iOS",
-        "memberLineManagers" to "only a member whose home is another company has one, and Android's roster does not list them yet (known issue #594)",
+    )
+
+    /** `listen: true` collections this app has to listen to, as iOS does, and does not yet: a gap, not cover. */
+    val missing: Map<String, String> = mapOf(
+        "memberLineManagers" to "a visiting member's line manager in this company (iOS UserStore.listenToMemberLineManagers); with known issue #594",
     )
 }

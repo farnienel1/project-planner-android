@@ -106,7 +106,7 @@ class GateScreensTest {
                 "deleted" -> OrganizationDeletedGate("Acme Build", "This organisation has been deleted.", hasOther = true, onSwitch = press, onSignOut = {})
                 else -> ForcedUpdateScreen()
             }
-        }) {
+        }) { condition ->
             for ((name, tag, title) in listOf(
                 Triple("deactivated", "accountDeactivated", "accountDeactivated.title"),
                 Triple("lapsed", "subscriptionLapsed", "subscriptionLapsed.headline"),
@@ -115,7 +115,7 @@ class GateScreensTest {
             )) {
                 gate = name
                 rule.waitForIdle()
-                rule.onNodeWithTag(title).assertUsable().assertStandsOutInDark()
+                rule.onNodeWithTag(title).assertUsable().also { if (condition.dark) it.assertStandsOutInDark() }
                 presses = 0
                 rule.onNodeWithTag("$tag.switchOrganisation").assertUsable().performClick()
                 rule.onNodeWithTag("$tag.signOut").assertUsable()

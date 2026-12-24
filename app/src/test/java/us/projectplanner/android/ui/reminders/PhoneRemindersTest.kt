@@ -93,6 +93,7 @@ class PhoneRemindersTest {
         val ends = listOf(
             SessionGate.OrganizationRefused("Not a member", "org1"), SessionGate.OrganizationNotFound, SessionGate.Deactivated("org1"),
             SessionGate.OrganizationDeleted("Acme", "Deleted"), SessionGate.SubscriptionLapsed("Lapsed"), SessionGate.NoOrganization,
+            SessionGate.TrialBlocked("One free trial"),
         )
         assertEquals(ends, ends.filter { it.endsReminders() })
         val keeps = listOf(SessionGate.Open(session), SessionGate.LegalTerms(session, isSuperAdmin = false), SessionGate.RulesUnavailable, SessionGate.Unreadable)

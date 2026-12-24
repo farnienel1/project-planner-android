@@ -6,12 +6,12 @@ Paste into a web session. Found on Android on 24 Dec 2026, rulebook 1.164.0, whi
 
 `offlineReplaceReplayDecision` (`lib/canonical/offlineReplace.ts`) answers for a Replace queued offline: when a replaced
 booking is already gone it carries on (`createOnly`, or `apply` for the ones left). Online, `bookingReplaceWrite.ts` and
-the iPhone's `runReplaceTransaction` refuse the whole Replace instead, each in its own code. Android now refuses too, from
-the `targets` that function returns.
+the iPhone's `runReplaceTransaction` refuse the whole Replace instead, each in its own code. Android still carries
+on, because no rulebook function says otherwise; its fix waits for this answer.
 
 There is one case the three may treat differently. The server saves the Replace, its reply is lost, and Firestore runs
-the transaction again. The replaced booking is then gone because of this very Replace. Android looks for its own new
-booking (or its tombstone) and says it is saved. Web and the iPhone do not read the new booking, so they would say
+the transaction again. The replaced booking is then gone because of this very Replace. The right answer is
+"saved", found by looking for the new booking (or its tombstone). Web and the iPhone do not read the new booking, so they would say
 "already removed on another device" although it was saved.
 
 Please add one function for an online Replace. In: the new booking (exists, tombstoned) and each replaced booking as read

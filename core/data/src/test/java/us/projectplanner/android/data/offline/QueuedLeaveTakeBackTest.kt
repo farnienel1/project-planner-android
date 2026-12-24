@@ -101,10 +101,20 @@ class QueuedLeaveTakeBackTest {
         store.enqueue(leaveEntry())
         store.claim("l1")
         store.release("l1")
-        // The rules refuse a read of a document that is not there; the owner's own stored leave is always readable.
-        sink.refusesMissingRead = { it == path }
         assertEquals(QueuedLeaveAnswer.TAKEN_BACK, replayer().takeBack())
         assertTrue(store.entries.value.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** A read the security rules refuse does not say the request is not there: it stays queued and nobody is told it went. */
+    @Test fun aRequestWhoseReadIsRefusedIsNotTakenForNotStored() = runTest {
+        store.enqueue(leaveEntry())
+        store.claim("l1")
+        store.release("l1")
+        sink.refusesMissingRead = { it == path }
+        assertEquals(QueuedLeaveAnswer.CANNOT_TELL, replayer().takeBack())
+        assertEquals(listOf("l1"), store.entries.value.map { it.id })
+        assertTrue(told.isEmpty())
         assertTrue(sink.written.isEmpty())
     }
 
