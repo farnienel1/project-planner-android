@@ -178,6 +178,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
@@ -858,6 +859,11 @@ object DataModule {
         connectivity: Connectivity,
         reads: UserDeleteReads,
     ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
+
+    /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
+    @Provides @Singleton
+    fun provideSuperAdminTransfer(engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, connectivity: Connectivity): SuperAdminTransfer =
+        SuperAdminTransfer(engine, writer, reads, connectivity.isOnline)
 
     /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton

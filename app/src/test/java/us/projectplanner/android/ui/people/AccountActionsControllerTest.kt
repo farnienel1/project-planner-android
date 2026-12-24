@@ -26,6 +26,10 @@ import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SuperAdminChange
+import us.projectplanner.android.data.SuperAdminSuccessor
+import us.projectplanner.android.data.SuperAdminTransferResult
+import us.projectplanner.android.data.SuperAdminTransferring
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.EngineState
@@ -74,10 +78,14 @@ class AccountActionsControllerTest {
         override fun resetNotSent(why: String) = "not sent: $why"
         override fun invited(email: String) = "invited $email"
         override fun emailNotSent(why: String) = "email not sent: $why"
+        override fun superAdminPassedOn(name: String) = "passed on to $name"
+        override fun superAdminNotPassedOn(why: String) = "not passed on: $why"
+        override val onlyTheSuperAdmin = "ONLY THE SUPER ADMIN"
+        override val chooseAnAdministrator = "CHOOSE AN ADMINISTRATOR"
         override val rules = "RULES"
     }
 
-    private fun ready(ghost: Boolean = false, passwordSet: Boolean = true, canEdit: Boolean = true, level: String = "operative", superAdmin: Boolean = false, admin: Boolean = true): EditUserState.Ready {
+    private fun ready(ghost: Boolean = false, passwordSet: Boolean = true, canEdit: Boolean = true, level: String = "operative", superAdmin: Boolean = false, admin: Boolean = true, change: SuperAdminChange? = null): EditUserState.Ready {
         val person = json("""{"id":"o1","email":"${if (ghost) "" else "o1@x.test"}","passwordSet":$passwordSet,"inviteEmailHint":"hint@x.test"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
@@ -89,8 +97,21 @@ class AccountActionsControllerTest {
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("", "", "", on = true),
             sensitive = SensitiveFields.Shown("", "", "", "", 20), active = true,
             lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "",
-            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false,
+            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false, superAdminChange = change,
         )
+    }
+
+    private val bea = SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")
+    private val nameless = SuperAdminSuccessor("c1", "", "cal@x.test")
+
+    private class Passing(var answer: SuperAdminTransferResult) : SuperAdminTransferring {
+        val passed = mutableListOf<String>()
+        var hold: CompletableDeferred<Unit>? = null
+        override suspend fun transfer(session: Session, loaded: EditUserState.Ready, successorId: String): SuperAdminTransferResult {
+            passed += successorId
+            hold?.await()
+            return answer
+        }
     }
 
     private class Run(val controller: AccountActionsController, val giving: Giving, val resets: List<String>, val online: MutableStateFlow<Boolean>) {
@@ -99,11 +120,11 @@ class AccountActionsControllerTest {
 
     private val given = AppAccessResult.Given("gus@x.test", null, UnsentInvite("org1", "gus@x.test", "i1"))
 
-    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done): Run {
+    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null): Run {
         val resets = mutableListOf<String>()
         val giving = Giving(answer)
         val online = MutableStateFlow(true)
-        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), MutableStateFlow(state), giving, { resets += it; reset }, online, Words)
+        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), MutableStateFlow(state), giving, { resets += it; reset }, online, Words, superAdmins = passing)
         runCurrent()
         return Run(controller, giving, resets, online)
     }
@@ -232,5 +253,103 @@ class AccountActionsControllerTest {
         assertNull(run.ui.unsent)
         assertEquals(2, run.giving.resent.size)
         assertEquals("only one invitation", 1, run.giving.given.size)
+    }
+
+    // MARK: - Change Super Admin (iOS `changeSuperAdminPicker`, `transferSuperAdmin`)
+
+    private val change = SuperAdminChange(listOf(bea, nameless), "NOBODY")
+
+    private fun TestScope.passOn(run: Run, to: SuperAdminSuccessor = bea) {
+        run.controller.openSuperAdminPicker()
+        run.controller.pickSuperAdmin(to)
+        run.controller.changeSuperAdmin()
+        runCurrent()
+    }
+
+    @Test
+    fun superAdminIsPassedOnAfterTheQuestionAndThePageCloses() = runTest {
+        val passing = Passing(SuperAdminTransferResult.Changed)
+        val run = start(ready(superAdmin = true, change = change), passing = passing)
+        assertEquals(change, run.ui.superAdmin)
+        assertTrue(run.ui.any)
+        run.controller.openSuperAdminPicker()
+        runCurrent()
+        assertTrue(run.ui.pickingSuperAdmin)
+        run.controller.pickSuperAdmin(bea)
+        runCurrent()
+        assertFalse(run.ui.pickingSuperAdmin)
+        assertEquals(bea, run.ui.nextSuperAdmin)
+        assertEquals("only asked so far", emptyList<String>(), passing.passed)
+        passing.hold = CompletableDeferred()
+        run.controller.changeSuperAdmin()
+        runCurrent()
+        assertTrue(run.ui.busy)
+        assertNull(run.ui.nextSuperAdmin)
+        // A second tap while it is being sent does nothing.
+        run.controller.openSuperAdminPicker()
+        run.controller.changeSuperAdmin()
+        runCurrent()
+        assertFalse(run.ui.pickingSuperAdmin)
+        passing.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("b1"), passing.passed)
+        assertEquals("passed on to Bea Boss", run.ui.note)
+        assertTrue("the page closes", run.ui.passedOn)
+    }
+
+    @Test
+    fun cancellingTheListOrTheQuestionChangesNothing() = runTest {
+        val passing = Passing(SuperAdminTransferResult.Changed)
+        val run = start(ready(superAdmin = true, change = change), passing = passing)
+        run.controller.openSuperAdminPicker()
+        run.controller.closeSuperAdminPicker()
+        runCurrent()
+        assertFalse(run.ui.pickingSuperAdmin)
+        run.controller.openSuperAdminPicker()
+        run.controller.pickSuperAdmin(bea)
+        run.controller.cancelSuperAdminChange()
+        run.controller.changeSuperAdmin()
+        runCurrent()
+        assertNull(run.ui.nextSuperAdmin)
+        assertEquals(emptyList<String>(), passing.passed)
+    }
+
+    @Test
+    fun aSuperAdminNotPassedOnSaysWhyAndThePageStays() = runTest {
+        val passing = Passing(SuperAdminTransferResult.Offline)
+        val run = start(ready(superAdmin = true, change = change), passing = passing)
+        val before = Feedback.player
+        val spy = Spy()
+        Feedback.player = spy
+        try {
+            for ((answer, said) in listOf(
+                SuperAdminTransferResult.Offline to "ONLINE ONLY",
+                SuperAdminTransferResult.RulesUnavailable to "RULES",
+                SuperAdminTransferResult.NoLongerSuperAdmin to "ONLY THE SUPER ADMIN",
+                SuperAdminTransferResult.NoLongerASuccessor to "CHOOSE AN ADMINISTRATOR",
+                SuperAdminTransferResult.Failed("permission-denied") to "not passed on: permission-denied",
+            )) {
+                passing.answer = answer
+                passOn(run)
+                assertEquals(said, run.ui.note)
+                assertFalse(run.ui.passedOn)
+            }
+            assertEquals(List(5) { "ACTION_REFUSED" }, spy.played)
+            passing.answer = SuperAdminTransferResult.Changed
+            passOn(run, nameless)
+            assertEquals("no name: the email", "passed on to cal@x.test", run.ui.note)
+            assertEquals("SUCCESS", spy.played.last())
+        } finally {
+            Feedback.player = before
+        }
+    }
+
+    @Test
+    fun superAdminIsNotOfferedWithoutTheRulesAnswer() = runTest {
+        val run = start(ready(superAdmin = true, change = null), passing = Passing(SuperAdminTransferResult.Changed))
+        assertNull(run.ui.superAdmin)
+        run.controller.openSuperAdminPicker()
+        runCurrent()
+        assertFalse(run.ui.pickingSuperAdmin)
     }
 }
