@@ -64262,6 +64262,1736 @@
       }
     },
     {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "a declined entry's title changed: not signed",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking at the site",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "selfSigned": false
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking at the site",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "pending",
+              "managerRevisedAmount": 0
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "signatureRemoved": false
+      }
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "a declined entry's title changed: signed",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee"
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking at the site",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee"
+        },
+        "selfSigned": false
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking at the site",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "pending",
+              "managerRevisedAmount": 0
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": null,
+          "operativeSignedByName": null,
+          "operativeSignatureImageBase64": null,
+          "operativeSignedBookings": null,
+          "operativeSignedBookingsAt": null,
+          "operativeSignedBookingsSignedAt": null,
+          "operativeSignedBookingsAtPending": false
+        },
+        "signatureRemoved": true
+      }
+    },
+    {
+      "function": "timesheetKeepDeclinedEntries",
+      "name": "another entry added: the declined one stays declined",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "EX-2",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        }
+      ],
+      "expected": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "approved",
+            "managerRevisedAmount": null
+          }
+        ],
+        "expenseEntries": [
+          {
+            "id": "EX-1",
+            "title": "Parking",
+            "details": "",
+            "jobNumber": "J-1",
+            "date": 1796256000000,
+            "amount": 160,
+            "evidence": [],
+            "managerDecision": "declined",
+            "managerRevisedAmount": null
+          },
+          {
+            "id": "EX-2",
+            "title": "Parking",
+            "details": "",
+            "jobNumber": "J-1",
+            "date": 1796256000000,
+            "amount": 160,
+            "evidence": [],
+            "managerDecision": "pending",
+            "managerRevisedAmount": null
+          }
+        ],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {},
+        "payrollLineReviews": {},
+        "weeklyReportOverride": null,
+        "exportedAt": null
+      }
+    },
+    {
+      "function": "timesheetEntryDeclinedWaiting",
+      "name": "declined, changed since",
+      "input": null,
+      "args": [
+        {
+          "managerDecision": "pending",
+          "managerRevisedAmount": 0
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "timesheetEntryEffectiveAmount",
+      "name": "declined, changed since",
+      "input": null,
+      "args": [
+        "pending",
+        0,
+        160
+      ],
+      "expected": 0
+    },
+    {
+      "function": "timesheetEntryDeclinedWaiting",
+      "name": "a changed entry nobody declined",
+      "input": null,
+      "args": [
+        {
+          "managerDecision": "pending",
+          "managerRevisedAmount": null
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetEntryEffectiveAmount",
+      "name": "a changed entry nobody declined",
+      "input": null,
+      "args": [
+        "pending",
+        null,
+        160
+      ],
+      "expected": 160
+    },
+    {
+      "function": "timesheetEntryDeclinedWaiting",
+      "name": "declined",
+      "input": null,
+      "args": [
+        {
+          "managerDecision": "declined",
+          "managerRevisedAmount": null
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetEntryEffectiveAmount",
+      "name": "declined",
+      "input": null,
+      "args": [
+        "declined",
+        null,
+        160
+      ],
+      "expected": 0
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "signing the figures on the page",
+      "input": {
+        "writerUserId": "U-1",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "U-1",
+        "documentId": "timesheet_U-1_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797379200000,
+        "stored": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "updatedAt": 1797379200000
+        },
+        "loaded": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "next": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "bookingsShown": [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 25000
+          }
+        ]
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "operativeSignedAt",
+          "operativeSignedBookingsSignedAt"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": {}
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "signing after a line manager declined an expense: refused",
+      "input": {
+        "writerUserId": "U-1",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "U-1",
+        "documentId": "timesheet_U-1_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797379200000,
+        "stored": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "loaded": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "next": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "bookingsShown": [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 25000
+          }
+        ]
+      },
+      "expected": {
+        "update": {},
+        "deleteKeys": [],
+        "serverTimestampFields": [],
+        "timestampFields": [],
+        "withWriteMetadata": false,
+        "signatureRemoved": false,
+        "action": "refused",
+        "refusal": "This timesheet changed after you opened it. Check the new figures, then sign.",
+        "entryReviews": {}
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "signing after a booking changed: refused",
+      "input": {
+        "writerUserId": "U-1",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "U-1",
+        "documentId": "timesheet_U-1_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797379200000,
+        "stored": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "loaded": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "next": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "bookingsShown": [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|AM|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 12500
+          }
+        ]
+      },
+      "expected": {
+        "update": {},
+        "deleteKeys": [],
+        "serverTimestampFields": [],
+        "timestampFields": [],
+        "withWriteMetadata": false,
+        "signatureRemoved": false,
+        "action": "refused",
+        "refusal": "This timesheet changed after you opened it. Check the new figures, then sign.",
+        "entryReviews": {}
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "the same signature sent again",
+      "input": {
+        "writerUserId": "U-1",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "ORG",
+        "userId": "U-1",
+        "documentId": "timesheet_U-1_1796083200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-12-01",
+          "endDayKey": "2026-12-15"
+        },
+        "nowMs": 1797379200000,
+        "stored": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "declined",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "loaded": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "next": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "J-1",
+              "date": 1796256000000,
+              "amount": 160,
+              "evidence": [
+                {
+                  "path": "organizations/ORG/payeClaims/U-1/U-1_1.pdf",
+                  "name": "r.pdf",
+                  "kind": "file"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "bookingsShown": null
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "B-1",
+              "collection": "bookings",
+              "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+              "personId": "U-1",
+              "place": "job:J",
+              "amountPence": 25000
+            }
+          ],
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "deleteKeys": [],
+        "timestampFields": [
+          "operativeSignedAt",
+          "operativeSignedBookingsSignedAt"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": false,
+        "entryReviews": {}
+      }
+    },
+    {
+      "function": "signedTimesheetBookingRecordsDiffer",
+      "name": "the pay changed",
+      "input": null,
+      "args": [
+        [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 25000
+          }
+        ],
+        [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 20000
+          }
+        ]
+      ],
+      "expected": true
+    },
+    {
+      "function": "signedTimesheetBookingRecordsDiffer",
+      "name": "the same bookings",
+      "input": null,
+      "args": [
+        [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 25000
+          }
+        ],
+        [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "U-1",
+            "place": "job:J",
+            "amountPence": 25000
+          }
+        ]
+      ],
+      "expected": false
+    },
+    {
+      "function": "overtimeEditValidationError",
+      "name": "07:40 typed",
+      "input": null,
+      "args": [
+        {
+          "start": "07:40",
+          "end": "17:00",
+          "multiplier": null
+        },
+        [
+          {
+            "start": "07:30",
+            "end": "17:00"
+          }
+        ]
+      ],
+      "expected": "Start and finish times go in quarter hours (for example 07:30 or 07:45)."
+    },
+    {
+      "function": "overtimeEditValidationError",
+      "name": "07:45",
+      "input": null,
+      "args": [
+        {
+          "start": "07:45",
+          "end": "17:00",
+          "multiplier": null
+        },
+        [
+          {
+            "start": "07:30",
+            "end": "17:00"
+          }
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "function": "overtimeEditValidationError",
+      "name": "only the rate, on an old booking at 07:40",
+      "input": null,
+      "args": [
+        {
+          "start": "07:40",
+          "end": "17:10",
+          "multiplier": 2
+        },
+        [
+          {
+            "start": "07:40",
+            "end": "17:10"
+          }
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "function": "overtimeEditValidationError",
+      "name": "the finish only, the old start left at 07:40",
+      "input": null,
+      "args": [
+        {
+          "start": "07:40",
+          "end": "17:15",
+          "multiplier": null
+        },
+        [
+          {
+            "start": "07:40",
+            "end": "17:10"
+          }
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "function": "overtimeEditValidationError",
+      "name": "no kept times given",
+      "input": null,
+      "args": [
+        {
+          "start": "07:40",
+          "end": "17:00",
+          "multiplier": null
+        },
+        []
+      ],
+      "expected": "Start and finish times go in quarter hours (for example 07:30 or 07:45)."
+    },
+    {
+      "function": "overtimeChoiceAfter",
+      "name": "the cog at 07:40: nothing changes",
+      "input": null,
+      "args": [
+        {
+          "mark": "tick",
+          "edit": null
+        },
+        {
+          "kind": "cog",
+          "start": "07:40",
+          "end": "17:00",
+          "multiplier": null,
+          "booking": {
+            "workStartTime": "07:30",
+            "workEndTime": "17:00"
+          }
+        }
+      ],
+      "expected": {
+        "mark": "tick",
+        "edit": null
+      }
+    },
+    {
+      "function": "overtimeChoiceAfter",
+      "name": "the cog at 07:45",
+      "input": null,
+      "args": [
+        {
+          "mark": "tick",
+          "edit": null
+        },
+        {
+          "kind": "cog",
+          "start": "07:45",
+          "end": "17:00",
+          "multiplier": null,
+          "booking": {
+            "workStartTime": "07:30",
+            "workEndTime": "17:00"
+          }
+        }
+      ],
+      "expected": {
+        "mark": "none",
+        "edit": {
+          "start": "07:45",
+          "end": "17:00",
+          "multiplier": null
+        }
+      }
+    },
+    {
+      "function": "overtimeCogStart",
+      "name": "the person's own: the booking",
+      "input": {
+        "booking": {
+          "id": "B-1",
+          "collection": "bookings",
+          "personId": "U-1",
+          "dayKey": "2026-12-01",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "17:00",
+          "otMultiplierOverride": null,
+          "status": "Confirmed"
+        }
+      },
+      "expected": {
+        "start": "07:30",
+        "end": "17:00",
+        "multiplier": null
+      }
+    },
+    {
+      "function": "overtimeCogStart",
+      "name": "deciding a request: what they asked for",
+      "input": {
+        "booking": {
+          "id": "B-1",
+          "collection": "bookings",
+          "personId": "U-1",
+          "dayKey": "2026-12-01",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "17:00",
+          "otMultiplierOverride": null,
+          "status": "Confirmed"
+        },
+        "requestLine": {
+          "action": "edit",
+          "proposedStart": "07:10",
+          "proposedEnd": "18:50",
+          "proposedMultiplier": 1.5
+        }
+      },
+      "expected": {
+        "start": "07:10",
+        "end": "18:50",
+        "multiplier": 1.5
+      }
+    },
+    {
+      "function": "overtimeCogStart",
+      "name": "deciding a line kept as booked",
+      "input": {
+        "booking": {
+          "id": "B-1",
+          "collection": "bookings",
+          "personId": "U-1",
+          "dayKey": "2026-12-01",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "17:00",
+          "otMultiplierOverride": null,
+          "status": "Confirmed"
+        },
+        "requestLine": {
+          "action": "keep",
+          "proposedStart": null,
+          "proposedEnd": null,
+          "proposedMultiplier": null
+        }
+      },
+      "expected": {
+        "start": "07:30",
+        "end": "17:00",
+        "multiplier": null
+      }
+    },
+    {
+      "function": "overtimeCogPreview",
+      "name": "07:10 as the request asked, only the rate changed",
+      "input": {
+        "booking": {
+          "id": "B-1",
+          "collection": "bookings",
+          "personId": "U-1",
+          "dayKey": "2026-12-01",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "17:00",
+          "otMultiplierOverride": null,
+          "status": "Confirmed"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00"
+          }
+        },
+        "timeZone": "Europe/London",
+        "start": "07:10",
+        "end": "18:50",
+        "multiplier": 2,
+        "requestLine": {
+          "action": "edit",
+          "proposedStart": "07:10",
+          "proposedEnd": "18:50",
+          "proposedMultiplier": 1.5
+        }
+      },
+      "expected": {
+        "before": {
+          "clockHours": 1,
+          "multiplier": 1.5,
+          "breakHours": 0,
+          "overtimeHours": 1.5,
+          "text": "1h × 1.5 = 1.5h",
+          "dayWindow": "07:30–16:00",
+          "organizationMultiplier": 1.5,
+          "customMultiplier": null
+        },
+        "after": {
+          "clockHours": 3.17,
+          "multiplier": 2,
+          "breakHours": 0,
+          "overtimeHours": 6.33,
+          "text": "3.17h × 2 = 6.33h",
+          "dayWindow": "07:30–16:00",
+          "organizationMultiplier": 1.5,
+          "customMultiplier": 2
+        },
+        "beforeText": "1h × 1.5 = 1.5h",
+        "afterText": "3.17h × 2 = 6.33h",
+        "changed": true,
+        "error": null
+      }
+    },
+    {
+      "function": "overtimeChoiceAfter",
+      "name": "07:10 as the request asked, only the rate changed",
+      "input": null,
+      "args": [
+        null,
+        {
+          "kind": "cog",
+          "start": "07:10",
+          "end": "18:50",
+          "multiplier": 2,
+          "booking": {
+            "workStartTime": "07:30",
+            "workEndTime": "17:00"
+          },
+          "requestLine": {
+            "action": "edit",
+            "proposedStart": "07:10",
+            "proposedEnd": "18:50",
+            "proposedMultiplier": 1.5
+          }
+        }
+      ],
+      "expected": {
+        "mark": "none",
+        "edit": {
+          "start": "07:10",
+          "end": "18:50",
+          "multiplier": 2
+        }
+      }
+    },
+    {
+      "function": "overtimeCogPreview",
+      "name": "07:10 typed on a booking at 07:30",
+      "input": {
+        "booking": {
+          "id": "B-1",
+          "collection": "bookings",
+          "personId": "U-1",
+          "dayKey": "2026-12-01",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "17:00",
+          "otMultiplierOverride": null,
+          "status": "Confirmed"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00"
+          }
+        },
+        "timeZone": "Europe/London",
+        "start": "07:10",
+        "end": "18:50",
+        "multiplier": 2,
+        "requestLine": null
+      },
+      "expected": {
+        "before": {
+          "clockHours": 1,
+          "multiplier": 1.5,
+          "breakHours": 0,
+          "overtimeHours": 1.5,
+          "text": "1h × 1.5 = 1.5h",
+          "dayWindow": "07:30–16:00",
+          "organizationMultiplier": 1.5,
+          "customMultiplier": null
+        },
+        "after": {
+          "clockHours": 3.17,
+          "multiplier": 2,
+          "breakHours": 0,
+          "overtimeHours": 6.33,
+          "text": "3.17h × 2 = 6.33h",
+          "dayWindow": "07:30–16:00",
+          "organizationMultiplier": 1.5,
+          "customMultiplier": 2
+        },
+        "beforeText": "1h × 1.5 = 1.5h",
+        "afterText": "3.17h × 2 = 6.33h",
+        "changed": false,
+        "error": "Start and finish times go in quarter hours (for example 07:30 or 07:45)."
+      }
+    },
+    {
+      "function": "overtimeChoiceAfter",
+      "name": "07:10 typed on a booking at 07:30",
+      "input": null,
+      "args": [
+        null,
+        {
+          "kind": "cog",
+          "start": "07:10",
+          "end": "18:50",
+          "multiplier": 2,
+          "booking": {
+            "workStartTime": "07:30",
+            "workEndTime": "17:00"
+          },
+          "requestLine": null
+        }
+      ],
+      "expected": {
+        "mark": "none",
+        "edit": null
+      }
+    },
+    {
       "function": "timesheetOwnerEntriesChanged",
       "name": "an amount changed",
       "input": null,
@@ -68770,6 +70500,680 @@
           "entryId": "op-9-ot"
         }
       ]
+    },
+    {
+      "function": "timesheetDocumentLines",
+      "name": "declined with no line manager's signature: left out",
+      "input": {
+        "sheet": {
+          "userId": "u1",
+          "exportedAt": null,
+          "payrollLineReviews": {
+            "op-9": {
+              "decision": "declined",
+              "revisedAmount": null
+            }
+          },
+          "expenseEntries": [
+            {
+              "id": "e1",
+              "title": "Parking",
+              "date": 1789516800000,
+              "amount": 40,
+              "managerDecision": "declined"
+            }
+          ]
+        },
+        "lines": [
+          {
+            "id": "op-9",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 240,
+            "isPayeDay": false,
+            "isOvertimeLine": false,
+            "hasRate": true
+          },
+          {
+            "id": "op-9-ot",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "16:00–19:00 · OT 3h",
+            "paidHours": 3,
+            "payrollBasis": "dayRate",
+            "dayRate": 360,
+            "standardDayHours": 8,
+            "amount": 135,
+            "isPayeDay": false,
+            "isOvertimeLine": true,
+            "hasRate": true,
+            "otMultiplier": 1.5,
+            "otClockHours": 3,
+            "otBaseRate": 240
+          },
+          {
+            "id": "op-10",
+            "bookingId": "op-10",
+            "dateMs": 1789603200000,
+            "dayKey": "2026-09-17",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 0,
+            "isPayeDay": true,
+            "isOvertimeLine": false,
+            "hasRate": true
+          }
+        ],
+        "timeZone": "Europe/London",
+        "extrasMode": "decided",
+        "currency": "GBP",
+        "policyState": {
+          "current": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "paidHoursDerived": true
+          },
+          "prior": null,
+          "effectiveFrom": null,
+          "scheduled": null,
+          "history": []
+        }
+      },
+      "expected": [
+        {
+          "date": "Wed 16 Sept",
+          "jobNumber": "J-1",
+          "projectName": "Site One",
+          "details": "16:00–19:00 · 3h × 1.5 = 4.5h · 4.5h × £30.00/h = £135.00 (£240.00/day ÷ 8h)",
+          "description": "J-1 Site One · 16:00–19:00 · 3h × 1.5 = 4.5h · 4.5h × £30.00/h = £135.00 (£240.00/day ÷ 8h)",
+          "amount": 135,
+          "kind": "labour",
+          "entryId": "op-9-ot"
+        }
+      ]
+    },
+    {
+      "function": "timesheetTotals",
+      "name": "declined with no line manager's signature: left out (raw)",
+      "input": {
+        "sheet": {
+          "userId": "u1",
+          "exportedAt": null,
+          "payrollLineReviews": {
+            "op-9": {
+              "decision": "declined",
+              "revisedAmount": null
+            }
+          },
+          "expenseEntries": [
+            {
+              "id": "e1",
+              "title": "Parking",
+              "date": 1789516800000,
+              "amount": 40,
+              "managerDecision": "declined"
+            }
+          ]
+        },
+        "payrollLines": [
+          {
+            "id": "op-9",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 240,
+            "isPayeDay": false,
+            "isOvertimeLine": false,
+            "hasRate": true
+          },
+          {
+            "id": "op-9-ot",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "16:00–19:00 · OT 3h",
+            "paidHours": 3,
+            "payrollBasis": "dayRate",
+            "dayRate": 360,
+            "standardDayHours": 8,
+            "amount": 135,
+            "isPayeDay": false,
+            "isOvertimeLine": true,
+            "hasRate": true,
+            "otMultiplier": 1.5,
+            "otClockHours": 3,
+            "otBaseRate": 240
+          },
+          {
+            "id": "op-10",
+            "bookingId": "op-10",
+            "dateMs": 1789603200000,
+            "dayKey": "2026-09-17",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 0,
+            "isPayeDay": true,
+            "isOvertimeLine": false,
+            "hasRate": true
+          }
+        ],
+        "extrasMode": "raw"
+      },
+      "expected": {
+        "hours": 20.5,
+        "standardHours": 16,
+        "overtimeHours": 3,
+        "labour": 375,
+        "standardLabour": 240,
+        "overtimeLabour": 135,
+        "priceWork": 0,
+        "expenses": 0,
+        "extras": 0,
+        "total": 375,
+        "submittedPriceWork": 0,
+        "submittedExpenses": 40,
+        "submittedExtras": 40,
+        "pendingEntries": 0,
+        "source": "live",
+        "invoiceRowCount": 2
+      }
+    },
+    {
+      "function": "timesheetTotals",
+      "name": "declined with no line manager's signature: left out (decided)",
+      "input": {
+        "sheet": {
+          "userId": "u1",
+          "exportedAt": null,
+          "payrollLineReviews": {
+            "op-9": {
+              "decision": "declined",
+              "revisedAmount": null
+            }
+          },
+          "expenseEntries": [
+            {
+              "id": "e1",
+              "title": "Parking",
+              "date": 1789516800000,
+              "amount": 40,
+              "managerDecision": "declined"
+            }
+          ]
+        },
+        "payrollLines": [
+          {
+            "id": "op-9",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 240,
+            "isPayeDay": false,
+            "isOvertimeLine": false,
+            "hasRate": true
+          },
+          {
+            "id": "op-9-ot",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "16:00–19:00 · OT 3h",
+            "paidHours": 3,
+            "payrollBasis": "dayRate",
+            "dayRate": 360,
+            "standardDayHours": 8,
+            "amount": 135,
+            "isPayeDay": false,
+            "isOvertimeLine": true,
+            "hasRate": true,
+            "otMultiplier": 1.5,
+            "otClockHours": 3,
+            "otBaseRate": 240
+          },
+          {
+            "id": "op-10",
+            "bookingId": "op-10",
+            "dateMs": 1789603200000,
+            "dayKey": "2026-09-17",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 0,
+            "isPayeDay": true,
+            "isOvertimeLine": false,
+            "hasRate": true
+          }
+        ],
+        "extrasMode": "decided"
+      },
+      "expected": {
+        "hours": 12.5,
+        "standardHours": 8,
+        "overtimeHours": 3,
+        "labour": 135,
+        "standardLabour": 0,
+        "overtimeLabour": 135,
+        "priceWork": 0,
+        "expenses": 0,
+        "extras": 0,
+        "total": 135,
+        "submittedPriceWork": 0,
+        "submittedExpenses": 40,
+        "submittedExtras": 40,
+        "pendingEntries": 0,
+        "source": "live",
+        "invoiceRowCount": 1
+      }
+    },
+    {
+      "function": "timesheetDocumentLines",
+      "name": "declined with no line manager's signature, exported: as it was exported",
+      "input": {
+        "sheet": {
+          "userId": "u1",
+          "exportedAt": 1791158400000,
+          "payrollLineReviews": {
+            "op-9": {
+              "decision": "declined",
+              "revisedAmount": null
+            }
+          },
+          "expenseEntries": [
+            {
+              "id": "e1",
+              "title": "Parking",
+              "date": 1789516800000,
+              "amount": 40,
+              "managerDecision": "declined"
+            }
+          ]
+        },
+        "lines": [
+          {
+            "id": "op-9",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 240,
+            "isPayeDay": false,
+            "isOvertimeLine": false,
+            "hasRate": true
+          },
+          {
+            "id": "op-9-ot",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "16:00–19:00 · OT 3h",
+            "paidHours": 3,
+            "payrollBasis": "dayRate",
+            "dayRate": 360,
+            "standardDayHours": 8,
+            "amount": 135,
+            "isPayeDay": false,
+            "isOvertimeLine": true,
+            "hasRate": true,
+            "otMultiplier": 1.5,
+            "otClockHours": 3,
+            "otBaseRate": 240
+          },
+          {
+            "id": "op-10",
+            "bookingId": "op-10",
+            "dateMs": 1789603200000,
+            "dayKey": "2026-09-17",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 0,
+            "isPayeDay": true,
+            "isOvertimeLine": false,
+            "hasRate": true
+          }
+        ],
+        "timeZone": "Europe/London",
+        "extrasMode": "decided",
+        "currency": "GBP",
+        "policyState": {
+          "current": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "paidHoursDerived": true
+          },
+          "prior": null,
+          "effectiveFrom": null,
+          "scheduled": null,
+          "history": []
+        }
+      },
+      "expected": [
+        {
+          "date": "Wed 16 Sept",
+          "jobNumber": "J-1",
+          "projectName": "Site One",
+          "details": "Full day 07:30–16:00 · 1.00 day × £240.00/day = £240.00",
+          "description": "J-1 Site One · Full day 07:30–16:00 · 1.00 day × £240.00/day = £240.00",
+          "amount": 240,
+          "kind": "labour",
+          "entryId": "op-9"
+        },
+        {
+          "date": "Wed 16 Sept",
+          "jobNumber": "J-1",
+          "projectName": "Site One",
+          "details": "16:00–19:00 · 3h × 1.5 = 4.5h · 4.5h × £30.00/h = £135.00 (£240.00/day ÷ 8h)",
+          "description": "J-1 Site One · 16:00–19:00 · 3h × 1.5 = 4.5h · 4.5h × £30.00/h = £135.00 (£240.00/day ÷ 8h)",
+          "amount": 135,
+          "kind": "labour",
+          "entryId": "op-9-ot"
+        }
+      ]
+    },
+    {
+      "function": "timesheetTotals",
+      "name": "declined with no line manager's signature, exported: as it was exported (raw)",
+      "input": {
+        "sheet": {
+          "userId": "u1",
+          "exportedAt": 1791158400000,
+          "payrollLineReviews": {
+            "op-9": {
+              "decision": "declined",
+              "revisedAmount": null
+            }
+          },
+          "expenseEntries": [
+            {
+              "id": "e1",
+              "title": "Parking",
+              "date": 1789516800000,
+              "amount": 40,
+              "managerDecision": "declined"
+            }
+          ]
+        },
+        "payrollLines": [
+          {
+            "id": "op-9",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 240,
+            "isPayeDay": false,
+            "isOvertimeLine": false,
+            "hasRate": true
+          },
+          {
+            "id": "op-9-ot",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "16:00–19:00 · OT 3h",
+            "paidHours": 3,
+            "payrollBasis": "dayRate",
+            "dayRate": 360,
+            "standardDayHours": 8,
+            "amount": 135,
+            "isPayeDay": false,
+            "isOvertimeLine": true,
+            "hasRate": true,
+            "otMultiplier": 1.5,
+            "otClockHours": 3,
+            "otBaseRate": 240
+          },
+          {
+            "id": "op-10",
+            "bookingId": "op-10",
+            "dateMs": 1789603200000,
+            "dayKey": "2026-09-17",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 0,
+            "isPayeDay": true,
+            "isOvertimeLine": false,
+            "hasRate": true
+          }
+        ],
+        "extrasMode": "raw"
+      },
+      "expected": {
+        "hours": 20.5,
+        "standardHours": 16,
+        "overtimeHours": 3,
+        "labour": 375,
+        "standardLabour": 240,
+        "overtimeLabour": 135,
+        "priceWork": 0,
+        "expenses": 40,
+        "extras": 40,
+        "total": 415,
+        "submittedPriceWork": 0,
+        "submittedExpenses": 40,
+        "submittedExtras": 40,
+        "pendingEntries": 0,
+        "source": "live",
+        "invoiceRowCount": 3
+      }
+    },
+    {
+      "function": "timesheetTotals",
+      "name": "declined with no line manager's signature, exported: as it was exported (decided)",
+      "input": {
+        "sheet": {
+          "userId": "u1",
+          "exportedAt": 1791158400000,
+          "payrollLineReviews": {
+            "op-9": {
+              "decision": "declined",
+              "revisedAmount": null
+            }
+          },
+          "expenseEntries": [
+            {
+              "id": "e1",
+              "title": "Parking",
+              "date": 1789516800000,
+              "amount": 40,
+              "managerDecision": "declined"
+            }
+          ]
+        },
+        "payrollLines": [
+          {
+            "id": "op-9",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 240,
+            "isPayeDay": false,
+            "isOvertimeLine": false,
+            "hasRate": true
+          },
+          {
+            "id": "op-9-ot",
+            "bookingId": "op-9",
+            "dateMs": 1789516800000,
+            "dayKey": "2026-09-16",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "16:00–19:00 · OT 3h",
+            "paidHours": 3,
+            "payrollBasis": "dayRate",
+            "dayRate": 360,
+            "standardDayHours": 8,
+            "amount": 135,
+            "isPayeDay": false,
+            "isOvertimeLine": true,
+            "hasRate": true,
+            "otMultiplier": 1.5,
+            "otClockHours": 3,
+            "otBaseRate": 240
+          },
+          {
+            "id": "op-10",
+            "bookingId": "op-10",
+            "dateMs": 1789603200000,
+            "dayKey": "2026-09-17",
+            "jobNumber": "J-1",
+            "projectName": "Site One",
+            "details": "FULL DAY",
+            "paidHours": 8,
+            "payrollBasis": "dayRate",
+            "dayRate": 240,
+            "standardDayHours": 8,
+            "amount": 0,
+            "isPayeDay": true,
+            "isOvertimeLine": false,
+            "hasRate": true
+          }
+        ],
+        "extrasMode": "decided"
+      },
+      "expected": {
+        "hours": 20.5,
+        "standardHours": 16,
+        "overtimeHours": 3,
+        "labour": 375,
+        "standardLabour": 240,
+        "overtimeLabour": 135,
+        "priceWork": 0,
+        "expenses": 0,
+        "extras": 0,
+        "total": 375,
+        "submittedPriceWork": 0,
+        "submittedExpenses": 40,
+        "submittedExtras": 40,
+        "pendingEntries": 0,
+        "source": "live",
+        "invoiceRowCount": 2
+      }
     },
     {
       "function": "timesheetDocumentTotal",
@@ -74530,7 +76934,8 @@
               "extraEntryReviews": null,
               "priceWorkEntries": [],
               "expenseEntries": [],
-              "managerSignedAt": "2026-11-23T09:00:00.000Z"
+              "managerSignedAt": "2026-11-23T09:00:00.000Z",
+              "revision": 1
             },
             "status": {
               "operativeSignedAtMs": 1795370400000,
