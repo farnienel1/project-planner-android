@@ -11,8 +11,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,8 +25,11 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.parseTimesheetEntries
 import us.projectplanner.android.rulebook.payeClaimEvidencePath
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.timesheetEntryReviewWriteFields
 
 /**
  * Price work, expenses and late extras on your own timesheet, against **web's real security rules** on the Firebase emulator:
@@ -140,6 +147,35 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         val saved = fields(sam, sheet.documentId)
         assertNull(saved["operativeSignedAt"])
         assertEquals(1, saved.rows("priceWorkEntries").size)
+    }
+
+    /**
+     * 1.167.0 (T10): the line manager declined it, the person changed it, and it stays at £0 until it is reviewed again: that
+     * is what is stored, whether the sheet keeps its reviews in a list or, as older ones, inside the entry.
+     */
+    @Test fun aDeclinedExpenseChangedByItsOwnerStaysAtNothing() = runBlocking<Unit> {
+        rig()
+        for ((start, end, listed) in listOf(Triple("2026-08-01", "2026-08-15", false), Triple("2026-08-16", "2026-08-31", true))) {
+            val sheet = request(sam, start, end)
+            val input = parking.copy(dateKey = start)
+            assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, expense, input, evidence = listOf(evidence(sam))))
+            val added = rig().stored(sam.db, path(sheet.documentId))!!
+            suspend fun read() = (engine.parseTimesheetEntries(sheet.documentId, rig().stored(sam.db, path(sheet.documentId))!!, WriterRulesRig.ZONE, rig().org)!!["expenseEntries"] as JsonArray).single().jsonObject
+            suspend fun decided() = read().let { it.text("managerDecision") to (it["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull }
+            val declined = rigObj("managerDecision" to "declined", "managerRevisedAmount" to null)
+            val reviews = engine.timesheetEntryReviewWriteFields(
+                added, JsonObject(emptyMap()), listOf(JsonObject(read() + declined)), "pat", System.currentTimeMillis(), exported = false, sheetDocId = sheet.documentId,
+            )!!
+            val row = JsonObject((added["expenseEntries"] as JsonArray).single().jsonObject + declined)
+            val list = rigObj("extraEntryReviews" to reviews.mapKeys { it.key.removePrefix("extraEntryReviews.") })
+            seed(sheet.documentId, added + ("expenseEntries" to JsonArray(listOf(row))) + if (listed) list else emptyMap())
+            assertEquals("declined", decided().first)
+
+            assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, expense, input.copy(title = "Parking, two days", amount = "24"), isNew = false, evidence = listOf(evidence(sam))))
+            val shown = fields(sam, sheet.documentId).rows("expenseEntries").single()
+            assertEquals("listed $listed", listOf("Parking, two days", "pending", 0.0), listOf(shown["title"], shown["managerDecision"], (shown["managerRevisedAmount"] as Number).toDouble()))
+            assertEquals("listed $listed", "pending" to 0.0, decided())
+        }
     }
 
     /** A sheet for 1 to 15 September kept under [old], a login [sam] had before. */

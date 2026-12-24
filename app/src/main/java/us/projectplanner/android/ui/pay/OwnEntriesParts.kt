@@ -141,8 +141,9 @@ internal fun OwnEntryQuestion(entries: OwnSheetEntries, ask: EntryAsk, actions: 
 
 /**
  * The person's own price work and expenses on their timesheet (parity A65; iOS `MyTimesheetView`, InvoicingView.swift:3457–3540).
- * Once the line manager signed, a row they changed shows their decision and the new amount under the old one. While the
- * rulebook lets them, each row has Edit and Delete ([onAsk]).
+ * A row the line manager changed shows their decision and the new amount under the old one, before anyone signs too
+ * (1.167.0, as web); an approved one says so once they signed; a declined one changed since shows £0 and
+ * [SheetEntry.declinedWaiting]. While the rulebook lets them, each row has Edit and Delete ([onAsk]).
  */
 internal fun LazyListScope.ownEntries(
     sheet: SheetDetail, titles: TimesheetEntryListTitles, busy: Boolean = false, onOpen: (FileViewerRequest) -> Unit = {}, onAsk: (EntryAsk) -> Unit = {},
@@ -151,7 +152,7 @@ internal fun LazyListScope.ownEntries(
     fun card(title: String, rows: List<SheetEntry>, kind: String, tag: String) = ownEntriesCard(title, rows, tag) { entry, rowTag ->
         val ref = OwnEntryRef(kind, entry.id)
         OwnEntryRow(
-            entry, sheet.managerSigned, rowTag,
+            entry, sheet.managerSigned, sheet.managerSigned || sheet.decisionsApply, rowTag,
             files = { entries?.let { EvidenceLinks(it, ref, rowTag, onOpen) } },
             buttons = { if (entries?.mayEdit == true) EntryButtons(entries.words, ref, busy, rowTag, onAsk) },
         )
@@ -295,19 +296,28 @@ private fun LateExtraLine(row: LateExtraRow, entries: OwnSheetEntries, busy: Boo
 }
 
 @Composable
-private fun OwnEntryRow(entry: SheetEntry, managerSigned: Boolean, tag: String, files: @Composable () -> Unit, buttons: @Composable () -> Unit) {
+private fun OwnEntryRow(
+    entry: SheetEntry, managerSigned: Boolean, decisionsApply: Boolean, tag: String, files: @Composable () -> Unit, buttons: @Composable () -> Unit,
+) {
     Row(Modifier.fillMaxWidth().padding(14.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                textDecoration = if (managerSigned && entry.decision == "declined") TextDecoration.LineThrough else null,
+                textDecoration = if (decisionsApply && entry.decision == "declined") TextDecoration.LineThrough else null,
             )
             listOf(entry.details, entry.dayKey?.let(PayFormat::day).orEmpty(), entry.evidenceCount).filter(String::isNotBlank).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             files()
-            // iOS: only once the line manager signed, and never for one they have not decided.
-            if (managerSigned && entry.decision != "pending") DecisionLabel(entry.decision)
+            val waiting = entry.declinedWaiting
+            when {
+                waiting != null -> Text(
+                    waiting, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText,
+                    modifier = Modifier.testTag("$tag.waiting"),
+                )
+                // Web's chip: never for one not decided; "Approved" (also an entry nobody looked at) only once they signed.
+                decisionsApply && entry.decision != "pending" && (managerSigned || entry.decision != "approved") -> DecisionLabel(entry.decision)
+            }
             buttons()
         }
         val was = entry.shownAmountWas

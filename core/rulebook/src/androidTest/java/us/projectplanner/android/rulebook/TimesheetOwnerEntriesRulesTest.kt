@@ -67,7 +67,7 @@ class TimesheetOwnerEntriesRulesTest {
             }
         }
         every("timesheetEntryChangeWarning", 5) { a -> engine.timesheetEntryChangeWarning(a[0].jsonObject, a[1].selfSigned())?.let { text(it.value) } }
-        every("timesheetOwnerEntriesNext", 6) { a ->
+        every("timesheetOwnerEntriesNext", 8) { a ->
             val input = a[0].jsonObject
             engine.timesheetOwnerEntriesNext(input.getValue("before").jsonObject, input.getValue("sheet").jsonObject, input.selfSigned())
                 ?.let { obj("sheet" to it.sheet, "signatureRemoved" to JsonPrimitive(it.signatureRemoved)) }
@@ -104,6 +104,17 @@ class TimesheetOwnerEntriesRulesTest {
         every("timesheetEntryListTitles", 2) { a ->
             engine.timesheetEntryListTitles(a[0].jsonPrimitive.booleanOrNull!!)?.let { obj("priceWork" to text(it.priceWork), "expenses" to text(it.expenses)) }
         }
+    }
+
+    /** 1.167.0 (T10): a declined entry changed since pays nothing until it is reviewed again, in every figure that reads it. */
+    @Test fun aDeclinedEntryChangedSinceGivesTheContractsAnswers() = runTest {
+        every("timesheetEntryDeclinedWaiting", 3) { a -> engine.timesheetEntriesDeclinedWaiting(listOf(a[0].jsonObject))?.let { JsonPrimitive(it.single()) } }
+        every("timesheetEntryEffectiveAmount", 3) { a ->
+            engine.timesheetEntryEffectiveAmount(a[0].text()!!, (a[1] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.double, a[2].jsonPrimitive.double)?.let(::number)
+        }
+        every("timesheetTotals", 4) { a -> engine.timesheetTotals(a[0].jsonObject) }
+        assertEquals(emptyList<Boolean>(), engine.timesheetEntriesDeclinedWaiting(emptyList()))
+        assertEquals("Declined, changed since, waiting for review", engine.constantText("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL"))
     }
 
     /** A number as the pack writes it (100, not 100.0). */

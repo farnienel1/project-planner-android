@@ -219,43 +219,51 @@ class OperativeSheetReadsEmulatorTest {
         val changed = SignOutcome.Changed(engine.textConstant("TIMESHEET_SIGN_CHANGED_MESSAGE")!!)
         fun book(key: String, day: String, finish: String) =
             rig().seed("$org/bookings", "$key-${who.uid}", JsonObject(labour(who.uid, day) + ("workEndTime" to JsonPrimitive(finish))))
-        fun store(decision: String) = rig().seed("$org/settings", id, rigObj(
+        fun store(decision: String, revised: Int? = null) = rig().seed("$org/settings", id, rigObj(
             "userId" to who.uid, "weekStartKey" to start, "weekEndKey" to end, "priceWorkEntries" to emptyList<String>(),
             "expenseEntries" to listOf(rigObj(
                 "id" to "EX-1", "title" to "Parking", "details" to "", "jobNumber" to "J-1", "date" to seconds("2026-12-17"), "amount" to 160, "receiptName" to "",
                 "evidence" to listOf(rigObj("path" to "$org/payeClaims/${who.uid}/${who.uid}_1.pdf", "name" to "r.pdf", "kind" to "file", "contentType" to "application/pdf")),
-                "managerDecision" to decision, "managerRevisedAmount" to null,
+                "managerDecision" to decision, "managerRevisedAmount" to revised,
             )),
         ))
-        /** The page to sign once [ok] holds for it. */
-        suspend fun page(what: String, ok: (SignPage) -> Boolean): SignPage {
-            val sheet = shown("${who.key}: $what", p.pay.sheet(id, who.uid, start, end)) {
-                !it.offline && (it.value.signing?.offer as? SignOffer.Open)?.page?.let(ok) == true
-            }
-            return (sheet.signing!!.offer as SignOffer.Open).page
+        fun SheetDetail.page() = (signing?.offer as? SignOffer.Open)?.page
+        /** Their sheet, to be signed, up to date and with the job of its line, once [ok] holds for its page. */
+        suspend fun sheet(what: String, ok: (SignPage) -> Boolean) = shown("${who.key}: $what", p.pay.sheet(id, who.uid, start, end)) {
+            val page = it.value.page()
+            !it.offline && page != null && page.request.inputs.jobs.map { job -> job.text("jobNumber") } == listOf("J-1") && ok(page)
         }
         suspend fun stored() = rig().stored(who.db, "$org/settings/$id")!!
         fun SignPage.expense() = (shown.sheet["expenseEntries"] as JsonArray).singleOrNull()?.jsonObject?.text("managerDecision")
 
         book("c1", "2026-12-17", "19:00")
         store("approved")
-        val before = page("opened") { it.expense() == "approved" && it.shown.bookings.size == 1 }
+        val before = sheet("opened") { it.expense() == "approved" && it.shown.bookings.size == 1 }.page()!!
+        assertEquals("£160.00", before.expenses)
         store("declined")
         assertEquals(changed, p.saver.sign(p.session, before.request, before.shown, "bmV3"))
         assertEquals("nothing written", null, stored()["operativeSignedAt"])
 
-        val declined = page("the expense declined") { it.expense() == "declined" }
+        val declined = sheet("the expense declined") { it.expense() == "declined" }.page()!!
+        assertEquals("what they sign is what it pays", "£0.00", declined.expenses)
         // The booking ends later now; the page has it, the signature was opened before.
         book("c1", "2026-12-17", "20:00")
-        val now = page("the booking changed") { it.shown.bookings != declined.shown.bookings }
-        assertEquals(changed, p.saver.sign(p.session, now.request, declined.shown, "bmV3"))
+        val later = sheet("the booking changed") { it.shown.bookings != declined.shown.bookings }.page()!!
+        assertEquals(changed, p.saver.sign(p.session, later.request, declined.shown, "bmV3"))
         assertEquals("nothing written", null, stored()["operativeSignedAt"])
 
+        // Changed by them since it was declined: still nothing, and it says why.
+        store("pending", 0)
+        val waiting = sheet("the declined expense changed") { it.expense() == "pending" }
+        val row = waiting.expenses.single()
+        assertEquals(listOf(engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL"), "£0.00", "£160.00"), listOf(row.declinedWaiting, row.shownAmount, row.shownAmountWas))
+        val now = waiting.page()!!
+        assertEquals("£0.00", now.expenses)
         assertEquals(SignOutcome.Signed, p.saver.sign(p.session, now.request, now.shown, "bmV3"))
         val saved = stored()
         assertEquals("bmV3", saved.text("operativeSignatureImageBase64"))
         assertEquals(now.shown.bookings.single().jsonObject["amountPence"], (saved["operativeSignedBookings"] as JsonArray).single().jsonObject["amountPence"])
-        assertEquals("declined", (saved["expenseEntries"] as JsonArray).single().jsonObject.text("managerDecision"))
+        assertEquals("pending", (saved["expenseEntries"] as JsonArray).single().jsonObject.text("managerDecision"))
     }
 
     /** With a login they had before. */

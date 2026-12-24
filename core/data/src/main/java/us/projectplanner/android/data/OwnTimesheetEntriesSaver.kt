@@ -130,9 +130,9 @@ sealed interface OwnEntryOutcome {
  * 1. the sheet is read fresh (`timesheetLoadedSheet`; nothing stored reads as the empty sheet) and the change must still be
  *    allowed on it (`timesheetOwnerCanAddExtras`, `canEditTimesheetEntry`, `timesheetOwnerCanAddLateExtras`);
  * 2. the entry is added, replaced or taken out by its id, on the sheet as it now stands: what another device changed stays
- *    (the rulebook has no rule yet for a sheet that changed after the page opened: proposal P601);
+ *    (whether it is what the page showed is asked of a signature only, [OwnTimesheetSaver]);
  * 3. `timesheetOwnerEntriesNext` says what the sheet is after the change: its answer is saved as it is, signature, signed
- *    copy and a declined entry's new state included;
+ *    copy and a declined entry's new state included (1.167.0: £0 and waiting until it is reviewed again, never set here);
  * 4. `timesheetSavePlan` says what is written, and it is written as it says ([SavePlanWrite]) with
  *    `writeMetadataFields(uid, 'android')`.
  *

@@ -182,7 +182,7 @@ class TimesheetExportReadsTest {
         assertEquals(4, labour.days(ollie.inputs.copy(payProfile = null), "2026-12-01", "2026-12-04")!!.size)
         fun expense(id: String, amount: Int, date: String) = JsonObject(mapOf("id" to s(id), "title" to s("Fuel"), "amount" to JsonPrimitive(amount), "date" to s(date)))
         val sheet = JsonObject(mapOf("expenseEntries" to JsonArray(listOf(expense("e1", 25, "2026-12-02T12:00:00Z"), expense("e2", 40, "2026-12-04T12:00:00Z")))))
-        val built = labour.build(ollie.inputs, sheet, "2026-12-01", "2026-12-15", "GBP", managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = false)
+        val built = labour.build(ollie.inputs, sheet, "2026-12-01", "2026-12-15", "GBP", managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = false, decisionsApply = true)
         assertEquals("the one on a PAYE day is left out", "£25.00", (built as SheetLabour.Ready).totals.expenses)
     }
 

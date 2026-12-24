@@ -148,15 +148,27 @@ data class OwnLabourInputs(
 )
 
 /**
+ * Whether the line manager's decisions (price work, expenses, booking lines) count in what the person's own sheet shows:
+ * RULEBOOK §8 "Timesheet totals" (1.167.0), "`decided` on every sheet that is not exported … only the person's own exported
+ * sheet no line manager signed reads `raw`, as it was exported", with web's `decisionsApply` (`TimesheetPeriodPage`), where an
+ * exported sheet's own signed copy also carries them. The rulebook says it in words only: proposal P764 asks for a function.
+ */
+object OwnSheetDecisions {
+    /** [exported]: `parseTimesheetStatusFields(…).exportedAtMs` is there; [signedCopy]: the sheet holds a `weeklyReportOverride`. */
+    fun apply(managerSigned: Boolean, exported: Boolean, signedCopy: Boolean): Boolean = managerSigned || !exported || signedCopy
+}
+
+/**
  * The person's own sheet's labour (parity A65; iOS `MyTimesheetView` "This period", its totals and notes card), worked
  * out by the rulebook. Kotlin passes inputs and shapes answers; null means the engine had no answer ("Couldn't load the
  * rules — try again").
  *
  * - Lines: `timesheetPayrollLines` (1.136.0, P232), shown in `timesheetLineDisplayOrder`, worded by `timesheetLineDisplay`.
- * - Reviews: once the line manager signed, `payrollLineReview` and `timesheetEntryEffectiveAmount` per line, shown as
- *   `timesheetLineAmountShown` says (the new amount, the old one struck through).
- * - Totals: `timesheetTotalsShown` over `timesheetTotals` (`decided` once the line manager signed and on a revision, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
- *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing is priced live (iOS `draftForFigures`).
+ * - Reviews: while the line manager's decisions count ([OwnSheetDecisions]), `payrollLineReview` and
+ *   `timesheetEntryEffectiveAmount` per line, shown as `timesheetLineAmountShown` says (the new amount, the old one struck
+ *   through).
+ * - Totals: `timesheetTotalsShown` over `timesheetTotals` (`decided` while they count and on a revision, else `raw`), with
+ *   `timesheetDaysForPerson` and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing is priced live (iOS `draftForFigures`).
  * - Changed since signed: `signedTimesheetChangeForPeriod`; overlaps: `overlappingBookingNote(false)`.
  */
 class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZone: String) {
@@ -164,7 +176,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
     /**
      * [sheet] is the stored sheet with its entries as `parseTimesheetEntries` reads them; [start] / [end] the pay run.
      * [managerSigned], [selfSigned] and [isRevision] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`,
-     * `timesheetSheetIsRevision`).
+     * `timesheetSheetIsRevision`); [decisionsApply] is [OwnSheetDecisions.apply].
      */
     suspend fun build(
         inputs: OwnLabourInputs,
@@ -176,6 +188,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         operativeSigned: Boolean,
         selfSigned: Boolean,
         isRevision: Boolean,
+        decisionsApply: Boolean,
     ): SheetLabour? {
         val ready = engine.timesheetSnapshotReady(
             bookingsLoaded = inputs.bookingsLoaded,
@@ -214,9 +227,9 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         val reopened = change?.flag("reopened") == true && change.flag("bookingsChanged") != false
         val figuresSheet = if (reopened && sheet["weeklyReportOverride"] != null) JsonObject(sheet - "weeklyReportOverride") else sheet
 
-        // The line manager's labour decisions count once they have signed (iOS `TimesheetDraftAdjustments`).
+        // The line manager's labour decisions count before anyone signs too (1.167.0; web `decisionsApply`).
         val storedReviews = sheet["payrollLineReviews"] as? JsonObject
-        val reviews: List<JsonElement> = if (managerSigned && storedReviews != null && storedReviews.isNotEmpty()) {
+        val reviews: List<JsonElement> = if (decisionsApply && storedReviews != null && storedReviews.isNotEmpty()) {
             engine.payrollLineReviews(storedReviews, lines) ?: return null
         } else lines.map { JsonNull }
         val effective = lines.mapIndexed { i, line ->
@@ -274,7 +287,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 val own = line.number("amount") ?: 0.0
                 TimesheetLineAmount(own, effective[index] ?: own, (reviews[index] as? JsonObject)?.text("decision"))
             },
-            decisionsApply = managerSigned,
+            decisionsApply = decisionsApply,
         ) ?: return null
 
         // Money, formatted in one trip: each line's amounts and rate.
@@ -291,9 +304,8 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         val days = days(inputs, start, end) ?: return null
         val entries: List<JsonElement> = (sheet["priceWorkEntries"] as? JsonArray ?: JsonArray(emptyList())) + (sheet["expenseEntries"] as? JsonArray ?: JsonArray(emptyList()))
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
-        // RULEBOOK §8 "Timesheet totals": `decided` once the line manager signed (or while the viewer reviews), else `raw`;
-        // "A revision is priced in `decided` mode for everyone" (its copied entries carry their decisions).
-        val totalsShown = totals(figuresSheet, lines, managerSigned || isRevision, managerSigned, days, fingerprints) ?: return null
+        // "A revision is priced in `decided` mode for everyone" (RULEBOOK §8; its copied entries carry their decisions).
+        val totalsShown = totals(figuresSheet, lines, decisionsApply || isRevision, managerSigned, days, fingerprints) ?: return null
         val owner = totalsShown.totals
         val labour = owner.number("labour") ?: return null
         val priceWork = owner.number("priceWork") ?: return null
@@ -384,6 +396,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             put("payrollLines", JsonArray(lines))
             put("extrasMode", JsonPrimitive(if (decided) "decided" else "raw"))
             put("timeZone", JsonPrimitive(timeZone))
+            // Left to the rule (1.167.0): they count but on an exported sheet no line manager signed.
             put("applyLabourReviews", JsonNull)
             put("timesheetDays", JsonArray(days.map(::JsonPrimitive)))
             if (fingerprints.isNotEmpty()) put("entryFingerprints", fingerprints)
