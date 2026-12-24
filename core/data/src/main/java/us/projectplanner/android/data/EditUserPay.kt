@@ -359,7 +359,7 @@ internal suspend fun payWrites(
 internal data class NameWrites(val account: Map<String, JsonElement>, val entry: BatchWrite?)
 
 internal suspend fun nameWrites(engine: RulebookEngine, session: Session, stored: JsonObject, name: NameEdit): NameWrites? {
-    val plan = engine.memberNameEditPlan(session.organizationId, stored["organizationId"]) ?: return null
+    val plan = engine.memberNameEditPlan(session.organizationId, homeOrganizationOf(stored)) ?: return null
     val entry = if (plan.writeEntry) {
         val fields = engine.memberNameWriteFields(name.firstName, name.surname, session.uid) ?: return null
         val path = engine.memberNamePath(session.organizationId, stored.text("id").orEmpty()) ?: return null
