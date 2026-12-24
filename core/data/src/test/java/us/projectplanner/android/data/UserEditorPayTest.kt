@@ -1,9 +1,12 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -32,6 +35,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Pay, employment type and name on Edit user (parity A56): what [UserEditor] checks and writes. The canned answers are
@@ -49,12 +53,20 @@ class UserEditorPayTest {
         }
     }
 
-    private object NoListener : PlannedListener {
+    /** Answers only the person's pay copy: [copy], what the server says of `operativeProfiles/U1`. */
+    private class PayCopyListener(private val copy: Flow<PlannedRows>) : PlannedListener {
+        val read = mutableListOf<String>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
-        override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            read += path
+            return if (path == "organizations/org1/operativeProfiles/U1") copy else emptyFlow()
+        }
     }
+
+    private val noCopy = PlannedRows(emptyList(), fromCache = false, failedSources = 0)
+    private fun copyOf(text: String) = PlannedRows(listOf(StoredDocument("U1", json(text))), fromCache = false, failedSources = 0)
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     private val required = "Set a day rate or hourly rate — self-employed people are paid from it."
@@ -62,6 +74,12 @@ class UserEditorPayTest {
     private val payKeys = setOf("payBasis", "dayRate", "hourlyRate", "employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
 
     private fun kept(from: JsonObject, keep: (String) -> Boolean) = JsonObject(from.filterKeys(keep))
+
+    /** The builders: what is given and differs is set, null takes a stored field off. */
+    private fun partial(before: JsonObject, next: JsonObject) = JsonObject(mapOf(
+        "set" to JsonObject(next.filter { (key, value) -> value != JsonNull && before[key] != value }),
+        "remove" to JsonArray(next.filter { (key, value) -> value == JsonNull && key in before }.keys.map(::JsonPrimitive)),
+    ))
 
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
         "lineManagerRequiredError" to { _ -> JsonNull },
@@ -89,14 +107,24 @@ class UserEditorPayTest {
                 JsonObject(mapOf("ok" to JsonPrimitive(true), "rows" to JsonArray(listOf(row))))
             }
         },
-        // The builder: what is given and differs is set, null takes a stored field off.
-        "userProfileWriteFields" to { a ->
-            val before = a[0].jsonObject
+        "exclusiveRates" to { a ->
+            val input = a[0].jsonObject
+            val other = if (input["payBasis"] == JsonPrimitive("hourly")) "dayRate" else "hourlyRate"
+            JsonObject(input + (other to JsonNull))
+        },
+        "userProfileWriteFields" to { a -> partial(a[0].jsonObject, a[1].jsonObject) },
+        // `userId` only on a new document; the basis and both amounts go together (`PAY_WRITE_GROUP`).
+        "operativeProfileWriteFields" to { a ->
+            val before = a[0] as? JsonObject
             val next = a[1].jsonObject
-            JsonObject(mapOf(
-                "set" to JsonObject(next.filter { (key, value) -> value != JsonNull && before[key] != value }),
-                "remove" to JsonArray(next.filter { (key, value) -> value == JsonNull && key in before }.keys.map(::JsonPrimitive)),
-            ))
+            when {
+                before == null -> partial(JsonObject(emptyMap()), next)
+                next.all { (key, value) -> (before[key] ?: JsonNull) == value } -> partial(before, JsonObject(emptyMap()))
+                else -> JsonObject(mapOf(
+                    "set" to JsonObject(next.filter { (key, value) -> key != "userId" && value != JsonNull }),
+                    "remove" to JsonArray(next.filter { (key, value) -> value == JsonNull && key in before }.keys.map(::JsonPrimitive)),
+                ))
+            }
         },
         "sharedDocumentPayWrite" to { a ->
             if (a[1].jsonObject["privatePay"] == JsonPrimitive(true)) kept(a[0].jsonObject) { it !in payKeys } else a[0]
@@ -147,9 +175,9 @@ class UserEditorPayTest {
 
     private val sink = FakeSink()
     private val engine = RecordingEngine(answers)
-    private suspend fun save(edit: UserEdit, engine: RecordingEngine = this.engine) =
+    private suspend fun save(edit: UserEdit, engine: RecordingEngine = this.engine, listener: PlannedListener = PayCopyListener(flowOf(noCopy))) =
         UserEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), NoListener, MutableStateFlow(true), readWaitMillis = 1_000,
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), listener, MutableStateFlow(true), readWaitMillis = 1_000,
             nowMs = { 1798110000000L }, newId = { "row1" },
         ).save(session, edit)
 
@@ -160,10 +188,11 @@ class UserEditorPayTest {
     private fun Map<String, Any?>.number(key: String) = (getValue(key) as Number).toDouble()
     private val profilePath = "organizations/org1/payProfiles/U1"
     private val historyPath = "organizations/org1/operativeDayRateHistory/row1"
+    private val copyPath = "organizations/org1/operativeProfiles/U1"
 
     @Test fun aNewRateGoesToThePersonTheirPayProfileAndTheHistoryAtOnce() = runTest {
         assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), pay = EditPayChange(rate = Answered(220.0), rateStartDay = "2026-12-25"), checksRate = true)))
-        assertEquals(setOf("users/U1", profilePath, historyPath), sink.batches.single().map { it.path }.toSet())
+        assertEquals(setOf("users/U1", profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
         assertEquals(setOf("dayRate"), updated("users/U1").keys)
         assertEquals(220.0, updated("users/U1").number("dayRate"), 0.0)
         assertTrue("other pay fields of the profile stay", (op(profilePath) as SinkOp.SetDoc).merge)
@@ -189,7 +218,7 @@ class UserEditorPayTest {
     /** RULEBOOK §8 `privatePay`: the shared document then holds no pay at all. */
     @Test fun withPrivatePayTheRateNeverTouchesTheSharedDocument() = runTest {
         assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(pay(privatePay = true)), pay = EditPayChange(rate = Answered(220.0)))))
-        assertEquals(setOf(profilePath, historyPath), sink.batches.single().map { it.path }.toSet())
+        assertEquals(setOf(profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
     }
 
     @Test fun aClearedRateComesOffBothDocuments() = runTest {
@@ -209,6 +238,54 @@ class UserEditorPayTest {
         assertEquals("hourly", person["payBasis"])
         assertEquals(30.0, person.number("hourlyRate"), 0.0)
         assertEquals("saving an hourly rate removes the day rate", "DELETE", person["dayRate"])
+    }
+
+    /** RULEBOOK "Atomic saves": the person's pay copy goes in the same batch, new or against what the server has. */
+    @Test fun thePayCopyFollowsTheRateInTheSameBatch() = runTest {
+        val change = UserEdit(loaded(), pay = EditPayChange(rate = Answered(220.0)))
+        assertEquals(UserEditSave.Saved(), save(change))
+        val created = op(copyPath) as SinkOp.SetDoc
+        assertFalse("a new one is written whole", created.merge)
+        assertEquals(setOf("userId", "payBasis", "dayRate"), (created.fields - metadata).keys)
+        assertEquals("U1", created.fields["userId"])
+        assertEquals("day", created.fields["payBasis"])
+        assertEquals(220.0, created.fields.number("dayRate"), 0.0)
+        assertTrue("with the write metadata", created.fields.keys.containsAll(metadata))
+    }
+
+    @Test fun aStoredPayCopyChangesOnlyItsPay() = runTest {
+        val hourly = UserEdit(loaded(pay(amount = 25.0, basis = "hourly")), pay = EditPayChange(rate = Answered(30.0)))
+        val stored = copyOf("""{"userId":"U1","payBasis":"day","dayRate":200,"assignedManagerUserId":"m1"}""")
+        assertEquals(UserEditSave.Saved(), save(hourly, listener = PayCopyListener(flowOf(stored))))
+        val copy = updated(copyPath)
+        assertEquals(setOf("payBasis", "hourlyRate", "dayRate"), copy.keys)
+        assertEquals("hourly", copy["payBasis"])
+        assertEquals(30.0, copy.number("hourlyRate"), 0.0)
+        assertEquals("DELETE", copy["dayRate"])
+    }
+
+    @Test fun aPayCopyThatAlreadySaysSoIsNotWritten() = runTest {
+        val stored = copyOf("""{"userId":"U1","payBasis":"day","dayRate":220.0}""")
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), pay = EditPayChange(rate = Answered(220.0))), listener = PayCopyListener(flowOf(stored))))
+        assertFalse(sink.batches.single().any { it.path == copyPath })
+    }
+
+    /** A copy the server refused or did not answer for is never "there is none": nothing at all is saved. */
+    @Test fun aPayCopyThatCannotBeReadSavesNothing() = runTest {
+        val change = UserEdit(loaded(), pay = EditPayChange(rate = Answered(220.0)), annualLeaveEnabled = false)
+        val failed = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        val cached = PlannedRows(emptyList(), fromCache = true, failedSources = 0)
+        for (read in listOf(failed, cached)) {
+            assertEquals(UserEditSave.Failed(UserEditor.PAY_COPY_UNREAD), save(change, listener = PayCopyListener(flow { emit(read); awaitCancellation() })))
+        }
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun thePayCopyIsLeftAloneWhenNoRateChanges() = runTest {
+        val listener = PayCopyListener(flowOf(noCopy))
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), pay = EditPayChange(employmentType = "paye"), checksRate = true), listener = listener))
+        assertEquals(emptyList<String>(), listener.read)
+        assertFalse(sink.batches.single().any { it.path == copyPath })
     }
 
     @Test fun theEmploymentTypeIsWrittenWithTheDayItStarts() = runTest {
@@ -272,7 +349,7 @@ class UserEditorPayTest {
             loaded(), pay = EditPayChange(employmentType = "paye", employmentStartDay = "2027-01-04", rate = Answered(220.0)), name = NameEdit("Ray", "Lee"), checksRate = true,
         )
         val needed = listOf(
-            "payRateRequiredError", "dayKeyInOrganizationZone", "organizationDayStartMs", "applyEmploymentTypeChange", "payRateChangeWrites",
+            "payRateRequiredError", "dayKeyInOrganizationZone", "organizationDayStartMs", "applyEmploymentTypeChange", "payRateChangeWrites", "exclusiveRates", "operativeProfileWriteFields",
             "userProfileWriteFields", "sharedDocumentPayWrite", "payProfileWriteFieldsFromProfileWrite", "payProfilePath", "PAY_RATE_HISTORY_COLLECTION",
             "memberNameValidationError", "memberNameEditPlan", "memberNameWriteFields", "memberNamePath",
         )

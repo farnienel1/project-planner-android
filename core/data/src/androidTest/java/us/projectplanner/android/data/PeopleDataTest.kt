@@ -66,8 +66,8 @@ class PeopleDataTest {
     )
 
     /**
-     * [failing] collections whose reads fail (a refused or offline read: no documents, one failed source); [held] single
-     * documents that answer only once their gate opens.
+     * [failing] collections and document paths whose reads fail (a refused or offline read: no documents, one failed
+     * source); [held] single documents that answer only once their gate opens.
      */
     private class Listener(
         private val stored: Map<String, List<StoredDocument>>,
@@ -81,7 +81,7 @@ class PeopleDataTest {
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flow {
             held[path]?.await()
-            emit(PlannedRows(stored[path].orEmpty(), false, 0))
+            emit(if (path in failing) PlannedRows(emptyList(), true, 1) else PlannedRows(stored[path].orEmpty(), false, 0))
         }
     }
 
@@ -405,6 +405,29 @@ class PeopleDataTest {
         val docs = stored() + ("organizations/orgA/payProfiles/ollie" to listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25)))
         val s = person("ada", "ollie", docs, config) as PersonState.Ready
         assertEquals(ProfilePay.Shown("self_employed", "hourly", "£25.00"), s.pay)
+    }
+
+    /**
+     * Private pay the server refused, or did not answer for in time, is said to be not loaded, never "no rate": Edit
+     * user would then start from none and save an hourly person's new amount as a day rate.
+     */
+    @Test fun payThatCouldNotBeReadIsNeverNoRate() = runTest(timeout = 120.seconds) {
+        val config = FirestoreJson.document(mapOf("privatePay" to true))
+        val path = "organizations/orgA/payProfiles/ollie"
+        val docs = stored() + (path to listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25)))
+        val (people, edit) = pages("ada", docs, config, failing = setOf(path))
+        val known = { s: PersonState -> s is PersonState.Ready && s.pay !is ProfilePay.Loading }
+        val refused = people.person("ollie").first(known) as PersonState.Ready
+        assertEquals(ProfilePay.NotLoaded, refused.pay)
+        assertNull(refused.paySource)
+        val page = edit.state("ollie").first { it is EditUserState.Ready && it.summary.pay !is ProfilePay.Loading } as EditUserState.Ready
+        assertEquals(ProfilePay.NotLoaded, page.summary.pay)
+        assertNull("so nothing of it can be saved", page.pay)
+        // The same refused read says nothing while the pay is still on the users document.
+        val off = pages("ada", docs, failing = setOf(path)).first.person("ollie").first(known) as PersonState.Ready
+        assertEquals(ProfilePay.Shown("self_employed", "day", "£150.00"), off.pay)
+        // No profile at all, answered by the server: the stored document counts, as before.
+        assertTrue((person("ada", "ollie", stored(), config) as PersonState.Ready).pay is ProfilePay.Shown)
     }
 
     @Test fun aGhostIsMarked() = runTest(timeout = 120.seconds) {

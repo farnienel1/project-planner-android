@@ -31,12 +31,14 @@ import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.employmentEffectiveLabel
 import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.exclusiveRates
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.memberNameEditPlan
 import us.projectplanner.android.rulebook.memberNamePath
 import us.projectplanner.android.rulebook.memberNameWriteFields
 import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
+import us.projectplanner.android.rulebook.operativeProfileWriteFields
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -236,7 +238,10 @@ internal sealed interface PayFields {
     data class Refused(val message: String) : PayFields
 
     /** [next] the `users/{uid}` fields as the builder takes them (null removes); [tokens] their instants; [history] the new rows. */
-    data class Fields(val next: Map<String, JsonElement>, val tokens: Map<String, Any?>, val history: List<JsonObject>) : PayFields
+    data class Fields(val next: Map<String, JsonElement>, val tokens: Map<String, Any?>, val history: List<JsonObject>) : PayFields {
+        /** The rate is part of this change, so the person's pay copy follows. */
+        val changesRate: Boolean get() = RATE_KEYS.any { it in next }
+    }
 }
 
 /**
@@ -279,11 +284,10 @@ internal suspend fun payFields(
             is PayRateChange.Refused -> return PayFields.Refused(rows.message)
             is PayRateChange.Rows -> rows.rows
         }
-        // One basis and its amount; the other amount off, and all three when the rate was cleared (§8, `PAY_WRITE_GROUP`).
-        val amount = rate.value?.let(::JsonPrimitive)
-        next["payBasis"] = if (amount == null) JsonNull else JsonPrimitive(basis)
-        next["dayRate"] = if (basis == HOURLY) JsonNull else amount ?: JsonNull
-        next["hourlyRate"] = if (basis == HOURLY) amount ?: JsonNull else JsonNull
+        // One basis and its amount, the other off (§8 `exclusiveRates`); a cleared rate takes all three off (as iOS
+        // `exclusivePayFields` and web `applyExclusiveRateFields`).
+        val stored = rate.value?.let { amount -> engine.exclusiveRates(basis, amount) ?: return null }
+        RATE_KEYS.forEach { key -> next[key] = stored?.get(key) ?: JsonNull }
     }
     return PayFields.Fields(next, tokens, history)
 }
@@ -291,13 +295,20 @@ internal suspend fun payFields(
 /** A profile write split for a save that changes pay: what goes on `users/{uid}` ([onUser]) and the pay documents ([ops]). */
 internal data class PayWrites(val onUser: RulebookWrite, val ops: List<BatchWrite>)
 
+/** The person's pay copy, `operativeProfiles/{uid}`, as the server has it: [document] null when there is none. */
+internal data class PayCopy(val document: JsonObject?)
+
+/** Where a person's pay copy is kept (web and iOS name the same path in their own code). */
+internal fun payCopyPath(session: Session, personId: String): String = "organizations/${session.organizationId}/operativeProfiles/$personId"
+
 /**
  * [write], the whole `userProfileWriteFields` answer of a save that changes pay, as iOS `commitProfileWithPayHistory`
  * and web write it: the users document with no pay key while `privatePay` is on (`sharedDocumentPayWrite`), the person's
- * `payProfiles/{uid}` (`payProfileWriteFieldsFromProfileWrite`, merged) and each new history row. Null: no rulebook answer.
+ * `payProfiles/{uid}` (`payProfileWriteFieldsFromProfileWrite`, merged), each new history row and, for a changed rate,
+ * the person's pay copy (`operativeProfileWriteFields` against [copy]; RULEBOOK "Atomic saves"). Null: no rulebook answer.
  */
 internal suspend fun payWrites(
-    engine: RulebookEngine, writer: FirestoreWriter, session: Session, personId: String, privatePay: Boolean, write: RulebookWrite, fields: PayFields.Fields, newId: () -> String,
+    engine: RulebookEngine, writer: FirestoreWriter, session: Session, personId: String, privatePay: Boolean, write: RulebookWrite, fields: PayFields.Fields, copy: PayCopy?, newId: () -> String,
 ): PayWrites? {
     val ops = mutableListOf<BatchWrite>()
     // A removed field travels as its own mark through both builders, as the SDK's delete does on iOS and web.
@@ -309,6 +320,17 @@ internal suspend fun payWrites(
     profile.value?.let { data ->
         val path = engine.payProfilePath(session.organizationId, personId) ?: return null
         ops += BatchWrite.SetDocument(path, data, withMetadata = true, merge = true, tokens = fields.tokens + (REMOVE_TOKEN to writer.deleteField))
+    }
+    if (fields.changesRate) {
+        val before = copy ?: return null
+        val next = JsonObject(mapOf("userId" to JsonPrimitive(personId)) + savedPay(fields))
+        val change = RulebookWrite.fromAnswer(engine.operativeProfileWriteFields(before.document, next)) ?: return null
+        val path = payCopyPath(session, personId)
+        when {
+            before.document == null -> ops += BatchWrite.SetDocument(path, change.set, withMetadata = true)
+            // The copy already says so: nothing to write (as web).
+            !change.isEmpty -> ops += BatchWrite.UpdateDocument(path, change, withMetadata = true)
+        }
     }
     if (fields.history.isNotEmpty()) {
         val collection = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return null
@@ -356,7 +378,10 @@ internal fun nameFields(name: NameEdit): Map<String, JsonElement> {
 
 /** The basis and both amounts as [fields] leaves them, for the person's own roster row (`linkedRosterRowProfileFields`). */
 internal fun savedPay(fields: PayFields.Fields): Map<String, JsonElement> =
-    listOf("payBasis", "dayRate", "hourlyRate").mapNotNull { key -> fields.next[key]?.let { key to it } }.toMap()
+    RATE_KEYS.mapNotNull { key -> fields.next[key]?.let { key to it } }.toMap()
+
+/** The basis and both amounts, always written together (`PAY_WRITE_GROUP`). */
+private val RATE_KEYS = listOf("payBasis", "dayRate", "hourlyRate")
 
 private const val OPERATIVE = "operative"
 private const val HOURLY = "hourly"

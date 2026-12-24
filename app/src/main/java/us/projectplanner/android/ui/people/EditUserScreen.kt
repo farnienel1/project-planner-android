@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.EditUserState
@@ -84,10 +85,12 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeavePalette
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.profile.SensitiveEditor
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.RemotePhoto
@@ -106,6 +109,7 @@ fun EditUserScreen(
     onBack: () -> Unit,
     onQualifications: () -> Unit,
     onLeaveReport: () -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "editUser.refresh"),
 ) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -113,7 +117,11 @@ fun EditUserScreen(
     LaunchedEffect(closed) { if (closed) onBack() }
     val account by viewModel.account.collectAsStateWithLifecycle()
     val remaining by viewModel.remaining.collectAsStateWithLifecycle()
-    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, remaining, account, viewModel.accountActions, onLeaveReport)
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    EditUserContent(
+        ui, viewModel.actions ?: NoEditUserActions, onBack, onQualifications, remaining, account, viewModel.accountActions, onLeaveReport,
+        refresh = PageRefresh(refreshing) { refresher.refresh() },
+    )
 }
 
 /** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
@@ -127,6 +135,8 @@ internal fun EditUserContent(
     account: AccountActionsUi = AccountActionsUi(),
     accountActions: AccountActions = NoAccountActions,
     onLeaveReport: () -> Unit = {},
+    /** Asks again for what could not be read: Retry where the person's pay did not load. */
+    refresh: PageRefresh? = null,
 ) {
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
@@ -153,7 +163,7 @@ internal fun EditUserContent(
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport, refresh) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) AppAccessDialog(account, accountActions, tag)
@@ -168,6 +178,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     account: AccountActionsUi,
     accountActions: AccountActions,
     onLeaveReport: () -> Unit,
+    refresh: PageRefresh?,
 ) {
     val loaded = ui.loaded
     if (!ui.online) item {
@@ -193,7 +204,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     }
     item { HeaderCard(ui, tag) }
     item { SectionTitle(stringResource(R.string.edit_user_details)) }
-    item { DetailsCard(ui, actions, tag) }
+    item { DetailsCard(ui, actions, tag, refresh) }
     if (loaded.canEdit) {
         item {
             SectionTitle(stringResource(when {
@@ -323,7 +334,7 @@ private fun Chip(text: String, fg: Color, bg: Color) {
 }
 
 @Composable
-private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
+private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, refresh: PageRefresh?) {
     val loaded = ui.loaded
     val person = loaded.summary.person
     Card {
@@ -356,6 +367,9 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             RowDivider(start = 60.dp)
             val employment = stringResource(if (pay.employmentType == "paye") R.string.person_employment_paye else R.string.person_employment_self_employed)
             StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employment, "$tag.detail.employment")
+        } else if (!loaded.ghost && pay is ProfilePay.NotLoaded) {
+            RowDivider(start = 60.dp)
+            PayNotLoaded(refresh, tag)
         }
     }
 }

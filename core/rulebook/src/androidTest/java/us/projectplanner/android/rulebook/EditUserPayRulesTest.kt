@@ -62,6 +62,29 @@ class EditUserPayRulesTest {
         assertEquals(PayRateChange.Refused("Pay history could not be loaded. Check your connection and save again."), change(220.0, null))
     }
 
+    @Test fun aRateIsStoredUnderItsOwnBasisOnly() = runTest {
+        assertEquals(objOf("""{"payBasis":"day","dayRate":220,"hourlyRate":null}"""), engine.exclusiveRates("day", 220.0))
+        assertEquals(objOf("""{"payBasis":"hourly","dayRate":null,"hourlyRate":30.5}"""), engine.exclusiveRates("hourly", 30.5))
+    }
+
+    /** The person's pay copy `operativeProfiles/{uid}`: new, changed to the other basis, cleared, and unchanged. */
+    @Test fun thePayCopyTakesOnlyWhatChanged() = runTest {
+        val stored = objOf("""{"userId":"u1","payBasis":"day","dayRate":200,"assignedManagerUserId":"m1"}""")
+        suspend fun write(before: kotlinx.serialization.json.JsonObject?, next: String) = engine.operativeProfileWriteFields(before, objOf(next))
+        val day = """{"userId":"u1","payBasis":"day","dayRate":220,"hourlyRate":null}"""
+        assertEquals(objOf("""{"set":{"userId":"u1","payBasis":"day","dayRate":220},"remove":[]}"""), write(null, day))
+        assertEquals(objOf("""{"set":{"payBasis":"day","dayRate":220},"remove":[]}"""), write(stored, day))
+        assertEquals(
+            objOf("""{"set":{"payBasis":"hourly","hourlyRate":30},"remove":["dayRate"]}"""),
+            write(stored, """{"userId":"u1","payBasis":"hourly","dayRate":null,"hourlyRate":30}"""),
+        )
+        assertEquals(
+            objOf("""{"set":{},"remove":["payBasis","dayRate"]}"""),
+            write(stored, """{"userId":"u1","payBasis":null,"dayRate":null,"hourlyRate":null}"""),
+        )
+        assertEquals(objOf("""{"set":{},"remove":[]}"""), write(stored, """{"userId":"u1","payBasis":"day","dayRate":200,"hourlyRate":null}"""))
+    }
+
     @Test fun thePersonsRowsAreFiledUnderTheirIdsAndTheirRosterRows() = runTest {
         val ids = engine.personRateHistoryIds(
             objOf("""{"id":"u1","email":"a@x.test","formerUserIds":["f1"]}"""),

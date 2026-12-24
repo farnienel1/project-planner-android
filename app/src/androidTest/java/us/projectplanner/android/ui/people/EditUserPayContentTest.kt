@@ -143,6 +143,13 @@ class EditUserPayContentTest {
         assertEquals(listOf("close"), calls)
     }
 
+    @Test fun aRateSomebodyElseSavedIsSaidToBeSaved() {
+        rule.setContent { PayQuestionDialog(PayQuestion.AlreadySaved, actions, "editUser") }
+        rule.onNodeWithTag("editUser.payAlreadySaved").assertTextContains("Someone else has just saved the same change", substring = true)
+        rule.onNodeWithTag("editUser.payAlreadySaved.ok").performClick()
+        assertEquals(listOf("close"), calls)
+    }
+
     // MARK: Phone conditions
 
     @Test fun theRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {

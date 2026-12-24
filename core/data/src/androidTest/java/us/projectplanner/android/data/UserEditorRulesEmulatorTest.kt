@@ -249,6 +249,30 @@ class UserEditorRulesEmulatorTest {
         assertEquals("paye", profile.text("employmentType"))
         assertEquals("self_employed", profile.text("employmentTypeTransitionFrom"))
         assertEquals("Oliver", r.stored(admin.db, engine.memberNamePath(r.org, id)!!)!!.text("firstName"))
+        val copy = r.stored(admin.db, "organizations/${r.org}/operativeProfiles/$id")!!
+        assertEquals(id, copy.text("userId"))
+        assertEquals("day", copy.text("payBasis"))
+        assertEquals("220", copy["dayRate"].toString().removeSuffix(".0"))
+        assertEquals(manager.uid, copy.text("updatedBy"))
+        assertEquals("android", copy.text("updatedFrom"))
+    }
+
+    /** RULEBOOK "Atomic saves": the pay copy web and the iPhone keep follows, changed where it stands (never written over). */
+    @Test fun anAdminsAndAManagersNewRateFollowOntoTheStoredPayCopy() = runBlocking<Unit> {
+        val r = rig()
+        for (who in listOf(admin, manager)) {
+            val older = olderOperative("copy${who.uid.take(3)}")
+            val id = older.text("id")!!
+            val path = "organizations/${r.org}/operativeProfiles/$id"
+            r.seed("organizations/${r.org}/operativeProfiles", id, rigObj("userId" to id, "payBasis" to "hourly", "hourlyRate" to 25, "assignedManagerUserId" to manager.uid))
+            assertEquals(UserEditSave.Saved(), editor(who).save(r.session(who), UserEdit(openedWithPay(older), pay = EditPayChange(rate = Answered(220.0)), checksRate = true)))
+            val copy = r.stored(admin.db, path)!!
+            assertEquals("day", copy.text("payBasis"))
+            assertEquals("220", copy["dayRate"].toString().removeSuffix(".0"))
+            assertNull("the hourly amount came off", copy["hourlyRate"])
+            assertEquals("its other fields stay", manager.uid, copy.text("assignedManagerUserId"))
+            assertEquals(who.uid, copy.text("updatedBy"))
+        }
     }
 
     @Test fun aManagerWithoutOperativesMayNotChangePay() = runBlocking<Unit> {
@@ -256,6 +280,7 @@ class UserEditorRulesEmulatorTest {
         val out = editor(plain).save(rig().session(plain), UserEdit(openedWithPay(older), pay = payChange, checksRate = true))
         assertTrue("$out", out is UserEditSave.Failed)
         assertNull(rig().stored(admin.db, engine.payProfilePath(rig().org, older.text("id")!!)!!))
+        assertNull(rig().stored(admin.db, "organizations/${rig().org}/operativeProfiles/${older.text("id")}"))
     }
 
     // MARK: - Someone else's VAT and UTR (#718)

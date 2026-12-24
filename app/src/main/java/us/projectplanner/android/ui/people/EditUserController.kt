@@ -112,6 +112,9 @@ sealed interface PayQuestion {
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
     data object PayeRate : PayQuestion
+
+    /** Nothing left to save: the same pay was stored by somebody else while the question was open. */
+    data object AlreadySaved : PayQuestion
 }
 
 /** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
@@ -269,8 +272,9 @@ data class EditUserUi(
     /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
     val rowNotice: String? = null,
     /**
-     * Whether [blockingMessage] turns Save off: always for `lineManagerRequiredError`; a refused save's message only
-     * while no roster row copy is left to retry ([rowNotice]), so Save can always copy it again.
+     * Whether [blockingMessage] turns Save off: always for `lineManagerRequiredError`, and for a missing rate
+     * (`payRateRequiredError`) until something is changed, unless a roster row copy is left to retry ([rowNotice]). Any
+     * other refused or failed save can be sent again as it is (iOS turns its Save off for no message).
      */
     val saveBlocked: Boolean = blockingMessage != null,
     /** A grey line under Account actions ("User reactivated." / the type change's note). */
@@ -458,7 +462,7 @@ class EditUserController(
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
             rowNotice = d.rowLeft,
-            saveBlocked = required.value != null || (c.refusal != null && d.rowLeft == null),
+            saveBlocked = required.value != null || (c.pay.rateError != null && d.rowLeft == null),
             note = c.note,
             typeSheet = c.sheet,
             confirmDeactivate = c.confirm,
@@ -673,10 +677,17 @@ class EditUserController(
         val loaded = latest.value as? EditUserState.Ready ?: return
         if (saving.value || (question !is PayQuestion.EmploymentStart && question !is PayQuestion.RateStart)) return
         closeQuestion()
-        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
+        // Their pay could not be read meanwhile: the page says so, and what was typed is kept for when it can.
+        if (loaded.pay?.canChange != true) return
         val edit = edit(loaded, draft.value)
-        val pay = edit.pay ?: return
-        val started = if (question is PayQuestion.EmploymentStart) pay.copy(employmentStartDay = dayKey) else pay.copy(rateStartDay = dayKey)
+        val pay = edit.pay
+        if (pay == null) {
+            // Somebody else stored the same pay while the question was open: said, or the rest of the page is saved.
+            draft.update { it.copy(employmentType = null, rateText = null) }
+            if (!edit.hasChanges) return asking.update { it.copy(question = PayQuestion.AlreadySaved) }
+        }
+        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
+        val started = if (question is PayQuestion.EmploymentStart) pay?.copy(employmentStartDay = dayKey) else pay?.copy(rateStartDay = dayKey)
         run(edit.copy(pay = started), closeOnSave = true)
     }
 

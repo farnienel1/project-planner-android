@@ -40,6 +40,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -275,6 +276,25 @@ class EditUserContentTest {
             rule.onNodeWithTag("sensitiveField.editUser.vatNumber.input").assertDoesNotExist()
             rule.onNodeWithTag("sensitiveField.editUser.utrNumber.input").assertDoesNotExist()
             if (condition.dark) rule.textOf("editUser.taxIdsNotLoaded").assertStandsOutInDark()
+        }
+    }
+
+    /** RULEBOOK §8 `privatePay`: pay that could not be read is said, with Retry, never shown as "no rate" to type over. */
+    @Test fun payThatCouldNotBeReadSaysSoWithRetryAndNoRateField() {
+        var asked = 0
+        val unread = loaded().let { it.copy(summary = it.summary.copy(pay = ProfilePay.NotLoaded)) }
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(unread)), NoEditUserActions, onCancel = {}, refresh = PageRefresh(refreshing = false) { asked++ })
+        }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.payNotLoaded"))
+            rule.textOf("editUser.payNotLoaded.text").assertTextNotCut()
+            if (condition.dark) rule.textOf("editUser.payNotLoaded.text").assertStandsOutInDark()
+            rule.onNodeWithTag("editUser.detail.employment").assertDoesNotExist()
+            val before = asked
+            rule.onNodeWithTag("editUser.payNotLoaded.retry").assertUsable().performClick()
+            assertEquals(before + 1, asked)
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.trade"))
+            rule.onNodeWithTag("editUser.dayRate").assertDoesNotExist()
         }
     }
 
