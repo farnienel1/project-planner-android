@@ -197,6 +197,47 @@ suspend fun RulebookEngine.variationExportRows(variations: List<JsonObject>, tim
 suspend fun RulebookEngine.variationExportFileName(jobNumber: String): String? =
     call("variationExportFileName", args(JsonPrimitive(jobNumber)), memo = true).valueOrNull().textOrNull()
 
+/**
+ * The words around the rows of the variations workbook: `variationWorkbookText` with the two sheets' names and the logo's
+ * label from `VARIATION_WORKBOOK_TEXT`. [header] is label then value, in order.
+ */
+data class VariationWorkbookText(
+    val summarySheet: String,
+    val linesSheet: String,
+    val logo: String,
+    val summaryTitle: String,
+    val header: List<Pair<String, String>>,
+    /** "Totals (4)". */
+    val totalsLabel: String,
+    val linesTitle: String,
+    val linesSubtitle: String,
+)
+
+/**
+ * `variationWorkbookText({ companyName, jobNumber, jobName, generatedAtMs, generatedBy, timeZone, count })`: "Generated"
+ * is the day and time in the organisation's zone. [count] is `summaryTotals.count`. Null when any part is missing. iOS
+ * `VariationWorkbookBuilder` (Swift).
+ */
+suspend fun RulebookEngine.variationWorkbookText(
+    companyName: String, jobNumber: String, jobName: String, generatedAtMs: Long, generatedBy: String, timeZone: String, count: Double,
+): VariationWorkbookText? {
+    val fixed = constant("VARIATION_WORKBOOK_TEXT").valueOrNull() as? JsonObject ?: return null
+    val input = JsonObject(
+        mapOf(
+            "companyName" to JsonPrimitive(companyName), "jobNumber" to JsonPrimitive(jobNumber), "jobName" to JsonPrimitive(jobName),
+            "generatedAtMs" to JsonPrimitive(generatedAtMs), "generatedBy" to JsonPrimitive(generatedBy), "timeZone" to JsonPrimitive(timeZone),
+            "count" to JsonPrimitive(count),
+        ),
+    )
+    val text = call("variationWorkbookText", args(input)).valueOrNull() as? JsonObject ?: return null
+    return VariationWorkbookText(
+        fixed.text("summarySheet") ?: return null, fixed.text("linesSheet") ?: return null, fixed.text("logo") ?: return null,
+        text.text("summaryTitle") ?: return null,
+        (text["header"] as? JsonArray)?.map { line -> (line as? JsonObject)?.let { (it.text("label") ?: return null) to (it.text("value") ?: return null) } ?: return null } ?: return null,
+        text.text("totalsLabel") ?: return null, text.text("linesTitle") ?: return null, text.text("linesSubtitle") ?: return null,
+    )
+}
+
 /** `currencySymbol(currencyCode)`: "£" for GBP. iOS: `OrgMoney.symbol(currencyCode:)` (`RulebookFoundation.swift`). */
 suspend fun RulebookEngine.currencySymbol(currencyCode: String): String? =
     call("currencySymbol", args(JsonPrimitive(currencyCode)), memo = true).valueOrNull().textOrNull()

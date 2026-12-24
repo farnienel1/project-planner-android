@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A67 Review Timesheet, the line manager's part: iOS OperativeTimesheetReviewView and TimesheetManagerSignSheet, word for word. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="pay_manager_breakdown">Breakdown</string>
+    <string name="pay_manager_hours" tools:ignore="PluralsCandidate">Hours · %1$d shifts (%2$sh)</string>
+    <string name="pay_manager_overtime">Overtime</string>
+    <string name="pay_manager_price_work">Price work · %1$d</string>
+    <string name="pay_manager_expenses">Expenses · %1$d</string>
+    <string name="pay_manager_late_pending" tools:ignore="PluralsCandidate">%1$d added after sign-off waiting for a decision (not in the total)</string>
+    <string name="pay_manager_approved_total">Approved total</string>
+    <string name="pay_manager_late_title">Added after sign-off</string>
+    <string name="pay_manager_late_price_work">Price work · Agreed with: %1$s · %2$s · %3$s</string>
+    <string name="pay_manager_late_expense">Expense · %1$s · %2$s</string>
+    <string name="pay_manager_no_job">—</string>
+    <string name="pay_manager_sign_off">Sign off &amp; finalise</string>
+    <string name="pay_manager_sign_again">Counter-sign again</string>
+    <string name="pay_manager_review_required">Review required</string>
+    <string name="pay_manager_review_required_body">Please approve, decline or edit each expense and price-work item using the buttons provided.</string>
+    <string name="pay_manager_ok">OK</string>
+    <string name="pay_manager_remove_booking">Remove booking: %1$s</string>
+    <string name="pay_manager_booking_notice">Timesheet review</string>
+    <string name="pay_manager_sign_title">Sign Off</string>
+    <string name="pay_manager_sign_heading">Manager sign-off</string>
+    <string name="pay_manager_sign_as">Sign as %1$s to finalise this timesheet.</string>
+
+    <!-- Android only (docs/ANDROID_DECISIONS.md): iOS says nothing when the sheet moved on or the connection dropped mid-save. -->
+    <string name="pay_manager_sign_not_now">This timesheet changed meanwhile, so it was not signed off. Check it again.</string>
+    <string name="pay_manager_sign_unconfirmed">The connection dropped while your signature was being sent, so it may already be saved. When you are back online, check whether this timesheet shows as signed off before you sign again.</string>
+    <string name="pay_manager_save_unconfirmed">The connection dropped while this was being saved, so it may already be saved. When you are back online, check this timesheet before you try again.</string>
+    <string name="pay_manager_booking_not_now">This timesheet or the booking changed meanwhile, so the booking was not changed. Check it again.</string>
+    <string name="pay_manager_booking_unconfirmed">The connection dropped while this was being sent, so the booking may already be changed. When you are back online, check this timesheet before you try again.</string>
+</resources>

@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.bookingQueryPlan
+import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
@@ -42,6 +43,7 @@ import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseClients
+import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
@@ -54,6 +56,7 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.withMemberNames
 import us.projectplanner.android.rulebook.withOrganizationLineManagers
 
@@ -373,6 +376,25 @@ class OrganizationData(
      * first list could still lack somebody.
      */
     val wholeRoster: Flow<Live> = people(roster.filter { it.whole }.map { it.rows })
+
+    /**
+     * The names kept of deleted people (`deletedPeople`, RULEBOOK §11 "Former people on old bookings"), for the pages that
+     * name who was booked: "Former: Jane Smith" instead of "Unknown person". Read as web's `useFormerPeople`: only for
+     * staff (`canScheduleOperatives`, web `canBookWork`; the security rules refuse anyone else), none until they are here,
+     * and none when they cannot be read, so no page waits for them or stops without them. Null: the rulebook could not
+     * read them.
+     */
+    val formerPeople: Flow<List<JsonObject>?> = flow {
+        val collection = if (engine.canScheduleOperatives(session.userDocument) == true) engine.textConstant("DELETED_PEOPLE_COLLECTION") else null
+        if (collection == null) emit(emptyList())
+        else emitAll(
+            listener.listen(org, listOf(PlannedQuery.All(collection)))
+                .map { it.documents }
+                .distinctUntilChanged()
+                .map { engine.parseFormerPeople(it) }
+                .onStart { emit(emptyList()) },
+        )
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     // MARK: The viewer (iOS JobAccessContext)
 

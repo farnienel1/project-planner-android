@@ -1,0 +1,58 @@
+package us.projectplanner.android.di
+
+import com.google.firebase.Firebase
+import com.google.firebase.firestore.firestore
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.BookingCancelledNotifier
+import us.projectplanner.android.data.BookingLeaveNotices
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
+import us.projectplanner.android.data.ManagerBookingRemover
+import us.projectplanner.android.data.ManagerTimesheetSaver
+import us.projectplanner.android.data.SessionNoticeRosters
+import us.projectplanner.android.data.TimesheetSignedNotifier
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.ReplaySessionContext
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * A line manager signing off somebody's timesheet and deciding its lines (parity A67): one transaction, online only, then
+ * the notice to the person through the notice writer every other notice uses, from the app's scope.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object TimesheetSignOffModule {
+    @Provides @Singleton
+    fun provideManagerTimesheetSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): ManagerTimesheetSaver {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return ManagerTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSignedNotifier(engine, rosters, notices, scope))
+    }
+
+    /** ✕ on a labour line under review: the booking and the sheet's record of it in one transaction, then "Booking cancelled". */
+    @Provides @Singleton
+    fun provideManagerBookingRemover(
+        engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, replayContext: ReplaySessionContext, cancelled: BookingCancelledNotifier,
+    ): ManagerBookingRemover = ManagerBookingRemover(
+        engine, writer, gate, connectivity.isOnline, replayContext, CoroutineScope(SupervisorJob() + Dispatchers.Default), cancelled,
+    )
+}

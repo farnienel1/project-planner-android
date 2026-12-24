@@ -39,7 +39,7 @@ import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.LeaveBookForOtherAction
-import us.projectplanner.android.rulebook.LeavePersonRow
+import us.projectplanner.android.rulebook.LeavePageList
 import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -51,23 +51,28 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.YearMonth
 import javax.inject.Inject
 
+/** A titled list of a person's leave, or [empty] when it has no rows. */
+data class LeaveListUi(val title: String, val empty: String, val rows: List<LeaveListRow>)
+
 /** A Team person's leave page: shown, or not on the viewer's Team list. */
 sealed interface PersonLeavePage {
     data object NotOnTeam : PersonLeavePage
     data class Shown(
         val id: String,
         val name: String,
-        /** The stored email (iOS shows "Role · email"; the role hint is Swift-only, proposal P20). */
-        val email: String?,
+        /** "Operative · email" (iOS `person.subtitle`): `annualLeaveTeamPersonRow`'s. */
+        val subtitle: String?,
         /** The leave report can be opened (an account the viewer may see the leave history of: [PersonLeaveState.Ready.canOpenReport]). */
         val canOpenReport: Boolean,
         val monthTitle: String,
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
-        /** "Pending requests" (iOS `pendingLeaveCard`): `leaveRowsForPerson`'s `requests` (1.144.0, P20), in its order. */
-        val requests: List<LeaveListRow>,
-        /** "Upcoming leave" (iOS `futureApprovedList`): `leaveRowsForPerson`'s `upcoming`, approved and pending, earliest first. */
-        val upcoming: List<LeaveListRow>,
+        /** "Booked annual leave" (iOS `bookedLeaveCard`): `leavePersonPageLists`' `booked`, latest first. */
+        val booked: LeaveListUi,
+        /** "Pending requests" (iOS `pendingLeaveCard`): its `pending`. */
+        val pending: LeaveListUi,
+        /** "Upcoming booked annual leave" (iOS `futureApprovedList`): its `upcomingBooked`, earliest first. */
+        val upcoming: LeaveListUi,
         /** Every one of the person's records with its dates (and year), days and status word, in the reader's order. */
         val records: List<LeaveListRow>,
         /** Some bank holidays of the month or the records could not be loaded, so they are not counted: a notice. */
@@ -93,6 +98,10 @@ sealed interface PersonLeavePage {
         val approvedDays: Map<String, ApprovedDayUi> = emptyMap(),
         /** Booking and changing from the day panel (iOS `bookPanel`, `changePanel`); null: no panel offered. */
         val bookPanel: BookPanelUi? = null,
+        /** The records whose row has "Remove" (iOS `canDecide(booking)` on the booked and upcoming lists): `canDecideLeave`'s. */
+        val removable: Set<String> = emptySet(),
+        /** The pill under the name (iOS `person.tradeLabel`): `annualLeaveTeamPersonRow`'s; "" shows none. */
+        val trade: String = "",
     ) : PersonLeavePage
 }
 
@@ -624,8 +633,10 @@ class PersonLeaveViewModel @Inject constructor(
                 dayKey to (PendingDayUi(dayKey, recordId, text) to record)
             }.toMap()
 
-        /** A row of the rulebook's lists, every word its own. */
-        private fun listRow(row: LeavePersonRow) = LeaveListRow(row.id, row.title, row.slotText, row.status, row.statusText, row.tone)
+        /** One of the rulebook's lists, every word its own. */
+        private fun listUi(list: LeavePageList) = LeaveListUi(
+            list.title, list.emptyText, list.rows.map { LeaveListRow(it.id, it.title, it.slotText, it.status, it.statusText, it.tone) },
+        )
 
         /** A record of the full list: its dates with their year (the list goes back years), slot, days and status word. */
         private fun recordRow(record: JsonObject, words: LeaveRecordWords): LeaveListRow {
@@ -647,24 +658,27 @@ class PersonLeaveViewModel @Inject constructor(
             PersonLeaveState.NotOnTeam -> PageState.Ready(PersonLeavePage.NotOnTeam)
             is PersonLeaveState.Ready -> {
                 val month = YearMonth.parse(state.monthKey)
-                val pending = pendingDays(state)
+                val pendingRows = pendingDays(state)
                 PageState.Ready(
                     PersonLeavePage.Shown(
                         id = state.person.text("id").orEmpty(),
                         name = AnnualLeaveViewModel.nameOf(state.person).orEmpty(),
-                        email = state.person.text("email")?.takeIf(String::isNotBlank),
+                        subtitle = state.row?.subtitle,
                         canOpenReport = state.canOpenReport,
                         monthTitle = month.format(AnnualLeaveViewModel.monthFormat),
                         leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
                         days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys),
-                        requests = state.lists.requests.map(::listRow),
-                        upcoming = state.lists.upcoming.map(::listRow),
+                        booked = listUi(state.lists.booked),
+                        pending = listUi(state.lists.pending),
+                        upcoming = listUi(state.lists.upcomingBooked),
                         records = state.records.map { row -> recordRow(row.record, state.recordWords.getValue(row.record.text("id").orEmpty())) },
                         holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                         balance = AnnualLeaveViewModel.balance(state.balance),
-                        pendingDays = pending.mapValues { it.value.first },
-                        pendingRecords = pending.values.associate { (day, record) -> day.recordId to record },
+                        pendingDays = pendingRows.mapValues { it.value.first },
+                        pendingRecords = pendingRows.values.associate { (day, record) -> day.recordId to record },
                         approvedDays = approvedDays(state),
+                        removable = state.book?.removable.orEmpty().toSet(),
+                        trade = state.row?.tradeLabel.orEmpty(),
                     ),
                     offline = state.failedSources > 0,
                 )

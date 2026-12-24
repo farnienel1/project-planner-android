@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.rulebook.formatPostcodeForDisplay
+import us.projectplanner.android.rulebook.jobTypeDisplay
 import us.projectplanner.android.data.BookingEditResult
 import kotlinx.coroutines.async
 import us.projectplanner.android.ui.feedback.FeedbackEvent
@@ -127,7 +129,22 @@ data class GridChooserUi(
  */
 data class GridChoiceUi(val key: String, val collection: String, val start: String?, val end: String?, val hours: String, val editable: Boolean)
 
-data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>)
+/** One row of the grid: [role] the pill beside a name, [chip] an unresolved row's words ([GridRow.chip]). */
+data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>, val role: GridRole? = null, val chip: String? = null)
+
+/** The pill beside a row's name (iOS `ScheduleWeekAccountRole`), from the rulebook's `rosterListKind`; a firm is [Subcontractor]. */
+enum class GridRole {
+    Admin, Manager, Operative, Subcontractor;
+
+    companion object {
+        fun of(listKind: String?): GridRole? = when (listKind) {
+            "admins" -> Admin
+            "managers" -> Manager
+            "operatives" -> Operative
+            else -> null
+        }
+    }
+}
 
 sealed interface JobSchedulingUi {
     data object Loading : JobSchedulingUi
@@ -138,7 +155,6 @@ sealed interface JobSchedulingUi {
     data class Ready(
         val jobNumber: String,
         val siteName: String,
-        val smallWorks: Boolean,
         val todayKey: String,
         val weekStartKey: String,
         val dayKeys: List<String>,
@@ -164,7 +180,16 @@ sealed interface JobSchedulingUi {
          * viewer yet: false.
          */
         val mayBookSub: Boolean = false,
-    ) : JobSchedulingUi
+        /** The client and the place ("Acme · Leeds LS1 4AB", iOS `schedulingClientSubtitle`). */
+        val clientLine: String = "",
+        /** `jobTypeDisplay`'s label ("CAT A"); empty shows no pill. */
+        val typeLabel: String = "",
+        /** The rulebook's weekend days (`isWeekendDayKeys`), greyed in the day strip. */
+        val weekendDays: Set<String> = emptySet(),
+    ) : JobSchedulingUi {
+        /** How many rows are booked on [dayKey]; leave alone is not a booking (iOS `schedulingDayHeadcounts`). */
+        fun bookedOn(dayKey: String): Int = (people + subcontractors).count { row -> row.tiles.any { it.dayKey == dayKey && it.tone != null } }
+    }
 }
 
 /**
@@ -315,14 +340,13 @@ class JobSchedulingViewModel @Inject constructor(
             JobSchedulingUi.Ready(
                 jobNumber = state.job.text("jobNumber").orEmpty(),
                 siteName = state.job.text("siteName").orEmpty(),
-                smallWorks = smallWorks,
                 todayKey = state.todayKey,
                 weekStartKey = state.weekStartKey,
                 dayKeys = state.dayKeys,
                 people = state.people.map {
                     row(it, editable, state.weekendDayKeys, quickAdd = it.key in quickAddPeople, emptyLabels = labels[it.key], bookLeave = mayBookLabour)
                 },
-                subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys, bookEmpty = mayBookSub) },
+                subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys, bookEmpty = mayBookSub).copy(role = GridRole.Subcontractor) },
                 legend = state.legend,
                 offline = state.failedSources > 0,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
@@ -331,8 +355,17 @@ class JobSchedulingViewModel @Inject constructor(
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 mayBookPeople = mayBookLabour,
                 mayBookSub = mayBookSub,
+                clientLine = clientLine(state.job),
+                typeLabel = engine.jobTypeDisplay(state.job)?.text("label").orEmpty(),
+                weekendDays = state.weekendDayKeys,
             )
         }
+    }
+
+    private suspend fun clientLine(job: JsonObject): String {
+        val postcode = job.text("postcode")?.let { engine.formatPostcodeForDisplay(it) }
+        val place = listOf(job.text("townCity"), postcode).filterNot { it.isNullOrBlank() }.joinToString(" ")
+        return listOf((job["client"] as? JsonObject)?.text("name"), place).filterNot { it.isNullOrBlank() }.joinToString(" · ")
     }
 
     /**
@@ -740,6 +773,8 @@ class JobSchedulingViewModel @Inject constructor(
             key = row.key,
             name = row.name,
             unresolved = row.unresolved,
+            role = GridRole.of(row.listKind),
+            chip = row.chip,
             tiles = row.cells.map { c ->
                 GridTileUi(
                     dayKey = c.dayKey,

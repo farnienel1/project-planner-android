@@ -866,7 +866,11 @@ internal fun SensitiveEditor(
                 Spacer(Modifier.width(8.dp))
                 SmallLink(stringResource(if (revealed) R.string.profile_sensitive_hide else R.string.profile_sensitive_show), PPColor.Brand, "sensitiveField.$tag.toggle") { revealed = !revealed }
                 Spacer(Modifier.width(8.dp))
-                SmallLink(stringResource(R.string.profile_sensitive_remove), PPInk.Red, "sensitiveField.$tag.remove", enabled) { onRemoved(true) }
+                SmallLink(stringResource(R.string.profile_sensitive_remove), PPInk.Red, "sensitiveField.$tag.remove", enabled) {
+                    // As the iPhone: a number taken back with Undo is masked again.
+                    revealed = false
+                    onRemoved(true)
+                }
             } else if (draft.removed && saved.isNotEmpty()) {
                 Text(stringResource(R.string.profile_sensitive_will_remove), style = SettingsText.Footnote, color = PPInk.Ink2)
                 Spacer(Modifier.width(8.dp))

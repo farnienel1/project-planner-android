@@ -79,9 +79,11 @@ data class OfflineSyncUi(
     val notSyncedTitle: String? = null,
     /** The red banner's text (`OFFLINE_SYNC_RESULT_BANNER`) while it shows; null when it does not. */
     val notSyncedBanner: String? = null,
+    /** The person's submitted site audits not saved yet (iOS `SiteAuditOfflineStore.pendingCount`). */
+    val siteAudits: Int = 0,
 ) {
-    /** Every queued change (iOS `OfflineOutboxStore.pendingCount`, `entries.count`). */
-    val pendingCount: Int get() = changes.size
+    /** Every queued change and site audit (iOS `SmartCacheService.pendingSyncCount`). */
+    val pendingCount: Int get() = changes.size + siteAudits
 
     /** Changes whose last try failed (iOS `OfflineOutboxStore.failedCount`: a last error is set). */
     val failedCount: Int get() = changes.count { it.lastError != null }
@@ -161,7 +163,7 @@ class OfflineSyncViewModel @Inject constructor(
             notSyncedTitle = words?.title,
             notSyncedBanner = words?.banner?.takeIf { banner && mine.isNotEmpty() },
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, OfflineSyncUi())
+    }.combine(control.siteAuditsWaiting) { base, audits -> base.copy(siteAudits = audits) }.stateIn(viewModelScope, SharingStarted.Eagerly, OfflineSyncUi())
 
     /** A tap on the notification, the red banner or the sync list's row asked to open "Not synced". */
     val notSyncedOpen: StateFlow<Boolean> = opener.requested
@@ -255,7 +257,7 @@ class OfflineSyncViewModel @Inject constructor(
      */
     val signOutQueue: SignOutQueue = SignOutFlow(
         scope = viewModelScope,
-        waiting = control.entries.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0),
+        waiting = control.waitingCount.stateIn(viewModelScope, SharingStarted.Eagerly, 0),
         syncFirst = { control.syncBeforeSignOut(auth.user.first()?.uid) },
         waitUntilIdle = control::waitUntilIdle,
         signOut = ::signOut,

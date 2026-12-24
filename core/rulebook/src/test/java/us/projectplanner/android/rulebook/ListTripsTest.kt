@@ -166,6 +166,7 @@ class ListTripsTest {
         assertEquals(twoTrips, trips({ it.personDedupeKeys(many) }) { text("k") })
         assertEquals(twoTrips, trips({ it.canEditPayeClaims("u0", many) }) { JsonPrimitive(true) })
         assertEquals(twoTrips, trips({ it.qualificationSearchRecords(many) }) { JsonObject(emptyMap()) })
+        assertEquals(twoTrips, trips({ e -> e.parseQualificationDocuments(many.map { StoredDocument("q", it) }) }) { JsonNull })
         assertEquals(twoTrips, trips({ it.catalogueSearchRecords(many) }) { JsonObject(emptyMap()) })
         assertEquals(twoTrips, trips({ it.timesheetSelfSignedAll(many) }) { JsonPrimitive(false) })
         assertEquals(twoTrips, trips({ it.taskAssigneeDisplay(many) }) { JsonObject(mapOf("name" to text("A"), "removed" to JsonPrimitive(false))) })

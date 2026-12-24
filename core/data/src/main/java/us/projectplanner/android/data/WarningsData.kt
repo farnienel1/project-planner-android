@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -19,8 +20,11 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.organizationWarningDetection
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.withoutDismissedQualificationRows
 import us.projectplanner.android.rulebook.addCalendarDayKeys
@@ -35,7 +39,6 @@ import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.unverifiedOperativeRows
-import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.sortWarningsByDate
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
@@ -57,6 +60,8 @@ data class ClashBooking(
     val time: String,
     /** "3h clashing". */
     val clashing: String,
+    /** Where the booking is stored: `bookings` (labour) or `managerSiteBookings`. */
+    val collection: String = BookingCollection.LABOUR,
 )
 
 /** How long the bookings overlap (`WarningCard.overlap`): "2.5h overlap", "07:30–10:00", and "up to 3 at once" above two. */
@@ -118,6 +123,8 @@ data class ClashCard(
     val dismiss: NoticeDismiss.Ask? = null,
     /** The group's `pairKey`, one per card: which card on the page this is (web's card id). Never written or counted. */
     val cardId: String = key,
+    /** The rule's own `entries`, one per booking of [bookings]: what the drawing of the day takes back. */
+    val entries: List<JsonObject> = emptyList(),
 ) : WarningRow
 
 /** The clash the page calls [cardId] ([ClashCard.cardId], never the key two cards can share), or null. */
@@ -219,8 +226,13 @@ sealed interface WarningsState {
         val waiting: List<String> = emptyList(),
         /** The rulebook's cards for [active]'s rows other than clashes ([WarningCards]), when the page asked for them. */
         val cards: NoticeCards = NoticeCards(),
+        /** What the cards' buttons need ([WarningLinkRules]). */
+        val context: WarningsContext? = null,
     ) : WarningsState
 }
+
+/** What a scan covers, as iOS's Refresh message says it: `clashLookaheadMode` (its id) and `coverageWindow`'s first and last day. */
+data class WarningsScanDays(val mode: String, val startDayKey: String, val endDayKey: String)
 
 /** The rulebook's Warnings words (1.137.0, P380): the hero legend and the empty state's title and line. */
 data class WarningsWords(
@@ -387,7 +399,7 @@ class WarningsData(
     private val unbookedWindow: Flow<JsonObject?> = combine(sources.organizationDocument, sources.midnight) { doc, now -> doc to now }
         .mapLatest { (doc, now) ->
             val orgData = (doc as? Live.Rows)?.items?.firstOrNull() ?: return@mapLatest null
-            val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return@mapLatest null
+            val detection = engine.organizationWarningDetection(orgData) ?: return@mapLatest null
             UnbookedWarningRows.window(engine, orgData, detection, now, zone, null)
         }
         .distinctUntilChanged()
@@ -399,6 +411,17 @@ class WarningsData(
             coverageWindowFor(engine, orgData, now, zone)
         }
         .distinctUntilChanged()
+
+    /** The days a scan now covers (iOS `CanonicalBusinessEngine.warningBounds`, the same `coverageWindow`). Null: not loaded, or no answer. */
+    suspend fun scanDays(): WarningsScanDays? {
+        val orgData = (sources.organizationDocument.first() as? Live.Rows)?.items?.firstOrNull() ?: return null
+        val window = coverageWindowFor(engine, orgData, sources.nowMs(), zone) ?: return null
+        return WarningsScanDays(
+            mode = engine.organizationWarningDetection(orgData)?.text("clashLookaheadMode") ?: return null,
+            startDayKey = window.text("startDayKey") ?: return null,
+            endDayKey = window.text("endDayKey") ?: return null,
+        )
+    }
 
     /** The region's bank holidays for the years of the unbooked and leave windows. */
     private val bankHolidays: Flow<BankHolidayYears> = watchHolidays(
@@ -425,7 +448,7 @@ class WarningsData(
                 day = engine.addCalendarDayKeys(day, 1) ?: return@mapLatest null
             }
             // The unbooked window's days (`unbookedScanDays`), so every booking it reads is downloaded.
-            val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return@mapLatest null
+            val detection = engine.organizationWarningDetection(orgData) ?: return@mapLatest null
             val unbooked = UnbookedWarningRows.window(engine, orgData, detection, now, zone, null) ?: return@mapLatest null
             var unbookedDay = unbooked.text("startDayKey") ?: return@mapLatest null
             val unbookedLast = unbooked.text("endDayKey") ?: return@mapLatest null
@@ -461,14 +484,14 @@ class WarningsData(
             org.leave, bankHolidays,
         )
         val scan = combine(inputs) { it.toList() }
-            .mapLatest { values -> build(direction, values) }
+            .mapLatest { values -> build(direction, values, cards) }
             // A large organisation's scan (hundreds of people over a payment run) stays off the main thread.
             .flowOn(Dispatchers.Default)
             .distinctUntilChanged()
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
             .mapLatest { state -> withCounts(engine, state) }
-            .mapLatest { state -> 
+            .mapLatest { state ->
                 // Off the main thread: a payment run of a large organisation can list a thousand unbooked rows.
                 if (cards && state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { WarningCards.of(engine, state.active) }) else state
             }
@@ -522,7 +545,7 @@ class WarningsData(
      * only when its rule answered: a family with no answer is left out and named in [WarningsState.Ready.skipped].
      * Nothing is ever guessed.
      */
-    private suspend fun build(direction: String, values: List<Any?>): Built {
+    private suspend fun build(direction: String, values: List<Any?>, cards: Boolean): Built {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 8).map { it as Live? }
         val decisions = values[8] as DecisionsState
@@ -555,7 +578,7 @@ class WarningsData(
         // and these show "–" meanwhile, never a 0 (review of #373, L1).
         val waiting = ArrayList<String>()
 
-        val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return fail("parseWarningDetection")
+        val detection = engine.organizationWarningDetection(orgData) ?: return fail("parseWarningDetection")
         // The window first (every weekend day counted), then the days that hold bookings (`bookedDayKeys`).
         val window = clashScanDaysFor(engine, orgData, null, now, zone) ?: return fail("clashScanDays")
         val first = window.text("startDayKey") ?: return fail("clashScanDays")
@@ -595,8 +618,13 @@ class WarningsData(
         val materialInput = (materialReads as? MaterialReads.Ready)?.let { materialInput(orgData, jobs.items, labour.items, it, scope, today) }
         if (materialInput == null) skipped += CHECK_MATERIALS
 
-        fun ready(active: List<WarningRow>, approved: List<ClashCard>) =
-            Built(WarningsState.Ready(active, approved, notice, fromCache, failed, approvals, skipped.toList(), waiting = waiting.toList()), materialInput, all)
+        suspend fun ready(active: List<WarningRow>, approved: List<ClashCard>) = Built(
+            WarningsState.Ready(
+                active, approved, notice, fromCache, failed, approvals, skipped.toList(), waiting = waiting.toList(),
+                context = if (cards) context(read, orgData, rows, active) else null,
+            ),
+            materialInput, all,
+        )
 
         if (detection.flag("detectClashes") == false) {
             val sortedNotices = sorted(notices.map { it to it }, direction) ?: return fail("sortWarningsByDate")
@@ -629,6 +657,30 @@ class WarningsData(
         val sortedApproved = sorted(approved, direction) ?: return fail("sortWarningsByDate")
         return ready(sortedActive, sortedApproved)
     }
+
+    /** What the cards' buttons need, from the lists this scan read: [rows] in [build]'s order. */
+    private suspend fun context(read: ReadViewer, orgData: JsonObject, rows: List<Live.Rows>, active: List<WarningRow>): WarningsContext {
+        val stored = mapOf(BookingCollection.LABOUR to rows[4], BookingCollection.MANAGER_SCHEDULE to rows[5])
+        val bookings = HashMap<Pair<String, String>, JsonObject>()
+        val jobs = HashMap<Pair<String, String>, JsonObject>()
+        for (booking in active.filterIsInstance<ClashCard>().flatMap { it.bookings }) {
+            val key = booking.collection to booking.id
+            val list = stored[booking.collection] ?: continue
+            bookings[key] = list.stored.firstOrNull { it.id == booking.id }?.data ?: continue
+            val jobId = list.items.firstOrNull { it.text("id") == booking.id }?.let { sources.jobIdOf(it, booking.collection)?.value } ?: continue
+            for (job in rows[6].items) if (sources.sameId(job.text("id"), jobId) == true) { jobs[key] = job; break }
+        }
+        return WarningsContext(
+            viewer = read.viewer,
+            viewerIds = (listOf(sources.session.uid) + (read.viewer["ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }).distinct(),
+            organization = orgData, managers = rows[3].items, users = rows[1].items, operatives = rows[2].items,
+            storedOperatives = rows[2].stored, bookings = bookings, bookingJobs = jobs,
+        )
+    }
+
+    /** The accounts as stored, for [WarningLinkRules]. */
+    val storedUsers: Flow<List<StoredDocument>> =
+        sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged()
 
     /** Where the unbooked-labour or annual-leave family stands for one scan. */
     private sealed interface RowFamily {
@@ -880,10 +932,6 @@ class WarningsData(
 
         /** Annual leave: clash and half-day cover ([LeaveWarningRows], 1.148.0). */
         const val CHECK_ANNUAL_LEAVE = "annual leave"
-
-        /** The stored warning detection settings (top level, else under `settings`), for `parseWarningDetection`. */
-        internal fun detectionOf(orgData: JsonObject): JsonObject? =
-            (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
 
         /**
          * `warningSeverityCounts`' rows for [active]: each row's `severity` and its key as `resolutionKey` (the rule

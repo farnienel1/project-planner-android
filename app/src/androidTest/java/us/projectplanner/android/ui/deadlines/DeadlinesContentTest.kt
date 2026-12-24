@@ -4,18 +4,24 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +35,7 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class DeadlinesContentTest {
@@ -84,6 +91,28 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadline.critical").assertDoesNotExist()
     }
 
+    /** iOS `DLDetailHero`: the job's name, and the countdown ring, read out as the due line. */
+    @Test fun theDetailNamesTheJobAndShowsTheCountdown() {
+        rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.job").assertTextEquals("High Street · P-104")
+        rule.onNodeWithTag("deadline.ring").assertIsDisplayed().assertContentDescriptionEquals("Due in 2 days")
+    }
+
+    /** iOS `heroGradient(for:)`: the card behind the name is red, amber, green, grey or blue by the rulebook's tone. */
+    @Test fun theDetailsCardHasTheColourOfItsTone() {
+        var card by mutableStateOf(firstFix)
+        rule.setContent { DeadlineDetailContent(inDetail(card), card.id, onBack = {}) }
+        for ((tone, colour) in listOf("red" to Color(0xFFEF6257), "amber" to Color(0xFFF0A03A), "green" to Color(0xFF22B87C), "grey" to Color(0xFF7D8A9C), "primary" to Color(0xFF3F86FF))) {
+            card = firstFix.copy(tone = tone)
+            rule.waitForIdle()
+            val hero = rule.onNodeWithTag("deadline.hero").captureToImage()
+            // Just inside the top edge, a quarter along: near the gradient's first colour, clear of the words and the corner.
+            val seen = hero.toPixelMap()[hero.width / 8, hero.height / 20]
+            val off = maxOf(abs(seen.red - colour.red), abs(seen.green - colour.green), abs(seen.blue - colour.blue))
+            assertTrue("$tone is $seen, not near $colour", off < 0.09f)
+        }
+    }
+
     @Test fun emptyTabsSayWhy() {
         val nothing = DeadlineEmptyUi("Nothing overdue", "Nothing matches this filter right now. Switch back to All to see the full programme.", null, null)
         rule.setContent { DeadlinesContent(ready(emptyList(), nothing), {}, {}, {}) }
@@ -94,7 +123,9 @@ class DeadlinesContentTest {
 
     @Test fun theDetail() {
         rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
-        rule.onNodeWithTag("deadline.title").assertTextEquals("1st fix")
+        rule.onNodeWithTag("deadline.title").assertTextEquals("Deadline")
+        rule.onNodeWithTag("deadline.name").assertTextEquals("1st fix")
+        rule.onNodeWithTag("deadline.dueLine").assertTextEquals("Due in 2 days · Thu 10 Dec 2026")
         rule.onNodeWithTag("deadline.pace").assertTextEquals("Behind pace: 20% · expected 95% by today.")
         rule.onNodeWithText("3 days before, and on the day").assertIsDisplayed()
         rule.onNodeWithText("Al Op").assertIsDisplayed()
@@ -206,7 +237,9 @@ class DeadlinesContentTest {
         rule.showUnderEachCondition(content = { DeadlineDetailContent(ready(), "d1", onBack = {}) }) { condition ->
             rule.onNodeWithTag("deadline.back").assertUsable()
             rule.onNodeWithTag("deadline.title").assertUsable().assertTextNotCut()
-            rule.onNodeWithTag("deadline.moved").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadline.job").assertTextNotCut()
+            for (tag in listOf("name", "dueLine", "moved")) rule.onNodeWithTag("deadline.$tag").performScrollTo().assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadline.ring").performScrollTo().assertIsDisplayed()
             rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
             rule.onNodeWithTag("deadline.progress").assertUsable()
             rule.assertTextsNotCut("deadline.progress")

@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
@@ -81,14 +82,13 @@ class PayContentTest {
 
     private val ollie = SheetRow("ollie|2026-11-30|2026-12-06", "timesheet_ollie_1", "ollie", "Ollie Op", "2026-11-30", "2026-12-06", "awaiting", "REV 1")
 
-    /** The people tile promises only what Android does today: review and export, never the counter-signature (#410). */
-    @Test fun thePeopleTileSaysOnlyWhatAndroidDoes() {
+    /** iOS's words (InvoicingView.swift:500–501), now that the line manager signs off here too (#410). */
+    @Test fun thePeopleTileSaysReviewSignOffAndExport() {
         var every by mutableStateOf(false)
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(seesEvery = every)), onBack = {}, onMine = {}, onOvertime = {}, onUsers = {}) }
-        rule.onNodeWithText("Review and export your team's sheets").assertIsDisplayed()
+        rule.onNodeWithText("Review, sign off and export your team's sheets").assertIsDisplayed()
         every = true
-        rule.onNodeWithText("Review and export company timesheets").assertIsDisplayed()
-        assertEquals(0, rule.onAllNodesWithText("sign off and export", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+        rule.onNodeWithText("Review, sign off and export company timesheets").assertIsDisplayed()
     }
 
     @Test fun aManagersLandingShowsTheTilesAndCounts() {
@@ -201,8 +201,32 @@ class PayContentTest {
         assertEquals(UserTimesheetsTab.Exported, tab)
     }
 
-    /** The Signed tab's note is the iPhone's; Review Timesheet's still promises no counter-signature on Android (#410). */
-    @Test fun theSignedAndReviewNotesSayOnlyWhatAndroidDoes() {
+    /** Parity A66: the pay period above the counts, a row's figures, and an exported sheet with an update due (iOS `operativeSummary`, `statusPillCore`). */
+    @Test fun userTimesheetsShowsThePayPeriodTheFiguresAndAnUpdateDue() {
+        val figures = ollie.copy(key = "figures", figures = "Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00", lineManager = "Mia Manager")
+        val due = ollie.copy(key = "due", bucket = "exported", exportedAtMs = 1796724000000.0, updateDue = "Update to sign")
+        val users = UserTimesheets("2026-12-08", true, listOf(figures, ollie), emptyList(), listOf(due), run = PayRun("2026-12-07", "2026-12-13", ""))
+        var tab by mutableStateOf(UserTimesheetsTab.Awaiting)
+        rule.showUnderEachCondition(content = { UserTimesheetsContent(PageState.Ready(users), tab, "Europe/London", onTab = {}, onBack = {}, onOpen = {}) }) {
+            tab = UserTimesheetsTab.Awaiting
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.users.run").assertTextContains("7–13 Dec 2026")
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.list"))
+            // iOS: no line limit (InvoicingView.swift:5194–5196), beside the status pill.
+            rule.onNodeWithTag("pay.users.row.figures.meta", useUnmergedTree = true).performScrollTo().assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true).assertTextContains("30 Nov – 6 Dec 2026 · Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00")
+            // Not known yet: the pay run alone, never "Hrs 0".
+            rule.onNodeWithTag("pay.users.row.${ollie.key}.meta", useUnmergedTree = true).performScrollTo().assertTextContains("30 Nov – 6 Dec 2026")
+            tab = UserTimesheetsTab.Exported
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.due"))
+            rule.onNodeWithText("Update to sign", useUnmergedTree = true).assertExists()
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.section.exported"))
+            rule.onNodeWithText("A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.", substring = true, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    /** The Signed tab's and Review Timesheet's notes are the iPhone's (#410). */
+    @Test fun theSignedAndReviewNotesAreTheIPhones() {
         var review by mutableStateOf(false)
         rule.setContent {
             if (review) SheetContent(PageState.Ready(reviewSheet()), onBack = {})
@@ -215,8 +239,7 @@ class PayContentTest {
         assertEquals(0, rule.onAllNodesWithText("iPhone app or the website", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
         review = true
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.help"))
-        rule.onNodeWithTag("pay.review.help").assertTextContains("when the timesheet is signed off", substring = true)
-        assertEquals(0, rule.onAllNodesWithText("when you sign off", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+        rule.onNodeWithTag("pay.review.help").assertTextContains("when you sign off", substring = true)
     }
 
     @Test fun aSheetShowsEntriesAndSignaturesReadOnly() {
@@ -233,6 +256,24 @@ class PayContentTest {
         rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
         rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
+    }
+
+    /** Parity A66: signed, and its bookings changed since. "Pending" would say it waits for the line manager (iOS `statusPillCore`). */
+    @Test fun aSheetBackWithThePersonSaysSignAgainNotPending() {
+        val words = "Bookings changed — sign again"
+        var sheet by mutableStateOf(reviewSheet().copy(signAgain = words))
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) { condition ->
+            sheet = reviewSheet().copy(signAgain = words)
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.sheet.status").assertUsable()
+            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = 1, ellipsis = true)
+            rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag("pay.sheet.status")), useUnmergedTree = true).assertExists()
+            rule.onNodeWithText("Pending", useUnmergedTree = true).assertDoesNotExist()
+            if (condition.dark) rule.textOf("pay.sheet.status").assertStandsOutInDark()
+            sheet = reviewSheet()
+            rule.waitForIdle()
+            rule.onNode(hasText("Pending") and hasAnyAncestor(hasTestTag("pay.sheet.status")), useUnmergedTree = true).assertExists()
+        }
     }
 
     /** Known issue #575: their older login's sheet opened from User timesheets has no button to sign, and says where to sign it. */

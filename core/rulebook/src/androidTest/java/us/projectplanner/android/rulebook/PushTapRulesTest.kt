@@ -27,6 +27,12 @@ class PushTapRulesTest {
         )
     }
 
+    /** A timesheet push keeps the person and the week it is about, which its tap opens. */
+    @Test fun aTimesheetPushKeepsItsPersonAndWeek() = runTest {
+        val payload = mapOf("type" to "timesheet_signed", "deepLinkUserId" to "u2", "deepLinkWeekStartMs" to "1765152000000")
+        assertEquals(payload, engine.pushPayloadFields(payload))
+    }
+
     @Test fun aLaunchWithNoPushHasNoFields() = runTest {
         assertEquals(emptyMap<String, String>(), engine.pushPayloadFields(emptyMap()))
     }

@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -14,7 +15,8 @@ import kotlinx.serialization.json.intOrNull
  * decides leave.
  *
  * iOS twins: none yet. The iPhone still works these out in Swift (`HolidayView.upcomingLeaveSection`,
- * `ownRequestsSection`, `HolidayRowView`, `teamHero`, `teamRequestCard`, `teamDayCell`, `filteredTeamPeople`).
+ * `ownRequestsSection`, `HolidayRowView`, `teamHero`, `teamRequestCard`, `teamDayCell`, `filteredTeamPeople`). The words of
+ * a Team row, the figures at the top and "Remaining after" are web `lib/canonical/leaveLists.ts` (1.152.0).
  *
  * Kotlin passes the inputs and reads the answers back; null is "no answer", never a guess.
  */
@@ -173,6 +175,51 @@ internal fun readLeavePersonRows(answer: JsonElement?): LeavePersonRows? {
     )
 }
 
+/** One record on a person's leave page (`leavePersonPageLists`), every word the rulebook's: the iPhone's status words. */
+data class LeavePageRow(
+    val id: String,
+    /** "Mon 8 Dec", "Mon 8 Dec · AM", "Mon 8 Dec – Fri 12 Dec · 5 days". */
+    val title: String,
+    val slotText: String,
+    /** One of [LeaveRowStatus]. */
+    val status: String,
+    val statusText: String,
+    /** One of [LeaveRowTone]. */
+    val tone: String,
+)
+
+/** One titled list of a person's leave page, with what it says when empty. */
+data class LeavePageList(val title: String, val emptyText: String, val rows: List<LeavePageRow>)
+
+/**
+ * The lists on one person's leave page (`leavePersonPageLists`, 1.152.0 P20), each in the rulebook's order: every approved
+ * record and every pending one, latest start first; and the approved ones still to come, earliest first.
+ */
+data class LeavePersonPageLists(val booked: LeavePageList, val pending: LeavePageList, val upcomingBooked: LeavePageList)
+
+/** `leavePersonPageLists`' answer, all or nothing. */
+internal fun readLeavePersonPageLists(answer: JsonElement?): LeavePersonPageLists? {
+    val o = answer as? JsonObject ?: return null
+    fun list(key: String): LeavePageList? {
+        val list = o[key] as? JsonObject ?: return null
+        return LeavePageList(
+            title = list["title"].asText() ?: return null,
+            emptyText = list["emptyText"].asText() ?: return null,
+            rows = list["rows"].asObjects()?.map { row ->
+                LeavePageRow(
+                    id = row["id"].asText() ?: return null,
+                    title = row["title"].asText() ?: return null,
+                    slotText = row["slotText"].asText() ?: return null,
+                    status = row["status"].asText() ?: return null,
+                    statusText = row["statusText"].asText() ?: return null,
+                    tone = row["tone"].asText() ?: return null,
+                )
+            } ?: return null,
+        )
+    }
+    return LeavePersonPageLists(list("booked") ?: return null, list("pending") ?: return null, list("upcomingBooked") ?: return null)
+}
+
 internal fun readTeamLeaveSoon(answer: JsonElement?): TeamLeaveSoon? {
     val o = answer as? JsonObject ?: return null
     return TeamLeaveSoon(
@@ -222,6 +269,24 @@ suspend fun RulebookEngine.leaveRowsForPerson(
     nonWorkingDayKeys: List<String>,
 ): LeavePersonRows? = readLeavePersonRows(
     call("leaveRowsForPerson", args(JsonObject(mapOf(
+        "records" to JsonArray(records),
+        "todayDayKey" to JsonPrimitive(todayDayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+        "nonWorkingDayKeys" to strings(nonWorkingDayKeys),
+    )))).valueOrNull(),
+)
+
+/**
+ * `leavePersonPageLists({ records, todayDayKey, timeZone, nonWorkingDayKeys })`: the lists on one person's leave page. iOS
+ * twin: none (`OperativeAnnualLeaveCalendarView.bookedLeaveCard`, `pendingLeaveCard`, `futureApprovedList`, in Swift).
+ */
+suspend fun RulebookEngine.leavePersonPageLists(
+    records: List<JsonObject>,
+    todayDayKey: String,
+    timeZone: String,
+    nonWorkingDayKeys: List<String>,
+): LeavePersonPageLists? = readLeavePersonPageLists(
+    call("leavePersonPageLists", args(JsonObject(mapOf(
         "records" to JsonArray(records),
         "todayDayKey" to JsonPrimitive(todayDayKey),
         "timeZone" to JsonPrimitive(timeZone),
@@ -321,3 +386,122 @@ suspend fun RulebookEngine.annualLeaveTeamSorted(people: List<JsonObject>, sort:
 /** `annualLeaveTeamTrades(people)`: the trades offered above the Team list, each once, A to Z. iOS twin: none. */
 suspend fun RulebookEngine.annualLeaveTeamTrades(people: List<JsonObject>): List<String>? =
     call("annualLeaveTeamTrades", args(JsonArray(people))).valueOrNull().asTexts()
+
+/**
+ * A Team row's words (`annualLeaveTeamPersonRow`, 1.152.0 P20): the name, the line under it ("Operative · sam@example.com",
+ * "Operative · No app login"), the trade, and the two names it is sorted by.
+ */
+data class LeaveTeamRow(val displayName: String, val subtitle: String, val tradeLabel: String, val firstNameSort: String, val surnameSort: String) {
+    /** The row as `annualLeaveTeamFilter` and `annualLeaveTeamTrades` take it, with [id] so the answer can be matched back. */
+    fun asInput(id: String): JsonObject = JsonObject(mapOf(
+        "id" to JsonPrimitive(id),
+        "displayName" to JsonPrimitive(displayName),
+        "subtitle" to JsonPrimitive(subtitle),
+        "tradeLabel" to JsonPrimitive(tradeLabel),
+        "firstNameSort" to JsonPrimitive(firstNameSort),
+        "surnameSort" to JsonPrimitive(surnameSort),
+    ))
+}
+
+/** One tile at the foot of Team's figures: [key] `requestsWaiting`, `people` or `daysBooked` ([TeamLeaveTile]). */
+data class TeamLeaveTile(val key: String, val label: String, val value: String) {
+    companion object {
+        const val REQUESTS_WAITING = "requestsWaiting"
+        const val PEOPLE = "people"
+        const val DAYS_BOOKED = "daysBooked"
+    }
+}
+
+/** The figures at the top of Team (`teamLeaveHero`, 1.152.0 P20), every word and number the rulebook's. */
+data class TeamLeaveHero(
+    /** "TEAM · Jan 2026 – Dec 2026". */
+    val eyebrow: String,
+    val awayToday: String,
+    val awayTodayLabel: String,
+    /** 0 to 1: the share of the team away today. */
+    val ringFraction: Double,
+    /** "3 soon". */
+    val soonText: String,
+    val tiles: List<TeamLeaveTile>,
+)
+
+internal fun readLeaveTeamRow(answer: JsonElement?): LeaveTeamRow? {
+    val o = answer as? JsonObject ?: return null
+    return LeaveTeamRow(
+        displayName = o["displayName"].asText() ?: return null,
+        subtitle = o["subtitle"].asText() ?: return null,
+        tradeLabel = o["tradeLabel"].asText() ?: return null,
+        firstNameSort = o["firstNameSort"].asText() ?: return null,
+        surnameSort = o["surnameSort"].asText() ?: return null,
+    )
+}
+
+internal fun readTeamLeaveHero(answer: JsonElement?): TeamLeaveHero? {
+    val o = answer as? JsonObject ?: return null
+    return TeamLeaveHero(
+        eyebrow = o["eyebrow"].asText() ?: return null,
+        awayToday = o["awayToday"].asText() ?: return null,
+        awayTodayLabel = o["awayTodayLabel"].asText() ?: return null,
+        ringFraction = o["ringFraction"].asNumber() ?: return null,
+        soonText = o["soonText"].asText() ?: return null,
+        tiles = o["tiles"].asObjects()?.map { tile ->
+            TeamLeaveTile(tile["key"].asText() ?: return null, tile["label"].asText() ?: return null, tile["value"].asText() ?: return null)
+        } ?: return null,
+    )
+}
+
+/**
+ * `annualLeaveTeamPersonRow({ user, operative })` for each of [people], in order: their users row (null for somebody
+ * with no account) and the `operatives` row that is theirs (`leaveOperativeRowIdForAccount`), or null. Null when any had
+ * no answer. iOS twin: none (`AnnualLeavePersonBuilder`, in Swift).
+ */
+suspend fun RulebookEngine.annualLeaveTeamPersonRows(people: List<Pair<JsonObject?, JsonObject?>>): List<LeaveTeamRow>? {
+    if (people.isEmpty()) return emptyList()
+    return batchInTrips(people.map { (user, operative) ->
+        RuleCall("annualLeaveTeamPersonRow", args(JsonObject(buildMap {
+            user?.let { put("user", it) }
+            operative?.let { put("operative", it) }
+        })))
+    }).map { readLeaveTeamRow(it.valueOrNull()) ?: return null }
+}
+
+/**
+ * `teamLeaveHero({ awayTodayCount, soonCount, requestsWaiting, peopleCount, takenDays, leaveYearLabel })`: the figures at
+ * the top of Team. [takenDays] is each listed person's `annualLeaveBalance` `taken` for this leave year, null for one
+ * with no account or none loaded. iOS twin: none (`HolidayView.teamHero`, `teamDaysBooked`, in Swift).
+ */
+suspend fun RulebookEngine.teamLeaveHero(
+    awayTodayCount: Int,
+    soonCount: Int,
+    requestsWaiting: Int,
+    peopleCount: Int,
+    takenDays: List<Double?>,
+    leaveYearLabel: String,
+): TeamLeaveHero? = readTeamLeaveHero(call("teamLeaveHero", args(JsonObject(mapOf(
+    "awayTodayCount" to JsonPrimitive(awayTodayCount),
+    "soonCount" to JsonPrimitive(soonCount),
+    "requestsWaiting" to JsonPrimitive(requestsWaiting),
+    "peopleCount" to JsonPrimitive(peopleCount),
+    "takenDays" to JsonArray(takenDays.map { it?.let(::JsonPrimitive) ?: JsonNull }),
+    "leaveYearLabel" to JsonPrimitive(leaveYearLabel),
+)))).valueOrNull())
+
+/**
+ * `leaveRemainingAfterText({ hasAllowance, remaining, allowance, days, cancellationRequested })`: "Remaining after: 12 of
+ * 25" on a request card, "" when the person has no allowance or their balance is not known. [remaining] is
+ * `annualLeaveBalance`'s, [days] the record's leave days. Null with no answer. iOS twin: none
+ * (`HolidayView.remainingAfterNote`, in Swift).
+ */
+suspend fun RulebookEngine.leaveRemainingAfterText(
+    hasAllowance: Boolean,
+    remaining: Double?,
+    allowance: Double?,
+    days: Double,
+    cancellationRequested: Boolean,
+): String? = call("leaveRemainingAfterText", args(JsonObject(mapOf(
+    "hasAllowance" to JsonPrimitive(hasAllowance),
+    "remaining" to (remaining?.let(::JsonPrimitive) ?: JsonNull),
+    "allowance" to (allowance?.let(::JsonPrimitive) ?: JsonNull),
+    "days" to JsonPrimitive(days),
+    "cancellationRequested" to JsonPrimitive(cancellationRequested),
+)))).valueOrNull().asText()

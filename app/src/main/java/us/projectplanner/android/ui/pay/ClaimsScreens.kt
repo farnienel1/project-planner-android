@@ -508,7 +508,7 @@ internal fun ClaimFormDialog(
         // Save waits from here until the photo is in (#179 review: a photo taken just before Save was lost).
         scope.launch {
             form.whileAddingEvidence {
-                // Out of the viewer's swept folder into the claim picks' own (the form removes its location once checked).
+                // Out of the viewer's swept folder into the claim picks' own (the form redraws it once checked).
                 val file = withContext(Dispatchers.IO) {
                     if (shot.length() <= 0) null
                     else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
@@ -531,7 +531,7 @@ internal fun ClaimFormDialog(
                 }
                 // The picker's size first: a file over the cap is refused before it is copied.
                 if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@whileAddingEvidence
-                // The form removes the copy's location once the rulebook has read its type (and refuses it if it can't).
+                // The form redraws a photo once the rulebook has read its type.
                 // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
                 val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
                 if (copied == null) form.evidenceRefused(unreadable)

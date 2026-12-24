@@ -26,6 +26,10 @@ private suspend fun RulebookEngine.answer(function: String, vararg values: JsonE
 suspend fun RulebookEngine.parseCompanyDetails(organization: JsonObject): JsonObject? =
     answer("parseCompanyDetails", organization) as? JsonObject
 
+/** `normalizeDocumentAbbreviation(text)`: up to 3 letters or digits, upper case. iOS: `OrganizationDocumentAbbreviation.normalizeForTyping` (Swift). */
+suspend fun RulebookEngine.normalizeDocumentAbbreviation(text: String): String? =
+    answer("normalizeDocumentAbbreviation", str(text)).asText()
+
 /** `bankHolidayCountryTitle(code)`: "United Kingdom". iOS: `CountryCapitalDirectory` / `launchCountryOptions`. */
 suspend fun RulebookEngine.bankHolidayCountryTitle(countryCode: String?): String? =
     answer("bankHolidayCountryTitle", str(countryCode)).asText()
@@ -108,6 +112,22 @@ suspend fun RulebookEngine.weekendDayPreview(policy: JsonObject, weekday: String
 /** `weekendLunchBreakCopy(policy, weekday)`: `{ title, detail }`. iOS: `CanonicalBusinessEngine.weekendLunchBreakCopy`. */
 suspend fun RulebookEngine.weekendLunchBreakCopy(policy: JsonObject, weekday: String): JsonObject? =
     answer("weekendLunchBreakCopy", policy, JsonPrimitive(weekday)) as? JsonObject
+
+/**
+ * The warning settings map of an organisation document, for [parseWarningDetection]:
+ * `resolveWarningDetectionRaw(warningDetection, settings.warningDetection)` (rulebook 1.157.0, P26). The rulebook is
+ * asked only when the older place has a map; without one there is nothing to choose between. Null: no answer.
+ * iOS: `FirebaseBackend.resolveWarningDetectionRaw` (Swift).
+ */
+suspend fun RulebookEngine.storedWarningDetection(organization: JsonObject): Answered<JsonObject>? {
+    val top = organization["warningDetection"] as? JsonObject
+    val nested = (organization["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject ?: return Answered(top)
+    return (answer("resolveWarningDetectionRaw", top ?: JsonNull, nested) as? JsonObject)?.let { Answered(it) }
+}
+
+/** `parseWarningDetection` of [storedWarningDetection]: the company's warning settings. Null: no answer. */
+suspend fun RulebookEngine.organizationWarningDetection(organization: JsonObject): JsonObject? =
+    parseWarningDetection((storedWarningDetection(organization) ?: return null).value)
 
 /** `parseWarningDetection(raw)`. iOS: `OrgWarningDetectionSettings(firestoreRaw:)` through `parseWarningDetection`. */
 suspend fun RulebookEngine.parseWarningDetection(raw: JsonObject?): JsonObject? =

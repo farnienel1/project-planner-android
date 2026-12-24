@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -177,7 +178,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         }
         Routes.USER_TIMESHEETS -> {
             val state by vm.state("users") { it.userTimesheets }.collectAsStateWithLifecycle()
-            var tab by rememberSaveable { mutableStateOf(UserTimesheetsTab.Awaiting) }
+            var tab by rememberSaveable { mutableStateOf(noticeTab(page)) }
+            OpenNoticeSheet(page, state, vm.noticePages::sheet)
             val export = rememberTimesheetExport(session, shared) { tab = UserTimesheetsTab.Exported }
             UserTimesheetsContent(state, tab, session.timeZone, onTab = { tab = it }, onBack = nav::back, onOpen = { row ->
                 nav.open(Routes.TIMESHEET, "doc" to row.documentId, "person" to row.personId, "start" to row.startDayKey, "end" to row.endDayKey)
@@ -188,8 +190,10 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
+            val removal by vm.removal.collectAsStateWithLifecycle()
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
+            var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             OwnEntryFormRoute(vm, doc)
             SheetContent(
@@ -213,6 +217,17 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     editing = editing,
                     onEditing = { editing = it },
                     onEditAmount = { entry, text, onSaved -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text, onSaved) } },
+                ),
+                manager = ManagerReviewActions(
+                    signOpen = managerSignOpen,
+                    onSignOpen = { managerSignOpen = it },
+                    editing = editing,
+                    onEditing = { editing = it },
+                    onSave = { request, key, action, onSaved -> vm.managerSave(request, key, action, onSaved) },
+                    removal = removal.forSheet(doc),
+                    onAskRemoval = vm::askRemoval,
+                    onRemove = vm::removeBooking,
+                    onCloseRemoval = vm::closeRemoval,
                 ),
             )
         }
@@ -267,6 +282,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val end = page.arg("end").orEmpty()
             OvertimeLinesPage(session, shared, person, start, end, onBack = nav::back)
         }
+        Routes.NOTICE_OVERTIME -> NoticeOvertimePage(page, person, vm.noticePages::overtime)
         Routes.PAYE_CLAIMS -> PayeClaimsRoute(vm, page, person, onBack = nav::back)
     }
 }
@@ -348,8 +364,10 @@ private fun SignaturePill(text: String, colour: Color, tag: String) {
  * `fixedSize()`: in a row it gives up width down to its symbol and "…" ([iosShrinksTo]).
  */
 @Composable
-private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
-    val look = bucketLook(bucket)
+private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier, changed: String? = null) {
+    // iOS: `.systemYellow` with `exclamationmark.triangle.fill` where a booking changed since: "Update to sign" on an
+    // exported sheet, "Bookings changed — sign again" on a signed one. The app's amber here, whose words read at 4.5:1.
+    val look = changed?.let { BucketLook(it, PPInk.Amber, PPInk.AmberTint, Icons.Rounded.Warning) } ?: bucketLook(bucket)
     val style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -479,8 +497,7 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.Groups,
                             "pay.landing.users",
                             onUsers,
-                            // iOS says "Review, sign off and export …" (InvoicingView.swift:500–501). Android says only what it
-                            // does today: the line manager's counter-signature is not built yet (known issue #410).
+                            // iOS "Review, sign off and export …" (InvoicingView.swift:500–501).
                             subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
                             // iOS draws the count as a white caption on a brand capsule (InvoicingView.swift:546–553).
                             badge = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
@@ -622,6 +639,11 @@ internal fun UserTimesheetsContent(
         onBack = onBack,
         header = {
             val dash = stringResource(R.string.pay_count_unknown)
+            // iOS `userTimesheetsNavyHeader`: `PPNavyPageTitle(eyebrow: "Pay period", title: week.title)`.
+            ready?.run?.let { run ->
+                NavyEyebrow(stringResource(R.string.pay_period))
+                Text(PayFormat.compactRun(run.startDayKey, run.endDayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("pay.users.run"))
+            }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeroTile(ready?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.Amber, Modifier.weight(1f), tag = "pay.users.tab.awaiting") { onTab(UserTimesheetsTab.Awaiting) }
                 HeroTile(ready?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.users.tab.signed") { onTab(UserTimesheetsTab.Signed) }
@@ -690,8 +712,8 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
-            } else period
-            Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            } else row.figures?.let { stringResource(R.string.pay_sheet_figures, period, it) } ?: period
+            Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.users.row.${row.key}.meta"))
             row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
         // iOS's `Spacer()` keeps about 8 in an `HStack`; here it keeps none, so the row still fits at the largest text
@@ -701,7 +723,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
         // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
         IosHStack(Modifier.iosShrinksTo().testTag("pay.users.row.${row.key}.group"), spacing = 4.dp) {
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
-            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
+            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status", changed = row.updateDue)
         }
         if (row.left == null) IosRowChevron()
     }
@@ -711,12 +733,14 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 
 /**
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
- * Timesheet: ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off
- * section ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
+ * Timesheet: with the pay run's labour read ([SheetDetail.manager]) all of it through [manager] ([managerReviewItems]),
+ * else ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off section
+ * ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
  */
 @Composable
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
+    manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(),
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
@@ -725,6 +749,7 @@ internal fun SheetContent(
     val ready = (state as? PageState.Ready)?.value
     ready?.let { ReviewAmountEdit(it, review) }
     SignTimesheetSheet(state, sign)
+    ManagerReviewSheets(state, review.ui, manager)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     PPPage(
         systemBar = true,
@@ -744,12 +769,19 @@ internal fun SheetContent(
                 IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
                     if (ready.operativeSigned) SignaturePill(stringResource(R.string.pay_operative_signed), PPSystem.Green, "pay.sheet.operativeSigned")
                     else SignaturePill(stringResource(R.string.pay_awaiting_operative_signature), PPSystem.Orange, "pay.sheet.awaitingOperative")
-                    BucketPill(ready.bucket, "pay.sheet.status")
+                    if (ready.signAgain == null) BucketPill(ready.bucket, "pay.sheet.status")
                 }
+                // Signed, and changed since: never "Pending", which says it waits for the line manager (iOS
+                // `statusPillCore`, InvoicingView.swift:5575). On its own line, so the words are whole.
+                ready.signAgain?.let { RowStatusPill(ready.bucket, "pay.sheet.status", Modifier.padding(top = 6.dp), changed = it) }
             }
         },
     ) {
         stateItems(state, "pay.sheet") { sheet ->
+            sheet.manager?.let { managed ->
+                managerReviewItems(sheet, managed, review, manager)
+                return@stateItems
+            }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
             val labour = sheet.labour
             if (labour != null) {
@@ -962,7 +994,7 @@ private val WORD_BREAK = Regex("\\s+|(?<=[-/])")
  * is split and the text is never made smaller.
  */
 @Composable
-private fun AmountBesideOrUnder(modifier: Modifier, longestWord: Int, main: @Composable () -> Unit, amount: @Composable () -> Unit) {
+internal fun AmountBesideOrUnder(modifier: Modifier, longestWord: Int, main: @Composable () -> Unit, amount: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(contents = listOf(main, amount), modifier = modifier) { (mainParts, amountParts), constraints ->
         val gap = 8.dp.roundToPx()
         val width = constraints.maxWidth

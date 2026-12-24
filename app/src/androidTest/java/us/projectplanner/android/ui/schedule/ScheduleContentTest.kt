@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -174,7 +176,7 @@ class ScheduleContentTest {
     private fun tile(day: String, tone: String?, headline: String?) = GridTileUi(day, tone, headline, null, null, null, null, false)
 
     private fun grid() = JobSchedulingUi.Ready(
-        jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
+        jobNumber = "C1", siteName = "One", todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
         people = listOf(GridRowUi("ollie", "Ollie Op", false, week.map { if (it == "2026-12-08") tile(it, "standard", "8h") else tile(it, null, null) })),
         subcontractors = emptyList(),
         legend = listOf("Standard", "Std + OT", "OT only", "Ann. leave", "Half day"),
@@ -184,13 +186,51 @@ class ScheduleContentTest {
     @Test fun theJobGridShowsTheWeek() {
         val moved = mutableListOf<Int>()
         rule.setContent { JobSchedulingContent(grid(), onClose = {}, onShift = { moved += it }) }
-        rule.onNodeWithText("C1 · One").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.jobNumber", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.siteName", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("jobgrid.row.ollie").assertIsDisplayed()
         rule.onNodeWithText("8h").assertIsDisplayed()
         rule.onNodeWithTag("jobgrid.nextWeek").performClick()
         assertEquals(listOf(1), moved)
         rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.legend"))
         rule.onNodeWithText("Std + OT").assertIsDisplayed()
+    }
+
+    private fun fullGrid() = grid().let { g ->
+        g.copy(
+            people = g.people.map { it.copy(role = GridRole.Operative) } +
+                GridRowUi("mo", "Mo Manager", false, week.map { if (it == "2026-12-08") tile(it, "standard", "8h") else tile(it, null, null).copy(leave = "AL") }, GridRole.Manager),
+            subcontractors = listOf(GridRowUi("sub:1", "Sparks Ltd", false, week.map { tile(it, if (it == "2026-12-09") "standard" else null, null) }, GridRole.Subcontractor)),
+            clientLine = "Acme · Leeds LS1 4AB", typeLabel = "CAT A", weekendDays = setOf("2026-12-12", "2026-12-13"),
+        )
+    }
+
+    /** iOS `schedulingNavyHeader`, `schedulingGridHeader` and `schedulingSectionLabel`: the job, the figures, the day counts, the roles. */
+    @Test fun theJobGridNamesTheJobAndCountsItsPeople() {
+        rule.setContent { JobSchedulingContent(fullGrid(), onClose = {}, onShift = {}) }
+        rule.onNodeWithText("ACME · LEEDS LS1 4AB").assertIsDisplayed()
+        rule.onNodeWithText("CAT A").assertIsDisplayed()
+        rule.onNodeWithText("7 Dec 2026", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.day.2026-12-08"))
+        // Leave alone is not a booking: Mo counts on Tuesday only.
+        rule.onNodeWithTag("jobgrid.day.2026-12-08").assertContentDescriptionEquals("Tuesday, 8 December 2026, 2 booked, today")
+        rule.onNodeWithTag("jobgrid.day.2026-12-09").assertContentDescriptionEquals("Wednesday, 9 December 2026, 1 booked")
+        rule.onNodeWithText("2 people").assertExists()
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.mo"))
+        rule.onNodeWithTag("jobgrid.row.mo.role", useUnmergedTree = true).assertTextEquals("Mgr")
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.sub:1"))
+        rule.onNodeWithTag("jobgrid.row.sub:1.role", useUnmergedTree = true).assertTextEquals("Sub")
+    }
+
+    @Test fun theJobGridUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(fullGrid(), onClose = {}, onShift = {}) }) {
+            for (tag in listOf("jobgrid.client", "jobgrid.type", "jobgrid.week", "jobgrid.stat.people")) {
+                rule.onNodeWithTag("jobgrid.page", useUnmergedTree = true).performScrollToNode(hasTestTag(tag))
+                rule.assertTextsNotCut(tag)
+            }
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.mo"))
+            rule.assertTextsNotCut("jobgrid.row.mo.role")
+        }
     }
 
     @Test fun theJobGridIsForSchedulers() {

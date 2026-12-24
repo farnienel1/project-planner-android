@@ -109,6 +109,14 @@ class MyScheduleBookingsCoverTest {
             "payrollHoursResult" -> obj("totalPaidHours" to 8)
             "bookingHoursLabel" -> obj("label" to "8h")
             "leaveDayKind" -> obj("kind" to "none", "recordId" to null)
+            // "Total hours".
+            "personDayHours" -> obj("existingHours" to 8)
+            "customHoursPrefillForDays" -> obj("kind" to "weekday", "start" to "07:30", "end" to "16:00")
+            "weekdayPaidHours" -> JsonPrimitive(8)
+            "unpaidBreakAppliesOnDay" -> JsonPrimitive(false)
+            "payrollBreakOnDay" -> JsonNull
+            "overtimeIncludedText" -> JsonPrimitive("")
+            "formatOverviewHours", "formatClockMinutes" -> JsonPrimitive("8")
             "parseCompanyDetails" -> obj("bankHolidayRegionId" to "GB")
             "bankHolidayNagerCountry" -> JsonPrimitive("GB")
             "bankHolidaysForRegion" -> json(emptyList<Any>())

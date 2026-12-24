@@ -163,6 +163,51 @@ suspend fun RulebookEngine.variationRowWithStatus(row: JsonObject, status: Strin
 suspend fun RulebookEngine.variationStatusChangeFields(row: JsonObject, status: String, actor: VariationActor, nowMs: Long): VariationWrite? =
     write(call("variationStatusChangeFields", args(row, statusChange(status, actor, nowMs))).valueOrNull())
 
+// MARK: - Evidence (RULEBOOK §22 "Evidence" 1.52.0, §24)
+
+/** `VARIATION_EVIDENCE_MAX_FILES`: how many files one variation holds. iOS `VariationEditorSheet.maxEvidence`. */
+suspend fun RulebookEngine.variationEvidenceMaxFiles(): Int? =
+    (constant("VARIATION_EVIDENCE_MAX_FILES").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt()
+
+/**
+ * [variationEvidenceAddWriteFields]' answer. [set] is null when nothing is added. The lists name files by Storage path
+ * (else id): only a [refused] one (over the limit) may be deleted again; an [alreadyLinked] one is on the variation.
+ */
+data class VariationEvidenceAdd(val set: JsonObject?, val added: List<String>, val alreadyLinked: List<String>, val refused: List<String>)
+
+/**
+ * `variationEvidenceAddWriteFields(stored, entries)`: [stored]'s evidence with every new entry not on it yet, up to the
+ * limit. iOS: `CanonicalBusinessEngine.variationEvidenceAddWriteFields`.
+ */
+suspend fun RulebookEngine.variationEvidenceAddWriteFields(stored: JsonObject, entries: List<JsonObject>): VariationEvidenceAdd? {
+    val answer = call("variationEvidenceAddWriteFields", args(stored, JsonArray(entries))).valueOrNull() as? JsonObject ?: return null
+    val set = when (val s = answer["set"]) {
+        null, is JsonNull -> null
+        else -> s as? JsonObject ?: return null
+    }
+    return VariationEvidenceAdd(set, answer.paths("added") ?: return null, answer.paths("alreadyLinked") ?: return null, answer.paths("refused") ?: return null)
+}
+
+/** [variationEvidenceRemovalWriteFields]' answer: [set] is null when the file is not on the variation. */
+data class VariationEvidenceRemovalFields(val set: JsonObject?)
+
+/**
+ * `variationEvidenceRemovalWriteFields(stored, { evidenceId, removedBy, removedAt, variationId })`: the evidence without
+ * one file, which goes on `removedEvidence`. [removedAt] is written as given. iOS: same name.
+ */
+suspend fun RulebookEngine.variationEvidenceRemovalWriteFields(stored: JsonObject, evidenceId: String, removedBy: String, removedAt: JsonElement, variationId: String): VariationEvidenceRemovalFields? {
+    val input = obj("evidenceId" to JsonPrimitive(evidenceId), "removedBy" to JsonPrimitive(removedBy), "removedAt" to removedAt, "variationId" to JsonPrimitive(variationId))
+    return when (val answer = call("variationEvidenceRemovalWriteFields", args(stored, input)).valueOrNull()) {
+        is JsonNull -> VariationEvidenceRemovalFields(null)
+        is JsonObject -> VariationEvidenceRemovalFields(answer["set"] as? JsonObject ?: return null)
+        else -> null
+    }
+}
+
+/** `variationEvidenceKeys(stored)`: the Storage paths (else ids) of the evidence on a stored variation. iOS: same name. */
+suspend fun RulebookEngine.variationEvidenceKeys(stored: JsonObject): List<String>? =
+    call("variationEvidenceKeys", args(stored)).valueOrNull().asTexts()
+
 // MARK: - The copies of a renumber
 
 /** [variationRenumberCopyWrites]' answer: [item] null when there is no `settings/variationItem_{id}` copy or it already agrees. */

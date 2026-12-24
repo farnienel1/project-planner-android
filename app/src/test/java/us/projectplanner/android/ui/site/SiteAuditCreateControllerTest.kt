@@ -103,7 +103,7 @@ class SiteAuditCreateControllerTest {
         var now = 1_000L
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test, stripLocation = { _, _ -> strip },
-            locationRefused = "location not removed", unreadable = "could not be read", photoNotKept = "photo not kept", nowMs = { now }, newId = { "id${++made}" },
+            locationRefused = "location not removed", unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
         )
         val ui get() = form.ui.value
         suspend fun kept() = store.drafts(owner).first()
@@ -218,7 +218,29 @@ class SiteAuditCreateControllerTest {
         assertTrue(r.form.photo(after)!!.exists())
     }
 
-    @Test fun multiAddKeepsTheOrderAndSaysWhatStopsSubmit() = runTest {
+    /** iOS `canGoNext`: the author can be typed over (somebody else walked the site), never left empty; new items are theirs. */
+    @Test fun theAuthorIsTypedOver() = runTest {
+        val r = opened()
+        assertTrue(r.ui.canGoToItems)
+        r.form.edit { it.copy(authorName = "  ") }
+        advanceUntilIdle()
+        assertFalse(r.ui.canGoToItems)
+        r.form.next()
+        assertEquals(SiteAuditStep.Details, r.ui.step)
+        r.form.edit { it.copy(authorName = "Sam Site") }
+        r.form.next()
+        r.form.multiAdd(listOf({ picked("one.jpg") }))
+        advanceUntilIdle()
+        assertEquals("Sam Site", r.ui.draft!!.items.single().assignee)
+        assertEquals("Sam Site", r.kept().single().authorName)
+        r.form.next()
+        advanceUntilIdle()
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals("Sam Site", r.sending.submitted.single().authorName)
+    }
+
+    @Test fun multiAddKeepsTheOrderAndNamesEachPhoto() = runTest {
         val r = opened()
         r.form.next()
         r.form.multiAdd(listOf({ picked("one.jpg") }, { null }, { picked("two.jpg") }))
@@ -228,9 +250,15 @@ class SiteAuditCreateControllerTest {
         assertEquals(0, r.ui.adding)
         assertEquals(listOf("one.jpg", "two.jpg"), r.ui.draft!!.items.map { it.fileName })
         assertEquals(listOf(0, 1), r.ui.draft!!.items.map { it.place })
-        assertEquals("Each photo needs a title before the audit can be saved.", r.ui.problem)
-        assertFalse(r.ui.canSubmit)
+        assertEquals("as the iPhone's", listOf("Photo item", "Photo item"), r.ui.draft!!.items.map { it.title })
+        assertNull(r.ui.problem)
+        assertTrue(r.ui.canSubmit)
         assertEquals(2, r.kept().single().items.size)
+        r.form.openItem(r.ui.draft!!.items.first().id)
+        r.form.editItem { it.copy(title = "") }
+        advanceUntilIdle()
+        assertFalse("a title is still needed", r.ui.canSaveItem)
+        r.form.closeItem()
         // A removed item's place is never given to another photo.
         r.form.removeItem(r.ui.draft!!.items.last().id)
         r.form.multiAdd(listOf({ picked("three.jpg") }))

@@ -16,7 +16,7 @@ import us.projectplanner.android.data.write.CannedEngine
  * `notificationOrganizationSwitch` (another company the person is in) and `notificationDestination` (a kind per type).
  */
 class PushTapResolverTest {
-    private val keys = setOf("notificationId", "type", "relatedId", "dayKey", "catalogue", "userId", "organizationId", "deepLinkUserId")
+    private val keys = setOf("notificationId", "type", "relatedId", "dayKey", "catalogue", "userId", "organizationId", "deepLinkUserId", "deepLinkWeekStartMs")
 
     private val rules: Map<String, (kotlinx.serialization.json.JsonArray) -> kotlinx.serialization.json.JsonElement> = mapOf(
         "pushPayloadFields" to { a -> JsonObject(a[0].jsonObject.filterKeys { it in keys }) },
@@ -74,6 +74,12 @@ class PushTapResolverTest {
             PushTapResolver.Outcome.Route(JsonObject(mapOf("kind" to JsonPrimitive("overtimeUser")))),
             resolver().resolve(mapOf("type" to "holiday_request_approved", "userId" to "u1", "deepLinkUserId" to "u7"), session),
         )
+    }
+
+    /** The week a timesheet push is about travels with its page (`PUSH_PAYLOAD_KEYS`, iOS `weekStart(from:)`). */
+    @Test fun theWeekOfATimesheetPushIsKept() = runTest {
+        val outcome = resolver().resolve(mapOf("type" to "holiday_request_approved", "deepLinkWeekStartMs" to "1796601600000"), session)
+        assertEquals(1_796_601_600_000L, (outcome as PushTapResolver.Outcome.Route).weekStartMs)
     }
 
     @Test fun aPushWithNoKnownPageOpensHome() = runTest {

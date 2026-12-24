@@ -68,7 +68,7 @@ sealed interface TrackerChange {
     /** Reopen: it was open already. Nothing written. */
     data object Unchanged : TrackerChange
 
-    /** Reopen: the person has no name to store as who did it ([variationActorName]). Nothing written. */
+    /** Reopen: the person has no name and no email to store as who did it ([variationActorName]). Nothing written. */
     data object NoName : TrackerChange
 
     /** "Couldn't load the rules — try again". Nothing written. */

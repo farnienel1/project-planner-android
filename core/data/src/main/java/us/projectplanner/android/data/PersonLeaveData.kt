@@ -40,8 +40,9 @@ import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.rulebook.LeavePersonRows
-import us.projectplanner.android.rulebook.leaveRowsForPerson
+import us.projectplanner.android.rulebook.LeavePersonPageLists
+import us.projectplanner.android.rulebook.LeaveTeamRow
+import us.projectplanner.android.rulebook.leavePersonPageLists
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
@@ -102,10 +103,12 @@ sealed interface PersonLeaveState {
         val book: PersonLeaveBookBasis? = null,
         /** What each day of [monthKey] is coloured, plain and once opened ([LeaveDayColours]). */
         val dayColours: Map<String, LeaveDayColours>,
-        /** `leaveRowsForPerson` over [records] from the organisation's today (1.144.0, P20): "Pending requests" and "Upcoming leave". */
-        val lists: LeavePersonRows,
+        /** `leavePersonPageLists` over [records] from the organisation's today: booked, pending and still to come. */
+        val lists: LeavePersonPageLists,
         /** Each of [records] in the rulebook's words, by record id. */
         val recordWords: Map<String, LeaveRecordWords>,
+        /** The person's Team row (`annualLeaveTeamPersonRow`): the line under the name ("Operative · email") and their trade. */
+        val row: LeaveTeamRow? = null,
     ) : PersonLeaveState
 }
 
@@ -202,6 +205,12 @@ class PersonLeaveData(
     nowMs: () -> Long = System::currentTimeMillis,
     /** How long the balance waits for the switches, the pay record and the adjustments before it says so (as My leave). */
     waitMs: Long = 5_000,
+    /**
+     * Edit user's "Remaining this leave year" (iOS `remainingLeaveLine`, for whoever the page is open on): somebody the Team
+     * list leaves out (the viewer, a pending or inactive person) is counted too, when `canViewAnnualLeaveAdjustments` lets
+     * the viewer see their leave history. Without that the leave read may be short, so nothing is shown for them.
+     */
+    private val beyondTeam: Boolean = false,
 ) {
     private val reads = LeavePayRecords(engine, listener, session.organizationId, platformConfig, scope, waitMs)
 
@@ -258,11 +267,22 @@ class PersonLeaveData(
         BalanceReads(access, pay, adjustments)
     }
 
+    /** Whose leave it is; [person] null: not the viewer's to open. */
+    private class Found(val person: JsonObject?)
+
+    /** Null when the engine had no answer. */
+    private suspend fun find(personId: String, team: LeaveTeam, users: List<JsonObject>): Found? {
+        team.openable.firstOrNull { it.text("id") == personId }?.let { return Found(it) }
+        val account = users.takeIf { beyondTeam }?.firstOrNull { it.text("id") == personId } ?: return Found(null)
+        val allowed = engine.canViewAnnualLeaveAdjustments(team.viewer, account, users) ?: return null
+        return Found(account.takeIf { allowed })
+    }
+
     private suspend fun accessOf(personId: String, viewer: ViewerState, users: Live?, operatives: Live?): Access {
         if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return Access.RulesUnavailable
         if (viewer !is ViewerState.Ready || users !is Live.Rows || operatives !is Live.Rows) return Access.Waiting
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return Access.RulesUnavailable
-        val person = team.openable.firstOrNull { it.text("id") == personId } ?: return Access.NotOpenable
+        val person = (find(personId, team, users.items) ?: return Access.RulesUnavailable).person ?: return Access.NotOpenable
         val account = users.items.firstOrNull { it.text("id") == personId }
         return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
     }
@@ -308,7 +328,7 @@ class PersonLeaveData(
         val unavailable = PersonLeaveState.RulesUnavailable
 
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return unavailable
-        val person = team.openable.firstOrNull { it.text("id") == personId } ?: return PersonLeaveState.NotOnTeam
+        val person = (find(personId, team, users.items) ?: return unavailable).person ?: return PersonLeaveState.NotOnTeam
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val records = engine.leaveRecordsForAccount(leave.items, team.accountOf(person), team.operativeRows) ?: return unavailable
         // The report link: `canViewAnnualLeaveAdjustments` for an account (null answer: rules unavailable).
@@ -351,7 +371,8 @@ class PersonLeaveData(
         // Which cells are shaded as a weekend is the rulebook's answer; none, no page (as every other rule here).
         val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
         val dayColours = engine.leaveDayColours(dayKinds, nonWorking.toSet(), weekend) ?: return unavailable
-        val personLists = engine.leaveRowsForPerson(records, today, zone, nonWorking) ?: return unavailable
+        val personLists = engine.leavePersonPageLists(records, today, zone, nonWorking) ?: return unavailable
+        val row = TeamLeave.rows(engine, listOf(person), users.items, operatives.items)?.single()?.row ?: return unavailable
         val recordWords = engine.leaveRecordWords(records, zone, nonWorking) ?: return unavailable
 
         // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
@@ -385,6 +406,7 @@ class PersonLeaveData(
             dayColours = dayColours,
             lists = personLists,
             recordWords = recordWords,
+            row = row,
         )
     }
 

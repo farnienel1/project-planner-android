@@ -95,7 +95,7 @@ internal fun HomeStatusPill(status: String) {
         Spacer(Modifier.width(6.dp))
         Text(
             status,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = PPColor.HiVisInk,
             maxLines = 1,
@@ -134,7 +134,9 @@ internal fun HomeFiguresRow(figures: List<HomeOverviewPill>, modifier: Modifier 
                 )
                 Text(
                     figure.title,
-                    style = MaterialTheme.typography.bodySmall,
+                    // iOS `PPStat`: `.caption`.
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Normal,
                     color = PPColor.OnNavyCaption,
                     // iOS `PPStat`: `.lineLimit(2)`, cut with "…".
                     maxLines = 2,
@@ -222,7 +224,7 @@ private fun HomeChip(
         icon()
         Spacer(Modifier.width(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.testTag("$tag.title"))
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.testTag("$tag.title"))
             if (words != null) Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     number?.get(0) ?: words,
@@ -237,7 +239,7 @@ private fun HomeChip(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         number[1],
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.7f),
                         modifier = Modifier.testTag("$tag.unit"),
                     )

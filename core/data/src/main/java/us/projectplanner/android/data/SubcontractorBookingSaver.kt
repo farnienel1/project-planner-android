@@ -10,12 +10,14 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
+import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingBookedByText
 import us.projectplanner.android.rulebook.bookingWriteTimings
 import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
 import us.projectplanner.android.rulebook.canWriteBooking
+import us.projectplanner.android.rulebook.customHoursBookingFields
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.subcontractorBookingCreateDocument
 import us.projectplanner.android.rulebook.subcontractorBookingPeopleWriteFields
@@ -23,13 +25,16 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.writeTimedOutMessage
 import java.util.UUID
 
+/** A Custom day's start and finish as shown ("HH:mm"); null for one that is not set. */
+data class SubcontractorDayTimes(val start: String?, val end: String?)
+
 /**
- * One day of a new firm booking, as the booker picked it: the organisation day key and the slot word the picker offered
- * (`allowedTimeSlotsOnDay`: `FULL DAY` or `CUSTOM`). No times: as iOS `ScheduleSubcontractorView`, a Custom day is
- * stored without start and end (the screen has no time editor; web P220). Values only; the stored shape is
- * `subcontractorBookingCreateDocument`'s.
+ * One day of a new firm booking, as the booker picked it: the organisation day key, the slot word the picker offered
+ * (`allowedTimeSlotsOnDay`: `FULL DAY` or `CUSTOM`), and a Custom day's own start and finish (P220, owner decision 20
+ * Dec, as web; iOS `ScheduleSubcontractorView` still saves none). Values only; the stored shape is
+ * `subcontractorBookingCreateDocument`'s, with a Custom day's fields from `customHoursBookingFields`.
  */
-data class SubcontractorBookingDay(val dayKey: String, val timeSlot: String)
+data class SubcontractorBookingDay(val dayKey: String, val timeSlot: String, val times: SubcontractorDayTimes? = null)
 
 /**
  * A new firm booking on one job (iOS `ScheduleSubcontractorView.save`): the firm's id as its reader gave it, the job's
@@ -71,8 +76,9 @@ fun interface SubcontractorBookingSaving {
  *   organisation zone, a new upper-case id, `createdAtMs` now, `bookedBy` = `bookingBookedByText(booker)` (RULEBOOK
  *   §5, owner decision 14 Dec: the booker's name on every new booking; iOS still writes "Project Planner"), and the
  *   people as `subcontractorBookingPeopleWriteFields(contactIds, firm)` gives them (1.144.0, P75 and P218:
- *   `bookedContactIds` and `bookedOperativeNames`, both empty for firm-wide attendance), the same on every day. Every
- *   document is built before anything is written.
+ *   `bookedContactIds` and `bookedOperativeNames`, both empty for firm-wide attendance), the same on every day. A
+ *   Custom day's slot, times and break are `customHoursBookingFields`' (P196, P220); times it refuses are not saved, in
+ *   its words. Every document is built before anything is written.
  * - **The write**: [FirestoreWriter.createDocument] (Timestamps, server time and write metadata as the builder says),
  *   each wait `bookingWriteWaitSeconds` of `WRITE_TIMINGS.bookingFirstWaitSeconds` (iOS `BookingWriteSession`).
  * - **The outcome**: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187/P188; [bookingSaveOutcomeOf]) over
@@ -122,6 +128,13 @@ class SubcontractorBookingSaver(
         val built = ArrayList<Pair<String, CreateDocument>>()
         for (day in request.days.sortedBy { it.dayKey }) {
             val dateMs = engine.organizationDayStartMs(day.dayKey, session.timeZone) ?: return noRules
+            // No break choice or rate: the iPhone's firm booking has none, and web shows "No unpaid break" but its save drops it (#147).
+            val hours = day.times?.let {
+                when (val fields = engine.customHoursBookingFields(it.start, it.end, isBreakRemoved = false, chosenMultiplier = null, organizationMultiplier = null) ?: return noRules) {
+                    is CustomHoursFields.Ok -> fields.fields
+                    is CustomHoursFields.Refused -> return SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(fields.message))))
+                }
+            }
             val input = JsonObject(buildMap {
                 put("id", JsonPrimitive(newId()))
                 put("subcontractorId", JsonPrimitive(request.firmId))
@@ -129,6 +142,7 @@ class SubcontractorBookingSaver(
                 put("dateMs", JsonPrimitive(dateMs))
                 put("timeSlot", JsonPrimitive(day.timeSlot))
                 put("isBreakRemoved", JsonPrimitive(false))
+                hours?.let(::putAll)
                 put("bookedBy", JsonPrimitive(bookedBy))
                 putAll(people)
                 put("jobCollection", JsonPrimitive(request.jobCollection))

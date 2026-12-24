@@ -77,19 +77,18 @@ sealed interface PayrunSnapshotLoad {
     data object Locked : PayrunSnapshotLoad
 
     /**
-     * `privatePay` is on and the pay profiles could not be had from the server (offline, refused or failed): the rows
-     * would label people's employment from the wrong pay, so none is shown (known issue #70; iOS's words are P93).
-     */
-    data class PayUnavailable(val offline: Boolean) : PayrunSnapshotLoad
-
-    /**
      * Someone on the roster, someone's timesheets or the overtime, price work and expense records could not be read: no
-     * Snapshot, and why in the rulebook's words (RULEBOOK §7 "Built only from complete reads"; known issue #570).
+     * Snapshot, and why in the rulebook's words (RULEBOOK §7 "Built only from complete reads"; known issue #570). The
+     * same when `privatePay` is on and the pay profiles could not be had from the server: the rows would label people's
+     * employment from the wrong pay (`reportPayCheck`, P93).
      */
     data class Stopped(val message: String) : PayrunSnapshotLoad
 
     data class Ready(val snapshot: PayrunSnapshot, val offline: Boolean) : PayrunSnapshotLoad
 }
+
+/** A person's effective-dated employment, as [PayrunSnapshotBuilder.employment] names its fields. */
+internal val EMPLOYMENT = setOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
 
 /**
  * The Payrun Snapshot's inputs and rows, built from what is already loaded (no listener): the twin of iOS
@@ -185,6 +184,13 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         val expenses: List<StoredDocument>,
     )
 
+    /** [people] with each person's own pay laid over from [profiles] (null while `privatePay` is off). Null: no answer. */
+    internal suspend fun withPay(people: List<JsonObject>, profiles: Map<String, JsonObject>?): List<JsonObject>? {
+        val laid = if (profiles == null) people else engine.overlayPayProfiles(people.map { it to profileOf(it, profiles) }) ?: return null
+        // The profile's stored date is the row's already, as the rules read it ([employment]).
+        return laid.mapIndexed { i, person -> JsonObject(person + people[i].filterKeys(EMPLOYMENT::contains)) }
+    }
+
     /**
      * Every stored timesheet with what its bookings did since it was signed (`payrunSnapshotBookingChanges`; iOS
      * `PayrunSnapshotView.recompute`, web `payrunSnapshotChangeReader`): who signs for themselves, whose sheet it is and
@@ -212,10 +218,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         val sheets = (engine.parsePayrunSnapshotSheets(stored, timeZone) ?: return null).map { sheet ->
             documents[sheet.text("documentId")]?.let { JsonObject(sheet + ("sheet" to it)) } ?: sheet
         }
-        val laid = if (profiles == null) people else engine.overlayPayProfiles(people.map { it to profileOf(it, profiles) }) ?: return null
-        // The profile's stored date is the row's already, as the rules read it ([employment]).
-        val dated = setOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
-        val roster = laid.mapIndexed { i, person -> JsonObject(person + people[i].filterKeys { it in dated }) }
+        val roster = withPay(people, profiles) ?: return null
         val policyState = engine.parsePayrollTimePolicyState(organization, timeZone) ?: return null
         return engine.payrunSnapshotBookingChanges(JsonObject(mapOf(
             "sheets" to JsonArray(sheets),

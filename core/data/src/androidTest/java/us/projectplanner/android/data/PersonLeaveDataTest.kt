@@ -141,12 +141,13 @@ class PersonLeaveDataTest {
         config: JsonObject = JsonObject(emptyMap()),
         refused: Set<String> = emptySet(),
         rulebook: RulebookEngine = engine,
+        beyondTeam: Boolean = false,
         seen: (Listener) -> Unit = {},
     ): PersonLeaveState {
         val (session, org, listener) = setUp(uid, docs, config, refused = refused)
         val data = PersonLeaveData(
             rulebook, org, listener, session, BankHolidays(engine, nager), flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)),
-            testScope(), nowMs = now,
+            testScope(), nowMs = now, beyondTeam = beyondTeam,
         )
         // Settled: the bank holidays of the month and the records, and the balance, have answered.
         return data.state(personId, monthOffset).first { settled(it) }.also { seen(listener) }
@@ -217,9 +218,13 @@ class PersonLeaveDataTest {
             listOf("approvedFull", "pending", "weekend", "none"),
             listOf("2026-12-11", "2026-12-18", "2026-12-12", "2026-12-21").map { s.dayColours.getValue(it).plain },
         )
-        // "Pending requests" and "Upcoming leave" are `leaveRowsForPerson`'s lists (1.144.0, P20): last year's leave is in neither.
-        assertEquals(listOf("Fri 18 Dec" to "Awaiting approval"), s.lists.requests.map { it.title to it.statusText })
-        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec"), s.lists.upcoming.map { it.title })
+        // The page's lists are `leavePersonPageLists`' (1.152.0, P20): every approved record, latest first; what is asked
+        // for; and the approved leave still to come. Declined leave is in none of them.
+        assertEquals(listOf("h-approved", "h-last-year"), s.lists.booked.rows.map { it.id })
+        assertEquals(listOf("Fri 18 Dec · AM" to "Pending approval"), s.lists.pending.rows.map { it.title to it.statusText })
+        assertEquals("Upcoming booked annual leave" to listOf("Fri 11 Dec – Tue 15 Dec · 3 days"), s.lists.upcomingBooked.let { list -> list.title to list.rows.map { it.title } })
+        // The header (`annualLeaveTeamPersonRow`).
+        assertTrue("got ${s.row}", s.row!!.subtitle.startsWith("Operative · "))
         // Every record in the rulebook's words.
         assertEquals(s.records.map { it.record.text("id") }.toSet(), s.recordWords.keys)
         assertEquals(
@@ -243,6 +248,24 @@ class PersonLeaveDataTest {
         assertEquals(PersonLeaveState.NotOnTeam, person("ollie", "mia"))
         assertEquals(PersonLeaveState.NotOnTeam, person("mia", "ada"))
         assertTrue(person("ada", "mia") is PersonLeaveState.Ready)
+    }
+
+    /**
+     * Edit user's "Remaining this leave year": somebody the Team list leaves out is counted when
+     * `canViewAnnualLeaveAdjustments` lets the viewer (an admin for anybody, a person for themselves), and nobody else.
+     */
+    @Test fun editUserCountsWhoTheTeamListLeavesOut() = runTest(timeout = 120.seconds) {
+        val docs = stored(ollie("employmentType" to "paye", "annualLeaveEnabled" to true, "annualLeaveDaysPerYear" to 25, "isActive" to false))
+        assertEquals("an inactive person is not on the Team list", PersonLeaveState.NotOnTeam, person("ada", "ollie", docs))
+        val inactive = ready(person("ada", "ollie", docs, beyondTeam = true))
+        assertEquals(listOf("h-approved", "h-pending", "h-rejected", "h-last-year"), inactive.records.map { it.record.text("id") })
+        assertTrue("got ${inactive.balance}", inactive.balance is LeaveBalance.Shown)
+        // Their own page.
+        assertEquals(PersonLeaveState.NotOnTeam, person("mia", "mia"))
+        assertEquals(listOf("h-mia"), ready(person("mia", "mia", beyondTeam = true)).records.map { it.record.text("id") })
+        // Not theirs to see: still nothing.
+        assertEquals(PersonLeaveState.NotOnTeam, person("ned", "ollie", beyondTeam = true))
+        assertEquals(PersonLeaveState.NotOnTeam, person("mia", "ada", beyondTeam = true))
     }
 
     @Test fun aCatalogueOperativeHasNoAccount() = runTest(timeout = 120.seconds) {

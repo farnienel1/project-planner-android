@@ -333,4 +333,23 @@ class OrganisationSettingsWriteWrappersTest {
         val customisedWeekly = JsonObject(objOf(rowThursday) + ("notifyCustomised" to JsonPrimitive(true)))
         assertEquals(customisedWeekly, engine.timesheetSubmissionAfterPaymentWeekdayChange(customisedWeekly, "monday"))
     }
+
+    /** The deadline editor's rows: one a run, a payment day's own times until the admin changes them, and what people are sent. */
+    @Test fun theTimesheetReminderRowsAndTheirWords() = runTest {
+        val list = engine.parseTimesheetSubmissionList(objOf("""{"paymentRunMode":"date_ranges","paymentDates":["20","5"],"recurringPaymentDay":"friday","timesheetSubmission":[$row19]}"""))!!
+        assertEquals(2, list.size)
+        assertEquals(objOf(row19), list[0])
+        assertEquals(engine.defaultTimesheetSubmissionFromPaymentDay(5), list[1])
+        assertEquals(1, engine.parseTimesheetSubmissionList(objOf("""{"paymentRunMode":"recurring_timeframe","paymentDates":[],"recurringPaymentDay":"friday","timesheetSubmission":[]}"""))!!.size)
+        assertEquals(objOf(rowThursday), engine.defaultTimesheetSubmissionFromPaymentWeekday("friday"))
+        assertEquals(
+            "Timesheets need to be submitted by close of play on the 19th for payment on the 20th.",
+            engine.timesheetSubmissionNoticeCopy(objOf("""{"mode":"date_ranges","deadlineDay":19,"paymentDay":20,"deadlineHour":17,"deadlineMinute":0}""")),
+        )
+        assertEquals(
+            "Please issue timesheets for the previous payment run by 12:30 Thursday, to be paid on Friday.",
+            engine.timesheetSubmissionNoticeCopy(objOf("""{"mode":"recurring_timeframe","deadlineWeekday":"thursday","paymentWeekday":"friday","deadlineHour":12,"deadlineMinute":30}""")),
+        )
+        assertEquals("", engine.timesheetSubmissionNoticeCopy(objOf("""{"mode":"date_ranges","deadlineDay":19,"paymentDay":0}""")))
+    }
 }

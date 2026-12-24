@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.payrunSnapshotPeriods
 import us.projectplanner.android.rulebook.payrunSnapshotTexts
 import us.projectplanner.android.rulebook.personIdSets
+import us.projectplanner.android.rulebook.reportPayFailedMessage
 import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -75,7 +76,8 @@ class PayrunSnapshotData(
     private val zone = session.timeZone
     private val orgId = session.organizationId
     val builder = PayrunSnapshotBuilder(engine, zone)
-    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
+    /** `privatePay` not read yet, or not to be had, is never "off": pay on the users documents would then be shown as theirs. */
+    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs, unreadSwitchIsOff = false)
 
     val load: Flow<PayrunSnapshotLoad> = flow {
         when (engine.canOpenWeeklyReport(session.userDocument)) {
@@ -168,8 +170,10 @@ class PayrunSnapshotData(
         val profiles = values[1] as RosterPayProfiles
         val lists = values.subList(2, 5).map { it as Live? }
         if (profiles is RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return PayrunSnapshotLoad.RulesUnavailable
-        if (profiles is RosterPayProfiles.Loading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
-        if (profiles is RosterPayProfiles.Unavailable) return PayrunSnapshotLoad.PayUnavailable(profiles.offline || b.offline)
+        if (profiles is RosterPayProfiles.Loading || profiles is RosterPayProfiles.SwitchLoading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
+        if (profiles is RosterPayProfiles.Unavailable) {
+            return engine.reportPayFailedMessage()?.let(PayrunSnapshotLoad::Stopped) ?: PayrunSnapshotLoad.RulesUnavailable
+        }
         val (labour, site, jobs) = lists.map { it as Live.Rows }
         val bySubject = (profiles as? RosterPayProfiles.Read)?.bySubject
         val creator = b.organization.text("creatorUserId")
@@ -181,7 +185,7 @@ class PayrunSnapshotData(
         val viewer = people.firstOrNull { it.text("id") == session.uid }
             ?: builder.people(listOf(session.user), bySubject, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return PayrunSnapshotLoad.RulesUnavailable
-        val downloaded = downloadedFrom(listOf(labour, site)) ?: return PayrunSnapshotLoad.RulesUnavailable
+        val downloaded = engine.bookingsHeldFrom(listOf(labour, site), zone) ?: return PayrunSnapshotLoad.RulesUnavailable
         // Only bookings the server gave can say a sheet changed (iOS `PayInputsLoad.periodBookings`, `serverCoverage`).
         val fromServer = listOf(labour, site).all { it.serverAnswered && it.failedSources == 0 }
         val changes = builder.bookingChanges(
@@ -198,19 +202,19 @@ class PayrunSnapshotData(
         )
     }
 
-    /** The first organisation day every one of [lists] holds: `""` for every day, null while a download is not known. */
-    private suspend fun downloadedFrom(lists: List<Live.Rows>): Answered<String>? {
-        var from = ""
-        for (rows in lists) {
-            val window = rows.window ?: return Answered(null)
-            val startMs = window.fromMs ?: continue
-            from = maxOf(from, engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(startMs), zone) ?: return null)
-        }
-        return Answered(from)
-    }
-
     /** The roster's pay profiles while `privatePay` is on ([RosterPayOverlay], shared with Manage Users). */
     private fun profiles(b: PayData.Base): Flow<RosterPayProfiles> = overlay.profiles(b.users, b.organization)
+}
+
+/** The first organisation day every one of [lists] holds: `""` for every day, null while a download is not known. */
+internal suspend fun RulebookEngine.bookingsHeldFrom(lists: List<Live.Rows>, timeZone: String): Answered<String>? {
+    var from = ""
+    for (rows in lists) {
+        val window = rows.window ?: return Answered(null)
+        val startMs = window.fromMs ?: continue
+        from = maxOf(from, dayKeyInOrganizationZone(DailyOverviewInput.iso(startMs), timeZone) ?: return null)
+    }
+    return Answered(from)
 }
 
 /** One person as their timesheets are read: every id they go by and the name a failure is said with. */

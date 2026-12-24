@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.report
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
@@ -26,7 +27,8 @@ class WeeklyReportPdfDrawn(val bytes: ByteArray, val texts: List<WeeklyReportPdf
  * is worked out here.
  *
  * Unlike web, no cell is shortened with "…": a long cell wraps and its row grows, and a word or an amount wider than its
- * column is drawn smaller, so a sum of money is always whole and on one line.
+ * column is drawn smaller, so a sum of money is always whole and on one line. With a company logo, the heading has it at
+ * the top right on a white tile with the company name beside it, as the iPhone's ([WeeklyReportLogo], RULEBOOK §29.1).
  */
 object WeeklyReportPdf {
     const val PAGE_W = 842
@@ -39,6 +41,10 @@ object WeeklyReportPdf {
     private const val LINE = 10f
     private const val TITLE_LINE = 12f
     private const val GAP = 10f
+
+    /** Between the heading's words and the logo's row, and the corner of its tile (iOS `drawPDFHeader`). */
+    private const val BRAND_GAP = 16f
+    private const val TILE_CORNER = 6f
 
     /** Lines of one row drawn together; a longer row goes on below, on the next page if it must. */
     private const val LINES_TOGETHER = 40
@@ -62,11 +68,11 @@ object WeeklyReportPdf {
         typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
-    fun draw(report: WeeklyReport): WeeklyReportPdfDrawn {
+    fun draw(report: WeeklyReport, brand: WeeklyReportBrand? = null): WeeklyReportPdfDrawn {
         val document = PdfDocument()
         try {
             var page: PdfDocument.Page? = null
-            val texts = drawPages(report) { number ->
+            val texts = drawPages(report, brand) { number ->
                 page?.let(document::finishPage)
                 document.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, number).create()).also { page = it }.canvas
             }
@@ -79,8 +85,8 @@ object WeeklyReportPdf {
     }
 
     /** Draws [report] on the canvases [page] gives for page 1, 2, … and returns every text drawn. */
-    internal fun drawPages(report: WeeklyReport, page: (number: Int) -> Canvas): List<WeeklyReportPdfText> =
-        Drawer(page).apply { draw(report) }.texts
+    internal fun drawPages(report: WeeklyReport, brand: WeeklyReportBrand? = null, page: (number: Int) -> Canvas): List<WeeklyReportPdfText> =
+        Drawer(page).apply { draw(report, brand) }.texts
 
     /** One drawn row: the lines of each cell at its paint, and how it looks. */
     private class Laid(val cells: List<Pair<TextPaint, List<String>>>, val back: Int?)
@@ -127,29 +133,53 @@ object WeeklyReportPdf {
             return fit to lines(text, fit, width)
         }
 
-        fun draw(report: WeeklyReport) {
+        fun draw(report: WeeklyReport, brand: WeeklyReportBrand?) {
             newPage()
-            heading(report)
+            heading(report, brand)
             for (section in report.sections) section(section)
         }
 
-        private fun heading(report: WeeklyReport) {
+        private fun heading(report: WeeklyReport, brand: WeeklyReportBrand?) {
             fun word(name: WeeklyReportWords) = report.words.getValue(name)
+            // The company name stands beside the logo, or here when there is no logo or no room for it there.
+            val beside = brand?.row?.lines?.isNotEmpty() == true
+            val room = if (brand == null) WIDTH else WIDTH - brand.row.width - BRAND_GAP
             // A long company name or period line takes a second line, and the band grows with it.
-            val name = laid(report.organizationName, paint(16f, true, WHITE), WIDTH)
+            val name = laid(if (beside) "" else report.organizationName, paint(16f, true, WHITE), room)
             val period = laid(
                 "${word(WeeklyReportWords.PeriodLabel)}: ${report.periodText}    ${word(WeeklyReportWords.InvoicingPeriodLabel)}: ${report.invoicingPeriodLabel}",
-                paint(8f, false, WHITE), WIDTH,
+                paint(8f, false, WHITE), room,
             )
+            // Without the name's own line the two lines under it move up.
+            val up = if (beside) 12f else 0f
             val nameMore = 18f * (name.second.size - 1).coerceAtLeast(0)
             val band = BANNER + nameMore + LINE * (period.second.size - 1).coerceAtLeast(0)
             rect(0f, 0f, PAGE_W.toFloat(), band, NAVY)
             text(word(WeeklyReportWords.Brand), MARGIN, 22f, paint(8f, true, BRAND))
             name.second.forEachIndexed { i, line -> text(line, MARGIN, 40f + 18 * i, name.first) }
-            text(word(WeeklyReportWords.Title), MARGIN, 56f + nameMore, paint(9f, true, HEADING))
-            period.second.forEachIndexed { i, line -> text(line, MARGIN, 70f + nameMore + LINE * i, period.first) }
+            text(word(WeeklyReportWords.Title), MARGIN, 56f - up + nameMore, paint(9f, true, HEADING))
+            period.second.forEachIndexed { i, line -> text(line, MARGIN, 70f - up + nameMore + LINE * i, period.first) }
+            brand?.let { brand(it, band) }
             text("${word(WeeklyReportWords.GeneratedLabel)} ${report.generatedText}", MARGIN, band + 18, paint(8f, false, INK))
             y = band + 26
+        }
+
+        /** The logo on its white tile and the company name beside it, in the middle of the [band]. */
+        private fun brand(brand: WeeklyReportBrand, band: Float) {
+            val row = brand.row
+            val top = (band - row.height) / 2
+            row.tile?.let {
+                canvas.drawRoundRect(RectF(it.x, top + it.y, it.x + it.w, top + it.y + it.h), TILE_CORNER, TILE_CORNER, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE })
+            }
+            row.logo?.let {
+                canvas.drawBitmap(brand.logo, null, RectF(it.x, top + it.y, it.x + it.w, top + it.y + it.h), Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            // The rulebook measures in Helvetica; the phone's letters are drawn smaller when they are wider than that.
+            val paint = paint(row.nameSize, true, WHITE)
+            val widest = row.lines.maxOfOrNull { paint.measureText(it.text) } ?: 0f
+            val room = PAGE_W - MARGIN - row.nameX
+            if (widest > room) paint.textSize *= room / widest * 0.99f
+            for (line in row.lines) text(line.text, row.nameX, top + line.baseline, paint)
         }
 
         private fun section(section: WeeklyReportSection) {

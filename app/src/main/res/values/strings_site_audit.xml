@@ -87,6 +87,7 @@
     <string name="site_audit_no_items">No items yet</string>
     <string name="site_audit_no_items_note">Tap Add item for one entry, or Multi-add to pick several photos at once.</string>
     <string name="site_audit_saved_here">%1$s · Draft saved on this phone</string>
+    <string name="site_audit_photo_item">Photo item</string>
     <string name="site_audit_untitled_item">Untitled item</string>
     <string name="site_audit_item_number">#%1$d %2$s</string>
     <string name="site_audit_delete_item">Delete item %1$d</string>
