@@ -5,6 +5,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -66,7 +67,8 @@ class WeeklyReportLists(
  * Every list must be the server's whole answer. One that is still the phone's copy, or was refused, stops the report
  * after [waitMs]: a report never leaves out a figure without saying so. Whose timesheets are read is
  * `weeklyReportTimesheetReads`, and whether the reads are enough `reportReadsCheck`. Bookings are loaded from the first
- * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Writes nothing.
+ * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Two reads never stop
+ * it, as on web and iPhone: the bank holidays (P620) and the names of deleted people (P621). Writes nothing.
  *
  * @param holidays the bank holidays of some years for an organisation's document ([BankHolidays.watch]).
  * @param needDays asks the booking download to hold these organisation days (`SessionDataViewModel.need`).
@@ -171,7 +173,8 @@ class WeeklyReportGenerator(
                 jobs = jobs.await().items,
                 leave = leave.await().items,
                 bankHolidayDayKeys = holidayKeys.await(),
-                formerPeople = formerPeople.await() ?: notRead(),
+                // Not read: a deleted person's leave loses "Former: …", as on web (`loadFormerPeople`) and iPhone (P621).
+                formerPeople = formerPeople.await().orEmpty(),
                 timesheets = sheets.documents,
                 payRateHistory = history.await() ?: notRead(),
                 decisions = (decisions as? ReportClashDecisions.Read)?.decisions ?: notRead(),
@@ -215,15 +218,19 @@ class WeeklyReportGenerator(
     private suspend fun stored(wait: Long, rows: Flow<PlannedRows>): List<StoredDocument> =
         withTimeoutOrNull(wait) { rows.firstOrNull { !it.fromCache && it.failedSources == 0 } }?.documents ?: notRead()
 
-    /** The region's bank holidays of the range's years, so one inside a week of leave is never counted as leave. */
+    /**
+     * The region's bank holidays of the range's years, so one inside a week of leave is not counted as leave. Waited for;
+     * a year that failed, that the service has no list for, or that is still loading when the wait ends adds no days, and
+     * the report goes on (web `useOrgBankHolidays`: a failed load is loaded; iOS `OrganizationBankHolidays.dayKeys`).
+     */
     private suspend fun bankHolidays(wait: Long, organization: JsonObject, range: DayKeyRange): List<String> {
         val years = (range.startDayKey.take(4).toInt()..range.endDayKey.take(4).toInt()).toSet()
-        val answer = withTimeoutOrNull(wait) {
-            holidays(organization, years).firstOrNull { it.rulesUnavailable || it.status(years) != HolidayStatus.Loading }
-        } ?: notRead()
-        if (answer.rulesUnavailable) rules()
-        if (answer.status(years) != HolidayStatus.Loaded) notRead()
-        return answer.dayKeys
+        var latest = BankHolidayYears()
+        withTimeoutOrNull(wait) {
+            holidays(organization, years).onEach { latest = it }.firstOrNull { it.rulesUnavailable || it.status(years) != HolidayStatus.Loading }
+        }
+        if (latest.rulesUnavailable) rules()
+        return latest.dayKeys
     }
 
     /**

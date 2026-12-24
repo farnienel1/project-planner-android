@@ -235,6 +235,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         "viewer" to viewer,
         "periodChosen" to JsonPrimitive(true),
         "organizationPayStatus" to JsonPrimitive(if (payRead) "ready" else "failed"),
+        // Asked for before this; a load that failed counts as loaded with the days there are, as web's `bank.loaded`.
         "bankHolidaysLoaded" to JsonPrimitive(true),
         "buildFailed" to JsonPrimitive(buildFailed),
         "people" to JsonArray(pricedIds.map { JsonObject(mapOf("name" to it, "status" to JsonPrimitive("ready"))) }),

@@ -1,6 +1,9 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
@@ -140,10 +143,48 @@ class WeeklyReportGeneratorTest {
         }
     }
 
-    /** Web shows a deleted person's bookings under "Unknown" when their names could not be read; Android stops. */
-    @Test fun theNamesOfPeopleWhoLeftNotReadStopsTheReport() = runTest {
+    /** As web and iPhone (P621): the names of deleted people not read is the same as none; the report is still made. */
+    @Test fun theNamesOfPeopleWhoLeftNotReadIsAnEmptyList() = runTest {
         world.reads.failing += "${ReportWorld.ORG}/deletedPeople"
-        assertEquals(WeeklyReportResult.Stopped("generate failed"), world.generate())
+        val result = world.generate()
+        assertTrue("$result", result is WeeklyReportResult.Ready)
+        assertEquals(strings(), world.engine.input("weeklyReportFigures")["formerPeople"])
+    }
+
+    /**
+     * As web and iPhone (P620): bank holidays that failed, that the service has no list for, or that are still loading when
+     * the wait ends count as loaded with the days there are.
+     */
+    @Test fun bankHolidaysThatDidNotLoadLeaveTheDaysThereAre() = runTest {
+        val christmas = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))
+        for ((name, answer, days) in listOf(
+            Triple("failed", flowOf(BankHolidayYears(), BankHolidayYears(missing = setOf(2026))), strings()),
+            Triple("still loading", flow { emit(BankHolidayYears()); awaitCancellation() }, strings()),
+            Triple("another year failed", flowOf(BankHolidayYears(loaded = christmas, missing = setOf(2027))), strings("2026-12-25")),
+        )) {
+            val short = ReportWorld().apply { holidays = answer }
+            val result = short.generate()
+            assertTrue("$name: $result", result is WeeklyReportResult.Ready)
+            assertEquals(name, days, short.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
+            assertEquals(name, JsonPrimitive(true), short.engine.input("weeklyReportGenerateCheck")["bankHolidaysLoaded"])
+        }
+    }
+
+    /** Bank holidays that are still on their way are waited for, not left out. */
+    @Test fun bankHolidaysAreWaitedFor() = runTest {
+        world.holidays = flow {
+            emit(BankHolidayYears())
+            delay(5_000)
+            emit(BankHolidayYears(loaded = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))))
+        }
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(strings("2026-12-25"), world.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
+    }
+
+    /** The rulebook could not say which region or days: never guessed. */
+    @Test fun bankHolidaysWithoutTheRulesStopTheReport() = runTest {
+        world.holidays = flowOf(BankHolidayYears(rulesUnavailable = true))
+        assertEquals(WeeklyReportResult.RulesUnavailable, world.generate())
     }
 
     /** A list still the phone's copy, refused in part, or not covering the pay run is not the whole answer. */
@@ -165,8 +206,6 @@ class WeeklyReportGeneratorTest {
             "subcontractors" to { subcontractors.value = refused },
             "jobs" to { jobs.value = null },
             "leave" to { leave.value = cached },
-            "bank holidays" to { holidays = flowOf(BankHolidayYears(missing = setOf(2026))) },
-            "bank holidays waiting" to { holidays = flowOf(BankHolidayYears()) },
         )
         for ((name, breaking) in breaks) {
             val broken = ReportWorld().apply(breaking)
