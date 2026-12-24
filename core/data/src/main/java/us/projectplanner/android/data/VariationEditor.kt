@@ -37,7 +37,8 @@ import us.projectplanner.android.rulebook.variationTradesDocumentId
 
 /**
  * The job a variation belongs to. [name] is the job as stored on it (`parentName`; iOS `VariationNumbering.parentName`): the
- * rulebook's answer ([VariationsPage.jobStoredName]), never put together by a caller (P596).
+ * rulebook's answer ([VariationsPage.jobStoredName], `variationParentName`), never put together by a caller. For a
+ * renumber's notice it is the name already stored on the job's variations ([VariationTrackerBase.job]).
  */
 data class VariationJob(val id: String, val kind: String, val name: String) {
     /** The stored `parentType`. */

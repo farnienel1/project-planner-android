@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLineTotalEach
 import us.projectplanner.android.rulebook.variationListTotals
+import us.projectplanner.android.rulebook.variationParentName
 import us.projectplanner.android.rulebook.variationPreviousNumbersEach
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTrackerOrder
@@ -134,8 +135,8 @@ data class VariationsPage(
     /** Today's paid weekday (`weekdayPaidHours`), the labour form's "Full day"; null without an answer (iOS: no shortcut). */
     val fullDayHours: Double? = null,
     /**
-     * The job's name as a new variation stores it (`parentName`): the rulebook's answer, never put together here. Null: it
-     * has no function for it yet (P596, known issue #519), so nothing can be added.
+     * The job's name as a new variation stores it (`parentName`): the rulebook's `variationParentName`, never put together
+     * here. Null while the job's own row is not loaded: its number and site name are not known, so nothing can be added.
      */
     val jobStoredName: String? = null,
 )
@@ -230,6 +231,7 @@ class VariationsData(
         val (organizationRows, collectionRows, fallbackRows, itemRows, trackerRows) = sources
         var offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
         val job = SiteJob.find(jobs.items, jobId, kind)
+        val jobStoredName = SiteJob.row(jobs.items, jobId)?.let { engine.variationParentName(job.jobNumber, job.siteName) ?: return SiteState.RulesUnavailable }
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
 
         val fromCollection = engine.parseVariationDocuments(collectionRows.documents) ?: return SiteState.RulesUnavailable
@@ -339,7 +341,7 @@ class VariationsData(
             if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
             if (managers !is Live.Rows) return SiteState.Loading
             if (managers.failedSources > 0) offline = true
-            VariationTrackerBuilder(engine, session.timeZone).build(jobId, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals)
+            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals)
                 ?: return SiteState.RulesUnavailable
         } else null
         return SiteState.Ready(
@@ -358,6 +360,7 @@ class VariationsData(
                 numberPrefix = trackerRow.text("prefix") ?: return SiteState.RulesUnavailable,
                 numberPadding = trackerRow.siteNumber("padding")?.toInt() ?: return SiteState.RulesUnavailable,
                 fullDayHours = fullDay(organizationRows.documents.firstOrNull()?.data),
+                jobStoredName = jobStoredName,
             ),
             offline,
         )

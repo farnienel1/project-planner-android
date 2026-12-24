@@ -2,35 +2,63 @@ package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -38,8 +66,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -56,9 +87,13 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
-import us.projectplanner.android.data.TrackerUnlockResult
+import us.projectplanner.android.data.UserDeleteReads
+import us.projectplanner.android.data.VariationEditor
+import us.projectplanner.android.data.VariationNotices
+import us.projectplanner.android.data.VariationRenumbering
 import us.projectplanner.android.data.VariationTracker
 import us.projectplanner.android.data.VariationTrackerActions
+import us.projectplanner.android.data.VariationTrackerLabels
 import us.projectplanner.android.data.VariationTrackerRow
 import us.projectplanner.android.data.VariationsData
 import us.projectplanner.android.data.VariationsPage
@@ -82,17 +117,9 @@ import us.projectplanner.android.ui.theme.PPFamily
 import javax.inject.Inject
 
 /**
- * A banner under the info card (iOS `TrackerMessage`). [text] null is worded by the screen: "Couldn't load the rules —
- * try again" ([Fallback.RulesUnavailable]), or that the order was not unlocked ([Fallback.NotSaved]).
- */
-internal data class TrackerMessage(val text: String?, val tone: Tone, val fallback: Fallback = Fallback.RulesUnavailable) {
-    enum class Tone { Ok, Warn, Locked }
-    enum class Fallback { RulesUnavailable, NotSaved }
-}
-
-/**
- * The Tracker page (iOS `VariationTrackerView`): the job's variations live ([VariationsData]), the Unlock order write
- * ([VariationTrackerActions]) and its gate (`offlineAvailability('variations.renumber')`). One per page.
+ * The Tracker page (iOS `VariationTrackerView`): the job's variations live ([VariationsData]), its changes
+ * ([VariationTrackerController] over [VariationTrackerActions]) and their gate
+ * (`offlineAvailability('variations.renumber')`). One per page.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -100,82 +127,97 @@ class VariationTrackerViewModel @Inject constructor(
     private val writer: FirestoreWriter,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
+    private val reads: UserDeleteReads,
+    private val notices: VariationNotices,
+    private val editor: VariationEditor,
 ) : ViewModel() {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val actions = MutableStateFlow<VariationTrackerActions?>(null)
-    private var jobId = ""
+
+    private val _controller = MutableStateFlow<VariationTrackerController?>(null)
+    internal val controller: StateFlow<VariationTrackerController?> = _controller
 
     val state: StateFlow<SiteState<VariationsPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
-    /** The online-only gate of Unlock order, with the connection now; null until it is known. */
+    /** The online-only gate of every change here, with the connection now; null until it is known. */
     val gate: StateFlow<ActionGate?> = actions
         .flatMapLatest { a -> a?.let { connectivity.isOnline.mapLatest { _ -> a.gate() } } ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _busy = MutableStateFlow(false)
-    val busy: StateFlow<Boolean> = _busy
-
-    private val _message = MutableStateFlow<TrackerMessage?>(null)
-    internal val message: StateFlow<TrackerMessage?> = _message
-
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
-        this.jobId = jobId
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope, withTracker = true)
-        actions.value = VariationTrackerActions(shared.engine, writer, offlineGate, connectivity.isOnline, session)
-    }
-
-    /** iOS `unlockOrder()`: one at a time; the result is the banner. */
-    fun unlockOrder() {
-        val a = actions.value ?: return
-        if (_busy.value) return
-        _busy.value = true
-        viewModelScope.launch {
-            _message.value = when (val result = a.unlockOrder(jobId)) {
-                is TrackerUnlockResult.Unlocked -> TrackerMessage(result.message, TrackerMessage.Tone.Ok)
-                is TrackerUnlockResult.OnlineOnly -> TrackerMessage(result.message, TrackerMessage.Tone.Warn)
-                is TrackerUnlockResult.Failed -> TrackerMessage(result.message?.takeIf { it.isNotBlank() }, TrackerMessage.Tone.Warn, TrackerMessage.Fallback.NotSaved)
-                TrackerUnlockResult.RulesUnavailable -> TrackerMessage(null, TrackerMessage.Tone.Warn)
-            }
-            _busy.value = false
-        }
-    }
-
-    /** A pinned row was tapped: its `variationPinnedMoveText` (iOS `showPinned`). */
-    fun showPinned(row: VariationTrackerRow) {
-        row.pinnedText?.let { _message.value = TrackerMessage(it, TrackerMessage.Tone.Locked) }
-    }
-
-    fun dismissMessage() {
-        _message.value = null
+        val changes = VariationTrackerActions(
+            shared.engine, writer, offlineGate, connectivity.isOnline, session,
+            VariationRenumbering(shared.engine, writer, reads, notices, session), editor,
+        )
+        actions.value = changes
+        val controller = VariationTrackerController(viewModelScope, jobId, changes)
+        _controller.value = controller
+        viewModelScope.launch { state.collect { controller.setTracker((it as? SiteState.Ready)?.value?.tracker) } }
     }
 }
+
+/** What a tap on the Tracker page does. */
+internal data class VariationTrackerCalls(
+    val onUnlock: () -> Unit = {},
+    /** A Submitted or Closed row; true when Reopen may be offered with its words. */
+    val onPinned: (VariationTrackerRow, Boolean) -> Unit = { _, _ -> },
+    val onDismiss: () -> Unit = {},
+    val onReopen: (VariationTrackerRow) -> Unit = {},
+    /** ↑ (-1) or ↓ (1). */
+    val onMoveBy: (String, Int) -> Unit = { _, _ -> },
+    /** Dragged to this place among the open variations. */
+    val onMoveTo: (String, Int) -> Unit = { _, _ -> },
+    /** An open row: Change number. */
+    val onNumber: (VariationTrackerRow) -> Unit = {},
+)
 
 @Composable
 fun VariationTrackerScreen(viewModel: VariationTrackerViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val gate by viewModel.gate.collectAsStateWithLifecycle()
-    val busy by viewModel.busy.collectAsStateWithLifecycle()
-    val message by viewModel.message.collectAsStateWithLifecycle()
+    val opened by viewModel.controller.collectAsStateWithLifecycle()
+    val controller = opened
+    if (controller == null) {
+        VariationTrackerContent(state.asPage(), gate, busy = false, message = null, onBack = onBack, calls = VariationTrackerCalls())
+        return
+    }
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    val message by controller.message.collectAsStateWithLifecycle()
+    val moving by controller.moving.collectAsStateWithLifecycle()
+    val number by controller.number.collectAsStateWithLifecycle()
     VariationTrackerContent(
         state = state.asPage(),
         gate = gate,
         busy = busy,
         message = message,
+        moving = moving,
         onBack = onBack,
-        onUnlock = viewModel::unlockOrder,
-        onPinned = viewModel::showPinned,
-        onDismiss = viewModel::dismissMessage,
+        calls = VariationTrackerCalls(
+            onUnlock = controller::unlockOrder,
+            onPinned = controller::showPinned,
+            onDismiss = controller::dismissMessage,
+            onReopen = controller::reopen,
+            onMoveBy = controller::moveBy,
+            onMoveTo = controller::moveTo,
+            onNumber = controller::openNumber,
+        ),
     )
+    number?.let { sheet ->
+        val labels = (state as? SiteState.Ready)?.value?.tracker?.labels ?: return@let
+        VariationNumberSheet(sheet, labels, onType = controller::typeNumber, onCancel = controller::closeNumber, onSave = controller::saveNumber, onKeep = controller::keepNumber)
+    }
 }
 
 /**
- * The page for one state (tests drive this). iOS `VariationTrackerView` without its drag, ↑ ↓, Change number and Reopen
- * (known issue #159): the navy header, the info card (with the number note, the order lock and Unlock order), the
- * banner, then the rows in the tracker's order.
+ * The page for one state (tests drive this), as iOS `VariationTrackerView`: the navy header, the info card (with the
+ * number note, the order lock and Unlock order), the banner with Reopen, then the rows in the tracker's order. An open row
+ * moves with ↑ ↓ or a long press and drag; a tap on it is Change number (iOS: its long-press menu). [moving]: the order
+ * being saved.
  */
 @Composable
 internal fun VariationTrackerContent(
@@ -184,9 +226,8 @@ internal fun VariationTrackerContent(
     busy: Boolean,
     message: TrackerMessage?,
     onBack: () -> Unit,
-    onUnlock: () -> Unit,
-    onPinned: (VariationTrackerRow) -> Unit,
-    onDismiss: () -> Unit,
+    calls: VariationTrackerCalls,
+    moving: List<VariationTrackerRow>? = null,
 ) {
     val page = (state as? PageState.Ready)?.value
     val tracker = page?.tracker
@@ -223,37 +264,101 @@ internal fun VariationTrackerContent(
                 item { EmptyCard(stringResource(R.string.variation_tracker_off), "variationTracker.off") }
                 return@stateItems
             }
-            item { InfoCard(t, gate, busy, onUnlock) }
-            message?.let { m -> item { MessageBanner(m, onDismiss) } }
+            // iOS `canDrag`, `busy` apart: the controls stay in their places, greyed, while a change saves.
+            val canMove = t.base != null && !t.orderLocked && gate == ActionGate.Enabled
+            item { InfoCard(t, gate, busy, canMove, calls.onUnlock) }
+            message?.let { m -> item { MessageBanner(m, t.labels.reopen, canReopen = canMove && !busy, calls.onReopen, calls.onDismiss) } }
             item { GroupTitle(stringResource(R.string.variation_tracker_group)) }
-            item {
-                PPCard(tag = "variationTracker.rows") {
-                    t.rows.forEachIndexed { index, row ->
-                        TrackerRow(row, tapPinned = t.canReorder && row.pinnedText != null) { onPinned(row) }
-                        if (index < t.rows.lastIndex) RowDivider(start = 14.dp)
+            item { TrackerRows(moving ?: t.rows, t, canMove, busy, calls) }
+        }
+    }
+}
+
+/** The rows; a drag drops the row among the open ones, by how many of them it is below. */
+@Composable
+private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTracker, canMove: Boolean, busy: Boolean, calls: VariationTrackerCalls) {
+    val open = rows.filterNot { it.pinned }.map { it.id }
+    val centres = remember { mutableStateMapOf<String, Float>() }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    val drop by rememberUpdatedState(calls.onMoveTo)
+    PPCard(tag = "variationTracker.rows") {
+        rows.forEachIndexed { index, row ->
+            val movable = canMove && !row.pinned
+            val drag = if (!movable || busy) Modifier else Modifier.pointerInput(row.id, open) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        dragging = row.id
+                        offset = 0f
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        offset += amount.y
+                    },
+                    onDragEnd = {
+                        val at = centres[row.id]?.plus(offset)
+                        dragging = null
+                        if (at != null) drop(row.id, open.count { it != row.id && (centres[it] ?: Float.MAX_VALUE) < at })
+                    },
+                    onDragCancel = { dragging = null },
+                )
+            }
+            Column(Modifier.zIndex(if (dragging == row.id) 1f else 0f)) {
+                TrackerRow(
+                    row = row,
+                    onTap = when {
+                        movable && !busy -> { { calls.onNumber(row) } }
+                        tracker.canReorder && row.pinnedText != null -> { { calls.onPinned(row, canMove && !busy) } }
+                        else -> null
+                    },
+                    tapLabel = if (row.pinned) stringResource(R.string.variation_tracker_pinned_hint) else tracker.labels.changeNumber,
+                    modifier = Modifier
+                        .onGloballyPositioned { centres[row.id] = it.boundsInRoot().center.y }
+                        .graphicsLayer {
+                            if (dragging == row.id) {
+                                translationY = offset
+                                alpha = 0.9f
+                            }
+                        },
+                    drag = drag,
+                ) {
+                    if (movable) {
+                        val place = open.indexOf(row.id)
+                        MoveButton(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.variation_tracker_move_up, row.number), "variationTracker.up.${row.id}", !busy && place > 0) { calls.onMoveBy(row.id, -1) }
+                        MoveButton(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.variation_tracker_move_down, row.number), "variationTracker.down.${row.id}", !busy && place < open.lastIndex) { calls.onMoveBy(row.id, 1) }
                     }
                 }
+                if (index < rows.lastIndex) RowDivider(start = 14.dp)
             }
         }
     }
 }
 
+@Composable
+private fun MoveButton(icon: ImageVector, label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp).testTag(tag).semantics { contentDescription = label }) {
+        Icon(icon, contentDescription = null, tint = if (enabled) PPInk.Blue else PPInk.Ink3)
+    }
+}
+
 /** iOS `infoCard`: who changes the order, the number note, and the lock with Unlock order. */
 @Composable
-private fun InfoCard(tracker: VariationTracker, gate: ActionGate?, busy: Boolean, onUnlock: () -> Unit) {
+private fun InfoCard(tracker: VariationTracker, gate: ActionGate?, busy: Boolean, canMove: Boolean, onUnlock: () -> Unit) {
     val info = when {
         // iOS `infoText`: no job (`project == nil`) first.
         !tracker.jobLoaded -> stringResource(R.string.variation_tracker_info_read_only)
         !tracker.canReorder -> stringResource(R.string.variation_tracker_info_managers)
         gate is ActionGate.Disabled -> gate.message
-        // Android has no drag yet (known issue #159): the iPhone's read-only words.
-        else -> stringResource(R.string.variation_tracker_info_read_only)
+        else -> stringResource(R.string.variation_tracker_info_drag)
     }
     PPCard(tag = "variationTracker.infoCard", radius = 16.dp) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Lock, PPFamily.Trade)
+            IconTile(if (canMove) Icons.Rounded.SwapVert else Icons.Rounded.Lock, PPFamily.Trade)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(info, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.testTag("variationTracker.info"))
+                if (canMove) {
+                    Text(stringResource(R.string.variation_tracker_info_tap), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("variationTracker.tapNote"))
+                }
                 if (tracker.canReorder && tracker.numberNote.isNotEmpty()) {
                     Text(tracker.numberNote, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("variationTracker.numberNote"))
                 }
@@ -290,9 +395,9 @@ private fun lockedText(tracker: VariationTracker): String {
     return if (tracker.lockedMessage.isEmpty()) line else "$line. ${tracker.lockedMessage}"
 }
 
-/** iOS `messageBanner`: green tick, grey lock or orange triangle, the text and ✕. */
+/** iOS `messageBanner`: green tick, grey lock or orange triangle, the text, Reopen for a Submitted or Closed row, and ✕. */
 @Composable
-private fun MessageBanner(message: TrackerMessage, onDismiss: () -> Unit) {
+private fun MessageBanner(message: TrackerMessage, reopenLabel: String, canReopen: Boolean, onReopen: (VariationTrackerRow) -> Unit, onDismiss: () -> Unit) {
     val (icon, tint) = when (message.tone) {
         TrackerMessage.Tone.Ok -> Icons.Rounded.CheckCircle to PPInk.Green
         TrackerMessage.Tone.Locked -> Icons.Rounded.Lock to PPInk.Ink2
@@ -302,17 +407,14 @@ private fun MessageBanner(message: TrackerMessage, onDismiss: () -> Unit) {
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(
-                message.text ?: stringResource(
-                    when (message.fallback) {
-                        TrackerMessage.Fallback.RulesUnavailable -> R.string.engine_failed
-                        TrackerMessage.Fallback.NotSaved -> R.string.variation_tracker_not_unlocked
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("variationTracker.message.text"),
-            )
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(messageText(message), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink, modifier = Modifier.testTag("variationTracker.message.text"))
+                message.reopen?.let { row ->
+                    TextButton(onClick = { onReopen(row) }, enabled = canReopen, modifier = Modifier.heightIn(min = 48.dp).testTag("variationTracker.message.reopen")) {
+                        Text(reopenLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             val dismiss = stringResource(R.string.variation_tracker_dismiss)
             IconButton(onClick = onDismiss, modifier = Modifier.testTag("variationTracker.message.dismiss").semantics { contentDescription = dismiss }) {
                 Icon(Icons.Rounded.Close, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(16.dp))
@@ -321,49 +423,133 @@ private fun MessageBanner(message: TrackerMessage, onDismiss: () -> Unit) {
     }
 }
 
-/** iOS `rowContent`: status dot, number (pin when it keeps its number), heading, status capsule. */
 @Composable
-private fun TrackerRow(row: VariationTrackerRow, tapPinned: Boolean, onTap: () -> Unit) {
+private fun messageText(message: TrackerMessage): String = message.text ?: stringResource(
+    when (message.fallback) {
+        TrackerMessage.Fallback.RulesUnavailable -> R.string.engine_failed
+        TrackerMessage.Fallback.NotSaved -> R.string.variation_tracker_not_unlocked
+        TrackerMessage.Fallback.NoName -> R.string.variation_editor_no_name
+    },
+)
+
+/** iOS `rowContent`: status dot, number (pin when it keeps its number), status capsule and heading, then ↑ ↓. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrackerRow(
+    row: VariationTrackerRow,
+    onTap: (() -> Unit)?,
+    tapLabel: String,
+    modifier: Modifier = Modifier,
+    drag: Modifier = Modifier,
+    controls: @Composable RowScope.() -> Unit,
+) {
     val colour = VariationColors.of(row.status)
-    val hint = stringResource(R.string.variation_tracker_pinned_hint)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 50.dp)
-            .then(
-                if (tapPinned) Modifier.clickable(onClickLabel = hint, role = Role.Button, onClick = onTap) else Modifier,
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+        modifier.fillMaxWidth().heightIn(min = 50.dp)
+            .then(if (onTap != null) Modifier.clickable(onClickLabel = tapLabel, role = Role.Button, onClick = onTap) else Modifier)
+            // After the tap: a long press and drag takes the finger from it.
+            .then(drag)
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
             .testTag("variationTracker.row.${row.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
-        val keeps = stringResource(R.string.variation_tracker_keeps_number)
-        Row(Modifier.widthIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                val keeps = stringResource(R.string.variation_tracker_keeps_number)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        row.number,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPInk.Ink,
+                        modifier = Modifier.weight(1f, fill = false).testTag("variationTracker.number.${row.id}"),
+                    )
+                    if (row.pinned) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.Rounded.PushPin,
+                            contentDescription = keeps,
+                            tint = PPInk.Ink2,
+                            modifier = Modifier.size(12.dp).testTag("variationTracker.pin.${row.id}"),
+                        )
+                    }
+                }
+                SitePill(statusTitle(row.status), colour, colour.copy(alpha = 0.14f), tag = "variationTracker.status.${row.id}")
+            }
             Text(
-                row.number,
+                row.heading.ifEmpty { stringResource(R.string.variation_tracker_untitled) },
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
                 color = PPInk.Ink,
-                modifier = Modifier.testTag("variationTracker.number.${row.id}"),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (row.pinned) {
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    Icons.Rounded.PushPin,
-                    contentDescription = keeps,
-                    tint = PPInk.Ink2,
-                    modifier = Modifier.size(12.dp).testTag("variationTracker.pin.${row.id}"),
-                )
+        }
+        controls()
+    }
+}
+
+// MARK: - Change number
+
+/**
+ * iOS `VariationNumberChangeSheet`: `VARIATION_NUMBER_CHANGE_BUTTON_LABEL`, the number as it is now to type over, why it was
+ * refused, and the question before a number another variation had is used again.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VariationNumberSheet(
+    ui: NumberChangeUi, labels: VariationTrackerLabels, onType: (String) -> Unit, onCancel: () -> Unit, onSave: (Boolean) -> Unit, onKeep: () -> Unit,
+) {
+    val saving by rememberUpdatedState(ui.saving)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !saving })
+    ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheet) {
+        VariationNumberBody(ui, labels, onType, onCancel, onSave)
+    }
+    ui.question?.let { VariationReuseDialog(it, labels, onUse = { onSave(true) }, onKeep = onKeep) }
+}
+
+/** The sheet's content, on its own so a screen test can draw it without the sheet's window. */
+@Composable
+internal fun VariationNumberBody(ui: NumberChangeUi, labels: VariationTrackerLabels, onType: (String) -> Unit, onCancel: () -> Unit, onSave: (Boolean) -> Unit) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Cancel and Save on one line, the title under them, so large text wraps whole words only.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onCancel, enabled = !ui.saving, modifier = Modifier.testTag("variationNumberChange.cancel")) { Text(stringResource(R.string.variation_editor_cancel)) }
+            TextButton(onClick = { onSave(false) }, enabled = !ui.saving, modifier = Modifier.testTag("variationNumberChange.save")) {
+                if (ui.saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Text(stringResource(R.string.variation_editor_save), fontWeight = FontWeight.Bold)
             }
         }
-        Text(
-            row.heading.ifEmpty { stringResource(R.string.variation_tracker_untitled) },
-            style = MaterialTheme.typography.bodyMedium,
-            color = PPInk.Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+        Text(labels.changeNumber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("variationNumberChange.title"))
+        val title = labels.changeNumber
+        OutlinedTextField(
+            value = ui.typed,
+            onValueChange = onType,
+            enabled = !ui.saving,
+            placeholder = { Text(ui.row.number) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onSave(false) }),
+            modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").semantics { contentDescription = title },
         )
-        SitePill(statusTitle(row.status), colour, colour.copy(alpha = 0.14f), tag = "variationTracker.status.${row.id}")
+        ui.error?.let {
+            Text(messageText(it), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("variationNumberChange.error"))
+        }
     }
+}
+
+/** iOS alert on `needsConfirm`: the rulebook's question, `VARIATION_NUMBER_REUSE_CONFIRM_BUTTON_LABEL` and Cancel. */
+@Composable
+internal fun VariationReuseDialog(question: String, labels: VariationTrackerLabels, onUse: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(labels.changeNumber) },
+        text = { Text(question, modifier = Modifier.testTag("variationNumberChange.question")) },
+        confirmButton = { TextButton(onClick = onUse, modifier = Modifier.testTag("variationNumberChange.useAgain")) { Text(labels.useAgain) } },
+        dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("variationNumberChange.keep")) { Text(stringResource(R.string.variation_editor_cancel)) } },
+    )
 }

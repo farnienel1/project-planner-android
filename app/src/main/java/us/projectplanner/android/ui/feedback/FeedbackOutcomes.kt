@@ -18,6 +18,8 @@ import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.data.TrackerChange
+import us.projectplanner.android.data.TrackerUnlockResult
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.WholesalerSave
 
@@ -118,6 +120,17 @@ object FeedbackOutcomes {
         VariationSave.Unchanged -> null
         is VariationSave.Offline, is VariationSave.Refused, VariationSave.NoName, VariationSave.RulesUnavailable, is VariationSave.Failed -> refused
     }
+
+    /** A new order, a changed number and Reopen on the Tracker (iOS `VariationTrackerView`); a question is not an outcome yet. */
+    fun variationTracker(result: TrackerChange): SaveFeedback? = when (result) {
+        is TrackerChange.Saved -> saved
+        is TrackerChange.Ask, TrackerChange.Unchanged -> null
+        is TrackerChange.NotSaved, TrackerChange.NoName, TrackerChange.RulesUnavailable -> refused
+    }
+
+    /** Unlock order (iOS `VariationTrackerView.unlockOrder`). */
+    fun variationTracker(result: TrackerUnlockResult): SaveFeedback =
+        if (result is TrackerUnlockResult.Unlocked) saved else refused
 
     /**
      * Signing a toolbox talk or RAMS (parity A54): iOS `Feedback.saved(signed, pendingSync: queued)` after `signTalk`.

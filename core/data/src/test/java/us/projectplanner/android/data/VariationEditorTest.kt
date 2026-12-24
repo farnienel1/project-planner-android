@@ -55,7 +55,7 @@ class VariationEditorTest {
         is JsonArray -> JsonArray(value.map(::normal))
     }
 
-    private inner class Canned(private val silent: Set<String> = emptySet()) : RulebookEngine {
+    private inner class Canned(private val silent: Set<String> = emptySet(), private val also: Map<String, (JsonArray) -> JsonElement> = emptyMap()) : RulebookEngine {
         val missed = mutableListOf<String>()
         private val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -67,7 +67,7 @@ class VariationEditorTest {
             val given = normal(args)
             calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && normal(it["args"]!!) == given }
                 ?.let { return RuleAnswer.Value(it["answer"]!!) }
-            cannedWriteRules[function]?.let { return RuleAnswer.Value(it(args)) }
+            (also[function] ?: cannedWriteRules[function])?.let { return RuleAnswer.Value(it(args)) }
             missed += "$function $args"
             return RuleAnswer.NoAnswer("not canned: $function")
         }
@@ -442,6 +442,25 @@ class VariationEditorTest {
         )
         // u2 is the other admin, u3 the job's manager; never u1 (who added it), u4 (another manager) or u5 (an operative).
         assertEquals(listOf(row("N1", "u2"), row("N2", "u3")), written.single())
+    }
+
+    @Test fun changedNumbersTellTheSamePeopleNamingTheOneWhoChangedThem() = runTest {
+        var given: JsonObject? = null
+        val renumbered = Json.parseToJsonElement(
+            """[{"organizationId":"org1","type":"variation_renumbered","title":"Variation numbers updated","message":"Variation numbers updated on J-1 · Station Road by Sam Lee",
+                "userId":"u2","relatedId":"j1","actorUserId":"u1"}]""",
+        )
+        val engine = Canned(also = mapOf("noticePersonName" to { _ -> JsonPrimitive("Sam Lee") }, "variationRenumberedNotices" to { a -> renumbered.also { given = a[0].jsonObject } }))
+        assertEquals(1, notifier(engine).sendRenumbered(session, job).written)
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals(listOf(JsonObject(renumbered.jsonArray.single().jsonObject + ("id" to JsonPrimitive("N1")))), written.single())
+        assertEquals(listOf("org1", "j1", "J-1 · Station Road", "Sam Lee", "u1"), listOf("organizationId", "parentId", "parentName", "actorName", "actorUserId").map { given!!.text(it) })
+        assertEquals(JsonArray(roster), given!!["roster"])
+        // No name stored on the job's variations: the rulebook words it.
+        notifier(engine).sendRenumbered(session, job.copy(name = ""))
+        assertEquals(JsonNull, given!!["parentName"])
+        assertTrue(notifier(Canned()).sendRenumbered(session, job).rulesUnavailable)
+        assertEquals(1, notifier(engine, roster = null).sendRenumbered(session, job).notWritten)
     }
 
     @Test fun withoutARosterOrTheRulesNobodyIsTold() = runTest {
