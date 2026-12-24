@@ -31,13 +31,9 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The line manager's sign-off: use the iPhone or web app (152).
 - Seeing, approving, declining or changing the hours on somebody else's timesheet: use the iPhone or web app; the total shows once it is signed
   off (152).
-- Adding price work, expenses or late extras to your own timesheet: use the iPhone or web app, before you sign (400).
+- Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
-- Seeing on your own timesheet which lines your line manager declined, or whose amount they changed: use the iPhone or web app; the total is
-  right, and changed bookings do show when you sign (403).
-- The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
-- The list of a timesheet's earlier versions: use the iPhone or web app (623).
-- Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
+- Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).
 - Somebody moved from manager to operative during a pay run signs without the site bookings they had before, on the iPhone too:
@@ -60,22 +56,17 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Create manager" inside the job form: use the iPhone or web app first (149).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
-- Adding files or proof photos to a task: use the iPhone or web app; Android shows them (154).
+- Attaching a site audit to a task, for operatives: a manager attaches it (670).
 - Adding or changing a task without a signal: wait for a signal (154).
-- New task from the Tasks page itself: open the job's own Tasks page (154).
+- New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
 ## Deadlines
-- Attaching a file: use the iPhone or web app; Android opens it (155).
-- Attaching a site audit: use the iPhone or web app (604).
+- A photo over 10 MB is refused, not made smaller: use a smaller one (669).
 - History and "Knock-on effects": read them on the iPhone or web app (603).
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 
 ## Materials and wholesalers
-- An operative changing or deleting a line they added: use the iPhone or web app (240).
-- Adding a typed material to the catalogue at the same time: add it on the catalogue page (240).
-- Saving a mobile number typed for WhatsApp to the contact: change the contact on the Wholesalers page (65, 300).
-- Sending an email again by itself when it fails: press Send again (300).
-- Searching wholesalers, their order figures, and what was sent to them: use the iPhone or web app (24).
+- The catalogue's three figures (brands, categories, added today): the list itself is complete; see them on the iPhone or web app (681).
 
 ## Variations
 - Adding or removing photos and files: use the iPhone or web app (510).
@@ -85,7 +76,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
-- Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
 - Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 

@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.pay.claims
 
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
@@ -24,6 +23,7 @@ import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PendingClaimEvidence
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.payeClaimEditDraft
@@ -44,6 +44,27 @@ data class ClaimFields(
     val to: String = "",
     val approver: String = "",
     val amount: String = "",
+    /** A timesheet's price work only: "Manager who agreed this", typed or picked from the names offered. */
+    val agreedManager: String = "",
+    /** A timesheet's price work only: "Add end date" is on (then [to] is the end date, '' until one is chosen). */
+    val hasEnd: Boolean = false,
+)
+
+/** The rulebook's words under each field of a timesheet's entry (`timesheetEntryDraft`); null: nothing wrong there. */
+data class ClaimFieldErrors(
+    val jobNumber: String? = null,
+    val amount: String? = null,
+    val date: String? = null,
+    val endDate: String? = null,
+    val evidence: String? = null,
+)
+
+/** What the rulebook says about the form as typed: the first thing missing, the words by field, and what to offer. */
+data class ClaimFormCheck(
+    val error: String?,
+    val errors: ClaimFieldErrors = ClaimFieldErrors(),
+    val jobNumbers: List<String> = emptyList(),
+    val managers: List<String> = emptyList(),
 )
 
 /** The form's state. Null [approvers] or [evidenceMax]: the rulebook gave no answer. */
@@ -76,11 +97,14 @@ data class ClaimFormUi(
     /** `formatPayePayrunDay` of the From and To days ("Tue 1 Dec"). */
     val fromText: String = "",
     val toText: String = "",
-    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("paye_claims.save")` blocks Add / Save. */
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability` blocks Add / Save ([ClaimFormWork.gate]). */
     val offlineMessage: String? = null,
+    /** The last check's words by field and what it offers ([ClaimFormCheck]); a timesheet's entry only. */
+    val check: ClaimFormCheck = ClaimFormCheck(null),
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
-    val shownError: String? get() = if (fields.title.isEmpty() && fields.amount.isEmpty()) null else draftError
+    val shownError: String? get() = if (started) draftError else null
+    val started: Boolean get() = fields.title.isNotEmpty() || fields.amount.isNotEmpty()
     /**
      * Saved on this phone, waiting for the server (known issue #128): Save and Add evidence are off. The text fields,
      * days, approver rows and the evidence's Remove buttons stay active, as on iOS (owner decision 14 Dec); the late
@@ -117,20 +141,135 @@ interface ClaimFormActions {
 }
 
 /**
- * Add Price Work / Add Expense and Edit (iOS `AddPayeClaimSheet`, `ClaimEvidenceEditor`). It keeps what is typed and
- * picked; the approver list, the checks, the stored fields and the evidence checks are the rulebook's, asked through
- * [PayeClaimEditor]. Nothing is uploaded until Add / Save.
- *
- * Every picked photo (camera, library or Files) is redrawn as the rulebook says by [prepare] once its type has been read,
- * and named [photoName] as iOS names it; a PDF is kept as picked. A site audit copy, which Android draws itself, is not touched.
+ * What one Add / Edit form is for: its rules and its save. [PayeClaimFormWork] is a PAYE claim's, `OwnEntryFormWork` a
+ * timesheet's price work and expenses. Each answer is the rulebook's.
  */
-class ClaimFormController(
+interface ClaimFormWork {
+    /** The form as it opens for [editing] (null: Add). Null approvers and evidence limit: no rulebook answer. */
+    suspend fun start(editing: JsonObject?): ClaimFormUi
+
+    /** Whether the save may be pressed now (`offlineAvailability`). */
+    suspend fun gate(): ActionGate
+
+    /** The form as typed with [evidenceCount] pieces of evidence; null: no rulebook answer. */
+    suspend fun check(fields: ClaimFields, evidenceCount: Int): ClaimFormCheck?
+
+    /** `formatPayePayrunDay`: "Tue 1 Dec". */
+    suspend fun dayText(dayKey: String): String?
+
+    /** The check of one file as it was picked, before its photo is redrawn. */
+    suspend fun checkPick(source: UploadSource): UploadCheckResult
+
+    /** The check of one file as it will be uploaded. */
+    suspend fun checkEvidence(source: UploadSource): UploadCheckResult
+
+    suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult?
+
+    /** False while the save cannot even start (a PAYE claim without the organisation's currency). */
+    val maySave: Boolean get() = true
+
+    /**
+     * Uploads [ui]'s picks, then writes the form [latest] gives once they are uploaded (iOS builds its draft after the upload,
+     * `PayeClaimsViews.swift:1137–1150`).
+     */
+    suspend fun save(ui: ClaimFormUi, latest: () -> ClaimFormUi, onUpload: (done: Int, total: Int) -> Unit): ClaimOutcome
+}
+
+/** Add Price Work / Add Expense and Edit of a PAYE claim (iOS `AddPayeClaimSheet`), through [PayeClaimEditor]. */
+class PayeClaimFormWork(
     private val engine: RulebookEngine,
     private val editor: PayeClaimEditor,
     private val session: Session,
-    private val scope: CoroutineScope,
     private val kind: String,
-    claims: PayeClaims,
+    /** The page's latest claims (subject, approvers, currency, range); the screen passes each update. */
+    var claims: PayeClaims,
+) : ClaimFormWork {
+    private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
+
+    /** Empty for Add (from today when the range holds it), or [editing]'s values (`payeClaimEditDraft`). */
+    override suspend fun start(editing: JsonObject?): ClaimFormUi {
+        val approvers = if (priceWork) {
+            engine.priceWorkApproverCandidates(claims.subject, claims.approverRoster, session.organizationId)
+                ?.map { Approver(it.text("id").orEmpty(), it.text("name").orEmpty(), it.text("level").orEmpty()) }
+        } else {
+            emptyList()
+        }
+        val max = engine.payeClaimEvidenceMax()
+        var fields = ClaimFields(from = claims.defaultDay, to = claims.defaultDay)
+        var kept = emptyList<JsonObject>()
+        if (editing != null) {
+            val draft = engine.payeClaimEditDraft(editing) ?: return ClaimFormUi(editing, fields, kept, emptyList(), null, null)
+            val start = draft.text("startDate") ?: draft.text("date").orEmpty()
+            fields = ClaimFields(
+                title = draft.text("title").orEmpty(),
+                details = draft.text("details").orEmpty(),
+                jobNumber = draft.text("jobNumber").orEmpty(),
+                from = start,
+                to = draft.text("endDate") ?: start,
+                approver = draft.text("approvedByUserId").orEmpty(),
+                // The stored number as text, as the rulebook reads a typed amount.
+                amount = (draft["amount"] as? JsonPrimitive)?.content.orEmpty(),
+            )
+            kept = (draft["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        }
+        return ClaimFormUi(editing, fields, kept, emptyList(), approvers, max)
+    }
+
+    override suspend fun gate(): ActionGate = editor.gate(PayeClaimActions.SAVE)
+
+    /** The draft as the rulebook reads it (iOS `AddPayeClaimSheet.submit`'s `draft`), without its evidence. */
+    private fun draft(f: ClaimFields): JsonObject = JsonObject(
+        if (priceWork) {
+            mapOf(
+                "title" to JsonPrimitive(f.title), "details" to JsonPrimitive(f.details), "jobNumber" to JsonPrimitive(f.jobNumber),
+                "startDate" to JsonPrimitive(f.from), "endDate" to JsonPrimitive(f.to),
+                "approvedByUserId" to JsonPrimitive(f.approver), "amount" to JsonPrimitive(f.amount),
+            )
+        } else {
+            mapOf(
+                "title" to JsonPrimitive(f.title), "details" to JsonPrimitive(f.details), "jobNumber" to JsonPrimitive(f.jobNumber),
+                "date" to JsonPrimitive(f.from), "amount" to JsonPrimitive(f.amount),
+            )
+        },
+    )
+
+    override suspend fun check(fields: ClaimFields, evidenceCount: Int): ClaimFormCheck? =
+        editor.draftError(kind, draft(fields), evidenceCount, claims.subject, claims.approverRoster, session.organizationId)?.let { ClaimFormCheck(it.value) }
+
+    override suspend fun dayText(dayKey: String): String? = engine.formatPayePayrunDay(dayKey)
+
+    override suspend fun checkPick(source: UploadSource): UploadCheckResult = editor.checkPick(source)
+
+    override suspend fun checkEvidence(source: UploadSource): UploadCheckResult = editor.checkEvidence(source)
+
+    override suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
+        editor.checkEvidenceBeforeCopy(fileName, declaredType, sizeBytes)
+
+    override val maySave: Boolean get() = claims.currency != null
+
+    override suspend fun save(ui: ClaimFormUi, latest: () -> ClaimFormUi, onUpload: (done: Int, total: Int) -> Unit): ClaimOutcome {
+        val claims = claims
+        return editor.save(
+            session, kind, ui.editing, draft(ui.fields), ui.kept, ui.pending, claims.subject, claims.approverRoster,
+            claims.currency ?: return ClaimOutcome.RulesUnavailable,
+            afterUploads = { latest().let { now -> draft(now.fields) to now.kept } }, onUpload = onUpload,
+        )
+    }
+}
+
+/**
+ * The Add / Edit form of a price work or expense line (iOS `AddPayeClaimSheet` and `TimesheetMoneyEntrySheet`,
+ * `ClaimEvidenceEditor`). It keeps what is typed and picked; the checks, the stored fields and the evidence checks are the
+ * rulebook's, asked through its [ClaimFormWork]. Nothing is uploaded until Add / Save.
+ *
+ * Every picked photo (camera, library or Files) is redrawn as the rulebook says by [prepare] once its type has been read,
+ * and named [photoName] as iOS names it; a PDF is kept as picked. A site audit copy, which Android draws itself, is not
+ * touched. Kept in the view model by page, so the form and a save in progress outlive a rotation or the camera recreating
+ * the activity.
+ */
+class ClaimFormController(
+    private val work: ClaimFormWork,
+    private val scope: CoroutineScope,
     /** [ClaimEvidencePhotoMaker.prepare] in the app; a fake in tests. Given the pick and the type read from its bytes. */
     private val prepare: suspend (source: UploadSource, contentType: String) -> PreparedEvidence,
     /** "Photo 2": the name of the photo that will be the form's nth piece of evidence. */
@@ -142,12 +281,6 @@ class ClaimFormController(
      */
     private val fileNotChecked: String,
 ) : ClaimFormActions {
-    /**
-     * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
-     * save in progress outlive a rotation or the camera recreating the activity; the screen passes each update.
-     */
-    var claims: PayeClaims = claims
-
     private val _ui = MutableStateFlow<ClaimFormUi?>(null)
     /** Null while the form is closed (or still loading the rulebook's answers). */
     val ui: StateFlow<ClaimFormUi?> = _ui
@@ -163,42 +296,12 @@ class ClaimFormController(
      */
     private val removedWhileSaving = mutableListOf<PendingClaimEvidence>()
 
-    private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
-
-    /** Opens the form: empty for Add (from today when the range holds it), or [editing]'s values (`payeClaimEditDraft`). */
+    /** Opens the form: empty for Add, or [editing]'s values ([ClaimFormWork.start]). */
     fun open(editing: JsonObject?) {
         // A new form: anything still running for an earlier one (a pick, a count, a server answer) is not this one's.
         opened++
         scope.launch {
-            val approvers = if (priceWork) {
-                engine.priceWorkApproverCandidates(claims.subject, claims.approverRoster, session.organizationId)
-                    ?.map { Approver(it.text("id").orEmpty(), it.text("name").orEmpty(), it.text("level").orEmpty()) }
-            } else {
-                emptyList()
-            }
-            val max = engine.payeClaimEvidenceMax()
-            var fields = ClaimFields(from = claims.defaultDay, to = claims.defaultDay)
-            var kept = emptyList<JsonObject>()
-            if (editing != null) {
-                val draft = engine.payeClaimEditDraft(editing)
-                if (draft == null) {
-                    _ui.value = ClaimFormUi(editing, fields, kept, emptyList(), null, null)
-                    return@launch
-                }
-                val start = draft.text("startDate") ?: draft.text("date").orEmpty()
-                fields = ClaimFields(
-                    title = draft.text("title").orEmpty(),
-                    details = draft.text("details").orEmpty(),
-                    jobNumber = draft.text("jobNumber").orEmpty(),
-                    from = start,
-                    to = draft.text("endDate") ?: start,
-                    approver = draft.text("approvedByUserId").orEmpty(),
-                    // The stored number as text, as the rulebook reads a typed amount.
-                    amount = (draft["amount"] as? JsonPrimitive)?.content.orEmpty(),
-                )
-                kept = (draft["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-            }
-            _ui.value = ClaimFormUi(editing, fields, kept, emptyList(), approvers, max)
+            _ui.value = work.start(editing)
             recheck()
             refreshGate()
         }
@@ -226,10 +329,10 @@ class ClaimFormController(
         scope.launch(Dispatchers.IO) { pieces.forEach { it.source.file.delete() } }
     }
 
-    /** Asks `offlineAvailability("paye_claims.save")` again (call when the connection changes). */
+    /** Asks `offlineAvailability` again ([ClaimFormWork.gate]; call when the connection changes). */
     fun refreshGate() {
         scope.launch {
-            val message = (editor.gate(PayeClaimActions.SAVE) as? ActionGate.Disabled)?.message
+            val message = (work.gate() as? ActionGate.Disabled)?.message
             _ui.update { it?.copy(offlineMessage = message) }
         }
     }
@@ -265,7 +368,7 @@ class ClaimFormController(
 
     /** Checks one pick (`uploadAllowed` / `photoPrepareRefusal`), gets it ready and keeps it, for the form [form]. */
     private suspend fun checkPick(piece: PendingClaimEvidence, form: Int) {
-        val checked = if (piece.audit != null) editor.checkEvidence(piece.source) else editor.checkPick(piece.source)
+        val checked = if (piece.audit != null) work.checkEvidence(piece.source) else work.checkPick(piece.source)
         // The form was closed meanwhile: its pick is not wanted.
         if (form != opened) {
             deletePicks(listOf(piece))
@@ -326,7 +429,7 @@ class ClaimFormController(
      * `uploadAllowed` already refuses it, e.g. over 10 MB.
      */
     override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
-        when (val checked = editor.checkEvidenceBeforeCopy(fileName, declaredType, sizeBytes)) {
+        when (val checked = work.checkEvidenceBeforeCopy(fileName, declaredType, sizeBytes)) {
             null, is UploadCheckResult.Allowed -> true
             is UploadCheckResult.Refused -> {
                 _ui.update { it?.copy(evidenceError = checked.message) }
@@ -376,32 +479,18 @@ class ClaimFormController(
     /** A waiting-for-the-server note stays until the server answers (known issue #128). */
     fun dismissNotice() = _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it else it?.copy(notice = null) }
 
-    /** The draft as the rulebook reads it (iOS `AddPayeClaimSheet.submit`'s `draft`), without its evidence. */
-    private fun draft(f: ClaimFields): JsonObject = JsonObject(
-        if (priceWork) {
-            mapOf(
-                "title" to JsonPrimitive(f.title), "details" to JsonPrimitive(f.details), "jobNumber" to JsonPrimitive(f.jobNumber),
-                "startDate" to JsonPrimitive(f.from), "endDate" to JsonPrimitive(f.to),
-                "approvedByUserId" to JsonPrimitive(f.approver), "amount" to JsonPrimitive(f.amount),
-            )
-        } else {
-            mapOf(
-                "title" to JsonPrimitive(f.title), "details" to JsonPrimitive(f.details), "jobNumber" to JsonPrimitive(f.jobNumber),
-                "date" to JsonPrimitive(f.from), "amount" to JsonPrimitive(f.amount),
-            )
-        },
-    )
-
     private fun recheck() {
         val ui = _ui.value ?: return
         checking?.cancel()
         checking = scope.launch {
-            val answer = editor.draftError(kind, draft(ui.fields), ui.evidenceCount, claims.subject, claims.approverRoster, session.organizationId)
-            val fromText = ui.fields.from.takeIf(String::isNotBlank)?.let { engine.formatPayePayrunDay(it) }.orEmpty()
-            val toText = ui.fields.to.takeIf(String::isNotBlank)?.let { engine.formatPayePayrunDay(it) }.orEmpty()
+            val answer = work.check(ui.fields, ui.evidenceCount)
+            val fromText = ui.fields.from.takeIf(String::isNotBlank)?.let { work.dayText(it) }.orEmpty()
+            val toText = ui.fields.to.takeIf(String::isNotBlank)?.let { work.dayText(it) }.orEmpty()
             _ui.update { current ->
                 if (current == null || current.fields != ui.fields || current.evidenceCount != ui.evidenceCount) current
-                else current.copy(draftError = answer?.value, draftUnavailable = answer == null, fromText = fromText, toText = toText)
+                else current.copy(
+                    draftError = answer?.error, draftUnavailable = answer == null, check = answer ?: ClaimFormCheck(null), fromText = fromText, toText = toText,
+                )
             }
         }
     }
@@ -413,16 +502,11 @@ class ClaimFormController(
      */
     override fun save() {
         val ui = _ui.value ?: return
-        if (!ui.canSave) return
-        val currency = claims.currency ?: return
+        if (!ui.canSave || !work.maySave) return
         _ui.update { it?.copy(saving = 0 to ui.pending.size, notice = null) }
-        val claims = claims
         saving = scope.launch {
             val outcome = try {
-                editor.save(
-                    session, kind, ui.editing, draft(ui.fields), ui.kept, ui.pending, claims.subject, claims.approverRoster, currency,
-                    afterUploads = { (_ui.value ?: ui).let { now -> draft(now.fields) to now.kept } },
-                ) { done, total -> _ui.update { it?.copy(saving = done to total) } }
+                work.save(ui, latest = { _ui.value ?: ui }) { done, total -> _ui.update { it?.copy(saving = done to total) } }
             } finally {
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(saving = null) }

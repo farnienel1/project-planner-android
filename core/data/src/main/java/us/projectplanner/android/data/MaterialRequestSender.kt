@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -13,6 +14,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.MaterialRecipientCheck
+import us.projectplanner.android.rulebook.MaterialSendRetryStep
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -20,13 +22,14 @@ import us.projectplanner.android.rulebook.canSendMaterialOrders
 import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
 import us.projectplanner.android.rulebook.materialOrderRecipientCheck
 import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
-import us.projectplanner.android.rulebook.materialOrderTypedRecipientsMax
-import us.projectplanner.android.rulebook.materialOrderTypedRecipientsMessage
+import us.projectplanner.android.rulebook.materialSendLineQuantityFields
 import us.projectplanner.android.rulebook.materialSendRecordCreateFields
+import us.projectplanner.android.rulebook.materialSendRetryStep
 import us.projectplanner.android.rulebook.materialSendStatusWriteFields
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
@@ -96,9 +99,6 @@ interface MaterialEmailSending {
     /** Whether the email may be sent offline (`offlineAvailability`: online only today); null without an answer. */
     suspend fun offlineAllowed(): Boolean?
 
-    /** `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX` and `MATERIAL_ORDER_TYPED_RECIPIENTS_MESSAGE`; null without an answer. */
-    suspend fun typedRecipients(): Pair<Int, String>?
-
     /**
      * The checks iOS `beginSend` makes before its own (one wholesaler per order, the resend review): who may send, online
      * only and the recipient check. Null when the press may go on; otherwise why not, worded as [send] would. [send]
@@ -124,6 +124,8 @@ interface MaterialEmailSending {
  * - **The email**: one `sendEmail` call, template `material_request` ([MaterialEmailTransport]); the function renders it.
  *   The request id is the send record's id, unless an earlier press of the same email was not confirmed: then that
  *   press's id, so the function never emails it twice (iOS `MaterialRequestRetryIds`).
+ * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
+ *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
  * - **After a send**: each line's `materialSendStatusWriteFields(status, requestType)` plus `lastSentAt` (this phone's
  *   time, as iOS) as a partial update with `writeMetadataFields(uid, 'android')`, then the send record from
  *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
@@ -153,12 +155,6 @@ class MaterialRequestSender(
 
     override suspend fun offlineAllowed(): Boolean? =
         engine.offlineAvailability(ACTION)?.let { it == OfflineAvailability.ALLOWED_OFFLINE }
-
-    override suspend fun typedRecipients(): Pair<Int, String>? {
-        val max = engine.materialOrderTypedRecipientsMax() ?: return null
-        val message = engine.materialOrderTypedRecipientsMessage() ?: return null
-        return max to message
-    }
 
     override suspend fun check(session: Session, input: MaterialSendInput): MaterialSendResult? =
         when (val checked = checkRecipients(session, input)) {
@@ -198,6 +194,10 @@ class MaterialRequestSender(
         }
         val withDelivery = engine.materialOrderIncludesDeliveryRequired(input.requestType) ?: return unavailable
         val delivery = if (withDelivery) input.deliveryAt else null
+        // Each line's quantity as the email and the record carry it, and who sent it, before anything goes.
+        val quantities = engine.materialSendLineQuantityFields(input.lines) ?: return unavailable
+        val lines = input.lines.zip(quantities) { line, quantity -> JsonObject(line + quantity) }
+        val sentBy = engine.personSignatureName(session.user) ?: return unavailable
 
         val recordId = newId()
         val draft = MaterialEmailRequest(
@@ -207,7 +207,7 @@ class MaterialRequestSender(
             jobNumber = input.jobNumber,
             siteName = input.siteName,
             siteAddress = input.siteAddress,
-            lines = input.lines,
+            lines = lines,
             to = check.to,
             sendAsPlainText = input.sendAsPlainText,
             deliveryRequiredAt = delivery,
@@ -221,13 +221,13 @@ class MaterialRequestSender(
         // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
         // nothing can cancel it, the transport has its own limit ([SEND_LIMIT_MS]): past it the press is "not
         // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
-        return withContext(NonCancellable) { when (val answer = withTimeoutOrNull(SEND_LIMIT_MS) { transport.send(request) } ?: MaterialEmailAnswer.Unconfirmed) {
+        return withContext(NonCancellable) { when (val answer = sendWithRetries(request)) {
             is MaterialEmailAnswer.Sent -> {
                 synchronized(retryIds) { retryIds.remove(signature) }
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                 if (answer.failed.isNotEmpty()) log("materials/send: not sent to ${answer.failed}")
                 recordStatuses(session, input)
-                recordSend(session, input, recordId, delivery)
+                recordSend(session, input, lines, sentBy, recordId, delivery)
                 MaterialSendResult.Sent(recipientCount = input.recipients.size, itemCount = input.lines.size)
             }
             MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
@@ -237,6 +237,24 @@ class MaterialRequestSender(
             MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
             is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
         } }
+    }
+
+    /** The call, and the call again while `materialSendRetryStep` says so; each one within [SEND_LIMIT_MS]. */
+    private suspend fun sendWithRetries(request: MaterialEmailRequest): MaterialEmailAnswer {
+        var retries = 0
+        while (true) {
+            val answer = withTimeoutOrNull(SEND_LIMIT_MS) { transport.send(request) } ?: MaterialEmailAnswer.Unconfirmed
+            val failure = when (answer) {
+                MaterialEmailAnswer.NoConnection -> "connection"
+                MaterialEmailAnswer.Unconfirmed -> "unconfirmed"
+                else -> return answer
+            }
+            when (val step = engine.materialSendRetryStep(failure, online.value, retries, hasRequestId = true)) {
+                is MaterialSendRetryStep.Retry -> delay(step.afterMillis)
+                is MaterialSendRetryStep.Stop, null -> return answer
+            }
+            retries++
+        }
     }
 
     /**
@@ -263,7 +281,7 @@ class MaterialRequestSender(
     }
 
     /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateFields`. */
-    private suspend fun recordSend(session: Session, input: MaterialSendInput, recordId: String, delivery: String?) {
+    private suspend fun recordSend(session: Session, input: MaterialSendInput, lines: List<JsonObject>, sentBy: String, recordId: String, delivery: String?) {
         val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone)
         val deliveryMs = delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         val record = linkedMapOf<String, JsonElement>(
@@ -271,11 +289,11 @@ class MaterialRequestSender(
             "projectId" to JsonPrimitive(input.jobId),
             "requestType" to JsonPrimitive(input.requestType),
             "sentAt" to JsonPrimitive(nowMs()),
-            "sentBy" to JsonPrimitive(session.user.text("displayName").orEmpty()),
+            "sentBy" to JsonPrimitive(sentBy),
             "recipients" to JsonArray(input.recipients.map { r ->
                 JsonObject(mapOf("name" to JsonPrimitive(r.name), "email" to JsonPrimitive(r.email), "wholesalerName" to (r.wholesalerName?.let(::JsonPrimitive) ?: JsonNull)))
             }),
-            "lines" to JsonArray(input.lines.map(::recordLine)),
+            "lines" to JsonArray(lines.map(::recordLine)),
         )
         materialsDate?.let { record["materialsDate"] = JsonPrimitive(it) }
         deliveryMs?.let { record["deliveryRequiredAt"] = JsonPrimitive(it) }
@@ -301,7 +319,7 @@ class MaterialRequestSender(
         if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; send record write: $result")
     }
 
-    /** One line of the record as iOS `sendLineSnapshot` gives it, from the line reader's row. */
+    /** One line of the record as iOS `sendLineSnapshot` gives it, from the sent line. */
     private fun recordLine(row: JsonObject): JsonObject = JsonObject(mapOf(
         "materialId" to (row["id"] ?: JsonNull),
         "name" to (row["material"] ?: JsonNull),
@@ -309,7 +327,7 @@ class MaterialRequestSender(
         "unit" to (row["unit"] ?: JsonNull),
         "brand" to (row["brand"] ?: JsonNull),
         "productCode" to (row["productCode"] ?: JsonNull),
-        "lengthDisplay" to JsonNull,
+        "lengthDisplay" to (row["lengthDisplay"] ?: JsonNull),
         "orderUnit" to (row["orderUnit"] ?: JsonNull),
         "contentAmount" to (row["contentAmount"] ?: JsonNull),
         "contentMeasure" to (row["contentMeasure"] ?: JsonNull),

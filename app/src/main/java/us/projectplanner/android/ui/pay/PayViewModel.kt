@@ -14,7 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.OwnEntryOutcome
+import us.projectplanner.android.data.OwnEntryRef
+import us.projectplanner.android.data.OwnSheetEntries
+import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
@@ -40,12 +45,19 @@ import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
+import us.projectplanner.android.ui.pay.claims.ClaimFormWork
 import us.projectplanner.android.ui.pay.claims.ClaimReportPdf
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
+import us.projectplanner.android.ui.pay.claims.OwnEntryFormWork
+import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
+import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -58,6 +70,7 @@ class PayViewModel @Inject constructor(
     private val reviewer: TimesheetEntryReviewer,
     private val amountEditor: TimesheetEntryAmountEditor,
     private val ownSaver: OwnTimesheetSaver,
+    private val entriesSaver: OwnTimesheetEntriesSaver,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -68,7 +81,7 @@ class PayViewModel @Inject constructor(
     private var session: Session? = null
     private var audits: PersonalSiteAuditData? = null
     private val claimControllers = HashMap<String, ClaimsController>()
-    private val claimForms = HashMap<String, ClaimFormController>()
+    private val claimForms = HashMap<String, Pair<PayeClaimFormWork, ClaimFormController>>()
     private val reviewState = MutableStateFlow(SheetReviewUi())
 
     /** The Review Timesheet ✓ / ✕ in progress and the last refusal's words (A67). */
@@ -78,6 +91,18 @@ class PayViewModel @Inject constructor(
 
     /** Signing your own timesheet: the save in progress and the last refusal's words (A65). */
     val signing: StateFlow<SheetSignUi> = signState.asStateFlow()
+
+    private val entriesState = MutableStateFlow(OwnEntriesUi())
+
+    /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
+    val ownEntries: StateFlow<OwnEntriesUi> = entriesState.asStateFlow()
+
+    private val entryFormState = MutableStateFlow<OwnEntryForm?>(null)
+
+    /** The open Add / Edit form of the person's own timesheet; kept here so it outlives a rotation or the camera. */
+    val entryForm: StateFlow<OwnEntryForm?> = entryFormState.asStateFlow()
+
+    val online: StateFlow<Boolean> get() = entriesSaver.online
 
     init {
         // Claim picks left by a process that was killed mid-form (a day old or more).
@@ -93,13 +118,15 @@ class PayViewModel @Inject constructor(
         opened = key
         states.clear()
         claimControllers.clear()
-        claimForms.values.forEach { it.close() }
+        claimForms.values.forEach { (_, form) -> form.close() }
         claimForms.clear()
         reviewState.value = SheetReviewUi()
         signState.value = SheetSignUi()
+        closeEntryForm()
+        entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
         this.session = session
-        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots)
+        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays)
         audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
     }
 
@@ -125,16 +152,24 @@ class PayViewModel @Inject constructor(
      */
     fun claimForm(key: String, kind: String, claims: PayeClaims): ClaimFormController =
         claimForms.getOrPut(key) {
-            val engine = engine ?: error("PayViewModel.open first")
-            val session = session ?: error("PayViewModel.open first")
-            val photos = ClaimEvidencePhotoMaker(engine, editor::checkEvidence, session.timeZone, ::claimFolder, context.getString(R.string.pay_claims_photo_unreadable))
-            ClaimFormController(
-                engine, editor, session, viewModelScope, kind, claims,
-                prepare = photos::prepare,
-                photoName = { context.getString(R.string.pay_claims_photo_name, it) },
-                fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
-            )
-        }.also { it.claims = claims }
+            val work = PayeClaimFormWork(engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), kind, claims)
+            work to claimFormController(work)
+        }.let { (work, form) ->
+            work.claims = claims
+            form
+        }
+
+    private fun claimFormController(work: ClaimFormWork): ClaimFormController {
+        val engine = engine ?: error("PayViewModel.open first")
+        val session = session ?: error("PayViewModel.open first")
+        val photos = ClaimEvidencePhotoMaker(engine, work::checkEvidence, session.timeZone, ::claimFolder, context.getString(R.string.pay_claims_photo_unreadable))
+        return ClaimFormController(
+            work, viewModelScope,
+            prepare = photos::prepare,
+            photoName = { context.getString(R.string.pay_claims_photo_name, it) },
+            fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
+        )
+    }
 
     /**
      * Custom date range's two days in order (`payeCustomRange(start, end)`, G71; iOS `CanonicalBusinessEngine.payeCustomRange`).
@@ -248,6 +283,63 @@ class PayViewModel @Inject constructor(
             }
             signState.value = SheetSignUi(documentId = sheetId, message = message, untilSigned = outcome == SignOutcome.Unconfirmed)
             if (outcome == SignOutcome.Signed) onSigned()
+        }
+    }
+
+    /**
+     * Opens the form that adds ([edit] null) or changes one entry of the person's own sheet. Its words are read first: with
+     * no answer the sheet says so and no form opens.
+     */
+    fun openEntry(entries: OwnSheetEntries, kind: String, late: Boolean, edit: OwnEntryRef? = null) {
+        val session = session ?: return
+        val engine = engine ?: return
+        if (entriesState.value.busy || entryFormState.value != null) return
+        val start = edit?.let { entries.starts[it] ?: return }
+        val sheetId = entries.request.documentId
+        entriesState.value = OwnEntriesUi(sheetId, busy = true)
+        viewModelScope.launch {
+            val look = OwnEntryFormLook.load(engine, kind, editing = edit != null)
+            val words = look?.let { ClaimWords.load(engine, kind) }
+            entriesState.value = OwnEntriesUi(sheetId, message = if (words == null) context.getString(R.string.engine_failed) else null)
+            if (look == null || words == null) return@launch
+            // A new entry's id is made once, as iOS (`UUID().uuidString`; `NEW_DOCUMENT_ID_FORM`).
+            val entry = edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late)
+            val work = OwnEntryFormWork(
+                engine, entriesSaver, session, entries.request, entry, start, entries.form,
+                unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
+                onSaved = { message -> entriesState.value = OwnEntriesUi(sheetId, message = message) },
+            )
+            val form = claimFormController(work)
+            form.open(if (edit != null) JsonObject(emptyMap()) else null)
+            entryFormState.value = OwnEntryForm(sheetId, kind, form, words, look)
+        }
+    }
+
+    /** Closes the form; a save still uploading is cancelled and what it uploaded deleted ([ClaimFormController.close]). */
+    fun closeEntryForm() {
+        entryFormState.value?.form?.close()
+        entryFormState.value = null
+    }
+
+    /** Deletes one entry of the person's own sheet, once they confirmed ([OwnTimesheetEntriesSaver.delete]). */
+    fun deleteEntry(entries: OwnSheetEntries, entry: OwnEntryRef) {
+        val session = session ?: return
+        if (entriesState.value.busy) return
+        val sheetId = entries.request.documentId
+        entriesState.value = OwnEntriesUi(sheetId, busy = true)
+        viewModelScope.launch {
+            val outcome = entriesSaver.delete(session, entries.request, entry)
+            val message = when (outcome) {
+                is OwnEntryOutcome.Saved -> outcome.message
+                is OwnEntryOutcome.Offline -> outcome.message
+                OwnEntryOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
+                is OwnEntryOutcome.Refused -> outcome.message ?: context.getString(R.string.pay_claims_failed)
+                is OwnEntryOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.pay_claims_failed)
+                OwnEntryOutcome.Unconfirmed -> context.getString(R.string.pay_entry_unconfirmed)
+                OwnEntryOutcome.AlreadySaving -> null
+            }
+            Feedback.play(if (outcome is OwnEntryOutcome.Saved) FeedbackEvent.TIMESHEET_SAVED else FeedbackEvent.ACTION_REFUSED)
+            entriesState.value = OwnEntriesUi(sheetId, message = message)
         }
     }
 

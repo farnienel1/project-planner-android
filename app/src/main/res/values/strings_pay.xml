@@ -34,7 +34,7 @@
     <string name="pay_current_pay_run_period">Current pay run period</string>
     <string name="pay_pending_manager_signature">Pending manager signature</string>
     <string name="pay_past_timesheets">Past timesheets</string>
-    <string name="pay_current_period_detail">Review your bookings and sign your timesheet. Add extras on the iPhone or web app before you sign.</string>
+    <string name="pay_current_period_detail">Review bookings, add extras, and sign your timesheet.</string>
     <string name="pay_pending_timesheets">Pending timesheets</string>
     <string name="pay_timesheet_pending_manager_signature">Timesheet pending manager signature</string>
     <string name="pay_you_signed_waiting">You signed — waiting for your line manager to counter-sign.</string>
@@ -66,7 +66,8 @@
     <!-- iOS MyTimesheetView "This period" (InvoicingView.swift:3322, :3373, :3412, :3445; InvoiceLineItem.timesheetRateAnnotation). -->
     <string name="pay_no_bookings_period">No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically.</string>
     <string name="pay_overlaps_booking">Overlaps another booking</string>
-    <string name="pay_extras_unreviewed">Extras (price work &amp; expenses)</string>
+    <!-- Read out where a line manager changed an amount: the old one is struck through above the new one. -->
+    <string name="pay_amount_changed_spoken">was %1$s, now %2$s</string>
     <string name="pay_rate_paye">PAYE</string>
     <string name="pay_rate_not_set">rate not set</string>
     <string name="pay_rate_per_day">%1$s/day</string>
@@ -234,4 +235,25 @@
     <string name="pay_sign_not_now">This timesheet is not waiting for your signature, so nothing was signed.</string>
     <!-- Android only (docs/ANDROID_DECISIONS.md): sent, and no answer came back, so whether it was saved is not known. -->
     <string name="pay_sign_unconfirmed">The connection dropped while your signature was being sent, so it may already be saved. When you are back online, check whether this timesheet shows as signed before you sign again.</string>
+    <!-- Price work, expenses and late extras on your own timesheet (A65; iOS MyTimesheetView, TimesheetMoneyEntrySheet). -->
+    <string name="pay_entry_add_heading">Add to this timesheet</string>
+    <string name="pay_entry_price_work_hint">Agreed extras</string>
+    <string name="pay_entry_expenses_hint">+ receipts</string>
+    <string name="pay_entry_late_title">Added after sign-off</string>
+    <string name="pay_entry_late_price_work">Price work · %1$s</string>
+    <string name="pay_entry_late_expense">Expense · %1$s</string>
+    <string name="pay_entry_audit_copy">%1$s (personal site audit copy)</string>
+    <string name="pay_entry_continue">Continue</string>
+    <string name="pay_entry_resign_title">Re-sign required</string>
+    <string name="pay_entry_resign_add">Accept — add anyway</string>
+    <string name="pay_entry_resign_decline">Decline</string>
+    <string name="pay_entry_job_number_required">Job number (required)</string>
+    <string name="pay_entry_agreed_manager">Manager who agreed this</string>
+    <string name="pay_entry_start_date">Start date</string>
+    <string name="pay_entry_add_end_date">Add end date</string>
+    <string name="pay_entry_end_date">End date</string>
+    <string name="pay_entry_save_price_work">Add price work</string>
+    <string name="pay_entry_save_expense">Add expense</string>
+    <!-- Android only (docs/ANDROID_DECISIONS.md): sent, and no answer came back, so whether it was saved is not known. -->
+    <string name="pay_entry_unconfirmed">The connection dropped while this was being sent, so it may already be saved. When you are back online, check this timesheet before you try again.</string>
 </resources>
