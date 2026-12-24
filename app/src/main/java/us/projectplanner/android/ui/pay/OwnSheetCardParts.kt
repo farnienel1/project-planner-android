@@ -39,11 +39,12 @@ import us.projectplanner.android.ui.theme.PPSystem
  * changed since they signed, the notices, the earlier versions, then what their line manager changed. Every word but the
  * small headings is the rulebook's ([us.projectplanner.android.data.OwnSheetCards]).
  */
-internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCorrectionActions = SheetCorrectionActions(), onAddLate: (kind: String) -> Unit = {}) {
+internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCorrectionActions = SheetCorrectionActions(), document: OwnDocumentActions = OwnDocumentActions(), onAddLate: (kind: String) -> Unit = {}) {
     val cards = sheet.cards
     cards?.status?.let { status ->
         item {
             OwnStatusCard(status) {
+                if (status.generatePrompt != null) StatusGenerateButton(sheet.ownDocument, document)
                 cards.correction?.let { OwnCorrectionEntry(it, correct, onAddLate) }
             }
         }
@@ -72,9 +73,6 @@ internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text((status.generatePrompt ?: stringResource(kicker)).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.kicker"))
                 Text(status.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.sheet.statusCard.text"))
-                if (status.generatePrompt != null) {
-                    Text(stringResource(R.string.own_status_elsewhere), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.elsewhere"))
-                }
             }
         }
         below()

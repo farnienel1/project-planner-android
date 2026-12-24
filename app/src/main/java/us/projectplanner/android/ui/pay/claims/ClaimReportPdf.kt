@@ -20,8 +20,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.FetchMode
-import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.payeClaimEvidencePages
@@ -35,13 +33,17 @@ import kotlin.math.min
  * A4 pages drawn with Android's [PdfDocument] (owner Q33): text that wraps, a page footer, images fitted to a box.
  * Shared by the claim report and the personal site audit copy. Sizes are PDF points, as iOS draws them.
  */
-internal class PdfPages(private val footer: String) {
-    val document = PdfDocument()
+internal class PdfPages(
+    private val footer: String,
+    /** Pages go on after what another drawer put in it ([number] pages so far). */
+    val document: PdfDocument = PdfDocument(),
+    number: Int = 0,
+) {
     private var page: PdfDocument.Page? = null
     var canvas: Canvas? = null
         private set
     var y = MARGIN
-    var number = 0
+    var number = number
         private set
 
     fun newPage() {
@@ -213,16 +215,7 @@ class ClaimReportPdf(
     override suspend fun make(report: JsonObject, generatedByName: String?, words: ClaimWords): File? {
         val rows = engine.payeClaimReportRows(report, timeZone, generatedByName) ?: return null
         val pages = engine.payeClaimEvidencePages(report) ?: return null
-        // Read every file first (iOS reads them before drawing); a failed read is the unreadable note.
-        val files = HashMap<String, File?>()
-        for (page in pages) {
-            val path = page.text("path") ?: continue
-            if (page.text("drawAs") == "listed" || path in files) continue
-            files[path] = when (val fetched = fetcher.fetch(path, FetchMode.Document)) {
-                is FetchOutcome.Fetched -> fetched.file
-                else -> null
-            }
-        }
+        val files = EvidencePagesPdf.files(fetcher, pages)
         return try {
             withContext(Dispatchers.IO) { draw(report, rows, pages, files, words) }
         } catch (e: CancellationException) {
@@ -238,7 +231,7 @@ class ClaimReportPdf(
         val pdf = PdfPages(rows.text("footer").orEmpty())
         pdf.newPage()
         summary(pdf, report, rows)
-        for (page in pages) evidencePage(pdf, page, files[page.text("path")], words)
+        EvidencePagesPdf.draw(pdf, pages, files, words.notDrawnNote, words.unreadableNote)
         val kind = if (report.text("kind") == "priceWork") "price-work" else "expenses"
         // iOS `makeFile`'s file name: kind, the person's name dashed, the range.
         val name = report.text("userName").orEmpty().replace(" ", "-").replace("/", "-").ifEmpty { "report" }
@@ -321,42 +314,5 @@ class ClaimReportPdf(
             x += widths.getOrNull(i) ?: 0f
         }
         pdf.y = top - 5f + height
-    }
-
-    private fun evidencePage(pdf: PdfPages, page: JsonObject, file: File?, words: ClaimWords) {
-        pdf.newPage()
-        pdf.paragraph(page.text("evidenceTitle").orEmpty(), 9f, PdfPages.SLATE, bold = true)
-        pdf.paragraph(page.text("itemName").orEmpty(), 16f, PdfPages.NAVY, bold = true)
-        pdf.paragraph(
-            listOf("date", "jobNumber", "amount", "approvedBy").mapNotNull { page.text(it)?.takeIf(String::isNotBlank) }.joinToString(" · "),
-            9f, PdfPages.SLATE,
-        )
-        (page["notes"] as? JsonArray)?.forEach { note -> (note as? JsonPrimitive)?.content?.let { pdf.paragraph(it, 9f, PdfPages.SLATE) } }
-        pdf.y += 10f
-        when (page.text("drawAs")) {
-            "image" -> {
-                val bitmap = file?.let { PdfPages.decode(it) }
-                if (bitmap == null) note(pdf, if (file == null) words.unreadableNote else words.notDrawnNote)
-                else bitmap.also { pdf.image(it) }.recycle()
-            }
-            "pdf" -> {
-                // The file's pages follow, one per page (iOS appends them; its caption line is P94 and not drawn).
-                val drawn = file != null && PdfPages.eachPdfPage(file) { bitmap ->
-                    pdf.newPage()
-                    pdf.image(bitmap)
-                }
-                if (!drawn) note(pdf, words.unreadableNote)
-            }
-            else -> note(pdf, words.notDrawnNote)
-        }
-    }
-
-    private fun note(pdf: PdfPages, text: String) {
-        val height = pdf.height(text, 10f, PdfPages.CONTENT - 24f) + 20f
-        pdf.fill(RectF(PdfPages.MARGIN, pdf.y, PdfPages.WIDTH - PdfPages.MARGIN, pdf.y + height), PdfPages.WARN_FILL)
-        val top = pdf.y
-        pdf.y = top + 10f
-        pdf.paragraph(text, 10f, PdfPages.WARN, x = PdfPages.MARGIN + 12f, width = PdfPages.CONTENT - 24f, advance = false)
-        pdf.y = top + height
     }
 }

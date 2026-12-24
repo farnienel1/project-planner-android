@@ -377,6 +377,8 @@ data class SheetDetail(
     val cards: OwnSheetCards? = null,
     /** "Payment Runs and Payouts" on the person's own sheet. */
     val payRuns: SheetPayRuns? = null,
+    /** "Generate Timesheet" on the person's own sheet ([OwnDocumentOffers]); null where [signing] is. */
+    val ownDocument: OwnDocumentOffer? = null,
     /** The person's own sheet: the line manager's decisions count in its figures ([OwnSheetDecisions]), also before anyone signs. */
     val decisionsApply: Boolean = false,
 ) {
@@ -1180,7 +1182,7 @@ class PayData(
                 )
             }
         if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
-            .with(page, myIds, b.organization, b.users, b.operatives)
+            .with(OwnDocumentOffers(engine, session).with(page), myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 
     /**

@@ -1,0 +1,208 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+
+/**
+ * "Generate Timesheet" on the person's own sheet ([OwnDocumentOffers], [OwnTimesheetDocuments]) with stand-in rulebook answers:
+ * when it is offered, what the page and the evidence pages are made from, and what is said when it cannot be made.
+ */
+class OwnTimesheetDocumentsTest {
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+    private fun list(text: String): JsonArray = Json.parseToJsonElement(text) as JsonArray
+
+    private val person = json("""{"id":"u1","firstName":"Sam"}""")
+    private val session = Session("u1", "sam@example.test", "org1", "Acme", "Europe/London", "operative", person, JsonObject(emptyMap()))
+    private val inputs = OwnLabourInputs(
+        person = person, payProfile = null, aliasUserIds = null, roster = listOf(person), bookings = emptyList(), managerSiteBookings = emptyList(),
+        operatives = listOf(json("""{"id":"op1"}""")), jobs = emptyList(), payRateHistory = listOf(json("""{"id":"h1"}""")),
+        organization = JsonObject(emptyMap()), bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
+    )
+    private val labour = SheetLabour.Ready(
+        emptyList(), SheetLabourTotals("£0.00", null, "£0.00", "Extras", "£0.00", "£0.00"), emptyList(), mustSignAgain = false, payrollLines = listOf(json("""{"id":"l1"}""")),
+    )
+    private val stored = json("""{"userId":"u1","mark":"stored"}""")
+    private fun cards(labour: SheetLabour.Ready = this.labour, id: String = "sheet1") =
+        OwnCardsInput(stored, id, "2026-11-16", "2026-11-22", "", false, listOf("u1", "old"), inputs, labour, "GBP", 5L)
+
+    private fun sheet(
+        labour: SheetLabour? = this.labour, signed: Boolean = true, managerSigned: Boolean = true, counterSigned: Boolean = true, decided: Boolean = true, id: String = "sheet1",
+    ) = SheetDetail(
+        documentId = id, personName = "Sam Jones", startDayKey = "2026-11-16", endDayKey = "2026-11-22", revisionLabel = "",
+        exists = true, bucket = "signedOff", operativeSigned = signed, operativeSignedBy = "Sam Jones", operativeSignedDayKey = null,
+        managerSigned = managerSigned, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+        expenses = emptyList(), labourTotal = null, extrasTotal = null, total = null, managerNote = null, timeZone = "Europe/London",
+        labour = labour, signing = SheetSigning(counterSigned, SignOffer.Signed), cardsInput = (labour as? SheetLabour.Ready)?.let { cards(it, id) }, decisionsApply = decided,
+    )
+
+    private val asked = mutableMapOf<String, JsonArray>()
+    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "parseTimesheetStatusFields" to { a -> a[0] },
+        "isTimesheetFullySigned" to { _ -> JsonPrimitive(true) },
+        "signedTimesheetActions" to { _ -> json("""{"personMaySignAgain":false,"lineManagerMayCounterSign":true,"mayExport":true,"mayGenerateInvoice":true,"rebuildSnapshot":false}""") },
+        "timesheetSnapshotNeedsRebuild" to { _ -> JsonPrimitive(false) },
+        "parseTimesheetRevisionDocId" to { a ->
+            val id = (a[0] as JsonPrimitive).content
+            JsonObject(mapOf("documentId" to a[0], "baseDocumentId" to JsonPrimitive(id.substringBefore("_rev")), "revision" to JsonPrimitive(id.substringAfter("_rev", "0").toInt())))
+        },
+        "timesheetSheetIsRevision" to { a -> JsonPrimitive(a[0].jsonObject["revision"] != JsonPrimitive(0)) },
+        "taskViewerRole" to { _ -> json("""{"role":"operative"}""") },
+        "canViewSensitiveProfile" to { _ -> JsonPrimitive(true) },
+        "SENSITIVE_EXPORT_OPTION_LABEL" to { _ -> JsonPrimitive("Include UTR and VAT numbers") },
+        "exportIncludesSensitiveFields" to { a -> JsonPrimitive(a[0].jsonObject["requested"] == JsonPrimitive(true) && a[0].jsonObject["canView"] == JsonPrimitive(true)) },
+        "sensitiveProfileDocPath" to { a -> JsonPrimitive("users/${(a[0] as JsonPrimitive).content}/private/tax") },
+        "resolveSensitiveProfile" to { a -> JsonObject(mapOf("utrNumber" to ((a[0].jsonObject["privateDoc"] as? JsonObject)?.get("utr") ?: JsonPrimitive("")), "vatNumber" to JsonPrimitive("GB1"))) },
+        "timesheetLoadedSheet" to { _ -> json("""{"mark":"loaded"}""") },
+        "timesheetRateChangeNotes" to { _ -> list("""["Rate updated"]""") },
+        "timesheetRevisionDocId" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content + ((a[1] as JsonPrimitive).content.takeIf { it != "0" }?.let { "_rev$it" } ?: "")) },
+        "parsePayrollTimePolicyState" to { _ -> json("""{"current":{}}""") },
+        "timesheetEntryFingerprintMap" to { _ -> JsonObject(emptyMap()) },
+        "timesheetDaysForPerson" to { _ -> list("""["2026-11-16"]""") },
+        "timesheetDocumentLines" to { _ -> list("""[{"kind":"labour","entryId":null,"amount":100},{"kind":"expense","entryId":"e1","amount":12}]""") },
+        "timesheetDocumentTotal" to { _ -> JsonPrimitive(112) },
+        "timesheetVersionsForPeriod" to { a -> JsonArray(listOf(a[0])) },
+        "timesheetRevisionCopy" to { _ -> json("""{"invoiceNumber":null,"note":null}""") },
+        "TIMESHEET_DOCUMENT_PAYMENT_RUN_LABEL" to { _ -> JsonPrimitive("Payment run") },
+        "timesheetDocument" to { a -> JsonObject(a[0].jsonObject + ("title" to JsonPrimitive("Timesheet"))) },
+        "parseTimesheetEntries" to { _ -> json("""{"expenseEntries":[],"priceWorkEntries":[]}""") },
+        "timesheetEvidencePages" to { _ -> list("""[{"path":"a.jpg","drawAs":"image"}]""") },
+        "timesheetGeneratedFileName" to { a -> JsonPrimitive("Timesheet-${(a[0] as JsonPrimitive).content}.pdf") },
+    )
+
+    private fun engine(vararg changed: Pair<String, (JsonArray) -> JsonElement>, without: String? = null) =
+        CannedEngine((rules + changed - setOfNotNull(without)).mapValues { (name, answer) -> { args: JsonArray -> asked[name] = args; answer(args) } })
+
+    private suspend fun offer(sheet: SheetDetail, engine: CannedEngine = engine()): OwnDocumentOffer? =
+        (OwnDocumentOffers(engine, session).with(flowOf(PayLoad.Ready(sheet))).first() as PayLoad.Ready).value.ownDocument
+
+    // MARK: - When it is offered
+
+    @Test fun aSignedOffSheetIsReadyWithTheFiguresOfThePage() = runTest {
+        val ready = offer(sheet()) as OwnDocumentOffer.Ready
+        assertEquals(cards(), ready.request.input)
+        assertEquals("Include UTR and VAT numbers" to true, ready.taxIdsLabel to ready.counterSigned)
+        assertEquals("their stored fields decide", stored, asked.getValue("isTimesheetFullySigned")[0])
+        assertEquals("the live lines", list("""[{"id":"l1"}]"""), asked.getValue("timesheetSnapshotNeedsRebuild")[1])
+        assertNull("no switch for a person who may not see them", (offer(sheet(), engine("canViewSensitiveProfile" to { _ -> JsonPrimitive(false) })) as OwnDocumentOffer.Ready).taxIdsLabel)
+        assertEquals(false, (offer(sheet(managerSigned = false, counterSigned = false)) as OwnDocumentOffer.Ready).counterSigned)
+    }
+
+    /** The decisions count where the page says so ([OwnSheetDecisions]), and always on a revision. */
+    @Test fun theDecisionsCountAsOnThePage() = runTest {
+        assertEquals(true, (offer(sheet()) as OwnDocumentOffer.Ready).request.decided)
+        assertEquals(false, (offer(sheet(decided = false)) as OwnDocumentOffer.Ready).request.decided)
+        assertEquals(true, (offer(sheet(decided = false, id = "sheet1_rev1")) as OwnDocumentOffer.Ready).request.decided)
+    }
+
+    @Test fun untilItIsSignedOffItSaysWhatItWaitsFor() = runTest {
+        val not = engine("isTimesheetFullySigned" to { _ -> JsonPrimitive(false) })
+        assertEquals(OwnDocumentOffer.Locked(OwnDocumentLock.SIGN_THEN_COUNTER_SIGN), offer(sheet(signed = false, managerSigned = false), not))
+        assertEquals(OwnDocumentOffer.Locked(OwnDocumentLock.SIGN), offer(sheet(signed = false, managerSigned = false, counterSigned = false), not))
+        assertEquals(OwnDocumentOffer.Locked(OwnDocumentLock.COUNTER_SIGN), offer(sheet(managerSigned = false), not))
+        // Signed off, then its bookings changed: the rule holds it.
+        val held = engine("signedTimesheetActions" to { _ -> json("""{"personMaySignAgain":true,"lineManagerMayCounterSign":false,"mayExport":false,"mayGenerateInvoice":false,"rebuildSnapshot":true}""") })
+        assertEquals(OwnDocumentOffer.Locked(OwnDocumentLock.SIGN_AGAIN), offer(sheet(managerSigned = false, counterSigned = false), held))
+        assertEquals(OwnDocumentOffer.Rebuilding(selfSigned = true), offer(sheet(managerSigned = false, counterSigned = false), engine("timesheetSnapshotNeedsRebuild" to { _ -> JsonPrimitive(true) })))
+        assertEquals(OwnDocumentOffer.Rebuilding(selfSigned = false), offer(sheet(), engine("timesheetSnapshotNeedsRebuild" to { _ -> JsonPrimitive(true) })))
+    }
+
+    /** "Not loaded" is not "unchanged": a signed-off sheet waits for its bookings with the rulebook's words. */
+    @Test fun aSignedOffSheetWaitsForItsBookings() = runTest {
+        assertEquals(OwnDocumentOffer.Checking("Loading bookings", failed = false), offer(sheet(SheetLabour.Waiting("Loading bookings", failed = false))))
+        assertEquals(OwnDocumentOffer.Checking("Not worked out", failed = true), offer(sheet(SheetLabour.Failed("Not worked out"))))
+        assertEquals(OwnDocumentOffer.Locked(OwnDocumentLock.COUNTER_SIGN), offer(sheet(SheetLabour.Waiting("Loading bookings", failed = false), managerSigned = false)))
+    }
+
+    @Test fun withoutAnAnswerThePageStaysAndTheButtonSaysSo() = runTest {
+        for (missing in listOf("parseTimesheetStatusFields", "signedTimesheetActions", "timesheetSnapshotNeedsRebuild", "timesheetSheetIsRevision", "taskViewerRole", "canViewSensitiveProfile", "SENSITIVE_EXPORT_OPTION_LABEL"))
+            assertEquals(missing, OwnDocumentOffer.RulesUnavailable, offer(sheet(), engine(without = missing)))
+        // A page they do not sign on has none, and a page still loading is passed on as it is.
+        assertNull(offer(sheet().copy(signing = null)))
+        val loading: PayLoad<SheetDetail> = PayLoad.RulesUnavailable
+        assertSame(loading, OwnDocumentOffers(engine(), session).with(flowOf(loading)).first())
+    }
+
+    // MARK: - Making it
+
+    private class Reader(private val docs: Map<String, DocumentRead>) : DocumentReader {
+        val read = mutableListOf<String>()
+        override suspend fun serverThenCache(path: String): DocumentRead {
+            read += path
+            return docs[path] ?: DocumentRead.Missing
+        }
+        override suspend fun serverOnly(path: String) = serverThenCache(path)
+    }
+
+    private class Drawn(val document: JsonObject, val evidence: List<JsonObject>, val footer: String)
+
+    private var drawn: Drawn? = null
+    private val pdf = OwnTimesheetPdfMaker { document, evidence, footer ->
+        drawn = Drawn(document, evidence, footer)
+        byteArrayOf(1, 2)
+    }
+    private fun documents(engine: CannedEngine, reader: Reader = Reader(emptyMap()), pdf: OwnTimesheetPdfMaker = this.pdf) = OwnTimesheetDocuments(engine, reader, pdf) { 1_791_187_620_000 }
+    private fun request(id: String = "sheet1", decided: Boolean = true) = OwnDocumentRequest(cards(id = id), "Sam Jones", decided)
+
+    @Test fun thePageIsMadeFromThePagesFiguresWithTheRateChangesAndTheEvidence() = runTest {
+        val made = documents(engine()).make(session, request(), includeTaxIds = false) as OwnDocumentOutcome.Ready
+        assertEquals("Timesheet-Sam Jones.pdf", made.fileName)
+        val lines = asked.getValue("timesheetDocumentLines")[0].jsonObject
+        assertEquals("the sheet and lines on the page", listOf(json("""{"mark":"loaded"}"""), list("""[{"id":"l1"}]"""), JsonPrimitive("decided")), listOf("sheet", "lines", "extrasMode").map { lines[it] })
+        val document = drawn!!.document
+        assertEquals("the pay run's rate changes, not the signatures", list("""["Rate updated"]"""), document["notes"])
+        assertEquals("" to "", (document["utrNumber"] as JsonPrimitive).content to (document["vatNumber"] as JsonPrimitive).content)
+        val rates = asked.getValue("timesheetRateChangeNotes")[0].jsonObject
+        assertEquals(listOf(list("""[{"id":"h1"}]"""), person, list("""[{"id":"op1"}]"""), JsonPrimitive("2026-11-16"), JsonPrimitive("2026-11-22")), listOf("history", "person", "operatives", "startDayKey", "endDayKey").map { rates[it] })
+        val evidence = asked.getValue("timesheetEvidencePages")[0].jsonObject
+        assertEquals("the printed entries only", list("""[{"kind":"expense","id":"e1","amount":12}]"""), evidence["rows"])
+        assertEquals("their older login's files too", list("""["u1","old"]"""), asked.getValue("parseTimesheetEntries")[2].jsonObject["ownerUserIds"])
+        assertEquals(1, drawn!!.evidence.size)
+        assertEquals("Acme · Timesheet · Sam Jones", drawn!!.footer)
+        documents(engine()).make(session, request(decided = false), includeTaxIds = false)
+        assertEquals(JsonPrimitive("raw"), asked.getValue("timesheetDocumentLines")[0].jsonObject["extrasMode"])
+    }
+
+    @Test fun aBlankUtrIsAskedAboutBeforeAnythingIsMade() = runTest {
+        val path = "users/u1/private/tax"
+        val engine = engine()
+        assertEquals(OwnDocumentOutcome.BlankUtr, documents(engine).make(session, request(), includeTaxIds = true))
+        assertTrue("nothing was made", "timesheetDocument" !in engine.calls)
+        assertTrue(documents(engine).make(session, request(), includeTaxIds = true, acceptBlankUtr = true) is OwnDocumentOutcome.Ready)
+        assertEquals("GB1", (drawn!!.document["vatNumber"] as JsonPrimitive).content)
+        val reader = Reader(mapOf(path to DocumentRead.Found(mapOf("utr" to "123"), fromCache = false)))
+        assertTrue(documents(engine(), reader).make(session, request(), includeTaxIds = true) is OwnDocumentOutcome.Ready)
+        assertEquals("123", (drawn!!.document["utrNumber"] as JsonPrimitive).content)
+        // The switch off: their numbers are not even read.
+        val off = Reader(emptyMap())
+        documents(engine(), off).make(session, request(), includeTaxIds = false)
+        assertEquals(emptyList<String>(), off.read)
+    }
+
+    @Test fun anUpdatesNumberNeedsTheVersionsBeforeIt() = runTest {
+        assertEquals(OwnDocumentOutcome.Failed, documents(engine()).make(session, request("sheet1_rev1"), includeTaxIds = false))
+        val reader = Reader(mapOf("organizations/org1/settings/sheet1" to DocumentRead.Found(mapOf("total" to 1), fromCache = false)))
+        assertTrue(documents(engine(), reader).make(session, request("sheet1_rev1"), includeTaxIds = false) is OwnDocumentOutcome.Ready)
+        assertEquals(2, asked.getValue("timesheetVersionsForPeriod")[0].jsonArray.size)
+    }
+
+    @Test fun whatCannotBeMadeIsSaid() = runTest {
+        for (missing in listOf("taskViewerRole", "timesheetLoadedSheet", "timesheetRateChangeNotes", "timesheetDocumentLines", "timesheetDocument", "parseTimesheetEntries", "timesheetEvidencePages", "timesheetGeneratedFileName"))
+            assertEquals(missing, OwnDocumentOutcome.RulesUnavailable, documents(engine(without = missing)).make(session, request(), includeTaxIds = false))
+        assertEquals(OwnDocumentOutcome.Failed, documents(engine(), pdf = { _, _, _ -> null }).make(session, request(), includeTaxIds = false))
+    }
+}

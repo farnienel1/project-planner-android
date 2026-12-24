@@ -171,12 +171,17 @@ suspend fun RulebookEngine.isTimesheetManagerSigned(fields: JsonObject): Boolean
 suspend fun RulebookEngine.isTimesheetExported(fields: JsonObject): Boolean? =
     call("isTimesheetExported", args(fields)).valueOrNull().boolValue()
 
-/** `parseTimesheetEntries(sheetDocId, sheet, { timeZone, organizationId })`: `{ expenseEntries, priceWorkEntries }`. */
-suspend fun RulebookEngine.parseTimesheetEntries(documentId: String, sheet: JsonObject, timeZone: String, organizationId: String): JsonObject? =
-    call(
-        "parseTimesheetEntries",
-        args(JsonPrimitive(documentId), sheet, options("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId))),
-    ).valueOrNull() as? JsonObject
+/**
+ * `parseTimesheetEntries(sheetDocId, sheet, { timeZone, organizationId, ownerUserIds })`: `{ expenseEntries, priceWorkEntries }`.
+ * [ownerUserIds]: more ids the sheet's person goes by, whose files count as theirs.
+ */
+suspend fun RulebookEngine.parseTimesheetEntries(
+    documentId: String, sheet: JsonObject, timeZone: String, organizationId: String, ownerUserIds: List<String> = emptyList(),
+): JsonObject? {
+    val options = options("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId))
+    val owners = if (ownerUserIds.isEmpty()) options else JsonObject(options + ("ownerUserIds" to JsonArray(ownerUserIds.map(::JsonPrimitive))))
+    return call("parseTimesheetEntries", args(JsonPrimitive(documentId), sheet, owners)).valueOrNull() as? JsonObject
+}
 
 /**
  * `timesheetTotals({ sheet, payrollLines: [], extrasMode: 'decided' })`. With no payroll lines the money is right only

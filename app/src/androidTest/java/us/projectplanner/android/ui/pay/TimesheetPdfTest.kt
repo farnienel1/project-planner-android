@@ -6,10 +6,14 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.pay.claims.EvidencePagesPdf
+import us.projectplanner.android.ui.pay.claims.PdfPages
 import java.io.File
 
 /**
@@ -54,6 +58,22 @@ class TimesheetPdfTest {
     @Test fun aLongSheetCarriesOnToMorePages() {
         // 40 rows of at least 50 pt cannot fit on one 842 pt page.
         assertTrue(pages(TimesheetPdf.bytes(page(List(40) { row })), "timesheet-long.pdf") >= 3)
+    }
+
+    /** The person's own document: a page per piece of evidence after it, numbered on, with its footer and the rulebook's note where nothing can be drawn. */
+    @Test fun evidencePagesFollowTheTimesheet() {
+        val evidence = listOf("listed", "image").map {
+            Json.parseToJsonElement("""{"path":"p.$it","drawAs":"$it","itemName":"Parking","evidenceTitle":"Evidence 1 of 2: receipt.jpg","date":"Tue 10 Nov","jobNumber":"J-2","amount":"£12.00","approvedBy":"","notes":["Car park"]}""").jsonObject
+        }
+        var numbers = 0 to 0
+        val drawn = TimesheetPdf.draw(page(List(40) { row })) { pdf, before ->
+            val more = PdfPages("Raccord · Timesheet · Ada Booked", pdf, before)
+            EvidencePagesPdf.draw(more, evidence, emptyMap(), notDrawnNote = "Not drawn", unreadableNote = "Not read")
+            more.finish()
+            numbers = before to more.number
+        }
+        assertEquals("one page each", numbers.first + 2, numbers.second)
+        assertEquals(numbers.second, pages(drawn.bytes, "timesheet-evidence.pdf"))
     }
 
     private val tableRight = 595f - 28f
