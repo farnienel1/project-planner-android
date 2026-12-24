@@ -13,18 +13,25 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 
 /**
- * `subcontractorBookingPeopleWriteFields(contactIds, subcontractor)` → `{ bookedContactIds, bookedOperativeNames? }`: the
- * two people fields a save writes together. The ids stay as given; the names are the firm's contacts with those ids in
- * the firm's own order; nobody picked clears both. [firm] null (not loaded) answers the ids alone, so the stored names
- * stay. For a new booking the fields go into `subcontractorBookingCreateDocument`, for an edit into
- * [subcontractorBookingWriteFields]' `next`. iOS twin: none yet (`SubcontractorBooking.bookedOperativeNames(subcontractor:)`
- * works the names out in Swift).
+ * `subcontractorBookingPeopleWriteFields(contactIds, subcontractor, stored)` → `{ bookedContactIds, bookedOperativeNames }`,
+ * the two people fields a save writes together, or `{}` when an edit left the people as they are (1.160.0): then neither
+ * is written, so names stored for a person since taken off the firm stay. The ids stay as given; the names are the
+ * firm's contacts with those ids in the firm's own order; nobody picked clears both. [firm] null: not loaded.
+ * [storedIds] and [storedNames]: the booking's own people for an edit, both null for a new booking. For a new booking the
+ * fields go into `subcontractorBookingCreateDocument`, for an edit into [subcontractorBookingWriteFields]' `next`. iOS
+ * twin: none yet (`SubcontractorBooking.bookedOperativeNames(subcontractor:)` works the names out in Swift).
  */
-suspend fun RulebookEngine.subcontractorBookingPeopleWriteFields(contactIds: List<String>, firm: JsonObject?): JsonObject? =
-    call(
-        "subcontractorBookingPeopleWriteFields",
-        JsonArray(listOf(JsonArray(contactIds.map(::JsonPrimitive)), firm ?: JsonNull)),
-    ).valueOrNull() as? JsonObject
+suspend fun RulebookEngine.subcontractorBookingPeopleWriteFields(
+    contactIds: List<String>,
+    firm: JsonObject?,
+    storedIds: List<String>? = null,
+    storedNames: List<String>? = null,
+): JsonObject? {
+    fun list(values: List<String>?) = JsonArray(values.orEmpty().map(::JsonPrimitive))
+    val stored = if (storedIds == null && storedNames == null) JsonNull
+    else JsonObject(mapOf("bookedContactIds" to list(storedIds), "bookedOperativeNames" to list(storedNames)))
+    return call("subcontractorBookingPeopleWriteFields", JsonArray(listOf(list(contactIds), firm ?: JsonNull, stored))).valueOrNull() as? JsonObject
+}
 
 /**
  * `resolveSubcontractorBookingPeople(booking, firm)`: the names of the people a subcontractor booking names, to show: its

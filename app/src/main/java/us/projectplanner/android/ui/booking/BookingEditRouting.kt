@@ -9,15 +9,14 @@ import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EditSlotFields
+import us.projectplanner.android.rulebook.EditSlotSave
 
 /**
  * Edit booking's routing, with no rulebook call (JVM-tested): which fields go to [us.projectplanner.android.data.BookingEditor]
  * as `next`, and which message a result shows. Every value placed in `next` is one the screen already holds (a slot word
- * the rulebook gave, the times on the wheels, the break switch). The only thing decided here is "what changed since the
- * editor opened" (RULEBOOK §1 "Never re-save what you didn't change"): a field the person did not touch is never sent.
- *
- * What a slot stores (its word, its times, its break) is `editSlotSave`'s answer (rulebook 1.144.0, P74); [next] only
- * leaves out of it what the person did not change.
+ * the rulebook gave, the times on the wheels, the break switch). What a slot stores (its word, its times, its break) and
+ * whether the person changed the hours are `editSlotSave`'s answer (rulebook 1.144.0, P74, and 1.160.0); [next] only
+ * leaves out of it what is stored already (RULEBOOK §1 "Never re-save what you didn't change").
  *
  * iOS: `DailyOverviewView.saveOperativeBookingEdit` / `saveManagerBookingEdit` and `ScheduleBookingEditSave` build the
  * whole changed booking and the store writes only the fields that differ (`BookingWritePatch`).
@@ -33,23 +32,18 @@ object BookingEditRouting {
     data class Opened(val slot: String, val start: String, val end: String, val breakRemoved: Boolean)
 
     /**
-     * `next` for a save: [saved] (the rulebook's answer for what is on screen: `editSlotSave`, or `customHoursBookingFields`
-     * for a firm's booking) without what the person did not change since the editor [opened] (RULEBOOK §1).
-     * - The slot or a wheel moved ([slotOrTimesChanged]): each of the four fields that differs from [stored] (a null time
-     *   is a field to remove).
-     * - Only the break switch moved: the break alone, when it differs. The slot and times stay as stored, as on the
-     *   iPhone (known issue #490).
-     * - Nothing moved: nothing at all.
+     * `next` for a save: the four fields of [saved] (`editSlotSave`, or `editHoursOnlySave` for a firm's booking) that
+     * differ from [stored]; a null time is a field to remove. Nothing at all when the rulebook says nobody changed the
+     * hours (`hoursChanged` false, 1.160.0 §4.3; RULEBOOK §1).
      */
-    fun next(stored: EditSlotFields, saved: EditSlotFields, slotOrTimesChanged: Boolean, breakChanged: Boolean): JsonObject {
+    fun next(stored: EditSlotFields, saved: EditSlotSave): JsonObject {
         val out = LinkedHashMap<String, JsonElement>()
-        if (slotOrTimesChanged) {
-            if (saved.timeSlot != stored.timeSlot) out["timeSlot"] = text(saved.timeSlot)
-            if (saved.workStartTime != stored.workStartTime) out["workStartTime"] = text(saved.workStartTime)
-            if (saved.workEndTime != stored.workEndTime) out["workEndTime"] = text(saved.workEndTime)
-        }
-        if ((slotOrTimesChanged || breakChanged) && saved.isBreakRemoved != stored.isBreakRemoved) {
-            out["isBreakRemoved"] = JsonPrimitive(saved.isBreakRemoved)
+        val now = saved.fields
+        if (saved.hoursChanged) {
+            if (now.timeSlot != stored.timeSlot) out["timeSlot"] = text(now.timeSlot)
+            if (now.workStartTime != stored.workStartTime) out["workStartTime"] = text(now.workStartTime)
+            if (now.workEndTime != stored.workEndTime) out["workEndTime"] = text(now.workEndTime)
+            if (now.isBreakRemoved != stored.isBreakRemoved) out["isBreakRemoved"] = JsonPrimitive(now.isBreakRemoved)
         }
         return JsonObject(out)
     }

@@ -4,7 +4,7 @@ For planning only. Never call or build on a function until its version is in And
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.157.0** (efde2c3b, 23 Dec, checked there). Android has 1.150.0; 1.151.0's sync is #390 and 1.157.0's is #393.
+**Merged on web `main`:** up to **1.161.0** (623cda0, checked there 24 Dec). Android has it from branch `sync-rulebook-1.161.0` (1.157.0 came with #393).
 
 | Release, in merge order | What | Android work it unblocks |
 |---|---|---|
@@ -16,11 +16,9 @@ For planning only. Never call or build on a function until its version is in And
 | **G** | P482, P20, P500, P360, P472 | Leave remainders and issuing toolbox talks |
 | **E** | P430 calendar export | My Schedule's "Add to calendar": share the .ics file (owner: .ics, P431) |
 | **F**, **J**, **K** | P84, P276, P277, P91, P92, P94; P28, P10, P510, P140, P243, P12, P117 and others; materials and sub contractors | See each number in `docs/ANDROID_KNOWN_ISSUES.md` and `docs/rows/` |
-| P544, P585, P583, P573 and P580 are built and wait for the owner's yes; the others here as a builder frees (ask the web chat) | **P544** `clashCardEntry`: the entry inside a clash card (times, hours text, place). Beside it if ready: P585, P569 (a) and (b), P570, P572, P573, P580, P581, P583 | Dismiss and the rulebook's words on double-booking cards; the small gaps named in each `docs/rows/` file |
-| After those; the owner said yes | **P598**: no double-booking warning for an erased person (`operativeClashRows`, `managerClashRows`) | Nothing to build: it comes with the sync |
-| Built and reviewed; waits for the owner's yes in the web chat (P544, P585, P583, P573 and P580 too). The offline-action id for job types is `settings.job_types`, not P113's `job_types.save` | **P561-P568** Clients and Job types, with **P596 (c)** `variationParentName({ jobNumber, siteName })`, the job name a new variation stores | Clients and Job types pages (A45); "Add variation" can then be shown (A52) |
-
-On 23 Dec at 19:20 UTC the web chat named only P561-P568, P544, P585, P583, P573 and P580 as waiting for the owner's yes there. Ask it if that matters.
+| **1.158.0** and **1.159.0**, merged (Android: branch `sync-rulebook-1.161.0`) | P561-P568 Clients and Job types, `variationParentName` (P596 c); clash cards `operativeClashCards` / `managerClashCards` (P544, erased people left out: P598), P585, P583, P573, P580. Shapes: web's `docs/ios-handoff/notes/v1.158.0.md` and `v1.159.0.md` | In the next pull request, not in that branch: Dismiss, the rulebook's words and P598 on double-booking cards (core flow 1). After launch: Clients and Job types (A45), "Add variation" (A52), P585 (#505), P573's `changeId` (#493, #72) |
+| **1.160.0** and **1.161.0**, merged (same branch) | The owner's answers of 23 Dec: a booking saved without changing its hours keeps them (`editSlotSave`, `editHoursOnlySave`), a firm's people, Active users, leave one row per record, material send, an admin's trade; one preferred Operatives row | The first three and the preferred row are in that branch. After launch: `materialOneOffRecipientsWith`, `inviteTradeFields`, `leavePhoneLists`, `formerPeople` (#572) |
+| **1.162.0**, being built; needs two owner answers and the owner's yes | Toolbox talks, P470 (a) to (d) | Issuing toolbox talks (core flow 3) |
 
 ## 1.151.0, signing your own timesheet (merged)
 
@@ -79,5 +77,4 @@ Names below are in web's manifest at efde2c3b. The rest is what the web chat sai
   `wholesalerFields` also takes `wholesalerId`; the stored contacts go in as stored.
 - **Site map, audits, H&S hub, sign-in, reminders (1.157.0):** `materialCutOffReminderPlan` takes null when the settings did not load and `{}` when none are stored.
 
-**Not merged, each waits for the owner's yes in the web chat:** 1.158.0 Clients and Job types (P561-P568); 1.159.0 clash cards in one call (P544), erased people
-out of the clash rows (P598, he said yes here), P573, P580, P583, P585, P597; then 1.160.0 (a saved booking keeps unchanged hours, Active users, one leave row per record).
+**Merged on web since (1.158.0 to 1.161.0):** see the two rows for them in the table at the top.

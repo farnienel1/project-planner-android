@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EditSlotFields
+import us.projectplanner.android.rulebook.EditSlotSave
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
@@ -39,6 +40,7 @@ import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.editSlotChoices
+import us.projectplanner.android.rulebook.editHoursOnlySave
 import us.projectplanner.android.rulebook.editSlotSave
 import us.projectplanner.android.rulebook.isWeekendDayKey
 import us.projectplanner.android.rulebook.overtimeMultiplierMoveFields
@@ -167,6 +169,8 @@ class BookingEditorController(
         val chips: List<EditSlotChip>,
         /** The wheel times each named chip shows, by its value (none for Custom: the person's own times). */
         val namedTimes: Map<String, Pair<Int, Int>>,
+        /** The opened named slot's own times that day, shown once times were typed: its stored ones then go (§4.3). */
+        val dayTimes: Pair<Int, Int>?,
         /** Where the wheels open, and the time each keeps when it opened moved and is not touched. */
         val openWheels: Wheels,
         /** What the editor opened with: `next` holds only what changed since ([BookingEditRouting.next]). */
@@ -180,6 +184,9 @@ class BookingEditorController(
         val people: FirmPeoplePicks?,
     )
 
+    /** The wheels as the person left Custom hours for a named slot: minutes, and whether each was moved. */
+    private data class CustomWheels(val start: Int, val end: Int, val startTouched: Boolean, val endTouched: Boolean)
+
     private data class Inputs(
         val slot: String = CUSTOM,
         val start: Int = 0,
@@ -187,6 +194,10 @@ class BookingEditorController(
         /** The start wheel (or a chip) moved it since the editor opened. */
         val startTouched: Boolean = false,
         val endTouched: Boolean = false,
+        /** The person's own times, kept behind a named slot picked after them. */
+        val customKept: CustomWheels? = null,
+        /** The times typed on the wheels, other than those the editor opened on; a chip never sets or clears them. */
+        val typed: Pair<Int, Int>? = null,
         val breakOn: Boolean = true,
         val rate: Double? = null,
         val openField: TimeField? = null,
@@ -313,6 +324,11 @@ class BookingEditorController(
             val shown = wheels(times.openedStart ?: return null, times.openedEnd ?: return null) ?: return null
             namedTimes[chip.value] = shown.minutes
         }
+        // The same for a stored named slot with times of its own.
+        val dayTimes = if (options.showsSlotChips && openSlot != CUSTOM && (stored.workStartTime != null || stored.workEndTime != null)) {
+            val times = engine.editSlotChoices(openSlot, null, null, day, timeZone, policy) ?: return null
+            (wheels(times.openedStart ?: return null, times.openedEnd ?: return null) ?: return null).minutes
+        } else null
         // No break controls: iOS opens the switch off (`isBreakRemoved: true`), and nothing can move it, so it is never sent.
         val openedBreakRemoved = if (options.showsBreakControls) stored.isBreakRemoved else true
         // "What it opened with" is the time each untouched wheel saves: the stored time where the wheel moved off it.
@@ -327,6 +343,7 @@ class BookingEditorController(
             rate = row.dbl("otMultiplierOverride"),
             chips = choices.chips,
             namedTimes = namedTimes,
+            dayTimes = dayTimes,
             openWheels = openWheels,
             opened = opened,
             weekend = weekend,
@@ -569,17 +586,36 @@ class BookingEditorController(
 
     fun cancel() = finish(null)
 
+    /**
+     * A chip picked: the wheels show a named slot's times, or Custom's own again. RULEBOOK §4.3 (1.160.0): "picking a chip
+     * must never alter the times or break kept behind it", so a named slot picked and then Custom again is no change.
+     * Times typed "still count after going back to a named slot": the slot the booking stores then shows that slot's own
+     * times that day, which is what the save leaves it with (its stored times go).
+     */
     fun selectSlot(slot: String) {
         val f = ready() ?: return
         if (!options.showsSlotChips || f.chips.none { it.value == slot }) return
-        val times = f.namedTimes[slot]
-        // The slot it opened on, picked again, is back on the times it opened with (a stored time off the quarter hour too).
-        val moved = slot != f.opened.slot
         inputs.update { i ->
-            if (times == null) i.copy(slot = slot)
-            else i.copy(slot = slot, start = times.first, end = times.second, startTouched = moved, endTouched = moved)
+            val times = f.timesOf(slot, i)
+            // The slot it opened on, back on the times it opened with, keeps them (a stored time off the quarter hour too).
+            // Any other times on the wheels are the ones to save, whichever wheel moves next.
+            val moved = slot != f.opened.slot || times != f.openWheels.minutes
+            when {
+                slot == i.slot -> i
+                times != null -> i.copy(
+                    slot = slot, start = times.first, end = times.second, startTouched = moved, endTouched = moved,
+                    customKept = if (i.slot == CUSTOM) CustomWheels(i.start, i.end, i.startTouched, i.endTouched) else i.customKept,
+                )
+                // Custom with no times of the person's own yet starts from the slot's on the wheels.
+                else -> i.customKept?.let { i.copy(slot = slot, start = it.start, end = it.end, startTouched = it.startTouched, endTouched = it.endTouched) }
+                    ?: i.copy(slot = slot)
+            }
         }
     }
+
+    /** The wheel times the named [slot] shows; null for Custom. */
+    private fun Fixed.timesOf(slot: String, i: Inputs): Pair<Int, Int>? =
+        if (i.typed != null && slot == opened.slot) dayTimes ?: namedTimes[slot] else namedTimes[slot]
 
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
 
@@ -587,19 +623,26 @@ class BookingEditorController(
      * The start wheel moved. Any time is kept: whether a finish is after the start is the rulebook's question at Save
      * (`customHoursBookingFields`, 1.125.0 P196), so the iPhone's Swift guard (`applyStartChange`) is not copied.
      */
-    fun setStart(minutes: Int) = inputs.update { synced(it.copy(start = minutes, startTouched = true)) }
+    fun setStart(minutes: Int) = inputs.update { if (it.showsNamed(it.start, minutes)) it else synced(it.copy(start = minutes, startTouched = true)) }
 
     /** The end wheel moved; as [setStart] (iOS `applyEndChange`'s guard is not copied). */
-    fun setEnd(minutes: Int) = inputs.update { synced(it.copy(end = minutes, endTouched = true)) }
+    fun setEnd(minutes: Int) = inputs.update { if (it.showsNamed(it.end, minutes)) it else synced(it.copy(end = minutes, endTouched = true)) }
 
-    /** iOS `syncSlotWithTimes`: wheels moved off a named slot's times make it custom hours. */
+    /** A tap on the time a named slot already shows: nothing moved, so the slot and its stored time stay. */
+    private fun Inputs.showsNamed(now: Int, tapped: Int) = slot != CUSTOM && now == tapped
+
+    /**
+     * iOS `syncSlotWithTimes`: a wheel moved on a named slot makes it custom hours. With no chip row (My Schedule)
+     * nothing on screen names the slot, so wheels moved back to where a named slot opened are that slot again, untouched:
+     * nobody changed the hours (RULEBOOK §4.3, 1.160.0). With the row, the Custom chip stays picked, as on the iPhone.
+     */
     private fun synced(i: Inputs): Inputs {
         val f = ready() ?: return i
-        if (i.slot == CUSTOM) return i
-        val times = f.namedTimes[i.slot] ?: return i
-        return if (times.first != i.start || times.second != i.end) i.copy(slot = CUSTOM) else i
+        val opened = i.start to i.end == f.openWheels.minutes
+        val moved = i.copy(slot = CUSTOM, typed = (i.start to i.end).takeUnless { opened })
+        val back = !options.showsSlotChips && f.opened.slot != CUSTOM && opened
+        return if (back) moved.copy(slot = f.opened.slot, startTouched = false, endTouched = false) else moved
     }
-
 
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
@@ -706,34 +749,31 @@ class BookingEditorController(
         // `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off the stored time and was not touched keeps it.
         val start = if (!i.startTouched) f.openWheels.keepStart ?: clock(i.start) else clock(i.start)
         val end = if (!i.endTouched) f.openWheels.keepEnd ?: clock(i.end) else clock(i.end)
-        val timesChanged = start != f.opened.start || end != f.opened.end
-        val slotOrTimesChanged = i.slot != f.opened.slot || timesChanged
-        val breakChanged = !i.breakOn != f.opened.breakRemoved
-        // A named slot saves as that slot, without the custom-hours check or break warning.
+        // A named slot saves as that slot, without the custom-hours check or break warning. The rule is told the times typed,
+        // whichever chip is picked now, else those it opened with (§4.3): never the times a chip shows.
         if (i.slot != CUSTOM) {
             val rate = rateToSave(f, i) ?: return null
-            val saved = slotFields(f, i, start, end, timesChanged || breakChanged) ?: return fail(EditorMessage.RulesUnavailable)
-            return request(stored, BookingEditRouting.next(stored, saved, slotOrTimesChanged, breakChanged), rate)
+            val saved = slotFields(f, i, i.typed?.let { clock(it.first) } ?: f.opened.start, i.typed?.let { clock(it.second) } ?: f.opened.end)
+                ?: return fail(EditorMessage.RulesUnavailable)
+            return request(stored, BookingEditRouting.next(stored, saved), rate)
         }
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): a time missing or a finish not after the start is refused
         // in the rulebook's words (`CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`). The rate is not passed:
-        // Edit booking keeps, sets or removes it with `overtimeMultiplierMoveFields` below.
-        val custom = when (val fields = engine.customHoursBookingFields(start, end, !i.breakOn, null, null)) {
+        // Edit booking keeps, sets or removes it with `overtimeMultiplierMoveFields` below. Times nobody changed are not
+        // asked: "A stored overnight booking whose times are not changed still saves" (§37).
+        if (start != f.opened.start || end != f.opened.end) when (val fields = engine.customHoursBookingFields(start, end, !i.breakOn, null, null)) {
             null -> return fail(EditorMessage.RulesUnavailable)
             is CustomHoursFields.Refused -> return fail(EditorMessage.Text(fields.message))
-            is CustomHoursFields.Ok -> fields
+            is CustomHoursFields.Ok -> Unit
         }
-        val saved = if (firm) {
-            // No break controls: the hidden switch is "removed", as iOS passes it with every save of the times.
-            EditSlotFields(custom.timeSlot, custom.workStartTime, custom.workEndTime, custom.isBreakRemoved)
-        } else {
-            slotFields(f, i, start, end, timesChanged || breakChanged) ?: return fail(EditorMessage.RulesUnavailable)
-        }
-        val next = BookingEditRouting.next(stored, saved, slotOrTimesChanged, breakChanged)
-        // A firm's people, only when the ticks changed (RULEBOOK §1 "Never re-save what you didn't change").
-        val people = f.people?.changed(engine, i.people)?.let { it.value ?: return fail(EditorMessage.RulesUnavailable) }
+        // A firm's booking is a start and a finish only: no slot choice and no break (1.160.0 §4.3).
+        val saved = (if (firm) engine.editHoursOnlySave(start, end, f.opened.start, f.opened.end, stored) else slotFields(f, i, start, end))
+            ?: return fail(EditorMessage.RulesUnavailable)
+        val next = BookingEditRouting.next(stored, saved)
+        // A firm's people: no fields when they are as stored.
+        val people = f.people?.let { it.write(engine, i.people) ?: return fail(EditorMessage.RulesUnavailable) }.orEmpty()
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
-        val untouched = next.isEmpty() && people == null && i.rate == f.rate
+        val untouched = next.isEmpty() && people.isEmpty() && i.rate == f.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
             val asked = JsonObject(mapOf(
@@ -752,11 +792,11 @@ class BookingEditorController(
             }
         }
         val rate = rateToSave(f, i) ?: return null
-        return request(stored, if (people == null) next else JsonObject(next + people), rate)
+        return request(stored, JsonObject(next + people), rate)
     }
 
-    /** What this save stores for the slot on screen: `editSlotSave` (1.144.0 §4.3, P74). */
-    private suspend fun slotFields(f: Fixed, i: Inputs, start: String, end: String, timesChanged: Boolean): EditSlotFields? =
+    /** What this save stores for the slot on screen, and whether that changes the hours: `editSlotSave` (§4.3, P74, 1.160.0). */
+    private suspend fun slotFields(f: Fixed, i: Inputs, start: String, end: String): EditSlotSave? =
         engine.editSlotSave(
             chip = i.slot,
             collection = target.booking.collection,
@@ -766,7 +806,8 @@ class BookingEditorController(
             // The "Unpaid break" switch is this screen's break choice, for a Full day too (iOS `validateAndSave`); a day
             // with no switch passes none.
             fullDayBreakRemoved = if (f.breakApplies) !i.breakOn else null,
-            timesChanged = timesChanged,
+            openedStart = f.opened.start,
+            openedEnd = f.opened.end,
             stored = f.stored,
         )
 

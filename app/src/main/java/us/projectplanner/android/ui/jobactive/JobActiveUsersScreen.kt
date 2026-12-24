@@ -117,8 +117,8 @@ fun JobActiveUserScreen(
     JobActiveUserContent(state.asPage(), personId, onBack)
 }
 
-/** iOS shows the people no one is linked to in the same list: the rulebook's people, then its `unlinked` rows. */
-private fun JobActiveUsersPage.rows(): List<JobActiveUser> = users?.let { it.people + it.unlinked }.orEmpty()
+/** One list, as iOS: a booking nobody in the company matches is a row of the rulebook's `people` too (1.160.0). */
+private fun JobActiveUsersPage.rows(): List<JobActiveUser> = users?.people.orEmpty()
 
 /** Why the page has no list to show, or null when it has one to look at. */
 @Composable

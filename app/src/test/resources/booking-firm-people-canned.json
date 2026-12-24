@@ -1,5 +1,5 @@
 {
- "source": "node over the packed 1.145.0 rulebook, 23 Dec 2026",
+ "source": "node over the packed 1.161.0 rulebook, 24 Dec 2026",
  "bookingDoc": {
   "subcontractorId": "firm-1",
   "projectId": "job-1",
@@ -101,14 +101,17 @@
    ],
    "bookedOperativeNames": [
     "Sam Steele",
-    "Ann Steele"
+    "Ann Steele",
+    "Old Hand"
    ]
   },
   "gone": {
    "bookedContactIds": [
     "gone"
    ],
-   "bookedOperativeNames": []
+   "bookedOperativeNames": [
+    "Old Hand"
+   ]
   },
   "c2,c1": {
    "bookedContactIds": [
@@ -126,13 +129,16 @@
     "c2"
    ],
    "bookedOperativeNames": [
-    "Ann Steele"
+    "Ann Steele",
+    "Old Hand"
    ]
   },
   "": {
    "bookedContactIds": [],
    "bookedOperativeNames": []
-  }
+  },
+  "c1,gone": {},
+  "gone,c1": {}
  },
  "update": {
   "c1,gone,c2": {
@@ -144,7 +150,8 @@
     ],
     "bookedOperativeNames": [
      "Sam Steele",
-     "Ann Steele"
+     "Ann Steele",
+     "Old Hand"
     ]
    },
    "remove": []
@@ -154,7 +161,9 @@
     "bookedContactIds": [
      "gone"
     ],
-    "bookedOperativeNames": []
+    "bookedOperativeNames": [
+     "Old Hand"
+    ]
    },
    "remove": []
   },
@@ -178,7 +187,8 @@
      "c2"
     ],
     "bookedOperativeNames": [
-     "Ann Steele"
+     "Ann Steele",
+     "Old Hand"
     ]
    },
    "remove": []

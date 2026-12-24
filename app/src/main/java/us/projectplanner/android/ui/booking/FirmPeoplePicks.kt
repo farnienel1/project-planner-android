@@ -3,7 +3,6 @@ package us.projectplanner.android.ui.booking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.subcontractorBookingPeopleWriteFields
@@ -13,7 +12,8 @@ import us.projectplanner.android.rulebook.text
  * "Operatives on site" on a firm's booking (iOS `SubcontractorBookingEditSheet`'s `selectedContactIds`): the firm's
  * people, in the firm's order, and which of them the booking names. It only holds the ticks: whether an id on the booking
  * is one of the firm's people is `normalizeDocumentId` (the rulebook's "same id"), and what a save writes for them is
- * `subcontractorBookingPeopleWriteFields` (1.144.0, P75): ids and names together, the names the rulebook's.
+ * `subcontractorBookingPeopleWriteFields` (1.144.0, P75, and 1.160.0): ids and names together, the names the rulebook's,
+ * and nothing when the people are as stored.
  *
  * An id on the booking that the firm no longer lists has no row and stays on the booking, as on the iPhone.
  */
@@ -23,6 +23,8 @@ internal class FirmPeoplePicks private constructor(
     val contacts: List<JsonObject>,
     /** `bookedContactIds` as stored: what was ticked when the editor opened. */
     val opened: List<String>,
+    /** `bookedOperativeNames` as stored. */
+    private val storedNames: List<String>,
     /** Each id here (a contact's or a stored one) → `normalizeDocumentId` of it. */
     private val sameAs: Map<String, String>,
 ) {
@@ -46,12 +48,9 @@ internal class FirmPeoplePicks private constructor(
         else picks + (opened.firstOrNull { sameAs[it] == key } ?: contactId)
     }
 
-    /**
-     * What a save writes for [picks]: null when the same people are ticked as when the editor opened (nothing is sent);
-     * else the rulebook's fields, [Answered.value] null when it had no answer.
-     */
-    suspend fun changed(engine: RulebookEngine, picks: List<String>): Answered<JsonObject>? =
-        if (keys(picks) == keys(opened)) null else Answered(engine.subcontractorBookingPeopleWriteFields(picks, firm))
+    /** What a save writes for [picks]: no fields when the people are as stored. Null: no rulebook answer. */
+    suspend fun write(engine: RulebookEngine, picks: List<String>): JsonObject? =
+        engine.subcontractorBookingPeopleWriteFields(picks, firm, opened, storedNames)
 
     private fun keys(ids: List<String>): Set<String> = ids.mapNotNull { sameAs[it] }.toSet()
 
@@ -59,11 +58,11 @@ internal class FirmPeoplePicks private constructor(
         /** The picks for [booking] (its reader's row) and [firm] (its reader's row). Null: no rulebook answer. */
         suspend fun open(engine: RulebookEngine, firm: JsonObject, booking: JsonObject): FirmPeoplePicks? {
             val contacts = (firm["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            val stored = (booking["bookedContactIds"] as? JsonArray).orEmpty()
-                .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            fun words(name: String) = (booking[name] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            val stored = words("bookedContactIds")
             val ids = (contacts.mapNotNull { it.text("id") } + stored).distinct()
             val keys = engine.normalizeDocumentIds(ids) ?: return null
-            return FirmPeoplePicks(firm, contacts, stored, ids.zip(keys).toMap())
+            return FirmPeoplePicks(firm, contacts, stored, words("bookedOperativeNames"), ids.zip(keys).toMap())
         }
     }
 }

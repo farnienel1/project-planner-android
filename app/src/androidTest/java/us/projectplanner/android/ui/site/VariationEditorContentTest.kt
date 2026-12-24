@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -78,7 +81,14 @@ class VariationEditorContentTest {
         ),
     )
 
-    private fun show(ui: VariationEditorUi) = rule.setContent { VariationEditorContent(ui, actions) }
+    /**
+     * Typing opens no on-screen keyboard here. On a phone it comes up a moment later, outside what the test waits for, and
+     * moves the page between the scroll to a button and the tap on it, so the tap can miss (seen on GitHub, 24 Dec).
+     */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun show(ui: VariationEditorUi) = rule.setContent {
+        InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { VariationEditorContent(ui, actions) }
+    }
 
     private fun reach(tag: String) = rule.onNodeWithTag("variationEditor.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
 

@@ -267,15 +267,15 @@ private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
         """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
         """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
     ),
-    // Rulebook 1.145.0 (node, 23 Dec): the people named on the booking (1.144.0, P75 and P218).
+    // Rulebook 1.161.0 (node, 24 Dec): the people named on the booking (1.144.0, P75 and P218).
     Triple(
         "subcontractorBookingPeopleWriteFields",
-        """[[],null]""",
+        """[[],null,null]""",
         """{"bookedContactIds":[],"bookedOperativeNames":[]}""",
     ),
     Triple(
         "subcontractorBookingPeopleWriteFields",
-        """[["c2","C1"],{"id":"F1","name":"Acme Roofing","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]}]""",
+        """[["c2","C1"],{"id":"F1","name":"Acme Roofing","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]},null]""",
         """{"bookedContactIds":["c2","C1"],"bookedOperativeNames":["Sam Steele","Ann Steele"]}""",
     ),
     Triple(

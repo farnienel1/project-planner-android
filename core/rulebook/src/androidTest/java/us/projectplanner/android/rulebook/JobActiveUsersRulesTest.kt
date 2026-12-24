@@ -57,9 +57,10 @@ class JobActiveUsersRulesTest {
                 subcontractors = rows(roster, "subcontractors"),
                 policyState = input.getValue("policyState"),
                 timeZone = input.word("timeZone"),
+                formerPeople = (roster["formerPeople"] as? JsonArray)?.map { it.jsonObject },
             )
             val expected = c.getValue("expected").jsonObject
-            assertEquals(c.word("name"), JobActiveUsers(rows(expected, "people").map(::user), rows(expected, "unlinked").map(::user)), answer)
+            assertEquals(c.word("name"), JobActiveUsers(rows(expected, "people").map(::user)), answer)
         }
     }
 
@@ -70,7 +71,10 @@ class JobActiveUsersRulesTest {
             val args = c.getValue("args").jsonArray
             assertEquals(
                 c.word("name"), c.getValue("expected").jsonPrimitive.boolean,
-                engine.canViewJobActiveUsers(args[0].takeUnless { it is JsonNull }?.jsonObject, args[1].jsonObject, args[2].jsonArray.map { it.jsonObject }),
+                engine.canViewJobActiveUsers(
+                    args[0].takeUnless { it is JsonNull }?.jsonObject, args[1].jsonObject, args[2].jsonArray.map { it.jsonObject },
+                    (args.getOrNull(3) as? JsonArray)?.map { it.jsonObject }.orEmpty(),
+                ),
             )
         }
     }

@@ -35,19 +35,19 @@ class JobActiveUsersContentTest {
         firstDayKey = days.last().dayKey, lastDayKey = days.first().dayKey, dayRows = days,
     )
 
-    // The rulebook's answer for three bookings, a manager, a firm and an unknown id (node, 1.145.0).
+    // The rulebook's answer for three bookings, a manager, a firm and an unknown id (node, 1.161.0).
     private val al = user(
         "op-op-al", "operative", "Al Op", "Operative", "AO",
         listOf(JobActiveUserDay("b2", "2026-12-08", "14", "07:30–20:00"), JobActiveUserDay("b1", "2026-06-01", "8", "FULL DAY")), "22",
     )
     private val jo = user("staff-u-jo", "staff", "Jo Hall", "Manager / staff", "JH", listOf(JobActiveUserDay("m1", "2026-12-07", "8", "FULL DAY")), "8")
     private val firm = user("sub-f-1", "subcontractor", "Steele Roofing", "Roofer", "SR", listOf(JobActiveUserDay("s1", "2026-12-08", "4", "AM")), "4")
-    private val unknown = user("op-6a9632ba-1111", "operative", "Unknown person · 6A9632BA", "Operative", "UP", listOf(JobActiveUserDay("b3", "2026-12-09", "4", "AM")), "4")
+    private val unknown = user("op-6a9632ba-1111", "operative", "Unknown person · 6A9632BA", "Not linked to a person", "UP", listOf(JobActiveUserDay("b3", "2026-12-09", "4", "AM")), "4")
     private val page = JobActiveUsersPage(
         SiteJob("JOB-1", "projects", "P-104", "High Street"), found = true, allowed = true,
-        users = JobActiveUsers(listOf(al, jo, firm), listOf(unknown)), complete = true,
+        users = JobActiveUsers(listOf(al, jo, firm, unknown)), complete = true,
     )
-    private val nobody = page.copy(users = JobActiveUsers(emptyList(), emptyList()))
+    private val nobody = page.copy(users = JobActiveUsers(emptyList()))
 
     private val opened = mutableListOf<String>()
 
@@ -65,7 +65,7 @@ class JobActiveUsersContentTest {
         rule.onNodeWithText("1 Jun 2026 – 8 Dec 2026").assertIsDisplayed()
         rule.onNodeWithText("Manager / staff").assertIsDisplayed()
         rule.onNodeWithText("1 day · 8h").assertIsDisplayed()
-        // The rulebook's rows for ids nobody goes by follow the people, as in iOS's one list.
+        // The rulebook's row for an id nobody goes by is in the same list.
         rule.onNodeWithTag("projectActiveOperatives.page").performScrollToNode(hasTestTag("projectActiveOperatives.row.op-6a9632ba-1111"))
         rule.onNodeWithText("Unknown person · 6A9632BA").assertIsDisplayed()
         rule.onNodeWithTag("projectActiveOperatives.page").performScrollToNode(hasTestTag("projectActiveOperatives.row.op-op-al"))
@@ -74,7 +74,7 @@ class JobActiveUsersContentTest {
     }
 
     @Test fun onePersonIsSingular() {
-        show(page.copy(users = JobActiveUsers(listOf(jo), emptyList())))
+        show(page.copy(users = JobActiveUsers(listOf(jo))))
         rule.onNodeWithTag("projectActiveOperatives.count").assertTextEquals("1 user previously booked on this job")
     }
 
