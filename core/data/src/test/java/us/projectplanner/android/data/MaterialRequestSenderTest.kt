@@ -149,8 +149,8 @@ class MaterialRequestSenderTest {
         assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
         assertTrue("a write that failed is still logged: $logged", logged.any { "was not written" in it })
         val ids = lines.map { it["id"]!!.jsonPrimitive.content }
-        val private = listOf("@", "org1", "organizations/", "No document", "r1") + ids
-        assertEquals(emptyList<String>(), logged.filter { line -> private.any { it in line } })
+        val personal = listOf("@", "org1", "organizations/", "No document", "r1") + ids
+        assertEquals(emptyList<String>(), logged.filter { line -> personal.any { it in line } })
     }
 
     @Test fun aQuoteLeavesTheDeliveryOutAsTheRulebookSays() = runTest {

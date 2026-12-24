@@ -5,7 +5,7 @@ and no release build of this branch has been made.
 
 | Check | Finished? | Why |
 |---|---|---|
-| 7.7 Everything waiting on web is hidden cleanly: no dead buttons, no "coming later" | **No** | The five dead taps found are fixed, but two things below still show |
+| 7.7 Everything waiting on web is hidden cleanly: no dead buttons, no "coming later" | **No** | The dead taps found are fixed, but two things below still show |
 | 5.4 No debug logs, test accounts or debug App Check in the release build | **No, not yet** | The code is clean after one fix. The release build must be made again and pass its check |
 
 ## 7.7: what was checked
