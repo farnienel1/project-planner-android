@@ -162,6 +162,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
 import us.projectplanner.android.rulebook.lastSeenTimings
@@ -250,6 +251,15 @@ object DataModule {
         legalPack: LegalPack,
         memberships: OrganizationMemberships,
     ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version, companies = { uid, id -> memberships.load(uid, id, null) })
+
+    /** Follows the open session's own documents, so changed access shows at once (known issue #93). Read only. */
+    @Provides @Singleton
+    fun provideSessionAccessWatch(
+        engine: RulebookEngine,
+        listener: PlannedListener,
+        reader: DocumentReader,
+        sessions: SessionRepository,
+    ): SessionAccessWatch = SessionAccessWatch(engine, listener, reader, sessions::reopen)
 
     /** The reads that find a person's companies (iOS `fetchOrganizationsForCurrentUser`). */
     @Provides @Singleton

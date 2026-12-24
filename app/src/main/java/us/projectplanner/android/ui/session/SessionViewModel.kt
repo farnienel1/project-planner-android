@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.SwitchTarget
+import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
@@ -33,10 +34,15 @@ sealed interface SessionUi {
     /** A switch of organisation is opening the session again (iOS `AppLaunchSplashView`, "Loading your jobs"). */
     data object Switching : SessionUi
     data object SignedOut : SessionUi
-    data class SignedIn(val user: SignedInUser, val gate: SessionGate) : SessionUi
+
+    /** [access] goes up each time the open session was replaced because the person's access changed ([SessionAccessWatch]). */
+    data class SignedIn(val user: SignedInUser, val gate: SessionGate, val access: Int = 0) : SessionUi
 }
 
-/** Who is signed in and which gate they land on. Rebuilt on every sign-in, sign-out and "Try again". */
+/**
+ * Who is signed in and which gate they land on. Rebuilt on every sign-in, sign-out and "Try again", and replaced, with
+ * no "Checking" page, when the server says the person's access changed ([SessionAccessWatch]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SessionViewModel @Inject constructor(
@@ -49,6 +55,7 @@ class SessionViewModel @Inject constructor(
     private val iconNumber: AppIconNumber,
     private val signedOutNotice: SignedOutNotice,
     private val reminders: LocalReminderSchedule,
+    private val accessWatch: SessionAccessWatch,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -61,6 +68,8 @@ class SessionViewModel @Inject constructor(
      * which would reopen the session once more.
      */
     private var settled: SwitchTarget? = null
+
+    private val access = AccessCount()
 
     /**
      * Started at once and kept while the app runs (not stopped in the background): the gates are worked out on
@@ -98,15 +107,17 @@ class SessionViewModel @Inject constructor(
                     val switching = pending != null && target != lastTarget
                     lastTarget = target
                     emit(if (switching) SessionUi.Switching else SessionUi.Checking)
-                    val gate = sessions.open(user, pending?.organizationId)
-                    if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
-                    if (gate.endsReminders()) reminders.clear()
-                    if (gate is SessionGate.TrialBlocked) {
-                        // iOS `rejectTrialBlockedOrganizationIfNeeded`: signed out, and the sign-in page says why.
-                        signedOutNotice.say(gate.message)
-                        signOut()
-                    } else {
-                        emit(SessionUi.SignedIn(user, gate))
+                    // The gate the session opens with, then each new one while it is open: all handled here alike.
+                    access.count(accessWatch.gates(user) { sessions.open(user, pending?.organizationId) }).collect { (gate, count) ->
+                        if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
+                        if (gate.endsReminders()) reminders.clear()
+                        if (gate is SessionGate.TrialBlocked) {
+                            // iOS `rejectTrialBlockedOrganizationIfNeeded`: signed out, and the sign-in page says why.
+                            signedOutNotice.say(gate.message)
+                            signOut()
+                        } else {
+                            emit(SessionUi.SignedIn(user, gate, count))
+                        }
                     }
                 }
             }
@@ -114,6 +125,8 @@ class SessionViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SessionUi.Checking)
 
     fun retry() {
+        // Accepting the terms can open the app from the server's copy before the terms page asks for it: already open.
+        if ((state.value as? SessionUi.SignedIn)?.gate is SessionGate.Open) return
         attempt.value++
     }
 

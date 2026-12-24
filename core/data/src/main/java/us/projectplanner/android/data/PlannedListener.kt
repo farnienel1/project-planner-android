@@ -39,6 +39,8 @@ data class PlannedRows(
      * write does not turn it back off (that is [pendingWrites]). iOS: `DataParityListenerLedger.Snapshot.serverSnapshot`.
      */
     val serverAnswered: Boolean = !fromCache,
+    /** The server's rules refused a single document's listener (PERMISSION_DENIED), so its rows are what it held before. */
+    val refused: Boolean = false,
 )
 
 /**
@@ -171,7 +173,7 @@ class FirestorePlannedListener(
                 if (error != null) {
                     if (source.retry) {
                         // The organisation document: offline or refused for now; keep what we had and try again.
-                        state.failed(index)
+                        state.failed(index, denied = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
                         emit()
                         retries[index] = worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     } else {

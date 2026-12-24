@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.session.ClearSessionViewModels
 import us.projectplanner.android.ui.session.SessionViewModelScope
+import us.projectplanner.android.ui.session.sessionScopeKey
 import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.GateDeleteMyAccountScreen
 import us.projectplanner.android.ui.settings.SettingsScreen
@@ -205,7 +206,7 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
                     onSwitchOrganisation = switch,
                 )
             }
-            is SessionGate.Open -> MainNavigation(gate.session, sync, onSignOut = viewModel::signOut)
+            is SessionGate.Open -> MainNavigation(gate.session, s.access, sync, onSignOut = viewModel::signOut)
         }
     }
 }
@@ -306,13 +307,13 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignOut: () -> Unit) {
+private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewModel, onSignOut: () -> Unit) {
     // Every day picker under here draws the organisation's calendar in its zone (known issue #135), never the phone's.
     val context = LocalContext.current
     val orgCalendar = remember(session.timeZone) { organizationCalendar(context, session.timeZone) }
     CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
-        SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
+        SessionViewModelScope(key = sessionScopeKey(session, access)) {
             var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
             val menuModel: MenuViewModel = hiltViewModel(key = "menu")
             LaunchedEffect(session) { menuModel.open(session) }

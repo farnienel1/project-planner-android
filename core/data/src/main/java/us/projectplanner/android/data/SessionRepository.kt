@@ -146,8 +146,6 @@ class SessionRepository(
 
     private fun <T> T?.orNoAnswer(): T = this ?: throw NoAnswer()
 
-    private val otherCompany = OrganizationSessionUser(engine, reader)
-
     /**
      * The session for [user]. [explicitOrganizationId] is a switch the person asked for (iOS
      * `organizationSwitchTargetId`): the rulebook's `chooseSessionOrganization` puts it first, and remembers it.
@@ -157,6 +155,22 @@ class SessionRepository(
     } catch (_: NoAnswer) {
         SessionGate.RulesUnavailable
     }
+
+    /**
+     * The session as it would open now from [documents], for the company already open ([organizationId]; null when none
+     * is). [SessionAccessWatch] asks while the app is open. The steps and the rulebook answers are [open]'s, with the
+     * open company in the remembered one's place, so `chooseSessionOrganization` leaves it only when the person is
+     * definitely not a member any more, never because `users/{uid}.organizationId` moved (a switch on another device;
+     * as web and iOS). Nothing this phone remembers is read or changed.
+     */
+    suspend fun reopen(user: SignedInUser, organizationId: String?, documents: DocumentReader): SessionGate = try {
+        build(user, null, documents, OpenCompany(organizationId))
+    } catch (_: NoAnswer) {
+        SessionGate.RulesUnavailable
+    }
+
+    /** The company a session is already open in, or none. */
+    private class OpenCompany(val id: String?)
 
     /** Whether a switch to [organizationId] may start (iOS `switchActiveOrganization`'s checks before it changes anything). */
     sealed interface SwitchCheck {
@@ -235,13 +249,20 @@ class SessionRepository(
         return engine.trialLoginBlockMessage(organizationId, organization, rows, complete = list.complete).orNoAnswer().value
     }
 
-    private suspend fun build(user: SignedInUser, explicitOrganizationId: String?): SessionGate {
+    private suspend fun build(
+        user: SignedInUser,
+        explicitOrganizationId: String?,
+        reader: DocumentReader = this.reader,
+        openCompany: OpenCompany? = null,
+    ): SessionGate {
         val uid = user.uid
 
         // 1. iOS `prepareRememberedOrganizationOwner`.
-        val previousOwner = store.ownerUserId()
-        if (engine.shouldClearRememberedOrganization(previousOwner, uid).orNoAnswer()) store.forgetOrganization()
-        if (previousOwner != uid) store.setOwner(uid)
+        if (openCompany == null) {
+            val previousOwner = store.ownerUserId()
+            if (engine.shouldClearRememberedOrganization(previousOwner, uid).orNoAnswer()) store.forgetOrganization()
+            if (previousOwner != uid) store.setOwner(uid)
+        }
 
         // 2. The account.
         val userData = when (val read = reader.serverThenCache("users/$uid")) {
@@ -252,12 +273,12 @@ class SessionRepository(
         val documentOrganizationId = engine.organizationIdFromValue(userData["organizationId"] ?: JsonNull).orNoAnswer()
 
         // 3. iOS `applySessionOrganizationChoice`: an explicit switch, then the remembered, then the document company.
-        val remembered = store.rememberedOrganizationId()
+        val remembered = if (openCompany == null) store.rememberedOrganizationId() else openCompany.id
         val probes = linkedMapOf<String, String>()
         for (raw in listOf(explicitOrganizationId, remembered, documentOrganizationId)) {
             val id = engine.organizationIdFromValue(JsonPrimitive(raw.orEmpty())).orNoAnswer()
             if (id.isEmpty() || probes.containsKey(id)) continue
-            probes[id] = probe(uid, id)
+            probes[id] = probe(uid, id, reader = reader)
         }
         val choice = engine.chooseSessionOrganization(
             explicitOrganizationId = explicitOrganizationId,
@@ -265,7 +286,7 @@ class SessionRepository(
             documentOrganizationId = documentOrganizationId,
             probes = probes,
         ).orNoAnswer()
-        choice.persistOrganizationId?.let { store.rememberOrganization(it) }
+        if (openCompany == null) choice.persistOrganizationId?.let { store.rememberOrganization(it) }
         val organizationId = choice.organizationId.trim()
 
         // 4. The organisation.
@@ -273,7 +294,9 @@ class SessionRepository(
             if (organizationId.isEmpty()) null else reader.serverThenCache("organizations/$organizationId")
         val organizationData = (organizationRead as? DocumentRead.Found)?.data
         val organization = organizationData?.let { FirestoreJson.document(it) }
-        if (organization != null) {
+        // Only when somebody signs in or switches, as iOS: a company already open is not closed over another company's trial,
+        // nor because the person's list of companies could not be read just now.
+        if (organization != null && openCompany == null) {
             trialBlockMessage(uid, organizationId, organization, fromCache = (organizationRead as? DocumentRead.Found)?.fromCache == true)
                 ?.let { return SessionGate.TrialBlocked(it) }
         }
@@ -304,7 +327,7 @@ class SessionRepository(
                 is DocumentRead.Found -> Unit
             }
             if (organizationData == null) return SessionGate.Unreadable
-            when (val other = otherCompany.load(uid, organizationId, userData, organizationData)) {
+            when (val other = OrganizationSessionUser(engine, reader).load(uid, organizationId, userData, organizationData)) {
                 is OrganizationSessionUser.Result.Ready -> {
                     profileLevel = other.profile.level
                     otherCompanyInputs = other.inputs
@@ -374,7 +397,12 @@ class SessionRepository(
      * iOS `probeSessionOrganizationAccess`: 2.5-second server reads; a failed read is never proof of "denied".
      * [organizationRead] is the organisation's server read when the caller already has it.
      */
-    private suspend fun probe(uid: String, organizationId: String, organizationRead: DocumentRead? = null): String {
+    private suspend fun probe(
+        uid: String,
+        organizationId: String,
+        organizationRead: DocumentRead? = null,
+        reader: DocumentReader = this.reader,
+    ): String {
         var orgRead = "failed"
         var listed = false
         var isCreator = false
