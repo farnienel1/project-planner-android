@@ -51,7 +51,7 @@ import java.io.File
  * rulebook's draft error once something is typed, refuses a file with `uploadAllowed`'s words, and closes once saved;
  * a report that cannot be drawn says so and nothing is shared. The real answers: `PayeClaimRulesTest` (emulator).
  */
-private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
+private const val PHOTO_UNREADABLE = "This photo could not be read."
 private const val NOT_CHECKED = "This file could not be checked. Try again."
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -201,7 +201,7 @@ class ClaimsControllerTest {
     @Test
     fun theFormOffersTheRulebooksApproversAndChecksTheDraft() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val ui = form.ui.value!!
@@ -219,7 +219,7 @@ class ClaimsControllerTest {
     @Test
     fun aFileTheRulebookRefusesIsNotAddedAndItsWordsShow() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = File.createTempFile("note", ".txt").apply { deleteOnExit(); writeText("hello") }
@@ -266,7 +266,8 @@ class ClaimsControllerTest {
         assertTrue(sink.batches.isEmpty())
     }
 
-    private val noStrip: suspend (File, String) -> LocationStrip = { _, _ -> LocationStrip.Clean }
+    private val asPicked: suspend (UploadSource, String) -> PreparedEvidence = { source, _ -> PreparedEvidence.Ready(source, redrawn = false) }
+    private val photoName: (Int) -> String = { "Photo $it" }
 
     /** `uploadAllowed` allows everything as the type the bytes say (here always the [type] given). */
     private fun allowedAs(type: String) = answers(
@@ -281,43 +282,67 @@ class ClaimsControllerTest {
     private fun pick(name: String): File = File.createTempFile("pick", name).apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
 
     @Test
-    fun aPhotoWhoseLocationCannotBeRemovedIsRefusedDeletedAndNeverUploaded() = runTest {
+    fun aPhotoThatCannotBeRedrawnIsRefusedDeletedAndNeverUploaded() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
-        val stripped = mutableListOf<Pair<File, String>>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { f, t -> stripped += f to t; LocationStrip.Failed }, LOCATION_REFUSED, NOT_CHECKED)
+        val asked = mutableListOf<Pair<File, String>>()
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { source, type -> asked += source.file to type; PreparedEvidence.Refused(PHOTO_UNREADABLE) }, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".jpg")
         form.addEvidence(PendingClaimEvidence(UploadSource(file, "camera.jpg", null, true), "Photo 1", "photo"))
         advanceUntilIdle()
-        // Stripped with the type the rulebook read from the bytes.
-        assertEquals(listOf(file to "image/jpeg"), stripped)
-        assertEquals(LOCATION_REFUSED, form.ui.value!!.evidenceError)
+        // Asked with the type the rulebook read from the bytes.
+        assertEquals(listOf(file to "image/jpeg"), asked)
+        assertEquals(PHOTO_UNREADABLE, form.ui.value!!.evidenceError)
         assertTrue(form.ui.value!!.pending.isEmpty())
         // The pick is deleted off the main thread.
         kotlinx.coroutines.withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(5_000) { while (file.exists()) kotlinx.coroutines.delay(10) } }
         assertTrue(!file.exists())
     }
 
+    /** A photo from the camera or library keeps its name; one picked from Files is named as a photo too, as iOS. */
     @Test
-    fun aCleanedPhotoAndAHeicThatCannotBeRewrittenAreBothKept() = runTest {
-        for ((type, strip) in listOf("image/jpeg" to LocationStrip.Clean, "image/heic" to LocationStrip.NotRewritable)) {
+    fun aRedrawnPhotoIsKeptInPlaceOfThePickAndNamedAsAPhoto() = runTest {
+        for ((type, label, kind) in listOf(Triple("image/jpeg", "Photo 1", "photo"), Triple("image/heic", "site.heic", "file"))) {
             val engine = Engine(allowedAs(type))
-            val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> strip }, LOCATION_REFUSED, NOT_CHECKED)
+            val picked = pick(".img")
+            val drawn = UploadSource(pick(".jpg"), "site.jpg", "image/jpeg", true)
+            val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> PreparedEvidence.Ready(drawn, redrawn = true) }, photoName, NOT_CHECKED)
             form.open(null)
             advanceUntilIdle()
-            form.addEvidence(PendingClaimEvidence(UploadSource(pick(".img"), "photo.img", type, true), "Photo 1", "photo"))
+            form.addEvidence(PendingClaimEvidence(UploadSource(picked, "site.img", type, kind == "photo"), label, kind))
             advanceUntilIdle()
             assertNull(form.ui.value!!.evidenceError)
-            assertEquals(1, form.ui.value!!.pending.size)
+            assertEquals(listOf(PendingClaimEvidence(drawn, "Photo 1", "photo")), form.ui.value!!.pending)
+            // The file as it was picked, with its location, is gone.
+            kotlinx.coroutines.withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(5_000) { while (picked.exists()) kotlinx.coroutines.delay(10) } }
+            assertTrue(drawn.file.exists())
         }
     }
 
+    /** No rulebook answer while a photo is redrawn: kept as picked for Try again, which redraws it. */
     @Test
-    fun aSiteAuditCopyIsNotStripped() = runTest {
+    fun aPhotoWithNoRulesIsHeldForTryAgain() = runTest {
+        val engine = Engine(allowedAs("image/jpeg"))
+        var rules = false
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { source, _ -> if (rules) PreparedEvidence.Ready(source, redrawn = false) else PreparedEvidence.RulesUnavailable }, photoName, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
+        advanceUntilIdle()
+        assertTrue(form.ui.value!!.pending.isEmpty())
+        rules = true
+        form.ui.value!!.evidenceRetry!!()
+        advanceUntilIdle()
+        assertEquals(1, form.ui.value!!.pending.size)
+        assertNull(form.ui.value!!.evidenceRetry)
+    }
+
+    @Test
+    fun aSiteAuditCopyIsNotRedrawn() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         var asked = false
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> asked = true; LocationStrip.Failed }, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> asked = true; PreparedEvidence.Refused(PHOTO_UNREADABLE) }, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val copy = pick(".pdf")
@@ -330,7 +355,7 @@ class ClaimsControllerTest {
     @Test
     fun aPickedFileOverTheCapIsRefusedBeforeItIsCopied() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))
@@ -354,7 +379,7 @@ class ClaimsControllerTest {
     fun saveStaysOffWhileAPickIsStillBeingChecked() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
         readyPriceWork(form)
         form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
         advanceUntilIdle()
@@ -373,7 +398,7 @@ class ClaimsControllerTest {
     @Test
     fun saveStaysOffWhileTheScreenPreparesAPick() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, asPicked, photoName, NOT_CHECKED)
         readyPriceWork(form)
         val copied = CompletableDeferred<Unit>()
         val preparing = launch { form.whileAddingEvidence { copied.await() } }
@@ -394,7 +419,7 @@ class ClaimsControllerTest {
     fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardNotAsTheFormsNotice() = runTest {
         val canned = HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") }
         val engine = Engine(canned)
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -419,7 +444,7 @@ class ClaimsControllerTest {
     @Test
     fun aCheckBeforeCopyWithNoAnswerAsksForTheFileAgain() = runTest {
         val engine = Engine(answers() - "uploadAllowed")
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("receipt.pdf", "application/pdf", 2_000))
@@ -440,7 +465,7 @@ class ClaimsControllerTest {
     @Test
     fun aPickThatArrivesAfterTheFormClosedIsDeleted() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         form.close()
@@ -458,7 +483,7 @@ class ClaimsControllerTest {
     fun aPickThatArrivesAfterCloseNeverLandsInTheNextForm() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -480,7 +505,7 @@ class ClaimsControllerTest {
     fun aCountFromBeforeTheFormOpenedNeverTouchesIt() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
         val earlier = CompletableDeferred<Unit>()
         val before = launch { form.whileAddingEvidence { earlier.await() } }
         advanceUntilIdle()
@@ -502,7 +527,7 @@ class ClaimsControllerTest {
     @Test
     fun theCountGoesBackWhenTheScreensWorkFailsOrIsCancelled() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, asPicked, photoName, NOT_CHECKED)
         readyPriceWork(form)
         val failed = runCatching { form.whileAddingEvidence { throw java.io.IOException("copy failed") } }
         assertTrue(failed.isFailure)
@@ -522,7 +547,7 @@ class ClaimsControllerTest {
     @Test
     fun closingDeletesAPickHeldForTryAgain() = runTest {
         val engine = Engine(HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") })
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -539,7 +564,7 @@ class ClaimsControllerTest {
     fun aCheckThatEndsAfterCloseDeletesItsPick() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -585,7 +610,7 @@ class ClaimsControllerTest {
             },
         )
         val store = Store().apply { gate = CompletableDeferred() }
-        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, this, "priceWork", claims, asPicked, photoName, NOT_CHECKED)
         form.open(item)
         advanceUntilIdle()
         form.addEvidence(pdfPick())
@@ -638,7 +663,7 @@ class ClaimsControllerTest {
         val sink = Sink().apply { answerAtOnce = false }
         // The test's own scope, so advanceUntilIdle runs the save (it skips backgroundScope's work). The editor's own
         // follow-up of the late answer runs in backgroundScope; the form's follows it here and is ended by cancelChildren().
-        val form = ClaimFormController(engine, editor(engine, sink, afterwards = backgroundScope), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        val form = ClaimFormController(engine, editor(engine, sink, afterwards = backgroundScope), session, this, "priceWork", claims, asPicked, photoName, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         form.edit { it.copy(title = "Tiling") }
