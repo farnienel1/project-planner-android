@@ -118,6 +118,7 @@ import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.MenuRow
@@ -1234,7 +1235,11 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                     onSelect = { filter = it },
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth(),
                 ) { i, selected ->
-                    Text(stringResource(OvertimePeopleFilters[i]), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink, textAlign = TextAlign.Center)
+                    Text(
+                        stringResource(OvertimePeopleFilters[i]),
+                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink, textAlign = TextAlign.Center,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+                    )
                 }
             }
             val query = search.trim()
