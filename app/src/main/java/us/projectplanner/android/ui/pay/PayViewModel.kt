@@ -285,6 +285,7 @@ class PayViewModel @Inject constructor(
                 is EntryReviewOutcome.Failed -> outcome.message
             }
             reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
+            Feedback.saved(succeeded = message == null)
         }
     }
 
@@ -319,6 +320,7 @@ class PayViewModel @Inject constructor(
                 is AmountEditOutcome.Failed -> outcome.message
             }
             reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message, entryKey = SheetReviewUi.key(entry))
+            Feedback.saved(succeeded = message == null)
             if (message == null) onSaved()
         }
     }
@@ -392,6 +394,7 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(removal.lineId))
         viewModelScope.launch {
             val outcome = bookingEditor.remove(session, request, removal)
+            Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
         }
@@ -404,9 +407,10 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = CANCEL_KEY)
         viewModelScope.launch {
             val outcome = changesUndo.cancel(session, request)
+            Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
-            if (outcome is ManagerSaveOutcome.BookingChanged) onDone()
+            if (outcome is ManagerSaveOutcome.BookingChanged && outcome.complete) onDone()
         }
     }
 
@@ -425,6 +429,7 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = REVISION_KEY)
         viewModelScope.launch {
             val outcome = act(session)
+            Feedback.saved(FeedbackOutcomes.timesheetRevision(outcome))
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             when (outcome) {
                 is RevisionOutcome.Open -> {
@@ -481,6 +486,7 @@ class PayViewModel @Inject constructor(
                 amount = { bookingEditor.preview(session, hours, typed(it)) },
                 save = { choice ->
                     val outcome = bookingEditor.saveHours(session, request, hours, typed(choice))
+                    Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
                     if (outcome is ManagerSaveOutcome.BookingChanged) {
                         // Saved: the sheet closes, and the page says where the change went (iOS `reviewBookingNotice`).
                         removalState.value = BookingRemovalUi(documentId = request.documentId, notice = outcome.message)

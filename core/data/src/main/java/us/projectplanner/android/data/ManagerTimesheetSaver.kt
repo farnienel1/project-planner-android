@@ -59,8 +59,11 @@ sealed interface ManagerAction {
 sealed interface ManagerSaveOutcome {
     data object Saved : ManagerSaveOutcome
 
-    /** A labour line's booking was changed ([ManagerBookingEditor]); [message] is what the reviewer is told about it. */
-    data class BookingChanged(val message: String) : ManagerSaveOutcome
+    /**
+     * A labour line's booking was changed ([ManagerBookingEditor]); [message] is what the reviewer is told about it. [complete]:
+     * false when Cancel changes left something that could not go back ([ReviewerChangesUndo]).
+     */
+    data class BookingChanged(val message: String, val complete: Boolean = true) : ManagerSaveOutcome
 
     /** Offline: `OFFLINE_ONLINE_ONLY_MESSAGE` (`approvals.timesheet_signing` is online only). Nothing written. */
     data class Offline(val message: String) : ManagerSaveOutcome
