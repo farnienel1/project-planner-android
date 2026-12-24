@@ -128,6 +128,7 @@ The app lets you carry on here and doesn't warn you.
 
 | Screen | What happens | What to do | Waits for |
 |---|---|---|---|
+| A task's attachment or completion proof, a site audit's photo | A few old ones can't be opened: their saved link has lost its key (64) | Upload the file again | Nobody: rare, old files |
 | Home | The "Maintenance" card says "Soon" and "Coming in a future update", and can't be pressed (798) | Nothing; it isn't built on any app | You: keep it, or hide it on both |
 | My Schedule, My leave | An operative with two people records on one email doesn't see what is filed under the second one (729) | An admin moves it to the login they use, and checks the timesheet for missing days | Web, P721 |
 | My Timesheets | Somebody moved from manager to operative during a pay run signs without the site bookings they had before (733) | Have them sign before you change their level | Web, P721 |
