@@ -619,7 +619,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = 
 
 /**
  * A small caps group title ("NAVIGATE", "PERSONAL"): iOS `PPGroupLabel` (`PPMenuComponents.swift:39–50`), footnote (13)
- * semibold, tracking 0.8, secondary.
+ * semibold, tracking 0.8, secondary, 4 in from the page's 16.
  */
 @Composable
 fun GroupTitle(text: String, modifier: Modifier = Modifier) {
@@ -628,7 +628,7 @@ fun GroupTitle(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
         fontWeight = FontWeight.SemiBold,
         color = PPInk.Ink2,
-        modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
     )
 }
 
@@ -806,10 +806,10 @@ fun MenuRow(
     }
 }
 
-/** A thin line between rows inside a card. */
+/** A thin line between rows inside a card: iOS `PPRowDivider` (0.5 high, from 14 + the icon's 31 + 13). */
 @Composable
-fun RowDivider(start: Dp = 60.dp) {
-    Box(Modifier.padding(start = start).fillMaxWidth().height(1.dp).background(PPInk.Line))
+fun RowDivider(start: Dp = 58.dp) {
+    Box(Modifier.padding(start = start).fillMaxWidth().height(0.5.dp).background(PPInk.Line))
 }
 
 /**
