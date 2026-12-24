@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
@@ -172,6 +173,10 @@ class FeedbackDecisionTest {
         assertNull(FeedbackOutcomes.issueRemove(IssueRemoveOutcome.NothingToRemove))
         assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.RulesUnavailable))
         assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Failed("x")))
+        for (it in listOf(HsUploadOutcome.Saved, HsUploadOutcome.AlreadySaved)) assertEquals(savedHaptic, FeedbackOutcomes.healthSafetyUpload(it))
+        for (it in listOf(HsUploadOutcome.Offline("x"), HsUploadOutcome.PdfNeeded, HsUploadOutcome.UploadFailed, HsUploadOutcome.Failed(null), HsUploadOutcome.Unconfirmed)) {
+            assertEquals("$it", refused, FeedbackOutcomes.healthSafetyUpload(it))
+        }
     }
 
     @Test fun otherSaves() {
