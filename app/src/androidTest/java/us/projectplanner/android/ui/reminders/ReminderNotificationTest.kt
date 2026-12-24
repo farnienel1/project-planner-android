@@ -25,7 +25,8 @@ class ReminderNotificationTest {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val poster = AndroidReminderPoster(context, AppIconNumber {})
 
-    private val dueAt = 1774854000000L // 2026-03-30T07:00:00Z
+    /** An hour ago: Android 16 drops a notification whose `when` is more than two weeks old, so a fixed day fails once it is. */
+    private val dueAt = System.currentTimeMillis() - 3_600_000
     private val due = LocalReminder(
         "deadline_due/D1", ReminderKind.DEADLINE, "Deadline due today", "Lancelot Place · Level 2: First fix", dueAt,
         mapOf("type" to "deadline_due", "relatedId" to "D1", "userId" to "u-pat", "organizationId" to "org1"),
