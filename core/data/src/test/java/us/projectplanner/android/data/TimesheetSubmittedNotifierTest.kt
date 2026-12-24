@@ -48,7 +48,9 @@ class TimesheetSubmittedNotifierTest {
     @Test fun theLineManagerGetsTheRulesNotice() = runTest {
         notifier().submitted(session, signed)
         runCurrent()
-        assertEquals(listOf(Triple("org1", "U-1", JsonObject(notice + ("organizationId" to JsonPrimitive("org1"))))), written)
+        // The whole row: the security rules refuse one without the organisation or the signed-in account as its actor.
+        val row = JsonObject(notice + mapOf("organizationId" to JsonPrimitive("org1"), "actorUserId" to JsonPrimitive("U-1")))
+        assertEquals(listOf(Triple("org1", "U-1", row)), written)
         assertEquals(
             json("""{"subject":$person,"recipientId":"M-9","periodStartDayKey":"2026-11-16","timeZone":"Europe/London","revision":0,"signedAtMs":1796061600000}"""),
             asked,

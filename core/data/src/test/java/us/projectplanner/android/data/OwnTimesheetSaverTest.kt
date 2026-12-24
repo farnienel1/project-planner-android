@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -20,7 +24,10 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.text
 
 /**
  * Signing your own timesheet (A65, [OwnTimesheetSaver]) with canned rulebook answers. The two save plans are the
@@ -80,7 +87,9 @@ class OwnTimesheetSaverTest {
             "timesheetSnapshotReady" to { _ -> json("""{"ready":true,"failed":false,"message":null}""") },
             "parsePayrollTimePolicyState" to { _ -> policy },
             "timesheetPayrollLines" to { _ -> JsonObject(mapOf("lines" to lines, "calculationFailed" to JsonPrimitive(false))) },
-            "timesheetSelfSigned" to { _ -> JsonPrimitive(false) },
+            "isOrganizationSuperAdmin" to { a -> JsonPrimitive(a[0].jsonObject["id"] == a[1].jsonObject["creatorUserId"]) },
+            // As the rule: a Super Admin signs for themselves (nobody else here has the toggle).
+            "timesheetSelfSigned" to { a -> a[0].jsonObject["organizationSuperAdmin"] ?: JsonPrimitive(false) },
             "personSignatureName" to { _ -> JsonPrimitive("Sam Jones") },
             "timesheetSignedLiveLines" to { _ -> liveLines },
             "timesheetBookingDocuments" to { _ -> liveBookings },
@@ -99,7 +108,12 @@ class OwnTimesheetSaverTest {
         return cannedWriteRules + stand.mapValues { (name, answer) -> { a: JsonArray -> asked[name] = a; answer(a) } }
     }
 
-    private fun loaded(data: JsonObject) = JsonObject(mapOf("exportedAtStored" to JsonPrimitive(false), "revision" to JsonPrimitive(0)) + data)
+    /** The stored fields, marked; the time of the signature this test's sink stored as the reader gives it, ISO text. */
+    private fun loaded(data: JsonObject): JsonObject {
+        val signedMs = data.text("operativeSignedAt")?.let(Regex("""TIMESTAMP\((\d+)\)""")::matchEntire)?.groupValues?.get(1)?.toLong()
+        val signedAt = signedMs?.let { mapOf("operativeSignedAt" to JsonPrimitive(Instant.ofEpochMilli(it).toString())) }.orEmpty()
+        return JsonObject(mapOf("exportedAtStored" to JsonPrimitive(false), "revision" to JsonPrimitive(0)) + data + signedAt)
+    }
     private fun actions(again: Boolean) = json(
         """{"personMaySignAgain":$again,"lineManagerMayCounterSign":${!again},"mayExport":${!again},"mayGenerateInvoice":${!again},"rebuildSnapshot":$again}""",
     )
@@ -118,13 +132,28 @@ class OwnTimesheetSaverTest {
         }
     }
 
-    private fun rig(rules: Map<String, (JsonArray) -> JsonElement> = answers(), stored: JsonObject? = null, online: Boolean = true): Rig {
+    /** The server saves the first commit, its answer is lost, and the transaction runs again, as Firestore does. */
+    private class LostReply(private val sink: FakeSink) : WriteSink by sink {
+        /** Answers of the runs after the first (null: it commits). */
+        val later = ArrayDeque<Throwable?>()
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = sink.runTransaction(body) { first ->
+            if (first != null) onComplete(first) else {
+                later.removeFirstOrNull()?.let(sink.transactionErrors::addLast)
+                sink.runTransaction(body, onComplete)
+            }
+        }
+    }
+
+    private fun rig(
+        rules: Map<String, (JsonArray) -> JsonElement> = answers(), stored: JsonObject? = null, online: Boolean = true, through: (FakeSink) -> WriteSink = { it },
+    ): Rig {
         val engine = CannedEngine(rules)
         val sink = FakeSink()
         stored?.let { sink.docs[path] = it }
         val told = Told()
-        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
-        return Rig(OwnTimesheetSaver(engine, writer, OfflineGate(engine), MutableStateFlow(online), told, nowMs = { now }), sink, engine, told)
+        val writer = FirestoreWriter(engine, through(sink), PendingWrites(), waitMillis = 1_000)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        return Rig(OwnTimesheetSaver(engine, writer, OfflineGate(engine), MutableStateFlow(online), scope, told, nowMs = { now }), sink, engine, told)
     }
 
     private fun request(inputs: OwnLabourInputs = this.inputs, personId: String = "u1") = OwnSignRequest(
@@ -132,6 +161,9 @@ class OwnTimesheetSaverTest {
     )
 
     private fun input(name: String) = asked.getValue(name)[0].jsonObject
+
+    /** The person as the rules take them: not the organisation's creator. */
+    private val asRulesTakeThem = JsonObject(person + ("organizationSuperAdmin" to JsonPrimitive(false)))
 
     @Test fun aFirstSignatureIsWrittenAsThePlanSaysAndTheLineManagerIsTold() = runTest {
         val r = rig()
@@ -178,7 +210,7 @@ class OwnTimesheetSaverTest {
         assertEquals("bmV3", fields["operativeSignatureImageBase64"])
         assertEquals("u1", fields["updatedBy"])
         assertEquals("android", fields["updatedFrom"])
-        assertEquals(listOf(SubmittedTimesheet(person, "2026-11-16", 0, now)), r.told.sheets)
+        assertEquals(listOf(SubmittedTimesheet(asRulesTakeThem, "2026-11-16", 0, now)), r.told.sheets)
     }
 
     @Test fun aStoredSheetGetsOnlyThePlansFields() = runTest {
@@ -259,6 +291,68 @@ class OwnTimesheetSaverTest {
         r.nothingHappened()
     }
 
+    /** The server saved the signature but its answer was lost, and Firestore ran the transaction again on the signed sheet. */
+    @Test fun aSignatureWhoseReplyWasLostIsSignedAndToldOnce() = runTest {
+        for (sheet in listOf(null, json("""{"managerNote":"Two sites","revision":1}"""))) {
+            val r = rig(stored = sheet, through = ::LostReply)
+            assertEquals(SignOutcome.Signed, r.saver.sign(session, request(), "bmV3"))
+            assertEquals(2, r.sink.transactionRuns)
+            assertEquals("the signature was written once", 1, r.sink.committedUpdates.size + r.sink.committed.count { it.isNotEmpty() })
+            assertEquals(listOf(SubmittedTimesheet(asRulesTakeThem, "2026-11-16", if (sheet == null) 0 else 1, now)), r.told.sheets)
+        }
+        // The second run read our signature, and its own answer was lost too: it is still known to be saved.
+        val again = rig(through = { sink -> LostReply(sink).apply { later.addLast(Refusal("unavailable")) } })
+        assertEquals(SignOutcome.Signed, again.saver.sign(session, request(), "bmV3"))
+        assertEquals(1, again.told.sheets.size)
+    }
+
+    /** Someone else's signature on the same sheet, or this person's from another press, is not this press's own. */
+    @Test fun onlyThisPressesMomentAndDrawingAreItsOwn() = runTest {
+        val at = Instant.ofEpochMilli(now)
+        for (sheet in listOf(
+            """{"operativeSignedAt":"$at","operativeSignatureImageBase64":"b3RoZXI="}""",
+            """{"operativeSignedAt":"${at.plusMillis(1)}","operativeSignatureImageBase64":"bmV3"}""",
+        )) {
+            val r = rig(stored = json(sheet))
+            assertEquals(sheet, SignOutcome.NotNow, r.saver.sign(session, request(), "bmV3"))
+            r.nothingHappened()
+        }
+    }
+
+    /** Signed off and exported: the rules leave it waiting for nobody, so nothing is written. */
+    @Test fun anExportedSheetIsNotSignedAgain() = runTest {
+        val sheet = json(
+            """{"operativeSignedAt":"2026-12-01T10:00:00.000Z","operativeSignatureImageBase64":"b2xk","managerSignedAt":"2026-12-02T10:00:00.000Z",
+                "exportedAt":"2026-12-03T10:00:00.000Z","exportedAtStored":true}""",
+        )
+        val r = rig(stored = sheet)
+        assertEquals(SignOutcome.NotNow, r.saver.sign(session, request(), "bmV3"))
+        assertEquals("the rule is told it is exported", JsonPrimitive(true), input("signedTimesheetChangeForPeriod")["exportedAtStored"])
+        r.nothingHappened()
+        assertEquals(sheet, r.sink.docs[path])
+    }
+
+    /** The organisation's creator without the stored Super Admin flag signs for themselves, and the notice's person says so. */
+    @Test fun theOrganisationsCreatorSignsForThemselves() = runTest {
+        val r = rig()
+        assertEquals(SignOutcome.Signed, r.saver.sign(session, request(inputs = inputs.copy(organization = json("""{"creatorUserId":"u1"}"""))), "bmV3"))
+        assertEquals(JsonPrimitive(true), input("timesheetOwnerSignNext")["selfSigned"])
+        assertEquals(JsonPrimitive(true), input("timesheetSignedSnapshot")["selfSigned"])
+        assertEquals(JsonPrimitive(false), input("timesheetSavePlan")["subjectHasLineManager"])
+        assertEquals(JsonPrimitive(true), r.told.sheets.single().person["organizationSuperAdmin"])
+        val other = rig()
+        assertEquals(SignOutcome.Signed, other.saver.sign(session, request(inputs = inputs.copy(organization = json("""{"creatorUserId":"u2"}"""))), "bmV3"))
+        assertEquals(JsonPrimitive(false), input("timesheetOwnerSignNext")["selfSigned"])
+    }
+
+    /** An id that names nobody is filed under the person's own; no answer is not that (the list below). */
+    @Test fun aSheetIdThatNamesNobodyIsThePersonsOwn() = runTest {
+        assertEquals(SignOutcome.Signed, rig(answers("timesheetDocumentSubjectId" to JsonPrimitive(""))).saver.sign(session, request(), "bmV3"))
+        assertEquals(JsonPrimitive("u1"), input("timesheetSavePlan")["userId"])
+        assertEquals(SignOutcome.Signed, rig(answers("timesheetDocumentSubjectId" to JsonPrimitive("u1-old"))).saver.sign(session, request(), "bmV3"))
+        assertEquals(JsonPrimitive("u1-old"), input("timesheetSavePlan")["userId"])
+    }
+
     @Test fun aDraftRevisionIsRefusedInTheRulebooksWords() = runTest {
         val r = rig(answers("timesheetRevisionDraftState" to json("""{"draft":true,"personMaySign":false}""")))
         assertEquals(SignOutcome.Refused("Still being prepared."), r.saver.sign(session, request(), "bmV3"))
@@ -309,7 +403,7 @@ class OwnTimesheetSaverTest {
     @Test fun anyRuleWithoutAnAnswerSignsNothing() = runTest {
         val needed = listOf(
             "offlineAvailability", "timesheetSnapshotReady", "parsePayrollTimePolicyState", "timesheetPayrollLines", "timesheetSelfSigned", "personSignatureName",
-            "timesheetSignedLiveLines", "timesheetBookingDocuments", "timesheetLoadedSheet", "timesheetRevisionDraftState", "signedTimesheetChangeForPeriod",
+            "isOrganizationSuperAdmin", "timesheetDocumentSubjectId", "timesheetSignedLiveLines", "timesheetBookingDocuments", "timesheetLoadedSheet", "timesheetRevisionDraftState", "signedTimesheetChangeForPeriod",
             "signedTimesheetActions", "timesheetPersonSigned", "timesheetOwnerSignNext", "timesheetSnapshotStep", "timesheetSignedSnapshot", "timesheetSavePlan",
         )
         for (rule in needed) {
@@ -340,14 +434,42 @@ class OwnTimesheetSaverTest {
         val r = rig(online = false)
         assertEquals(offline, r.saver.sign(session, request(), "bmV3"))
         assertEquals(0, r.sink.transactionRuns)
-        val lost = rig()
-        lost.sink.transactionErrors.addLast(Refusal("unavailable"))
+        // The signal went before the sheet could be read: nothing was sent.
+        val lost = rig(through = { sink ->
+            object : WriteSink by sink {
+                override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(Refusal("unavailable"))
+            }
+        })
         assertEquals(offline, lost.saver.sign(session, request(), "bmV3"))
         lost.nothingHappened()
         val refused = rig()
         refused.sink.transactionErrors.addLast(Refusal("permission-denied"))
         assertTrue(refused.saver.sign(session, request(), "bmV3") is SignOutcome.Failed)
         refused.nothingHappened()
+    }
+
+    /** Sent, and no answer: it may be saved, so the outcome never says that nothing was signed. */
+    @Test fun aSignatureSentWithoutAnAnswerIsUnconfirmed() = runTest {
+        for (code in listOf("unavailable", "deadline-exceeded", "unknown")) {
+            val r = rig()
+            r.sink.transactionErrors.addLast(Refusal(code))
+            assertEquals(code, SignOutcome.Unconfirmed, r.saver.sign(session, request(), "bmV3"))
+            assertTrue("told only once it is known to be saved", r.told.sheets.isEmpty())
+        }
+    }
+
+    /** The person leaves the page (or its view model goes) between the save and its answer: both the save and the notice finish. */
+    @Test fun leavingWhileItSavesLosesNeitherTheSaveNorTheNotice() = runTest {
+        val r = rig()
+        r.sink.holdTransactions = true
+        val page = launch { r.saver.sign(session, request(), "bmV3") }
+        runCurrent()
+        page.cancel()
+        runCurrent()
+        assertTrue(page.isCancelled)
+        r.sink.heldTransaction!!.invoke()
+        assertEquals(1, r.sink.committed.single().size)
+        assertEquals(1, r.told.sheets.size)
     }
 
     @Test fun aSecondPressWhileTheFirstIsSavingDoesNothing() = runTest {
@@ -361,7 +483,7 @@ class OwnTimesheetSaverTest {
         assertEquals(1, r.told.sheets.size)
         // Once it is done a new press is asked about again: the sheet is signed now.
         r.sink.holdTransactions = false
-        assertEquals(SignOutcome.NotNow, r.saver.sign(session, request(), "bmV3"))
+        assertEquals(SignOutcome.NotNow, r.saver.sign(session, request(), "b3RoZXI="))
         assertEquals(1, r.told.sheets.size)
     }
 

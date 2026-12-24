@@ -666,7 +666,7 @@ internal fun SheetContent(
 ) {
     val ready = (state as? PageState.Ready)?.value
     ready?.let { ReviewAmountEdit(it, review) }
-    ready?.let { SignTimesheetSheet(it, sign) }
+    SignTimesheetSheet(state, sign)
     PPPage(
         systemBar = true,
         title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),
