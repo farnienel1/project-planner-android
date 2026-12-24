@@ -720,6 +720,9 @@ class HealthSafetyContentTest {
         rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(issues = emptyList())), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}, onIssueTalk = { issuing++ }) }
         rule.onNodeWithTag("healthSafety.tracking.empty").assertIsDisplayed()
         reachRow("healthSafety.tracking.empty")
+        // Nothing on Android sends a RAMS out to be signed (known issue #706): the card asks for a toolbox talk only (#866).
+        rule.onNodeWithText("Issue a toolbox talk so signatures can be tracked.", substring = true).assertExists()
+        rule.onNodeWithText("Send RAMS", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("healthSafety.tracking.empty.action", useUnmergedTree = true).performClick()
         assertEquals(1, issuing)
     }
