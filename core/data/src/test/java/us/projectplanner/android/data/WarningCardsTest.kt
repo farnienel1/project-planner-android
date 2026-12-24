@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -12,6 +14,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.ClashLane
+import us.projectplanner.android.rulebook.ClashRegion
+import us.projectplanner.android.rulebook.ClashTimeline
 
 /**
  * The page's cards ([WarningCards]): what each rule row becomes, which cards may be dismissed, and what a missing answer
@@ -29,6 +34,11 @@ class WarningCardsTest {
     private val expired = row(NoticeRow.QUALIFICATION, "qual-op1-cscs", "2026-12-05", """{"id":"qual-op1-cscs","operativeId":"op1","qualificationId":"cscs","dayKey":"2026-12-05","daysUntilExpiry":-3}""")
     private val expiring = row(NoticeRow.QUALIFICATION, "qual-op2-ipaf", "2026-12-20", """{"id":"qual-op2-ipaf","operativeId":"op2","qualificationId":"ipaf","dayKey":"2026-12-20","daysUntilExpiry":3}""")
     private val clash = ClashCard("b1|b2", "operative", "2026-12-08", "Ollie Op", emptyList())
+
+    private val entries = listOf(
+        Json.parseToJsonElement("""{"bookingId":"b1","startMinutes":450,"endMinutes":720}""").jsonObject,
+        Json.parseToJsonElement("""{"bookingId":"b2","startMinutes":600,"endMinutes":960,"timeLabel":"All day"}""").jsonObject,
+    )
 
     /** Node's `WARNING_DISMISS_COPY`. */
     private val dismissCopy = Json.parseToJsonElement(
@@ -60,6 +70,14 @@ class WarningCardsTest {
             Json.parseToJsonElement("""{"kind":"leave","label":"Annual leave","keys":["leave-clash-2026-11-17-u-sam-L2"],"title":"Booked during annual leave","detail":"Sam Twologins on Tue 17 Nov 2026: Booked during annual leave."}""")
         },
         "WARNING_DISMISS_COPY" to { _ -> dismissCopy },
+        // Node's `WARNING_CARD_ACTION_LABELS`.
+        "WARNING_CARD_ACTION_LABELS" to { _ -> Json.parseToJsonElement("""{"bookDay":"Book labour for this day","openDailyOverview":"Open daily overview","annualLeave":"Annual leave","approveClash":"Approve for weekly report","showTimeline":"Show full timeline","hideTimeline":"Hide full timeline","openMaterials":"Open materials","openOperative":"Open operative"}""") },
+        "formatClockMinutes" to { a -> a[0].jsonPrimitive.int.let { JsonPrimitive("%02d:%02d".format(it / 60, it % 60)) } },
+        "clashOverlapAnalysis" to { a ->
+            assertEquals(entries, (a[0] as JsonArray).toList())
+            Json.parseToJsonElement("""{"regions":[{"startMinutes":600,"endMinutes":720,"concurrency":2}],"minutes":120,"peak":2,"startMinutes":600,"endMinutes":720}""")
+        },
+        "clashEntryIsAllDay" to { a -> JsonPrimitive(a[0].jsonObject["timeLabel"]?.jsonPrimitive?.content == "All day") },
     )
 
     @Test fun aDaysUnbookedPeopleShareOneCardThatDismissesThemAll() = runTest {
@@ -121,9 +139,39 @@ class WarningCardsTest {
         val cards = WarningCards.of(engine, listOf(clash))
         assertEquals(emptyMap<String, NoticeCard>(), cards.byRow)
         assertEquals("Dismiss permanently", cards.copy!!.confirm)
-        assertEquals(listOf("WARNING_DISMISS_COPY"), engine.calls)
+        assertEquals(listOf("WARNING_DISMISS_COPY", "WARNING_CARD_ACTION_LABELS"), engine.calls)
+        assertEquals("Open operative", cards.labels!!.openOperative)
         val none = CannedEngine(answers)
         assertEquals(NoticeCards(), WarningCards.of(none, emptyList()))
         assertEquals(emptyList<String>(), none.calls)
+    }
+
+    /** A clash's drawing is its own entries through `clashOverlapAnalysis`; with any answer missing there is no drawing. */
+    @Test fun aClashIsDrawnFromItsOwnEntries() = runTest {
+        val drawn = clash.copy(cardId = "card", entries = entries)
+        val cards = WarningCards.of(CannedEngine(answers), listOf(clash, drawn))
+        assertEquals(mapOf("card" to ClashTimeline(listOf(ClashLane(450, 720, false), ClashLane(600, 960, true)), listOf(ClashRegion(600, 720)))), cards.timelines)
+        assertEquals("07:00", cards.hourLabels[420])
+        assertEquals(25, cards.hourLabels.size)
+        for (missing in listOf("clashOverlapAnalysis", "clashEntryIsAllDay", "formatClockMinutes")) {
+            val without = WarningCards.of(CannedEngine(answers - missing), listOf(drawn))
+            assertEquals(missing, emptyMap<String, ClashTimeline>(), without.timelines)
+            assertEquals("the words stay", "Dismiss permanently", without.copy!!.confirm)
+        }
+    }
+
+    /** `bookLabel` and who the card is about: a day's people in the card's order, a leave row's account first. */
+    @Test fun aCardKnowsWhoToBookAndWhosePageToOpen() = runTest {
+        val adaNamed = ada.copy(rule = JsonObject(ada.rule!! + ("personKey" to JsonPrimitive("u-ada"))))
+        val bobNamed = bob.copy(rule = JsonObject(bob.rule!! + mapOf("operativeId" to JsonPrimitive("op-bob"), "personKey" to JsonPrimitive("u-bob"), "userId" to JsonPrimitive("u-bob"))))
+        val bookable = mapOf<String, (JsonArray) -> JsonElement>("unbookedWarningDays" to { a ->
+            val answer = answers.getValue("unbookedWarningDays")(JsonArray(listOf(JsonArray((a[0] as JsonArray).map { row -> JsonObject(row.jsonObject.filterKeys { it == "id" || it == "dayKey" }) })))) as JsonArray
+            val only = answer.single().jsonObject
+            JsonArray(listOf(JsonObject(only + ("card" to JsonObject(only.getValue("card").jsonObject + ("bookLabel" to JsonPrimitive("Book labour for this day")))))))
+        })
+        val day = WarningCards.of(CannedEngine(answers + bookable), listOf(adaNamed, bobNamed)).byRow.getValue(ada.key)
+        assertEquals("Book labour for this day", day.bookLabel)
+        assertEquals(listOf("u-ada", "u-bob", "op-bob"), day.personIds)
+        assertEquals(listOf("op1"), WarningCards.of(CannedEngine(answers), listOf(expired)).byRow.getValue(expired.key).personIds)
     }
 }

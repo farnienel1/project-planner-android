@@ -311,8 +311,12 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             )
         }
         Routes.BOOK_LABOUR -> {
-            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
-            BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
+            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there; a warning's, with
+            // the people it names first (`focusedUserIds`).
+            BookLabourScreen(
+                session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back,
+                focusedUserIds = page.arg("focus")?.split(",")?.filter(String::isNotBlank).orEmpty(),
+            )
         }
         Routes.BOOK_YOURSELF -> {
             // My Schedule's "+ Add booking" (iOS `ManagerSelfBookingLocationPickerSheet`): the day shown there, or the days

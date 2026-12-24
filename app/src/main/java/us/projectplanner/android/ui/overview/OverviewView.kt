@@ -8,6 +8,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.DailyOverviewState
+import us.projectplanner.android.rulebook.OverviewDayWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.booking.PendingChangeUi
 
@@ -27,6 +28,8 @@ data class OverviewView(
     val standardLabel: String,
     val standardHint: String?,
     val overtimeText: String?,
+    /** The day's overtime clock hours, no unit ("12", "0"): shown as "12h OT" when there is no [overtimeText]. */
+    val overtimeHoursText: String,
     val peopleCount: Int,
     val jobsCount: Int,
     val bookedPeopleCount: Int,
@@ -36,7 +39,7 @@ data class OverviewView(
     val wfhCount: Int,
     val onSiteCount: Int,
     val leaveCover: List<LeaveCoverRow>,
-    /** Null when the rulebook could not work the day's leave out (iOS shows a message, not an empty list). */
+    /** `leaveRows` (1.121.3). Null when the answer has none: the page says so, never an empty day. */
     val leave: List<LeaveRow>?,
     val otherGroups: List<PlaceGroup>,
     val siteSurvey: List<PersonRow>,
@@ -73,8 +76,31 @@ data class OverviewView(
      * Worked out by the view model; false on Home's card.
      */
     val canBookLabour: Boolean = false,
+    /** `LEAVE_COVER_WARNING_TITLE`: the Half-day unbooked card's title. */
+    val halfDayUnbookedTitle: String = "",
+    /** `JOB_SCHEDULE_LEGEND`: the Type chips' words. */
+    val legend: List<String> = emptyList(),
+    /** `nameInitials` of each unbooked, half-day unbooked and on-leave person's name as shown. */
+    val initials: Map<String, String> = emptyMap(),
 ) {
+    /**
+     * The Type chip's word for a row: `JOB_SCHEDULE_LEGEND`'s for the kind of tile `scheduleCellKind` gave it, as iOS
+     * `DailyOverviewTypeChip.label(forTone:)` and web `CELL_LABELS`. Null (no chip) for a kind this app doesn't know.
+     */
+    fun typeLabel(row: PersonRow): String? = when (row.tone) {
+        "standard" -> legend.getOrNull(0)
+        "split" -> legend.getOrNull(1)
+        "otOnly" -> legend.getOrNull(2)
+        "halfDay" -> legend.getOrNull(4)
+        else -> null
+    }
+
     companion object {
+        /** The names [OverviewDayWords] is asked initials for. */
+        fun namesWithoutInitials(day: JsonObject): List<String> =
+            day.strings("unbookedNames") + day.objects("leaveCoverRows").mapNotNull { it.text("personName") } + day.objects("leaveRows").mapNotNull { it.text("personName") }
+
+
         /**
          * Null when the answer has no hours texts (the screen then says "Couldn't load the rules — try again"): the
          * hours are never rounded here.
@@ -82,7 +108,7 @@ data class OverviewView(
         fun from(
             state: DailyOverviewState.Ready,
             label: JsonObject,
-            leave: List<LeaveRow>?,
+            words: OverviewDayWords,
             editableRowIds: Set<String> = emptySet(),
             pendingRowIds: Set<String> = emptySet(),
             pendingLabel: String? = null,
@@ -99,6 +125,7 @@ data class OverviewView(
                 standardLabel = label.text("label").orEmpty(),
                 standardHint = label.text("hint"),
                 overtimeText = d.text("overtimeText"),
+                overtimeHoursText = d.text("overtimeWorkedHoursText") ?: return null,
                 peopleCount = d.int("peopleCount"),
                 jobsCount = d.int("jobsCount"),
                 bookedPeopleCount = d.int("bookedPeopleCount"),
@@ -108,7 +135,7 @@ data class OverviewView(
                 wfhCount = d.int("wfhCount"),
                 onSiteCount = d.int("onSiteCount"),
                 leaveCover = d.objects("leaveCoverRows").map { LeaveCoverRow(it.text("id").orEmpty(), it.text("personName").orEmpty(), it.text("leaveLabel").orEmpty(), it.text("message").orEmpty()) },
-                leave = leave,
+                leave = if (d["leaveRows"] is JsonArray) d.objects("leaveRows").map { LeaveRow(it.text("id").orEmpty(), it.text("personName").orEmpty(), it.text("slotLabel").orEmpty()) } else null,
                 otherGroups = d.objects("otherGroups").map { g -> PlaceGroup(g.text("kind").orEmpty(), g.text("name").orEmpty(), g.objects("rows").map(PersonRow::from)) },
                 siteSurvey = d.objects("siteSurveyRows").map(PersonRow::from),
                 jobs = d.objects("jobCards").map(JobCard::from),
@@ -125,6 +152,9 @@ data class OverviewView(
                     id to collection
                 }.toMap(),
                 canBookLabour = canBookLabour,
+                halfDayUnbookedTitle = words.halfDayUnbookedTitle,
+                legend = words.legend,
+                initials = words.initials,
             )
         }
     }
@@ -132,8 +162,8 @@ data class OverviewView(
 
 data class LeaveCoverRow(val id: String, val name: String, val leaveLabel: String, val message: String)
 
-/** An annual leave row: [name] is null when the rulebook found no name for the record's person. */
-data class LeaveRow(val id: String, val name: String?, val slot: String)
+/** An annual leave row: the rulebook's name and slot ("Full day", "AM 07:30–11:45"). */
+data class LeaveRow(val id: String, val name: String, val slot: String)
 
 data class PlaceGroup(val kind: String, val name: String, val rows: List<PersonRow>)
 
@@ -146,6 +176,12 @@ data class PersonRow(
     val pill: String,
     val kind: String,
     val bookingId: String? = null,
+    /** The person behind the row, the same on every row of theirs that day. */
+    val personKey: String? = null,
+    /** `cell.tone` (`scheduleCellKind`): "standard", "split", "otOnly" or "halfDay". */
+    val tone: String? = null,
+    /** The line and pill are amber ("OT only"). */
+    val overtimeColour: Boolean = false,
 ) {
     companion object {
         fun from(row: JsonObject) = PersonRow(
@@ -156,11 +192,14 @@ data class PersonRow(
             pill = row.text("pillText").orEmpty(),
             kind = row.text("kind").orEmpty(),
             bookingId = row.text("bookingId"),
+            personKey = row.text("personKey"),
+            tone = (row["cell"] as? JsonObject)?.text("tone"),
+            overtimeColour = row.bool("overtimeColour"),
         )
     }
 }
 
-data class JobCard(val key: String, val jobId: String?, val jobNumber: String, val siteName: String, val isSmallWorks: Boolean, val bookedText: String, val people: List<PersonRow>) {
+data class JobCard(val key: String, val jobId: String?, val jobNumber: String, val siteName: String, val isSmallWorks: Boolean, val bookedText: String, val people: List<PersonRow>, val peopleCount: Int = people.size) {
     companion object {
         fun from(card: JsonObject) = JobCard(
             key = card.text("key").orEmpty(),
@@ -170,6 +209,7 @@ data class JobCard(val key: String, val jobId: String?, val jobNumber: String, v
             isSmallWorks = card.bool("isSmallWorks"),
             bookedText = card.text("bookedText").orEmpty(),
             people = card.objects("people").map(PersonRow::from),
+            peopleCount = card.int("peopleCount"),
         )
     }
 }

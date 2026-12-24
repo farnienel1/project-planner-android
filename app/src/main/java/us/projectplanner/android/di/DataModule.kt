@@ -1104,13 +1104,13 @@ object DataModule {
 
     /**
      * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
-     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry.
+     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry or a page's Refresh.
      */
     @Provides @Singleton
     fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): PlannedListener =
         FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds, retries))
 
-    /** Said each time Retry is pressed on a page whose read failed. */
+    /** Said each time Retry is pressed on a page whose read failed, or Refresh on a page (Warnings). */
     @Provides @Singleton
     fun provideReadRetries(): ReadRetries = ReadRetries()
 

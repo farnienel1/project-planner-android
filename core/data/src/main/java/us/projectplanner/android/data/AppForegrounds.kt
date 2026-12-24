@@ -27,7 +27,7 @@ class AppForegrounds {
  * - a return to the app ([AppForegrounds]; iOS `ReloadOnForeground.swift`: "a listener that failed removed itself;
  *   returning to the app attaches it again", and `LiveListenerClock.resetFailures`: "a launch, foreground return or
  *   organisation switch starts the retries afresh");
- * - Retry on a page whose read failed ([ReadRetries]).
+ * - Retry on a page whose read failed, or Refresh on a page ([ReadRetries]).
  * A listener that is attached and working is never touched (iOS: "no-op when attached").
  */
 fun listenerReattachTriggers(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): Flow<Any?> =

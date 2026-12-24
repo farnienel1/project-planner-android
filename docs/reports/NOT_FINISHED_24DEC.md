@@ -9,16 +9,9 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
 
 ## Schedule and bookings
-- Changing a whole group booking in one go: change it on the iPhone, or change each booking on Android (92, 139).
-- Choosing people by trade when you book: search for the trade instead, or use the iPhone (139).
-- The figures for the week at the top of My Schedule (bookings, hours, days booked): see them on the iPhone (330).
+- The overtime line in My Schedule's "Total hours" on a day with two bookings that both have overtime: the total is right; open each booking for its overtime (678).
 - A booking changed without a signal says what will change under its old details; the iPhone moves the booking at once. Its hours and totals change once it is sent (53).
-
-## Warnings
-- Deleting a clashing booking straight from the warning: delete it from the schedule (67).
-- The shortcut buttons on the cards ("Book labour for this day", "Book the PM", "Annual leave", "Open operative"): open the page
-  from the menu (571).
-- The drawing of the day on a double-booking card: see it on the iPhone (395).
+- Somebody booked without a signal stays in Book labour's list until the booking is sent: look for "Pending sync" before booking them again (144).
 
 ## Annual leave
 - "Remaining after" and "of 25" for somebody whose leave was adjusted this year: see them on the iPhone (661).
@@ -48,7 +41,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Jobs and tasks
 - "Create manager" inside the job form: use the iPhone or web app first (149).
-- Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding or changing a task without a signal: wait for a signal (154).
 - New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
