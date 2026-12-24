@@ -242,7 +242,7 @@ class FeedbackDecisionTest {
     @Test fun timesheetSigning() {
         assertEquals(FeedbackEvent.TIMESHEET_SIGNED, FeedbackOutcomes.timesheetSign(SignOutcome.Signed))
         assertNull(FeedbackOutcomes.timesheetSign(SignOutcome.AlreadySigning))
-        listOf(SignOutcome.Offline("offline"), SignOutcome.RulesUnavailable, SignOutcome.NotLoaded("wait"), SignOutcome.Refused("no"), SignOutcome.NotNow, SignOutcome.Failed("x"), SignOutcome.Unconfirmed).forEach {
+        listOf(SignOutcome.Offline("offline"), SignOutcome.RulesUnavailable, SignOutcome.NotLoaded("wait"), SignOutcome.Refused("no"), SignOutcome.Changed("changed"), SignOutcome.NotNow, SignOutcome.Failed("x"), SignOutcome.Unconfirmed).forEach {
             assertEquals("$it", FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.timesheetSign(it))
         }
         val sign = ManagerAction.SignOff("png")

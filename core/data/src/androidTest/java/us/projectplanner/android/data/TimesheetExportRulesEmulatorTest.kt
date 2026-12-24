@@ -132,7 +132,8 @@ class TimesheetExportRulesEmulatorTest {
         val inputs = inputs(person, day)
         val id = engine.timesheetDocumentId(sam.uid, start, WriterRulesRig.ZONE)!!
         val saver = OwnTimesheetSaver(engine, rig().writer(sam.db), OfflineGate(engine), MutableStateFlow(true), CoroutineScope(Dispatchers.Default), NoNotices)
-        assertEquals(SignOutcome.Signed, saver.sign(rig().session(sam), OwnSignRequest(id, sam.uid, listOf(sam.uid), start, end, inputs), "bmV3"))
+        val request = OwnSignRequest(id, sam.uid, listOf(sam.uid), start, end, inputs)
+        assertEquals(SignOutcome.Signed, saver.sign(rig().session(sam), request, engine.shownNow(sam.db, path(id), request), "bmV3"))
         val at = JsonObject(mapOf("__seconds" to JsonPrimitive(System.currentTimeMillis() / 1000)))
         val copy = JsonObject(mapOf(
             "approvedAt" to at, "approvedByName" to JsonPrimitive("Pat Tester"),
