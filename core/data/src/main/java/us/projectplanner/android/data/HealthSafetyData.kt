@@ -210,7 +210,7 @@ class HealthSafetyData(
         docs as Docs.Rows
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return Built(SiteState.RulesUnavailable)
         val operativeMode = role.flag("isOperativeMode") ?: return Built(SiteState.RulesUnavailable)
-        val merged = merge(docs.documents) ?: return Built(SiteState.RulesUnavailable)
+        val merged = mergedHealthSafetyDocuments(engine, docs.documents) ?: return Built(SiteState.RulesUnavailable)
         val parsed = engine.parseHealthSafetyDocument(merged, jobId, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
 
         val talks = parsed.siteRows("talks")
@@ -393,32 +393,33 @@ class HealthSafetyData(
             )
         }
     }
-
-    /**
-     * iOS `mergedHealthSafetyDocuments`: the first copy, each later copy's rows joined in by `mergeHealthSafetyRowCopies`,
-     * signatures added together, signature records kept from the first copy that has them. Null when the engine had no
-     * answer (iOS keeps the first copy's rows then; Android shows "Couldn't load the rules").
-     */
-    private suspend fun merge(documents: List<JsonObject>): JsonObject? {
-        var merged = documents.firstOrNull() ?: return JsonObject(emptyMap())
-        for (other in documents.drop(1)) {
-            val next = merged.toMutableMap()
-            for (field in listOf("talks", "issues", "ramsDocuments", "otherDocuments")) {
-                next[field] = engine.mergeHealthSafetyRowCopies(objectsOf(merged[field]), objectsOf(other[field])) ?: return null
-            }
-            next["signatures"] = JsonArray(listOfArray(merged["signatures"]) + listOfArray(other["signatures"]))
-            val records = (merged["signatureRecords"] as? JsonObject).orEmpty().toMutableMap()
-            (other["signatureRecords"] as? JsonObject).orEmpty().forEach { (key, value) -> if (key !in records) records[key] = value }
-            next["signatureRecords"] = JsonObject(records)
-            merged = JsonObject(next)
-        }
-        return merged
-    }
-
-    private fun objectsOf(value: kotlinx.serialization.json.JsonElement?) = JsonArray((value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty())
-
-    private fun listOfArray(value: kotlinx.serialization.json.JsonElement?) = (value as? JsonArray)?.toList().orEmpty()
 }
+
+/**
+ * iOS `mergedHealthSafetyDocuments`: the first copy, each later copy's rows joined in by `mergeHealthSafetyRowCopies`,
+ * signatures added together, signature records kept from the first copy that has them. Null when the engine had no
+ * answer (iOS keeps the first copy's rows then; Android shows "Couldn't load the rules"). The page and a reminder
+ * ([ToolboxReminderSender]) read the job's records through it.
+ */
+internal suspend fun mergedHealthSafetyDocuments(engine: RulebookEngine, documents: List<JsonObject>): JsonObject? {
+    var merged = documents.firstOrNull() ?: return JsonObject(emptyMap())
+    for (other in documents.drop(1)) {
+        val next = merged.toMutableMap()
+        for (field in listOf("talks", "issues", "ramsDocuments", "otherDocuments")) {
+            next[field] = engine.mergeHealthSafetyRowCopies(objectsOf(merged[field]), objectsOf(other[field])) ?: return null
+        }
+        next["signatures"] = JsonArray(listOfArray(merged["signatures"]) + listOfArray(other["signatures"]))
+        val records = (merged["signatureRecords"] as? JsonObject).orEmpty().toMutableMap()
+        (other["signatureRecords"] as? JsonObject).orEmpty().forEach { (key, value) -> if (key !in records) records[key] = value }
+        next["signatureRecords"] = JsonObject(records)
+        merged = JsonObject(next)
+    }
+    return merged
+}
+
+private fun objectsOf(value: kotlinx.serialization.json.JsonElement?) = JsonArray((value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty())
+
+private fun listOfArray(value: kotlinx.serialization.json.JsonElement?) = (value as? JsonArray)?.toList().orEmpty()
 
 /**
  * "N of M operatives signed" on one issue's card: counts of the rulebook reader's signature rows

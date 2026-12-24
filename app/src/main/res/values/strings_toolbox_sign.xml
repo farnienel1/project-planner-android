@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Reminding the people who have not signed a toolbox talk (parity A54): the iPhone's words (ProjectHealthSafetyView.swift
+  HSTrackIssueView "Remind pending" and its alert). The notice's own words are the rulebook's (toolboxTalkReminder).
+-->
+<resources>
+    <string name="tbs_remind">Remind pending</string>
+    <string name="tbs_remind_detail">Notify people who have not signed yet</string>
+    <string name="tbs_reminder_sent">Toolbox Reminder Sent.</string>
+    <string name="tbs_nobody_pending">No pending recipients to remind.</string>
+    <string name="tbs_remind_gone">This talk is no longer on the job, so nobody was reminded.</string>
+    <string name="tbs_not_sent">The reminder was not sent. Try again.</string>
+    <string name="tbs_not_sent_reason">The reminder was not sent. %1$s Try again.</string>
+    <plurals name="tbs_not_told">
+        <item quantity="one">%1$d person could not be notified. They still see the talk to sign in the app.</item>
+        <item quantity="other">%1$d people could not be notified. They still see the talk to sign in the app.</item>
+    </plurals>
+</resources>

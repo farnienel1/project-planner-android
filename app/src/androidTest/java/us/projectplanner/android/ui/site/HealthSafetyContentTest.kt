@@ -40,6 +40,7 @@ import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
 
 @RunWith(AndroidJUnit4::class)
@@ -280,6 +281,40 @@ class HealthSafetyContentTest {
         assertEquals(1, sent)
     }
 
+    @Test fun thePeopleStillToSignCanBeReminded() {
+        var reminded = 0
+        var sending by mutableStateOf(false)
+        rule.setContent { TrackIssueContent(tracked, onClose = {}, reminding = sending, onRemind = { reminded++; sending = true }) }
+        rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.remind"))
+        rule.onNodeWithText("Remind pending").assertIsDisplayed()
+        rule.onNodeWithText("Notify people who have not signed yet").assertIsDisplayed()
+        rule.onNodeWithTag("hsTrackIssue.remind").performClick()
+        // A second press while it is being sent does nothing.
+        rule.onNodeWithText("Sending…").assertIsDisplayed()
+        rule.onNodeWithTag("hsTrackIssue.remind").performClick()
+        assertEquals(1, reminded)
+    }
+
+    @Test fun everyReminderOutcomeIsSaid() {
+        val told = mapOf(
+            ToolboxRemindOutcome.Sent(2) to "Toolbox Reminder Sent.",
+            ToolboxRemindOutcome.Sent(3, notTold = 1) to "Toolbox Reminder Sent.\n\n1 person could not be notified. They still see the talk to sign in the app.",
+            ToolboxRemindOutcome.Sent(2, notTold = 2) to "The reminder was not sent. Try again.",
+            ToolboxRemindOutcome.NobodyPending to "No pending recipients to remind.",
+            ToolboxRemindOutcome.Gone to "This talk is no longer on the job, so nobody was reminded.",
+            ToolboxRemindOutcome.Offline("Connect to the internet to change this") to "Connect to the internet to change this",
+            ToolboxRemindOutcome.RulesUnavailable to "Couldn't load the rules — try again",
+            ToolboxRemindOutcome.Failed("") to "The reminder was not sent. Try again.",
+        )
+        var shown by mutableStateOf<ToolboxRemindOutcome>(ToolboxRemindOutcome.NobodyPending)
+        rule.setContent { RemindOutcomeAlert(shown, onClose = {}) }
+        told.forEach { (outcome, words) ->
+            shown = outcome
+            rule.waitForIdle()
+            rule.onNodeWithTag("healthSafety.remindOutcome", useUnmergedTree = true).assertTextEquals(words)
+        }
+    }
+
     @Test fun aRemovalThatWasNotSavedIsSaid() {
         rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("permission-denied"), onClose = {}) }
         rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
@@ -308,6 +343,9 @@ class HealthSafetyContentTest {
             rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.sendFurther"))
             rule.onNodeWithTag("hsTrackIssue.sendFurther").assertUsable()
             rule.assertTextsNotCut("hsTrackIssue.sendFurther")
+            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.remind"))
+            rule.onNodeWithTag("hsTrackIssue.remind").assertUsable()
+            rule.assertTextsNotCut("hsTrackIssue.remind")
         }
     }
 

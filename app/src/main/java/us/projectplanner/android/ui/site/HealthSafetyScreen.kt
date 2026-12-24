@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -61,12 +62,16 @@ import us.projectplanner.android.data.HealthSafetyData
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.PendingSignature
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.ToolboxIssueData
 import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.data.ToolboxJob
+import us.projectplanner.android.data.ToolboxRemindOutcome
+import us.projectplanner.android.data.ToolboxRemindRequest
+import us.projectplanner.android.data.ToolboxReminderSender
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.ToolboxSignRequest
 import us.projectplanner.android.data.ToolboxSigner
@@ -105,6 +110,7 @@ import javax.inject.Inject
 class HealthSafetyViewModel @Inject constructor(
     private val signer: ToolboxSigner,
     private val issuer: ToolboxIssuer,
+    private val reminders: ToolboxReminderSender,
     private val reader: DocumentReader,
 ) : ViewModel() {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
@@ -150,6 +156,40 @@ class HealthSafetyViewModel @Inject constructor(
 
     fun dismissRemoveOutcome() {
         _removeOutcome.value = null
+    }
+
+    private val _reminding = MutableStateFlow(false)
+
+    /** A reminder is being sent: a second press does nothing. */
+    val reminding: StateFlow<Boolean> = _reminding
+
+    /** The last reminder's outcome the page still has to word (an alert); null when there is nothing to say. */
+    private val _remindOutcome = MutableStateFlow<ToolboxRemindOutcome?>(null)
+    val remindOutcome: StateFlow<ToolboxRemindOutcome?> = _remindOutcome
+
+    /**
+     * iOS `HSTrackIssueView`'s Remind pending → `sendReminder`: everybody still to sign [issue] is asked again
+     * ([ToolboxReminderSender], which runs to the end once started). The page stays open; every outcome is worded, as
+     * iOS's alert ([RemindOutcomeAlert]).
+     */
+    fun remind(session: Session, shared: SessionDataViewModel, jobId: String, kind: String, issue: HsIssueView) {
+        if (!_reminding.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                val outcome = when (val users = shared.organization(session).users.first { it is Live.Rows || it is Live.RulesUnavailable }) {
+                    is Live.Rows -> reminders.remind(session, ToolboxRemindRequest(jobId, kind == "smallWorks", issue.id, users.items))
+                    else -> ToolboxRemindOutcome.RulesUnavailable
+                }
+                Feedback.saved(FeedbackOutcomes.toolboxRemind(outcome))
+                _remindOutcome.value = outcome
+            } finally {
+                _reminding.value = false
+            }
+        }
+    }
+
+    fun dismissRemindOutcome() {
+        _remindOutcome.value = null
     }
 
     /** The signatures this phone has sent and the server has not confirmed ([ToolboxSigner.unconfirmed]). */
@@ -241,6 +281,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     val issuing by viewModel.issuing.collectAsStateWithLifecycle()
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
     val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
+    val reminding by viewModel.reminding.collectAsStateWithLifecycle()
     val page = (state as? SiteState.Ready)?.value?.let { ready -> withUnconfirmed(ready, unconfirmed) }
     CompositionLocalProvider(LocalFileReports provides reports) {
         HealthSafetyContent(
@@ -266,6 +307,8 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
                     trackingId = null
                     issuing?.openAdd(issue)
                 },
+                reminding = reminding,
+                onRemind = { viewModel.remind(session, shared, jobId, kind, issue) },
             )
         }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
@@ -292,6 +335,8 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
     val removeOutcome by viewModel.removeOutcome.collectAsStateWithLifecycle()
     removeOutcome?.let { RemoveOutcomeAlert(it, onClose = viewModel::dismissRemoveOutcome) }
+    val remindOutcome by viewModel.remindOutcome.collectAsStateWithLifecycle()
+    remindOutcome?.let { RemindOutcomeAlert(it, onClose = viewModel::dismissRemindOutcome) }
 }
 
 /** The open issuing page and its last outcome ([ToolboxIssueController]); a talk that was already sent opens its own page. */
