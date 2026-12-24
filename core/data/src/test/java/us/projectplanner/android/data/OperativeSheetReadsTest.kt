@@ -238,8 +238,11 @@ class OperativeSheetReadsTest {
                 PlannedRows(data[q.collection].orEmpty().filter { it.id in q.ids && it.id !in toCome }, fromCache = q.ids.any { it in toCome }, failedSources = 0)
             }
         }
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(users, false, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(listOf(StoredDocument("orgA", json("{}"))), false, 0))
+        override fun listenUsers(organizationId: String) = whole("users", users)
+        override fun listenOrganization(organizationId: String) = whole("organizations", listOf(StoredDocument("orgA", json("{}"))))
+        private fun whole(name: String, rows: List<StoredDocument>) = fromPhone.map { kept ->
+            if (name in refused) PlannedRows(emptyList(), fromCache = true, failedSources = 1) else PlannedRows(rows, fromCache = name in kept, failedSources = 0)
+        }
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
@@ -390,6 +393,45 @@ class OperativeSheetReadsTest {
             assertEquals("$viewer, switch $on", if (refused) emptyList() else listOf("b-sam", "b-sam-row"), inputs.bookings.map { it.text("id") })
             assertEquals("$viewer, switch $on", listOf(!refused, refused), listOf(inputs.bookingsLoaded, inputs.bookingsFailed))
             assertTrue("${reads.asked}", reads.asked.containsAll(listOf("bookings operativeId sam", "managerSiteBookings userId sam", "managerSiteBookings userId sam-row")))
+        }
+    }
+
+    /**
+     * Fails without the fix: Sam's booking filed under his Operatives row was never asked for once that list was refused,
+     * and the sheet could be signed off without it, with nothing said.
+     */
+    @Test fun aRefusedListOfPeopleHoldsTheSignOff() = switchOffAndOn { on ->
+        assertEquals("both are asked for when the lists are read", listOf("b-sam", "b-sam-row"), samsReviewed(pages("mia", Rules("mia", on), on, reviewing)) { it.bookingsLoaded }.bookings.map { it.text("id") })
+        for (list in listOf("operatives", "organizations")) {
+            val held = samsReviewed(pages("mia", Rules("mia", on, refused = setOf(list)), on, reviewing)) { it.bookings.isNotEmpty() }
+            assertEquals(list, listOf(false, false, true), listOf(held.bookingsLoaded, held.bookingsFromServer, held.bookingsFailed))
+        }
+    }
+
+    /** An old copy of the lists may lack an id of the person's, or have their old pay. */
+    @Test fun aReviewerWaitsForTheServersListsOfPeople() = runTest(UnconfinedTestDispatcher()) {
+        for (list in listOf("users", "operatives", "organizations")) {
+            val reads = Rules("mia", enforced = true).apply { fromPhone.value = setOf(list) }
+            val mia = pages("mia", reads, true, reviewing)
+            val held = samsReviewed(mia) { it.bookings.isNotEmpty() }
+            assertEquals(list, listOf(false, false, false), listOf(held.bookingsLoaded, held.bookingsFromServer, held.bookingsFailed))
+            reads.fromPhone.value = emptySet()
+            assertTrue(list, samsReviewed(mia) { it.bookingsLoaded }.bookingsLoaded)
+        }
+    }
+
+    /** The person's own signature freezes the same lines, so it waits for the same lists. */
+    @Test fun thePersonsOwnSignatureWaitsForTheListsOfPeopleToo() = switchOffAndOn { on ->
+        for (list in listOf("operatives", "organizations")) {
+            assertEquals(list, SignOffer.Held(FAILED, failed = true), ownSheet(pages("sam", Rules("sam", on, refused = setOf(list)), on), "sam").value.signing!!.offer)
+        }
+        for (list in listOf("users", "operatives", "organizations")) {
+            val reads = Rules("sam", on).apply { fromPhone.value = setOf(list) }
+            val sam = pages("sam", reads, on)
+            val held = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { (it as? PayLoad.Ready)?.value?.labour != null } as PayLoad.Ready
+            assertEquals(list, SignOffer.Held(LOADING, failed = false), held.value.signing!!.offer)
+            reads.fromPhone.value = emptySet()
+            assertTrue(list, ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
         }
     }
 

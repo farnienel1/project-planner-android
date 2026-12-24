@@ -5,12 +5,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.dayKeyTextEach
@@ -52,9 +53,12 @@ fun attachableAudits(
     engine: RulebookEngine, listener: PlannedListener, session: Session, viewer: Flow<ViewerState>, jobId: String, offlineWaitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
 ): Flow<AttachableAudits> =
     combine(
-        listener.listen(session.organizationId, listOf(PlannedQuery.Where("siteAudits", "projectId", "==", listOf(jobId)))), viewer.distinctUntilChanged(), ::Pair,
+        // Every spelling of the job's id, as its Site audits page asks (`jobIdQueryValues`); no answer yet is null.
+        jobQueries(engine, "siteAudits", jobId).flatMapLatest { queries -> if (queries == null) flowOf(null) else listener.listen(session.organizationId, queries) },
+        viewer.distinctUntilChanged(), ::Pair,
     ).transformLatest { (rows, who) ->
-        if (rows.documents.isEmpty() && (rows.failedSources > 0 || !rows.serverAnswered)) {
+        if (rows == null) emit(AttachableAudits.RulesUnavailable)
+        else if (rows.documents.isEmpty() && (rows.failedSources > 0 || !rows.serverAnswered)) {
             // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.
             if (rows.failedSources == 0) {
                 emit(AttachableAudits.Loading)

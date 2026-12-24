@@ -578,7 +578,7 @@ class PayData(
             "aliasIds" to ids,
             "role" to role,
         ))
-        val operativeRows = operatives.items.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
+        val operativeRows = idsAndEmails(operatives.items)
         val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads) }
         val offline = orgTimedOut || listOf(users, operatives, orgDoc).any { it.failedSources > 0 }
         return PayLoad.Ready(
@@ -586,6 +586,26 @@ class PayData(
             offline = offline,
         )
     }
+
+    private fun idsAndEmails(rows: List<JsonObject>): List<JsonObject> =
+        rows.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
+
+    /** The people list, the Operatives rows and the organisation document as read now: a person's booking ids and pay are worked out from them. */
+    private data class PeopleRead(val operatives: List<JsonObject>, val loaded: Boolean, val failed: Boolean)
+
+    /**
+     * Whether what [b] was made from is what the server has: a refused list arrives empty, and a kept one may be old, and
+     * then bookings filed under an id of the person's are never asked for (web `operativesLoaded` and `users.length`, iOS
+     * `operativesLoaded`). [b] itself is worked out just after the lists arrive, so it has to be of these very rows
+     * ([TimesheetExportReads]). Null: no rulebook answer.
+     */
+    private fun peopleRead(b: Base): Flow<PeopleRead?> = combine(org.users, org.operatives, organizationDocument) { users, operatives, orgDoc ->
+        if (users !is Live.Rows || operatives !is Live.Rows || orgDoc !is Live.Rows) return@combine null
+        val reads = listOf(users, operatives, orgDoc)
+        val current = b.organizationLoaded && b.users == users.items && b.operatives == idsAndEmails(operatives.items) &&
+            b.organization == (orgDoc.items.firstOrNull() ?: JsonObject(emptyMap()))
+        PeopleRead(operatives.items, loaded = current && reads.none { it.fromCache || it.failedSources > 0 }, failed = reads.any { it.failedSources > 0 })
+    }.distinctUntilChanged()
 
     private suspend fun selfSigned(people: List<JsonObject>, organization: JsonObject): List<Boolean>? =
         engine.selfSignedIn(people, orgId, organization)
@@ -1124,7 +1144,8 @@ class PayData(
      * and manager site bookings ([siteBookings]) under every id `overtimePersonIds` gives, the organisation's operatives and jobs, their
      * pay profile while `privatePay` is on ([RosterPayOverlay], [OwnPayProfile]) and the pay-rate history `rateHistoryQueryPlan` lets them
      * read. A cache-only read waits [offlineWaitMs], then is used and shown offline. The bookings count as loaded only once
-     * the job of each one from [start] to [end] has answered ([sheetJobs]): what is signed holds the job's number and name.
+     * the lists their ids come from are the server's ([peopleRead]) and the job of each one from [start] to [end] has
+     * answered ([sheetJobs]): what is signed holds the job's number and name.
      *
      * [reviewing]: [person] is somebody whose sheet the viewer reviews (web and iOS `OperativeTimesheetReviewView`). The
      * bookings asked for are then that person's, whatever the viewer's own plan reads: one the rules refuse is a failed read,
@@ -1173,18 +1194,17 @@ class PayData(
             OwnBookings(labour, site, rates, parsedLabour, parsedSite, jobIds).also { wanted.value = jobIds }
         }
         val jobReads = combine(org.jobs, wanted.filterNotNull().flatMapLatest(::sheetJobs).onStart { emit(SheetJobs(emptySet())) }) { jobs, sheet -> jobs to sheet }
-        return combine(bookings, org.operatives, jobReads, waited(), ownPay) { own, operatives, (jobs, sheetJobs), waited, pay ->
+        return combine(bookings, peopleRead(b), jobReads, waited(), ownPay) { own, lists, (jobs, sheetJobs), waited, pay ->
             val unavailable = OwnLabourRead.RulesUnavailable
-            if (own == null || operatives is Live.RulesUnavailable || jobs is Live.RulesUnavailable || sheetJobs == null || pay == null) return@combine unavailable
+            if (own == null || lists == null || jobs is Live.RulesUnavailable || sheetJobs == null || pay == null) return@combine unavailable
             val (labour, site, rates) = Triple(own.labour, own.site, own.rates)
-            val operativeRows = (operatives as? Live.Rows)?.items
             val jobRows = (jobs as? Live.Rows)?.items?.let { rows -> (sheetJobs.items + rows).distinctBy { it.text("id") } }
             val jobsHere = jobRows.orEmpty().mapNotNullTo(HashSet()) { it.text("id") }
             // A line manager signs off the names in these jobs: the server's, never a copy this phone kept.
             val jobsAnswered = !reviewing && jobsHere.containsAll(own.jobIds) || sheetJobs.answered && sheetJobs.ids.containsAll(own.jobIds)
             val parsedRates = engine.parsePayRateHistoryDocuments(rates.documents, zone) ?: return@combine unavailable
-            val fromServer = listOf(labour, site).all { !it.fromCache && it.failedSources == 0 } && operativeRows != null
-            val failed = listOf(labour, site).any { it.failedSources > 0 }
+            val fromServer = listOf(labour, site).all { !it.fromCache && it.failedSources == 0 } && lists.loaded
+            val failed = listOf(labour, site).any { it.failedSources > 0 } || lists.failed
             OwnLabourRead.Ready(
                 OwnLabourInputs(
                     person = person,
@@ -1193,7 +1213,7 @@ class PayData(
                     roster = b.users.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) },
                     bookings = own.labourItems,
                     managerSiteBookings = own.siteItems,
-                    operatives = operativeRows.orEmpty(),
+                    operatives = lists.operatives,
                     jobs = jobRows.orEmpty(),
                     payRateHistory = parsedRates,
                     organization = b.organization,

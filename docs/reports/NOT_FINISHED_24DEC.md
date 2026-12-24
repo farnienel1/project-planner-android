@@ -59,7 +59,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Create manager" inside the job form: use the iPhone or web app first (149).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
-- Attaching a site audit to a task, for operatives: a manager attaches it (670).
 - Adding or changing a task without a signal: wait for a signal (154).
 - New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
