@@ -185,6 +185,12 @@ data class NoticeReport(
     val alreadyStored: Int = 0,
     /** Rows the writer did not write (refused, failed, or not an inbox row). */
     val notWritten: Int = 0,
+    /**
+     * Of [notWritten], the rows this account was refused both ways: it may not read the stored row, nor write there. The
+     * security rules answer a row that is stored for somebody else and one they do not accept alike, so such a row may be
+     * there already.
+     */
+    val unreadable: Int = 0,
     /** The rulebook had no answer, so at least one notice was not even worded: nothing was guessed. */
     val rulesUnavailable: Boolean = false,
     /** Held until the request reaches the server ([BookingLeaveNotices.leaveRequested] while Pending sync). */
@@ -194,6 +200,7 @@ data class NoticeReport(
         written + other.written,
         alreadyStored + other.alreadyStored,
         notWritten + other.notWritten,
+        unreadable + other.unreadable,
         rulesUnavailable || other.rulesUnavailable,
         held || other.held,
     )
@@ -530,10 +537,13 @@ class BookingLeaveNotices(
                 return if (ALREADY_STORED in answer.errors) NoticeReport(alreadyStored = 1) else NoticeReport(notWritten = 1)
             is CreateDocumentAnswer.Ok -> answer.document
         }
-        return when (writer.createDocument(path, document, actorUid, trigger)) {
+        return when (val result = writer.createDocument(path, document, actorUid, trigger)) {
             WriteResult.Saved, WriteResult.PendingSync -> NoticeReport(written = 1)
             WriteResult.RulesUnavailable -> NoticeReport(rulesUnavailable = true)
-            else -> NoticeReport(notWritten = 1)
+            else -> {
+                val refused = stored == NotificationStored.UNREADABLE && (result as? WriteResult.Failed)?.code == PERMISSION_DENIED
+                NoticeReport(notWritten = 1, unreadable = if (refused) 1 else 0)
+            }
         }
     }
 
@@ -541,5 +551,7 @@ class BookingLeaveNotices(
         private const val NOTIFICATIONS = "notifications"
         /** `notificationCreateDocument`'s refusal for a row already stored. */
         private const val ALREADY_STORED = "already_stored"
+
+        private const val PERMISSION_DENIED = "permission-denied"
     }
 }

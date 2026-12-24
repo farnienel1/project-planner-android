@@ -99,6 +99,7 @@ import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OnboardingDismisser
+import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
@@ -590,6 +591,19 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
     ): ToolboxSigner = ToolboxSigner(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * Issuing a toolbox talk and sending it to more people (parity A54, RULEBOOK §39): `toolboxTalkIssueWrite` /
+     * `toolboxTalkAddRecipientsWrite` in one transaction, online only, then the rulebook's notices ([BookingLeaveNotices])
+     * from the app's scope so a closing page never cuts them.
+     */
+    @Provides @Singleton
+    fun provideToolboxIssuer(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+    ): ToolboxIssuer = ToolboxIssuer(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,

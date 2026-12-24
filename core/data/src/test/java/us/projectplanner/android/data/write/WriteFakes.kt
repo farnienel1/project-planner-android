@@ -108,6 +108,11 @@ internal class FakeSink : WriteSink {
     val committedMerges = mutableListOf<Pair<String, Map<String, Any?>>>()
     /** Server refusals for the next transactions, in order (null: it commits). */
     val transactionErrors = ArrayDeque<Throwable?>()
+    /**
+     * For the next transactions that reach the commit, in order: the server stores it, and its reply is lost. Then
+     * Firestore runs the transaction again (null), or gives up and the caller hears this error.
+     */
+    val lostReplies = ArrayDeque<Throwable?>()
     var transactionRuns = 0
     /** Runs before each transaction with its number (1 for the first): another device's change in between. */
     var beforeTransaction: ((Int) -> Unit)? = null
@@ -173,6 +178,11 @@ internal class FakeSink : WriteSink {
             docs[path] = mergeJson(docs[path] ?: JsonObject(emptyMap()), jsonOf(fields) as JsonObject)
         }
         committedMerges += stagedMerges.toList()
+        if (lostReplies.isNotEmpty()) {
+            val gaveUp = lostReplies.removeFirst()
+            if (gaveUp == null) runTransactionNow(body, onComplete) else onComplete(gaveUp)
+            return
+        }
         onComplete(null)
     }
 

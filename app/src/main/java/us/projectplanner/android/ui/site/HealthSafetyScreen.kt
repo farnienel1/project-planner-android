@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Verified
@@ -46,11 +48,15 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
+import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.HealthSafetyData
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
@@ -58,6 +64,9 @@ import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.PendingSignature
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.ToolboxIssueData
+import us.projectplanner.android.data.ToolboxIssuer
+import us.projectplanner.android.data.ToolboxJob
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.ToolboxSignRequest
 import us.projectplanner.android.data.ToolboxSigner
@@ -93,7 +102,11 @@ import javax.inject.Inject
 /** A job's health & safety records, live ([HealthSafetyData]), and the person's toolbox signatures ([ToolboxSigner]). One per page. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigner) : ViewModel() {
+class HealthSafetyViewModel @Inject constructor(
+    private val signer: ToolboxSigner,
+    private val issuer: ToolboxIssuer,
+    private val reader: DocumentReader,
+) : ViewModel() {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
 
     /** The last signature's outcome the page still has to word (an alert); null when there is nothing to say. */
@@ -157,8 +170,27 @@ class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigne
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
-        data.value = HealthSafetyData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        val organization = shared.organization(session)
+        data.value = HealthSafetyData(shared.engine, organization, shared.listener, session, jobId, kind, viewModelScope)
+        val sources = ToolboxIssueData(shared.engine, organization, reader)
+        _issuing.value = ToolboxIssueController(
+            engine = shared.engine,
+            timeZone = session.timeZone,
+            scope = viewModelScope,
+            job = state.mapNotNull { (it as? SiteState.Ready)?.value }
+                .map { ToolboxIssueController.JobTalks(ToolboxJob(jobId, kind == "smallWorks", it.job.siteName), it.storedTalks) }
+                .distinctUntilChanged(),
+            platformTalks = sources.platformTalks,
+            people = sources.people,
+            issue = { issuer.issue(session, it) },
+            addPeople = { issuer.addPeople(session, it) },
+        )
     }
+
+    private val _issuing = MutableStateFlow<ToolboxIssueController?>(null)
+
+    /** "Issue toolbox talk" and "Send to further operatives"; kept here so the open form survives the phone turning. */
+    val issuing: StateFlow<ToolboxIssueController?> = _issuing
 }
 
 /** iOS `HS` tokens used here (`HSTheme.swift`), light and dark (Settings → Appearance). */
@@ -204,6 +236,9 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     var viewingSignedId by rememberSaveable { mutableStateOf<String?>(null) }
     // The issue whose sign-off tracking page is open (iOS `selectedIssueToTrack`), by id.
     var trackingId by rememberSaveable { mutableStateOf<String?>(null) }
+    // iOS `showScheduledTalks`: the talks still waiting for their time.
+    var scheduledOpen by rememberSaveable { mutableStateOf(false) }
+    val issuing by viewModel.issuing.collectAsStateWithLifecycle()
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
     val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
     val page = (state as? SiteState.Ready)?.value?.let { ready -> withUnconfirmed(ready, unconfirmed) }
@@ -213,8 +248,13 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             onSign = { signingId = it.id },
             onViewSigned = { viewingSignedId = it.id },
             onTrack = { trackingId = it.id },
+            onIssueTalk = { issuing?.openIssue() },
+            onScheduled = { scheduledOpen = true },
         )
-        page?.issues?.firstOrNull { it.id == trackingId }?.let { issue ->
+        if (scheduledOpen && page != null) {
+            ScheduledTalksDialog(page.scheduled, onClose = { scheduledOpen = false }, onOpen = { trackingId = it.id })
+        }
+        page?.let { it.issues + it.scheduled.talks.map { talk -> talk.issue } }?.firstOrNull { it.id == trackingId }?.let { issue ->
             TrackIssueDialog(
                 issue,
                 onClose = { trackingId = null },
@@ -222,8 +262,13 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
                     trackingId = null
                     viewModel.removeIssue(session, jobId, kind, issue)
                 },
+                onSendFurther = {
+                    trackingId = null
+                    issuing?.openAdd(issue)
+                },
             )
         }
+        issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
             SignTalkDialog(
                 issue = issue,
@@ -247,6 +292,25 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
     val removeOutcome by viewModel.removeOutcome.collectAsStateWithLifecycle()
     removeOutcome?.let { RemoveOutcomeAlert(it, onClose = viewModel::dismissRemoveOutcome) }
+}
+
+/** The open issuing page and its last outcome ([ToolboxIssueController]); a talk that was already sent opens its own page. */
+@Composable
+private fun ToolboxIssuing(issuing: ToolboxIssueController, onAlreadySent: (issueId: String) -> Unit) {
+    val form by issuing.form.collectAsStateWithLifecycle()
+    form?.let { open ->
+        val page by issuing.page.collectAsStateWithLifecycle()
+        val sending by issuing.sending.collectAsStateWithLifecycle()
+        ToolboxIssueDialog(open, page, sending, object : ToolboxIssueActions {
+            override fun edit(change: (ToolboxIssueForm) -> ToolboxIssueForm) = issuing.edit(change)
+            override fun togglePerson(userId: String) = issuing.togglePerson(userId)
+            override fun setPeople(userIds: List<String>, on: Boolean) = issuing.setPeople(userIds, on)
+            override fun send() = issuing.send(onOutcome = { Feedback.saved(FeedbackOutcomes.toolboxIssue(it)) }) { sent -> sent?.let(onAlreadySent) }
+            override fun close() = issuing.close()
+        })
+    }
+    val outcome by issuing.outcome.collectAsStateWithLifecycle()
+    outcome?.let { ToolboxIssueOutcomeAlert(it, onClose = issuing::dismissOutcome) }
 }
 
 /**
@@ -280,9 +344,11 @@ internal fun HealthSafetyContent(
     onSign: (HsIssueView) -> Unit = {},
     onViewSigned: (HsIssueView) -> Unit = {},
     onTrack: (HsIssueView) -> Unit = {},
+    onIssueTalk: () -> Unit = {},
+    onScheduled: () -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
-    // iOS `HSManagerTab` without Library (the talk library is Swift only, known issue #372).
+    // iOS `HSManagerTab` without Library (its talk pages, known issue #372).
     val tabs = if (page?.operativeMode == false) listOf("hub", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
     // iOS keeps two flags: `showAllAssignedInHub` (the hub's "See all" sets it and opens Tracking) and
@@ -337,8 +403,8 @@ internal fun HealthSafetyContent(
             if (ready.operativeMode && ready.pendingMine > 0) item { ToSignBanner(ready.pendingMine) }
             when (shown) {
                 "hub" -> {
-                    // iOS `managerHub`: Manager access, My toolbox talks, this job's figures. iOS's quick actions
-                    // (issue, upload, scheduled) are not on Android yet (known issue #372).
+                    // iOS `managerHub`: Manager access, My toolbox talks, this job's figures, then the quick actions.
+                    // iOS's uploads are not on Android yet (known issue #372).
                     item { ManagerAccessCard() }
                     val mine = assignedTalks(ready)
                     item {
@@ -353,7 +419,7 @@ internal fun HealthSafetyContent(
                         )
                     }
                     if (mine.isEmpty()) {
-                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty") }
+                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty", stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     } else {
                         itemsIndexed(assignedShown(mine, showAllAssignedInHub), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
@@ -373,7 +439,20 @@ internal fun HealthSafetyContent(
                             tag = "healthSafety.hub.figures",
                         )
                     }
-                    item { HubStatGrid(hubStats(ready), onOpen = { onTab(it.opens) }) }
+                    item { HubStatGrid(hubStats(ready), onOpen = { if (it.opens == OPENS_SCHEDULED) onScheduled() else onTab(it.opens) }) }
+                    item { HsSectionHeader(stringResource(R.string.tbi_quick_actions), tag = "healthSafety.hub.actions") }
+                    item {
+                        HsActionRow(
+                            Icons.AutoMirrored.Rounded.Send, HS.Teal, HS.GreenBg, stringResource(R.string.tbi_quick_issue), stringResource(R.string.tbi_quick_issue_detail),
+                            tag = "healthSafety.hub.issue", onClick = onIssueTalk,
+                        )
+                    }
+                    item {
+                        HsActionRow(
+                            Icons.Rounded.CalendarMonth, HS.Violet, HS.VioletBg, stringResource(R.string.tbi_quick_scheduled), stringResource(R.string.tbi_quick_scheduled_detail),
+                            tag = "healthSafety.hub.scheduled", badge = ready.scheduled.talks.size, onClick = onScheduled,
+                        )
+                    }
                 }
                 "toolbox" -> {
                     // iOS `operativeToolboxList`: the issues this person is a signer of. No week chips (known issue #260).
@@ -413,7 +492,7 @@ internal fun HealthSafetyContent(
                         }
                     }
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
-                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
+                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
                 }
                 "rams" -> {
@@ -479,11 +558,19 @@ private fun categoryText(category: String): String =
     category.replace('_', ' ').split(' ').joinToString(" ") { word -> word.lowercase(Locale.UK).replaceFirstChar { it.titlecase(Locale.UK) } }
 
 @Composable
-private fun Empty(title: String, message: String, tag: String) {
+private fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
     PPCard(tag = tag) {
         Column(Modifier.padding(18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
+            // iOS `HSEmptyState`'s button ("Issue a talk").
+            action?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.padding(top = 12.dp).clip(CircleShape).background(HS.TealButton).clickable(role = Role.Button, onClick = onAction)
+                        .padding(horizontal = 18.dp, vertical = 12.dp).testTag("$tag.action"),
+                )
+            }
         }
     }
 }
