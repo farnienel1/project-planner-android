@@ -55,6 +55,41 @@ suspend fun RulebookEngine.fileReportStoragePath(fileRef: String?): Answered<Str
         else -> answer.asText()?.let { Answered(it.ifEmpty { null }) }
     }
 
+/** How a stored file reference is opened (`storedFileTarget`). */
+sealed interface StoredFileTarget {
+    /** A web address that opens as it is. */
+    data class Url(val url: String) : StoredFileTarget
+
+    /** An object in the app's file storage, opened through a fresh link the signed-in person may ask for. */
+    data class Storage(val path: String) : StoredFileTarget
+}
+
+private fun storedFileTarget(answer: JsonElement?): Answered<StoredFileTarget>? {
+    if (answer == JsonNull) return Answered(null)
+    val row = answer as? JsonObject ?: return null
+    return when (row["kind"].asText()) {
+        "url" -> row["url"].asText()?.let { Answered(StoredFileTarget.Url(it)) }
+        "storage" -> row["path"].asText()?.let { Answered(StoredFileTarget.Storage(it)) }
+        else -> null
+    }
+}
+
+/**
+ * `storedFileTarget(fileRef)` (1.172.0) for many references: how a viewer opens each one. A saved link without its access
+ * key (`token=`), a `gs://` address and a bare path are read through Storage; any other link opens as `safeExternalUrl`
+ * allows. A null entry: there is nothing to open. Null for the whole list when the engine had no answer. iOS:
+ * `StoredFileTarget.target(for:)`, which decides it in Swift.
+ */
+suspend fun RulebookEngine.storedFileTargets(fileRefs: List<String?>): List<StoredFileTarget?>? {
+    if (fileRefs.isEmpty()) return emptyList()
+    return batchInTrips(fileRefs.map { RuleCall("storedFileTarget", args(str(it))) })
+        .map { (storedFileTarget(it.valueOrNull()) ?: return null).value }
+}
+
+/** [storedFileTargets] of one reference. */
+suspend fun RulebookEngine.storedFileTarget(fileRef: String?): Answered<StoredFileTarget>? =
+    storedFileTargets(listOf(fileRef))?.let { Answered(it.single()) }
+
 /**
  * `detectUploadContentType(headBytes)`: the content type the rulebook reads in a file's first bytes (magic numbers, §24
  * "What may be uploaded"), e.g. `application/pdf`, `image/png`, `image/heic`; `.value` null for a kind it does not know.

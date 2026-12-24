@@ -13,6 +13,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import kotlinx.coroutines.flow.MutableStateFlow
+import us.projectplanner.android.data.FileReportForm
+import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportPeople
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.FileReports
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.filereport.LocalFileReports
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -100,6 +111,33 @@ class VariationsContentTest {
         rule.onNodeWithText("Costs · £300.00").assertExists()
         rule.onNodeWithTag("variation.evidence.e1").performClick()
         assertEquals(listOf("e1"), files)
+    }
+
+    /** iOS `VariationDetailView`: "Report a problem with this file" on a long press, not on what you uploaded yourself (P80). */
+    @Test fun ownEvidenceHasNoReport() {
+        val files = listOf(VariationFile("mine", "a.jpg", false, null, "p/a.jpg", "u1"), VariationFile("theirs", "b.jpg", false, null, "p/b.jpg", "u2"))
+        val shown = page.copy(variations = listOf(variation("v1", "VO-001", "open").copy(evidence = files)))
+        val reported = mutableListOf<FileReportTarget>()
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides Reports) {
+                VariationDetailContent(PageState.Ready(shown), "v1", "Europe/London", onBack = {}, onOpenFile = {}, onReportFile = { reported += it }, viewerUserId = "u1")
+            }
+        }
+        rule.onNodeWithTag("variation.page").performScrollToNode(hasTestTag("variation.evidence.mine"))
+        rule.onNodeWithTag("variation.evidence.mine").performTouchInput { longClick() }
+        rule.onNodeWithText("Report a problem with this file").assertDoesNotExist()
+        rule.onNodeWithTag("variation.evidence.theirs").performTouchInput { longClick() }
+        rule.onNodeWithTag("variation.evidence.theirs.report").performClick()
+        assertEquals(listOf(FileReportTarget("variation_evidence", "v1", "p/b.jpg", "b.jpg")), reported)
+    }
+
+    private object Reports : FileReports {
+        override val online = MutableStateFlow(true)
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?) =
+            "Report a problem with this file".takeIf { people?.uploadedByUserId != people?.viewerUserId }
+        override suspend fun form(): FileReportForm? = null
+        override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
+        override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = FileReportOutcome.Sent
     }
 
     @Test fun aMissingVariationIsNotFound() {

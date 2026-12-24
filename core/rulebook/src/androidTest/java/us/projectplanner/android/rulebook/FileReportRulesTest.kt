@@ -39,9 +39,21 @@ class FileReportRulesTest {
 
     @Test fun theSurfacesAreTheRulebooks() = runTest {
         for (surface in listOf("site_audit", "task_attachment", "health_safety", "deadline", "variation_evidence", "qualification_certificate")) {
-            assertTrue(surface, engine.isFileReportSurface(surface)!!)
+            assertTrue(surface, engine.fileReportAllowed(surface, "u1", uploadedByUserId = "u2", ownerUserId = "u2")!!)
         }
-        assertFalse(engine.isFileReportSurface("timesheet")!!)
+        assertFalse(engine.fileReportAllowed("timesheet", "u1", uploadedByUserId = "u2", ownerUserId = "u2")!!)
+        assertTrue("no names needed", engine.fileReportAllowed("task_attachment", null)!!)
+    }
+
+    @Test fun ownEvidenceAndOwnCertificateAreNotOffered() = runTest {
+        assertFalse(engine.fileReportAllowed("variation_evidence", "u1", uploadedByUserId = "u1")!!)
+        assertTrue(engine.fileReportAllowed("variation_evidence", "u1", uploadedByUserId = "")!!)
+        assertFalse(engine.fileReportAllowed("qualification_certificate", "u1", ownerUserId = "u1")!!)
+    }
+
+    @Test fun anUnknownHolderIsNotOffered() = runTest {
+        assertFalse(engine.fileReportAllowed("qualification_certificate", "u1")!!)
+        assertFalse(engine.fileReportAllowed("qualification_certificate", null, ownerUserId = "u2")!!)
     }
 
     @Test fun theStoragePathsTheCannedTestsUse() = runTest {

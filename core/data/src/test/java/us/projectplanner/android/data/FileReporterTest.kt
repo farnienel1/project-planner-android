@@ -85,8 +85,22 @@ class FileReporterTest {
 
     @Test fun noLinkWithoutARulebookAnswer() = runTest {
         assertNull(setup(silent = setOf("FILE_REPORT_LINK_LABEL")).reporter.linkLabel(taskFile))
-        assertNull(setup(silent = setOf("isFileReportSurface")).reporter.linkLabel(taskFile))
+        assertNull(setup(silent = setOf("fileReportAllowed")).reporter.linkLabel(taskFile))
         assertNull(setup(silent = setOf("fileReportStoragePath")).reporter.linkLabel(taskFile))
+    }
+
+    /** iOS leaves the menu off evidence the person uploaded, and off My Qualifications (P80, `fileReportAllowed`). */
+    @Test fun noLinkForTheViewersOwnFile() = runTest {
+        val reporter = setup().reporter
+        val label = "Report a problem with this file"
+        val evidence = taskFile.copy(surface = "variation_evidence")
+        assertNull(reporter.linkLabel(evidence, FileReportPeople("u1", uploadedByUserId = "u1")))
+        assertEquals(label, reporter.linkLabel(evidence, FileReportPeople("u1", uploadedByUserId = "u2")))
+        assertEquals("nobody stored as the uploader", label, reporter.linkLabel(evidence, FileReportPeople("u1", uploadedByUserId = "")))
+        val certificate = taskFile.copy(surface = "qualification_certificate")
+        assertNull(reporter.linkLabel(certificate, FileReportPeople("u1", ownerUserId = "u1")))
+        assertEquals(label, reporter.linkLabel(certificate, FileReportPeople("u1", ownerUserId = "u2")))
+        assertNull("whose it is is not known", reporter.linkLabel(certificate))
     }
 
     // MARK: the sheet's words

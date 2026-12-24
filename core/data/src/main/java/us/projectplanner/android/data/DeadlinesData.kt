@@ -54,8 +54,8 @@ data class DeadlineRow(
      */
     val movedNote: String,
     /**
-     * The attached file's reference the document viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link,
-     * or a Storage object `storedFileKind` knows), null when there is no `fileURL` or the rulebook refuses it. The
+     * The attached file's reference the document viewer may open (`openableStoredFileRefs`: a link, or a
+     * reference that is read through Storage), null when there is no `fileURL` or the rulebook refuses it. The
      * stored `fileURL` itself stays in [item] (for "Report a problem with this file", as iOS passes it).
      */
     val fileLink: String? = null,
@@ -160,8 +160,7 @@ class DeadlinesData(
         val canManage = mayManageDeadlines(engine, session) ?: return no
         // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
         val fileRefs = items.map { it.text("fileURL") }
-        val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
-        val fileLinks = engine.openableStoredFileRefs(fileRefs, safe) ?: return no
+        val fileLinks = engine.openableStoredFileRefs(fileRefs) ?: return no
         val histories = engine.deadlineHistoryLines(items, zone) ?: return no
         val dependants = engine.deadlineDependants(read.map { it.item }, items.map { it.text("id").orEmpty() }, zone) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
