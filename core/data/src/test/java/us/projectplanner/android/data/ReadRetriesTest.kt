@@ -140,7 +140,8 @@ class ReadRetriesTest {
     /** One collection of a page (materials, wholesalers, sent orders): its documents came, but the rulebook could not read them. */
     @Test fun aCollectionTheRulebookCouldNotReadIsReadAgainOnTryAgain() = runTest {
         val retries = ReadRetries()
-        val listener = object : PlannedListener by Listener(retries, this) {
+        val reads: PlannedListener = Listener(retries, this)
+        val listener = object : PlannedListener by reads {
             override val retryAsks: Flow<Unit> get() = retries.asked
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
                 flowOf(PlannedRows(listOf(StoredDocument("w1", JsonObject(mapOf("firstName" to JsonPrimitive("Ann"))))), fromCache = false, failedSources = 0))

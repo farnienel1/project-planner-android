@@ -1580,7 +1580,7 @@ internal fun LazyListScope.overtimeReportItems(
 ) {
     when (state) {
         PageState.Loading -> Unit
-        PageState.RulesUnavailable -> item { Note(stringResource(R.string.engine_failed), "pay.past.reports.rulesUnavailable") }
+        PageState.RulesUnavailable -> item { RulesUnavailableRow("pay.past.reports") }
         is PageState.Ready -> {
             val saved = state.value
             if (saved.failed) item { Note(words.savedReportsFailed, "pay.past.reports.failed") }

@@ -37,6 +37,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -105,7 +106,7 @@ internal fun ClientEditorContent(
         }
         item { WideButton(stringResource(if (new) R.string.client_create else R.string.client_save), "clientEditor.save", ui.saveEnabled, ui.busy, onClick = onSave) }
         if (!new && deleteGate == PageGate.Unanswered) item {
-            Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("clientEditor.delete.rulesUnavailable"))
+            RulesUnavailableRow("clientEditor.delete", modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
         }
         if (!new && deleteGate == PageGate.Open) item {
             TextButton(
