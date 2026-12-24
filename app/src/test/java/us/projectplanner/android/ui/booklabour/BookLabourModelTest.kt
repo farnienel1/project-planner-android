@@ -79,6 +79,8 @@ class BookLabourModelTest {
         var timesError: String? = null
         var timesErrorFor: (String, String) -> String? = { _, _ -> timesError }
         var breakWarning: String? = null
+        /** `bookingWheelTimes`' finish when it is not the time itself (it stops at 23:45). */
+        var latestWheel: String? = null
         val breakAsked = mutableListOf<JsonObject>()
         val promptInputs = mutableListOf<JsonObject>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -117,7 +119,7 @@ class BookLabourModelTest {
             "bookingHoursBreakdownDays" -> RuleAnswer.Value(JsonNull)
             // The wheels stand where the times are (nothing between quarter hours here).
             "bookingWheelTimes" -> RuleAnswer.Value(JsonObject(mapOf(
-                "start" to args[0], "end" to args[1], "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(false),
+                "start" to args[0], "end" to (latestWheel?.let(::JsonPrimitive) ?: args[1]), "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(false),
             )))
             else -> values[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
         }
@@ -818,6 +820,24 @@ class BookLabourModelTest {
         clock = h.model.ready().clock!!
         assertTrue(clock.breakRemoved)
         assertNull(clock.shortfall)
+    }
+
+    /** A finish the rulebook gives as 24:00 stays 24:00 on the wheel, though `bookingWheelTimes` stops at 23:45. */
+    @Test
+    fun aFinishAtMidnightStaysOnTheWheel() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val engine = Canned().apply { latestWheel = "23:45" }
+        val model = BookLabourModel(engine, source, noClash(), session, MutableStateFlow(true), backgroundScope) {}
+        model.start()
+        val h = Harness(model, mutableListOf())
+        annOnTheJob(h)
+        model.clockEnd(24 * 60)
+        advanceUntilIdle()
+        assertEquals("24:00" to 24 * 60, model.ready().clock!!.let { it.end to it.endMinutes })
+        assertEquals("24:00", source.draftAsks.last().second?.end)
+        model.clockEnd(23 * 60 + 45)
+        advanceUntilIdle()
+        assertEquals("23:45" to 23 * 60 + 45, model.ready().clock!!.let { it.end to it.endMinutes })
     }
 
     @Test

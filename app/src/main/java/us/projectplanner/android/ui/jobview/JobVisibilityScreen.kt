@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +65,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.Eyebrow
 import us.projectplanner.android.ui.site.asPage
@@ -171,8 +171,9 @@ internal enum class VisibilityFilter(val segment: String?, val label: Int) {
  * iOS `ProjectVisibilitySettingsView` for one state (tests): the heading and explanation, the All / Active / Inactive /
  * Pending filter (default Active, as iOS) and each operative with a blue tick when the job is visible to them. Tapping
  * anywhere on a row ([onToggle]) hides or shows the job for them (iOS 1.39.0: the whole row toggles); every row waits
- * while a save is in flight ([pending]) and while offline ([offlineMessage], shown under the explanation) wait. The search
- * field is left out (Swift-only filter, known issue #31).
+ * while a save is in flight ([pending]) and while offline ([offlineMessage], shown under the explanation) wait. "Search"
+ * opens iOS's "Search user" field, which narrows the names shown (their name or email, without case) and is emptied when
+ * closed.
  */
 @Composable
 internal fun JobVisibilityContent(
@@ -184,6 +185,8 @@ internal fun JobVisibilityContent(
     onToggle: (VisibilityPerson) -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf(VisibilityFilter.Active) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
     val ready = (state as? PageState.Ready)?.value
     PPPage(
         systemBar = true,
@@ -199,6 +202,10 @@ internal fun JobVisibilityContent(
                 ) {
                     VisibilityFilter.entries.forEach { f ->
                         HeaderChip(stringResource(f.label), selected = f == filter, tag = "projectVisibilitySettings.filter.${f.name.lowercase()}") { filter = f }
+                    }
+                    HeaderChip(stringResource(R.string.job_view_search), selected = searching, tag = "projectVisibilitySettings.button") {
+                        searching = !searching
+                        if (!searching) search = ""
                     }
                 }
             }
@@ -227,7 +234,12 @@ internal fun JobVisibilityContent(
                 }
             }
             if (!page.allowed) return@stateItems
+            if (searching) item {
+                SearchField(search, stringResource(R.string.job_view_search_user), "projectVisibilitySettings.searchUser") { search = it }
+            }
+            val wanted = search.trim()
             val shown = page.people.filter { filter.segment == null || it.segment == filter.segment }
+                .filter { wanted.isEmpty() || it.name.contains(wanted, ignoreCase = true) || it.email.contains(wanted, ignoreCase = true) }
             if (shown.isNotEmpty()) item {
                 PPCard(tag = "projectVisibilitySettings.list") {
                     shown.forEachIndexed { index, person ->
@@ -251,8 +263,8 @@ private fun PersonRow(person: VisibilityPerson, enabled: Boolean, onToggle: () -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+            Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
         Icon(

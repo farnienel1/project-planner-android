@@ -596,7 +596,11 @@ internal fun TimeTile(title: String, value: String, active: Boolean, tag: String
     }
 }
 
-/** The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. */
+/**
+ * The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. A finish that is
+ * already midnight ([minutes] = [MIDNIGHT_FINISH]) also has the row 24, so the wheel shows the time it stands on; on any
+ * other time 24 is not offered.
+ */
 @Composable
 internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null) {
     // Two wheels side by side (the inline hours) need their own tags; the tiles' single wheel keeps the plain ones.
@@ -611,18 +615,24 @@ internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> U
         if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f).height(WHEEL_ROW * 4).verticalScroll(hourScroll)) {
-                (0..23).forEach { h ->
+                (0..if (minutes == MIDNIGHT_FINISH) 24 else 23).forEach { h ->
                     WheelItem(h.toString().padStart(2, '0'), h == hour, "$tag.hour.$h") { onChange(h * 60 + minute) }
                 }
             }
             Column(Modifier.weight(1f)) {
                 BookingEditorController.QUARTERS.forEach { m ->
-                    WheelItem(m.toString().padStart(2, '0'), m == minute, "$tag.minute.$m") { onChange(hour * 60 + m) }
+                    WheelItem(m.toString().padStart(2, '0'), m == minute, "$tag.minute.$m") {
+                        // From 24:00, a minute other than 00 is in the day's last hour (nothing runs past midnight).
+                        onChange(if (minutes == MIDNIGHT_FINISH && m > 0) 23 * 60 + m else hour * 60 + m)
+                    }
                 }
             }
         }
     }
 }
+
+/** 24:00, a finish at the end of the day, in minutes. */
+internal const val MIDNIGHT_FINISH = 24 * 60
 
 /** One wheel row: 48 dp, the smallest touch target. */
 private val WHEEL_ROW = 48.dp

@@ -1,5 +1,17 @@
 package us.projectplanner.android.ui.warnings
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithContentDescription
+import us.projectplanner.android.data.LeavePageTarget
+import us.projectplanner.android.data.WarningLinks
+import us.projectplanner.android.rulebook.ClashLane
+import us.projectplanner.android.rulebook.ClashRegion
+import us.projectplanner.android.rulebook.ClashTimeline
+import us.projectplanner.android.rulebook.WarningActionLabels
+import us.projectplanner.android.ui.booking.BookingEditRouting
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
@@ -91,11 +103,19 @@ class WarningsContentTest {
     private val unapproved = mutableListOf<String>()
     private val openedDays = mutableListOf<String>()
     private val dismissed = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
+    private val deleted = mutableListOf<String>()
     private val actions = WarningsContentActions(
         onApprove = { approved += it },
         onUnapprove = { unapproved += it },
-        onOpenDay = { openedDays += it },
+        open = WarningsOpen(
+            day = { openedDays += it },
+            bookLabour = { day, people -> opened += "book $day $people" },
+            annualLeave = { opened += "leave ${it.personId}" },
+            operative = { opened += "operative $it" },
+        ),
         onDismiss = { dismissed += it },
+        onDeleteBooking = { key, id -> deleted += "$key $id" },
     )
     private fun show(ui: WarningsUi, message: WarningsMessage? = null) =
         rule.setContent { WarningsContent(ui, onClose = {}, onSort = { sorts += it }, actions = actions, message = message) }
@@ -195,17 +215,20 @@ class WarningsContentTest {
                 asked += "keep"
                 question.value = null
             }
+            override fun deleteBooking(key: String, bookingId: String) { asked += "delete $key $bookingId" }
             override fun messageShown(id: Long) = Unit
         }
         rule.setContent {
             WarningsPage(
-                WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, cards = cards()), question.value, message = null, commands = commands,
-                onClose = {}, organisationName = "Acme", onSettings = null, onOpenDay = { openedDays += it },
+                WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, cards = cards(), links = WarningLinks(removable = setOf("b1|b2" to "b2"))), question.value, message = null, commands = commands,
+                onClose = {}, organisationName = "Acme", onSettings = null, open = actions.open,
             )
         }
         rule.onNodeWithTag("warnings.sort.newest").performClick()
         scrollTo("warnings.clash.b1|b2.approve")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").performClick()
+        scrollTo("warnings.clash.b1|b2.booking.b2.delete")
+        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2.delete").performClick()
         scrollTo("warnings.clash.b1|b2.dismiss")
         rule.onNodeWithTag("warningDismiss.title").assertDoesNotExist()
         rule.onNodeWithTag("warnings.clash.b1|b2.dismiss").performClick()
@@ -215,7 +238,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warningDismiss.title").assertDoesNotExist()
         scrollTo("warnings.approved.old.unapprove")
         rule.onNodeWithTag("warnings.approved.old.unapprove").performClick()
-        assertEquals(listOf("sort newest", "approve b1|b2", "dismiss b1|b2", "confirm", "keep", "unapprove old"), asked)
+        assertEquals(listOf("sort newest", "approve b1|b2", "delete b1|b2 b2", "dismiss b1|b2", "confirm", "keep", "unapprove old"), asked)
     }
 
     /** Offline both buttons are greyed and the reason is said once, under Approve. */
@@ -440,7 +463,103 @@ class WarningsContentTest {
         qualification.key, NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "low", plain(qualification.message), emptyList(), emptyList(),
         "Dismissing hides this for everyone until a new expiry date is saved.", listOf(qualification.key), NoticeDismiss.Qualification("op1", "cscs", "2026-12-05"),
     )
-    private fun cards(vararg cards: NoticeCard) = NoticeCards(cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), copy)
+    /** `WARNING_CARD_ACTION_LABELS`, `formatClockMinutes` and the clash's own `clashOverlapAnalysis`. */
+    private val labels = WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline")
+    private val allDayTwice = ClashTimeline(listOf(ClashLane(450, 960, true), ClashLane(450, 960, true)), listOf(ClashRegion(450, 960)))
+    private val threeLanes = ClashTimeline(listOf(ClashLane(450, 720, false), ClashLane(600, 960, false), ClashLane(660, 840, false)), listOf(ClashRegion(600, 840)))
+    private fun cards(vararg cards: NoticeCard) = NoticeCards(
+        cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), copy, labels,
+        mapOf("b1|b2" to allDayTwice, "b3|b4" to threeLanes), (0..24).associate { it * 60 to "%02d:00".format(it) },
+    )
+    private val links = WarningLinks(
+        canBook = true, operatives = mapOf(qualification.key to "u-sam"), leave = mapOf(leaveClash.key to LeavePageTarget("u-sam")),
+        removable = setOf("b1|b2" to "b2", "b3|b4" to "b3"),
+    )
+    private val bookableDay by lazy { dayCard.copy(bookLabel = "Book labour for this day", personIds = listOf("u-ada", "u-bob")) }
+
+    /** iOS `unbookedCard`, `annualLeaveCard`, `qualificationCard`: each button opens its own page for the card's day and people. */
+    @Test fun theCardsButtonsOpenTheirPages() {
+        val rows = listOf(unbookedAda, unbookedBobTuesday, leaveClash, qualification)
+        show(WarningsUi.Ready(rows, emptyList(), "oldest", null, false, cards = cards(bookableDay, leaveCard, expiredCard), links = links))
+        fun press(tag: String, words: String) {
+            scrollTo(tag)
+            rule.onNodeWithTag(tag).assertTextEquals(words).performClick()
+        }
+        press("warnings.card.${bookableDay.key}.book", "Book labour for this day")
+        press("warnings.card.${leaveClash.key}.annualLeave", "Annual leave")
+        press("warnings.card.${qualification.key}.openOperative", "Open operative")
+        assertEquals(listOf("book 2026-12-15 [u-ada, u-bob]", "leave u-sam", "operative u-sam"), opened)
+        // Only where the iPhone has them.
+        rule.onNodeWithTag("warnings.card.${qualification.key}.openDailyOverview").assertDoesNotExist()
+    }
+
+    /** Whoever the rulebook does not allow sees none of them. */
+    @Test fun withoutPermissionTheCardsHaveNoSuchButtons() {
+        show(WarningsUi.Ready(listOf(unbookedAda, leaveClash, qualification), emptyList(), "oldest", null, false, cards = cards(bookableDay, leaveCard, expiredCard)))
+        scrollTo("warnings.card.${qualification.key}.dismiss")
+        listOf("Book labour for this day", "Annual leave", "Open operative").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    /** The day drawn, "Show full timeline" and back, and the trash on the one booking the viewer may delete. */
+    @Test fun aClashIsDrawnAndItsTrashDeletesThatBooking() {
+        show(WarningsUi.Ready(listOf(threeAtOnce), emptyList(), "oldest", null, false, cards = cards(), links = links))
+        val tag = "warnings.clash.b3|b4"
+        scrollTo("$tag.timeline")
+        rule.onNodeWithTag("$tag.strip").assertExists()
+        rule.onNodeWithTag("$tag.fullTimeline").assertDoesNotExist()
+        rule.onNodeWithTag("$tag.timeline").assertTextEquals("Show full timeline").performClick()
+        rule.onNodeWithTag("$tag.timeline").assertTextEquals("Hide full timeline")
+        rule.onNodeWithTag("$tag.fullTimeline.2.place", useUnmergedTree = true).assertTextEquals("C1 One")
+        rule.onNodeWithTag("$tag.timeline").performClick()
+        rule.onNodeWithTag("$tag.fullTimeline").assertDoesNotExist()
+        rule.onNodeWithTag("$tag.booking.b4.delete").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Remove C1 One").performScrollTo().performClick()
+        assertEquals(listOf("b3|b4 b3"), deleted)
+        assertEquals("the clash is not dismissed", emptyList<String>(), dismissed)
+    }
+
+    /** No answer for the drawing: the words stay and nothing is drawn. */
+    @Test fun aClashWithNoDrawingKeepsItsWords() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, cards = cards().copy(timelines = emptyMap())))
+        scrollTo("warnings.clash.b1|b2.booking.b2")
+        rule.onNodeWithTag("warnings.clash.b1|b2.strip").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.clash.b1|b2.timeline").assertDoesNotExist()
+    }
+
+    /** iOS's alert after a delete on a day of the person's signed timesheet. */
+    @Test fun aDeleteOnASignedDaySaysSo() {
+        rule.setContent {
+            WarningsContent(
+                WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), onClose = {}, onSort = {},
+                bookingNotice = BookingEditRouting.Notice(1, BookingEditRouting.Outcome.DeletedWithWarning("Ollie Op's timesheet is signed.")),
+            )
+        }
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onNodeWithText("Ollie Op's timesheet is signed.").assertIsDisplayed()
+    }
+
+    /** The clash card opened out, and every card's buttons, at the largest text, in dark mode and on a small phone. */
+    @Test fun theDrawingAndTheButtonsStayUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(
+                WarningsUi.Ready(listOf(threeAtOnce, unbookedAda, unbookedBobTuesday, leaveClash, qualification), emptyList(), "oldest", null, false, cards = cards(bookableDay, leaveCard, expiredCard), links = links),
+                onClose = {}, onSort = {}, actions = actions,
+            )
+        }) {
+            val tag = "warnings.clash.b3|b4"
+            scrollTo("$tag.timeline")
+            rule.onNodeWithTag("$tag.timeline").assertUsable().assertTextNotCut().performClick()
+            rule.assertTextsNotCut("$tag.fullTimeline")
+            rule.onNodeWithTag("$tag.timeline").performClick()
+            rule.onNodeWithTag("$tag.booking.b3.delete").performScrollTo().assertUsable().performClick()
+            listOf("warnings.card.${bookableDay.key}.book", "warnings.card.${leaveClash.key}.annualLeave", "warnings.card.${qualification.key}.openOperative").forEach {
+                scrollTo(it)
+                rule.onNodeWithTag(it).assertUsable().assertTextNotCut().performClick()
+            }
+        }
+        assertEquals(PhoneCondition.entries.size, deleted.size)
+        assertEquals(3 * PhoneCondition.entries.size, opened.size)
+    }
 
     /** iOS `unbookedCard`: one card for the day's people, with their missing hours; the chip still counts each person. */
     @Test fun aDaysUnbookedPeopleShareOneCardWithDismissAndOpenDailyOverview() {
@@ -925,9 +1044,19 @@ class WarningsContentTest {
                 rule.assertTextsNotCut("$card.priority")
                 // The clash card's title and day beside (or, at large text, under) its icon and badge: never split mid-word.
                 if (card.startsWith("warnings.clash.")) rule.assertTextsNotCut("$card.top")
-                if (condition.dark) rule.onNode(hasText(word) and hasAnyAncestor(hasTestTag("$card.priority")), useUnmergedTree = true).assertStandsOutInDark()
+                // White on the coloured header in both modes (iOS): 4.5:1, not only the 3:1 of [assertStandsOutInDark].
+                rule.onNode(hasText(word) and hasAnyAncestor(hasTestTag("$card.priority")), useUnmergedTree = true).assertWhiteReadsOnColour()
             }
         }
+    }
+
+    /** The words' brightest pixel against the lightest of the ground around them is 4.5:1 or better. */
+    private fun SemanticsNodeInteraction.assertWhiteReadsOnColour() {
+        val pixels = captureToImage().toPixelMap()
+        val ground = (0 until pixels.width).flatMap { x -> listOf(pixels[x, 0], pixels[x, pixels.height - 1]) }.maxOf { it.luminance() }
+        val words = (0 until pixels.width).maxOf { x -> (0 until pixels.height).maxOf { y -> pixels[x, y].luminance() } }
+        val ratio = (words + 0.05) / (ground + 0.05)
+        assertTrue("the words read at ${"%.2f".format(ratio)}:1", ratio >= 4.5)
     }
 
     /** iOS `warningsNavBar`: the company's name under the title, and the gear only when the page is given one (admins). */

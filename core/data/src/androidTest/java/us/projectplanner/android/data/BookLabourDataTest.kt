@@ -99,14 +99,14 @@ class BookLabourDataTest {
         return Session("admin-uid", "bo@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
     }
 
-    private suspend fun ready(session: Session, selfBooking: Boolean = false, days: List<String> = listOf(day)): Pair<BookLabourData, BookLabourSnapshot> {
+    private suspend fun ready(session: Session, selfBooking: Boolean = false, days: List<String> = listOf(day), focused: List<String> = emptyList()): Pair<BookLabourData, BookLabourSnapshot> {
         val listener = Listener(stored)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
         val sources = ScheduleSources(engine, org, listener, session, scope, now)
         val overview = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(emptyList())), scope, nowMs = now)
-        val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days)
+        val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days, focusedUserIds = focused)
         // Real time: the engine answers from another process.
         val state = withContext(Dispatchers.Default) { data.state().first { it != BookLabourState.Loading } }
         assertTrue("got $state", state is BookLabourState.Ready)
@@ -187,6 +187,15 @@ class BookLabourDataTest {
             assertEquals("projects", it.jobCollection)
         }
         assertTrue(input.requests.all { it.dayKey == day && it.timeSlot == "FULL DAY" })
+    }
+
+    /** From a warning ("Book labour for this day", iOS `focusedUserIds`): the people it names come first, under any id. */
+    @Test fun thePeopleAWarningNamesAreListedFirst() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val (_, plain) = ready(session)
+        val (_, named) = ready(session, focused = listOf("OP-ANN", "mia-uid"))
+        assertEquals(setOf("ann-uid", "mia-uid"), named.candidates.take(2).map { it.userId }.toSet())
+        assertEquals(plain.candidates.map { it.userId }.toSet(), named.candidates.map { it.userId }.toSet())
     }
 
     /**
