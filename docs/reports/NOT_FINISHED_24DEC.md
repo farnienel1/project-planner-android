@@ -15,19 +15,25 @@ The app lets you carry on here and doesn't warn you.
 5. A photo in the HEIC format keeps the place where it was taken inside the file, except on timesheets, claims and certificates: set
    the phone's camera to save JPEG (76, 78, 669, 705).
 6. On a variation, picking a material from the catalogue doesn't change the unit: check it before you save (514).
-7. Manage Users says who needs a pay rate, but Android can't change a rate: use the iPhone or web app (150).
+7. A pay rate typed as "1,250" on Edit user is saved as £1.25: type 1250. The iPhone does the same (150).
 8. Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save
    is refused, on the web app too (643).
 9. Somebody is not told, where the iPhone and web app tell them:
    - the person's other line managers, when leave is approved or declined (203) or a timesheet is signed off (152)
-   - the admins, when an operative is deleted (381), or when a manager comes off their jobs because they were deactivated, deleted or made
-     an operative (150)
+   - the admins, when an operative is deleted (381)
 10. Before deleting somebody, Android doesn't say how many of their bookings go with them: the ones from today on are deleted, the
     earlier ones stay (384, 460). A staff record kept under another email stays on the Operatives or Managers list (380).
+11. When a supplier's address is refused, the page after sending a quote or order names it, but the send history still lists that supplier.
+    Check the address, then send it to them again (831).
 
 ## Timesheets and pay
 - Making your own timesheet document: use the iPhone or web app; the page says so (699).
-- Your own timesheet without a signal: its hours and pay show once there is one; the iPhone shows the last ones it had (401).
+- A past pay run whose timesheet was never opened isn't on My Timesheets, only those that were saved: open it on the iPhone or web app.
+- My Timesheets doesn't say when a booking changed after you signed: open the timesheet, which says so and lets you sign again.
+- Two saved timesheets for one pay run, for somebody who had another login before: both are listed, and the iPhone and web app show one.
+  Open both to see which one is right (819).
+- Your own timesheet without a signal: its hours and pay show once there is one, and until then it may say "Loading bookings…"; the
+  iPhone shows the last ones it had (401, 793).
 - Approving, declining or signing off somebody's timesheet without a signal: wait for one; the iPhone keeps it and sends it later (152).
 - The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - A new amount typed as "£12" or "1,250" is refused: type 12 or 1250 (408).
@@ -43,6 +49,8 @@ The app lets you carry on here and doesn't warn you.
 - "Add this week to Calendar" may not offer Google Calendar, or may add only some of the bookings: nobody has tried it on a real phone yet.
   Check the week in your calendar after adding it (610).
 - A search box over the places in "Book yourself in": scroll the list (270).
+- Quick add's Full day, AM and PM can be grey with no reason beside them, when the company's working hours give no half days: use Custom.
+  The iPhone does the same (832).
 
 ## Annual leave
 - Somebody whose leave was adjusted this year: the days left are right, but not the "of 25" beside them, or "Remaining after" on a request:
@@ -72,17 +80,21 @@ The app lets you carry on here and doesn't warn you.
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 
 ## Variations and materials
-- Editing a very old variation that is saved only in the old place: save it once on the iPhone or web app (511).
+- Moving or renumbering a very old variation on the Tracker can be refused: open the variation, save it once, then do it again (511).
 - The "Half day" and "Day + 2" buttons beside the hours: type the hours (513).
 - The ready-made list of trades, and joining two lines of the same trade: type the trade; use the iPhone or web app to join (512, 517).
 - A material with no quantity is refused, where the iPhone saves 1: type the 1 (518).
 - The catalogue's three figures (brands, categories, added today): see them on the iPhone or web app; the list itself is complete (681).
+- A very old material saved without a day isn't on the job's Materials page, though it still counts as not sent: open the job's materials
+  on the iPhone (820).
 
 ## Managing people
-- Changing somebody's name, email, mobile, photo, employment type or pay rate: use the iPhone or web app (150).
+- Changing somebody's email or mobile: use the iPhone or web app (150).
+- Changing an employment type and a pay rate in one go: Android asks when the new type starts, and the new rate starts today, as on the
+  iPhone. To choose the rate's day too, save one first, then the other (150).
 - Searching or filtering the lists of people: use the iPhone or web app (251).
-- Sending somebody the sign-up email again later, or a password reset email, and changing the Super Admin: use the iPhone or web app
-  (685, 783, 686).
+- Sending somebody the sign-up email again after you have left Add user's last page: use the iPhone or web app (685).
+- Changing the Super Admin: use the iPhone or web app (686).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657).
 - The ready-made list of qualifications for a company whose library is still empty, and the qualifications of somebody with no staff
@@ -97,6 +109,10 @@ The app lets you carry on here and doesn't warn you.
 - Reminders start once each person has opened the app there. They may come a few minutes late, go by what the app knew when it was last
   opened, and a deadline's is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
+- If the phone closes the app while the camera or the file picker is open, some forms start again: a deadline, a variation, or a file you
+  were adding to qualifications, insurance, sub contractors, Health & Safety, your photo, the logo or the catalogue. Type it or pick it
+  again; nothing wrong is saved (810).
+- A page that says "Couldn't load the rules — try again" with nothing to tap: go back and open the page again (792).
 
 ## The same on the iPhone
 - Home's "Maintenance" card says "Soon" and can't be pressed (798).
@@ -110,3 +126,5 @@ The app lets you carry on here and doesn't warn you.
   are on (730).
 - A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633).
 - A manager can't set a person's start date: an admin does it, or the web app (740).
+- An expense or price work the line manager approved, then declined after "Make changes", stays at £0 after "Cancel changes", on the web
+  app too: approve it again and sign the timesheet off again (840).
