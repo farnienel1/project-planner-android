@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Source
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +98,16 @@ class DeadlineRulesEmulatorTest {
             scope.coroutineContext.job.children.toList().joinAll()
             editing.cancel()
             return result
+        }
+
+        /** This person opens the job's Deadlines: its reminder lines have been written (or refused) by the time this returns. */
+        suspend fun openPage() {
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            val logged = mutableListOf<String>()
+            DeadlineReminderRows(engine, FirestoreDocumentReader(who.db), rig().writer(who.db), MutableStateFlow(true), scope, { who.uid }) { logged += it }
+                .write(session, DeadlineReminderJob(job.name, read().map { it.item }, rig().roster()!!, emptyList()))
+            scope.coroutineContext.job.children.toList().joinAll()
+            assertEquals("${who.key}: nothing is left over", emptyList<String>(), logged)
         }
 
         /** The job's deadlines as another phone would read them now. */
@@ -240,9 +252,59 @@ class DeadlineRulesEmulatorTest {
         assertEquals(setOf(operative.uid, manager.uid), site.peopleOnTheJob().toSet())
     }
 
-    /** The deadline notices naming [job], by id, read as the admin, who may read them all. */
-    private suspend fun noticesOn(job: DeadlineJob): List<Pair<String, JsonObject>> =
-        admin.db.collection("organizations/${rig().org}/notifications").whereEqualTo("type", "deadline_assigned").get().await().documents
+    /**
+     * "Deadline reminder" and "Deadline due today" (§13, `deadlineReminderRowPlan`): one line each for whoever is on the
+     * deadline, whoever opens the page first, in the rules' own terms (no `actorUserId`), dated at their moment. Opened again by
+     * anybody, a line that has been read stays read.
+     */
+    @Test fun theReminderLinesAreWrittenOnceAndStayRead() = runBlocking<Unit> {
+        rig()
+        val site = site(manager)
+        val id = newId()
+        assertEquals(DeadlineSave.Saved(id), site.editor.create(site.session, site.job, id, draft()))
+        site.openPage()
+        val lines = listOf("deadline_reminder", "deadline_due").map { type -> noticesOn(site.job, type).single() }
+        for ((_, line) in lines) {
+            assertEquals(operative.uid, line.text("userId"))
+            assertEquals("nobody caused it", null, line["actorUserId"])
+            assertEquals("it opens the deadline", id, line.text("relatedId"))
+        }
+        assertEquals("the due morning, 08:00 in London", 1799395200L, admin.db.document("organizations/${rig().org}/notifications/${lines.last().first}").get().await().getTimestamp("createdAt")?.seconds)
+
+        val due = "organizations/${rig().org}/notifications/${lines.last().first}"
+        operative.db.document(due).update(mapOf("isRead" to true, "readAt" to FieldValue.serverTimestamp())).await()
+        for (who in listOf(manager, operative, admin)) Site(who, rig().session(who), site.job).openPage()
+        assertEquals("still read", true, operative.db.document(due).get(Source.SERVER).await().getBoolean("isRead"))
+        assertEquals("and no second line", lines.map { it.first }, listOf("deadline_reminder", "deadline_due").map { type -> noticesOn(site.job, type).single().first })
+    }
+
+    /**
+     * No line for a deadline that is finished, or for somebody taken off it, before anybody opened the page. Lines already
+     * written stay as they are when it finishes later, and it gets no more (§13, as on the iPhone).
+     */
+    @Test fun aFinishedDeadlineOrSomebodyTakenOffItGetsNoLine() = runBlocking<Unit> {
+        rig()
+        val site = site(manager)
+        val types = listOf("deadline_reminder", "deadline_due")
+        suspend fun lines() = types.flatMap { noticesOn(site.job, it) }
+        val (finished, handedOver) = newId() to newId()
+        assertEquals(DeadlineSave.Saved(finished), site.editor.create(site.session, site.job, finished, draft()))
+        assertEquals(DeadlineSave.Saved(finished), site.editor.complete(site.session, site.job, site.read().single()))
+        assertEquals(DeadlineSave.Saved(handedOver), site.editor.create(site.session, site.job, handedOver, draft("Second fix")))
+        val theirs = draft("Second fix").copy(people = listOf(DeadlinePerson(manager.uid, "Mia Manager")))
+        assertEquals(DeadlineSave.Saved(handedOver), site.editor.edit(site.session, site.job, site.read().last(), theirs))
+        site.openPage()
+        val written = lines()
+        assertEquals(types.map { Triple(it, handedOver, manager.uid) }, written.map { (_, line) -> Triple(line.text("type"), line.text("relatedId"), line.text("userId")) })
+
+        assertEquals(DeadlineSave.Saved(handedOver), site.editor.complete(site.session, site.job, site.read().last()))
+        site.openPage()
+        assertEquals(written, lines())
+    }
+
+    /** The deadline notices of [type] naming [job], by id, read as the admin, who may read them all. */
+    private suspend fun noticesOn(job: DeadlineJob, type: String = "deadline_assigned"): List<Pair<String, JsonObject>> =
+        admin.db.collection("organizations/${rig().org}/notifications").whereEqualTo("type", type).get().await().documents
             .map { it.id to FirestoreJson.document(it.data) }.filter { job.name in it.second.text("message").orEmpty() }
 
     /**

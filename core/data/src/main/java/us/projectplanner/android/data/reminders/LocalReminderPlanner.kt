@@ -70,7 +70,7 @@ class ReminderSources(
  *
  * Each only while My notifications lets it through (`notificationPreferenceAllowsDelivery`). None of these types is pushed
  * by the server (`notificationDeliversDevicePush`), so nobody is told twice. Until when a missed one may still show is each
- * answer's `endsAtMs`.
+ * answer's `endsAtMs`. A deadline's lines in Notifications are [us.projectplanner.android.data.DeadlineReminderRows].
  *
  * Without a rulebook answer, or before the server has answered (offline, or while the lists load), nothing is emitted for
  * that kind: the reminders already set on the phone stay.
