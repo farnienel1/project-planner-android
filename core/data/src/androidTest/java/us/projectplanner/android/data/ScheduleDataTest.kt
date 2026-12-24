@@ -133,6 +133,9 @@ class ScheduleDataTest {
         assertTrue(ready.days.all { it.attendance.isEmpty() })
         // Every booking has the rulebook's hours text and a place.
         assertTrue(tuesday.onSite.all { it.hoursLabel.isNotBlank() && !ready.places[it.booking.text("id")].isNullOrBlank() })
+        // "Total hours" (`personDayHours`): his two full days of 8 on Tuesday, none on the cancelled Thursday.
+        assertEquals("16", tuesday.hours?.totalText)
+        assertEquals("0", ready.days.first { it.dayKey == "2026-12-10" }.hours?.totalText)
     }
 
     @Test fun aManagersOfficeDayIsTheirAttendance() = runTest(timeout = 120.seconds) {
