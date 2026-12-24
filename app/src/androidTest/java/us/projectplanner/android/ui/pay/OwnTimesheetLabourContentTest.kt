@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -107,7 +108,7 @@ class OwnTimesheetLabourContentTest {
             rule.onNodeWithTag("pay.sheet.totalNote").assertTextEquals("Includes line manager adjustments")
             rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasText("Expenses (after review)", ignoreCase = true))
             rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
-            rule.onNode(hasText("Edited") and hasAnyAncestor(hasTestTag("pay.sheet.expenses.e1")), useUnmergedTree = true).assertIsDisplayed()
+            rule.onNode(hasText("Edited") and hasAnyAncestor(hasTestTag("pay.sheet.expenses.e1")), useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             // iOS leaves a card with no entries out.
             rule.onNodeWithTag("pay.sheet.priceWork").assertDoesNotExist()
         }
@@ -115,6 +116,7 @@ class OwnTimesheetLabourContentTest {
 
     private val reviewed get() = sheet(ready).copy(
         managerSigned = true,
+        decisionsApply = true,
         expenses = listOf(SheetEntry("e1", "Fuel", "Van to site", "2026-11-04", "£20.00", "edited", kind = "expense", shownAmount = "£12.00", shownAmountWas = "£20.00")),
         entryTitles = TimesheetEntryListTitles("Price work (after review)", "Expenses (after review)"),
     )
