@@ -573,6 +573,29 @@ class ScheduleDataTest {
         assertEquals(listOf("Period 1" to "1st – 15th of each month", "Period 2" to "16th – 31st of each month"), ready.paymentRuns.map { it.label to it.text })
     }
 
+    /** A payment run over the year end is one run, before and after midnight on 31 December, by the company's day (London). */
+    @Test fun aPaymentRunCrossesTheYearEnd() = runTest(timeout = 120.seconds) {
+        suspend fun period(nowIso: String, invoicing: Map<String, Any?>): ReportRange {
+            val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "invoicing" to invoicing)))
+            val state = WeeklyReportData(engine, sources("ada", docs, nowIso = nowIso)).ranges().first { it !is WeeklyReportState.Loading }
+            assertTrue("got $state", state is WeeklyReportState.Ready)
+            return (state as WeeklyReportState.Ready).invoicingPeriod
+        }
+        // The 5th to the 20th, then the 21st to the 4th of the following month.
+        val dates = mapOf(
+            "paymentRunMode" to "date_ranges",
+            "paymentRunDateRanges" to listOf(mapOf("startDay" to 5, "endDay" to 20), mapOf("startDay" to 21, "endDay" to 4)),
+        )
+        val overNewYear = ReportRange("2026-12-21", "2027-01-04", "21 Dec 2026 – 4 Jan 2027")
+        for (now in listOf("2026-12-21T00:00:00Z", "2026-12-31T23:59:00Z", "2027-01-01T00:00:00Z", "2027-01-04T23:59:00Z")) assertEquals(now, overNewYear, period(now, dates))
+        assertEquals(ReportRange("2026-12-05", "2026-12-20", "5–20 Dec"), period("2026-12-20T23:59:00Z", dates))
+        assertEquals(ReportRange("2027-01-05", "2027-01-20", "5–20 Jan"), period("2027-01-05T00:00:00Z", dates))
+
+        val weekly = mapOf("paymentRunMode" to "recurring_timeframe", "recurringRunStartDay" to "monday", "recurringRunEndDay" to "sunday")
+        val lastWeekOfTheYear = ReportRange("2026-12-28", "2027-01-03", "28 Dec 2026 – 3 Jan 2027")
+        for (now in listOf("2026-12-28T00:00:00Z", "2027-01-01T00:00:00Z", "2027-01-03T23:59:00Z")) assertEquals(now, lastWeekOfTheYear, period(now, weekly))
+    }
+
     @Test fun aSavedNumberOfDaysThatCantBeUsedSaysSo() = runTest(timeout = 120.seconds) {
         // "Set number of days" with no number saved: the scan uses 7 days and the page says why
         // (`parseWarningDetection(...).clashLookaheadDaysFallback`, as iOS `warningScanWindow`).
