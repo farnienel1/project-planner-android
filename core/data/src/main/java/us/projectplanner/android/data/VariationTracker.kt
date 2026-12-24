@@ -87,8 +87,9 @@ data class VariationTrackerLabels(val reopen: String, val changeNumber: String, 
  */
 class VariationTrackerBuilder(private val engine: RulebookEngine, private val timeZone: String) {
     /**
-     * [kind] is the job's collection; [viewer] the job-access viewer (`OrganizationData.viewer`), [role] its role; [jobs] the organisation's jobs as
-     * read; [managers] the `managers` catalogue; [merged] every variation of the job
+     * [kind] is the job's collection; [viewer] the job-access viewer (`OrganizationData.viewer`), [role] its role; [jobs] `OrganizationData.jobs`
+     * (the job is the one of [kind]: a small work whose id a project has too is managed by its own managers, iOS
+     * `VariationsListView` `project`); [managers] the `managers` catalogue; [merged] every variation of the job
      * (`mergeVariationSources`), [live] those not removed; [trackerRow] `parseVariationTrackerDocument`'s answer;
      * [listTotals] `variationListTotals(live)`. Null when the engine did not answer.
      */
@@ -97,7 +98,7 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
         kind: String,
         viewer: JsonObject,
         role: JsonObject,
-        jobs: List<JsonObject>,
+        jobs: Live.Rows,
         managers: List<JsonObject>,
         merged: List<JsonObject>,
         live: List<JsonObject>,
@@ -105,7 +106,7 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
         listTotals: JsonObject,
     ): VariationTracker? {
         // iOS passes the job itself (`Project`); without it the tracker is read only (`canReorder` false).
-        val jobRow = SiteJob.row(jobs, jobId)
+        val jobRow = SiteJob.row(jobs.jobsKindFirst(kind), jobId)
         val managesJob = if (jobRow == null) false else {
             val catalogue = managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
             engine.isJobManager(viewer, jobRow, catalogue) ?: return null

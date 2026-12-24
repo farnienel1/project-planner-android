@@ -55,7 +55,7 @@ import java.util.concurrent.atomic.AtomicReference
  *   `parseJobDocument` (the reader's kept ids noted in [DataParityLedger]), users through `parseUserDocument`, bookings
  *   through `parseBookingDocument`; operatives, managers and clients (`rawLists`) are held as the listener's documents
  *   by stored id, case kept, as the ledger records them;
- * - the visible lists are `worksListMembership` of the session's jobs, as `WorksListData` asks it;
+ * - the visible lists are `worksListMembership` of every stored job ([Live.Rows.everyJob]), as `WorksListData` asks it;
  * - the data check is [DataParityMonitor]'s own first look (`dataParityCheck`) with the database's counts as the server.
  *
  * After every step the held lists must be `expectedHeld` (ids without case, except `rawLists`), the visible lists
@@ -204,7 +204,7 @@ class DataParityFixtureTest {
                                 held.serverAnswered == holding.getValue(list).serverAnswered
                         }
                         val kept = JOB_LISTS.map { org.parity.snapshot(it)?.readerKeptIds }
-                        val jobsNow = (jobs.get() as? Live.Rows)?.items?.let(::ids)
+                        val jobsNow = (jobs.get() as? Live.Rows)?.everyJob?.let(::ids)
                         if (ledgerCaughtUp && kept.all { it != null } && jobsNow?.sorted() == kept.flatMap { it!! }.sorted() &&
                             (users.get() as? Live.Rows)?.items?.let(::ids) == wantUsers &&
                             (bookings.get() as? Live.Rows)?.items?.let(::ids) == wantBookings
@@ -214,7 +214,10 @@ class DataParityFixtureTest {
                 } ?: fail("$stepId: the data layer did not read the listeners' rows within ${SETTLE_MS / 1000} s " +
                     "(jobs ${jobs.get()}, users ${users.get()}, bookings ${bookings.get()})")
 
-                val jobRows = (jobs.get() as Live.Rows).items
+                val jobRows = (jobs.get() as Live.Rows).everyJob
+                // Everything else reads each job once, the project kept (`workDocuments`): the fixture stores one in both lists.
+                val once = ids((jobs.get() as Live.Rows).items)
+                assertEquals("$stepId: each job once", ids(jobRows).map(String::lowercase).distinct().sorted(), once.map(String::lowercase).sorted())
                 val held = mutableMapOf(
                     "projects" to lowerSorted(org.parity.snapshot("projects")!!.readerKeptIds!!),
                     "smallWorks" to lowerSorted(org.parity.snapshot("smallWorks")!!.readerKeptIds!!),

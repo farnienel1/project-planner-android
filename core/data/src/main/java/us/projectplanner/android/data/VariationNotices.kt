@@ -94,7 +94,8 @@ class VariationNotifier(
     /** The job's managers as users; null without a rulebook answer. A job that cannot be read has none to tell. */
     private suspend fun managerUserIds(session: Session, job: VariationJob, roster: List<JsonObject>): List<String>? {
         val access = context.current(session.organizationId, session.uid)?.bookingAccess()
-        val row = access?.jobs?.firstOrNull { it.text("id") == job.id } ?: storedJob(session, job) ?: return emptyList()
+        // The variation's own job: a small work whose id a project has too is not that project.
+        val row = access?.jobsFor(job.kind)?.firstOrNull { it.text("id") == job.id } ?: storedJob(session, job) ?: return emptyList()
         return engine.jobManagerUserIds(row, access?.managers.orEmpty(), roster)
     }
 

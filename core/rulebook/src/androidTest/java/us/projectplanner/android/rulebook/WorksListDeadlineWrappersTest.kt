@@ -2,9 +2,13 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -51,6 +55,28 @@ class WorksListDeadlineWrappersTest {
         // "P1" repeats "p1" and the placeholder is never a job; a "Small works" job type with no collection is small works.
         assertEquals(listOf("p1", "p2"), ids(engine.worksListMembership(jobs, "projects")))
         assertEquals(listOf("s1", "s2", "p3"), ids(engine.worksListMembership(jobs, "smallWorks")))
+    }
+
+    /** The shared fixture's `workDocuments` cases, through the wrapper: the rows come back whole, though only ids are sent. */
+    @Test fun everyJobIsOnceAsTheSharedFixtureHasIt() = runTest {
+        val cases = TestEngine.json("CanonicalParityFixture.json").jsonObject.getValue("cases").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("workDocuments") }
+        assertTrue("the fixture has cases for it", cases.isNotEmpty())
+        for (case in cases) {
+            val (projects, smallWorks) = case.getValue("args").jsonArray.map { list -> list.jsonArray.map { it.jsonObject } }
+            assertEquals(case.getValue("name").toString(), case.getValue("expected"), JsonArray(answered(engine.workDocuments(projects, smallWorks))))
+        }
+    }
+
+    @Test fun aJobInBothCollectionsIsTheProject() = runTest {
+        val projects = objsOf("""[{"id":"AAAA-1","collection":"projects","jobNumber":"C716"},{"id":"p2","collection":"projects","jobNumber":"C2"}]""")
+        val smallWorks = objsOf(
+            """[{"id":"AAAA-1","collection":"smallWorks","jobNumber":"C716"},{"id":"s1","collection":"smallWorks","jobNumber":"S1"},
+                {"id":"P2","collection":"smallWorks","jobNumber":"C2"},{"id":"initial-placeholder","collection":"smallWorks"}]""",
+        )
+        assertEquals(projects + smallWorks[1], engine.workDocuments(projects, smallWorks))
+        assertEquals("on their own, every small works job", smallWorks.take(3), engine.workDocuments(emptyList(), smallWorks))
+        assertEquals(emptyList<JsonObject>(), engine.workDocuments(emptyList(), emptyList()))
     }
 
     @Test fun tabsFollowTheOrganisationDay() = runTest {

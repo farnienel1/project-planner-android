@@ -39,12 +39,13 @@ class TaskMaterialNoticesTest {
         cases.first { it["function"]!!.jsonPrimitive.content == function && name in it["name"]!!.jsonPrimitive.content }
 
     /** Answers one function with a case's answer, and keeps what it was asked. */
-    private class Answers(private val function: String, private val answer: JsonElement?) : RulebookEngine {
+    private class Answers(private val function: String, private val answer: JsonElement?, private val idsCompared: Boolean = true) : RulebookEngine {
         var asked: JsonObject? = null
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (function == "normalizeDocumentId") return if (idsCompared) RuleAnswer.Value(JsonPrimitive(args[0].jsonPrimitive.content.trim().lowercase())) else RuleAnswer.NoAnswer("silent")
             assertEquals(this.function, function)
             asked = args.single().jsonObject
             return answer?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("silent")
@@ -59,11 +60,11 @@ class TaskMaterialNoticesTest {
     )
 
     /** The company as this phone has it open; a null list is not loaded. */
-    private fun open(session: Session, jobs: List<JsonObject> = emptyList(), managers: List<JsonObject>? = emptyList(), operatives: List<JsonObject>? = emptyList()) =
+    private fun open(session: Session, jobs: List<JsonObject> = emptyList(), managers: List<JsonObject>? = emptyList(), operatives: List<JsonObject>? = emptyList(), twins: List<JsonObject> = emptyList()) =
         ReplaySessionContext().apply {
             opened(object : OpenSessionReads {
                 override val session: Session = session
-                override suspend fun bookingAccess() = managers?.let { ReplayBookingAccess(JsonObject(emptyMap()), jobs, it) }
+                override suspend fun bookingAccess() = managers?.let { ReplayBookingAccess(JsonObject(emptyMap()), jobs, it, twins) }
                 override suspend fun linkedRowInputs(): LinkedRowInputs? = null
                 override suspend fun operatives() = operatives
             })
@@ -157,17 +158,43 @@ class TaskMaterialNoticesTest {
         fun notifier(engine: RulebookEngine, context: ReplaySessionContext, people: List<JsonObject>? = input.list("roster")) =
             MaterialNotifier(engine, context, { people }, rows("U-1"), scope, { log += it }, newId = { "N1" })
         val company = open(ada, jobs = listOf(job), managers = input.list("managers"))
-        notifier(engine, company).added(ada, "J1", " Pipe ", "Ada Booked")
+        notifier(engine, company).added(ada, "J1", " Pipe ", "Ada Booked", null)
         assertEquals("the contract's own input", input, engine.asked)
         assertEquals(JsonObject(case["expected"]!!.jsonArray.single().jsonObject + ("id" to JsonPrimitive("N1"))), written.single())
         assertTrue(log.isEmpty())
 
         // A job this phone does not have, no roster, no answer: nobody is told, and the log says why.
         written.clear()
-        notifier(engine, company).added(ada, "J2", "Pipe", "Ada Booked")
-        notifier(engine, company, people = null).added(ada, "J1", "Pipe", "Ada Booked")
-        notifier(Answers("materialAddedNotices", null), company).added(ada, "J1", "Pipe", "Ada Booked")
+        notifier(engine, company).added(ada, "J2", "Pipe", "Ada Booked", null)
+        notifier(engine, company, people = null).added(ada, "J1", "Pipe", "Ada Booked", null)
+        notifier(Answers("materialAddedNotices", null), company).added(ada, "J1", "Pipe", "Ada Booked", null)
         assertEquals(List(2) { "material_order_placed: 1 not written" } + "material_order_placed: no rulebook answer; not sent", log)
         assertTrue(written.isEmpty())
+    }
+
+    /**
+     * A small work whose id a project has too: a material added on it tells the small work's managers about the small work,
+     * one added on the project the project's; with its id in other capitals (`normalizeDocumentId`) the same.
+     */
+    @Test fun aMaterialOnASmallWorkStoredAsAProjectTooIsTheSmallWorks() = runTest {
+        val case = case("materialAddedNotices", "the job")
+        val input = case["input"]!!.jsonObject
+        val ada = session("U-1", "ada@x.test")
+        fun job(id: String, name: String) = JsonObject(input["job"]!!.jsonObject + mapOf("id" to JsonPrimitive(id), "siteName" to JsonPrimitive(name)))
+        fun site(engine: Answers) = engine.asked?.get("job")?.jsonObject?.get("siteName")?.jsonPrimitive?.content
+        suspend fun told(added: String, kind: String?, twin: String, idsCompared: Boolean = true): String? {
+            val engine = Answers("materialAddedNotices", case["expected"], idsCompared)
+            val company = open(ada, jobs = listOf(job("j1", "The project")), managers = input.list("managers"), twins = listOf(job(twin, "The small work")))
+            MaterialNotifier(engine, company, { input.list("roster") }, rows("U-1"), scope, { log += it }).added(ada, added, "Pipe", "Ada Booked", kind)
+            return site(engine)
+        }
+        assertEquals("The small work", told("j1", "smallWorks", twin = "j1"))
+        assertEquals("The project", told("j1", "projects", twin = "j1"))
+        assertEquals("The project", told("j1", null, twin = "j1"))
+        assertEquals("The small work", told("J1", "smallWorks", twin = "J1"))
+        assertEquals("no kind known: the job of that id, whatever its capitals", "The project", told("J1", null, twin = "J1"))
+        assertTrue(log.isEmpty())
+        assertEquals("without an answer nothing is guessed", null, told("J1", null, twin = "J1", idsCompared = false))
+        assertEquals(listOf("material_order_placed: no rulebook answer; not sent"), log)
     }
 }

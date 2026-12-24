@@ -134,6 +134,7 @@ class ManagerBookingEditorTest {
 
     private fun rig(
         rules: Map<String, (JsonArray) -> JsonElement> = answers(), stored: JsonObject? = booking, online: Boolean = true, jobs: List<JsonObject>? = listOf(json("""{"id":"P1"}""")),
+        twins: List<JsonObject> = emptyList(),
     ): Rig {
         asked.clear()
         val engine = CannedEngine(rules)
@@ -145,7 +146,7 @@ class ManagerBookingEditorTest {
         jobs?.let { loaded ->
             context.opened(object : OpenSessionReads {
                 override val session = this@ManagerBookingEditorTest.session
-                override suspend fun bookingAccess() = ReplayBookingAccess(pat, loaded, emptyList())
+                override suspend fun bookingAccess() = ReplayBookingAccess(pat, loaded, emptyList(), twins)
                 override suspend fun linkedRowInputs(): LinkedRowInputs? = null
             })
         }
@@ -211,6 +212,20 @@ class ManagerBookingEditorTest {
         // Not known: no note is shown on a guess.
         assertEquals(listOf("This cannot be undone."), rig(jobs = null).asks(standard).warning.notes)
         assertEquals(JsonNull, input("timesheetReviewDeleteBookingWarning")["viewerCanRebook"])
+    }
+
+    /** A booking on a small work whose id a project has too: who may bring it back is asked about the small work. */
+    @Test fun whoCanBookItAgainIsAskedAboutTheBookingsOwnJob() = runTest {
+        val project = json("""{"id":"P1","collection":"projects"}""")
+        val small = json("""{"id":"P1","collection":"smallWorks"}""")
+        suspend fun asked(collection: String?): JsonElement {
+            val stored = if (collection == null) booking else JsonObject(booking + ("jobCollection" to JsonPrimitive(collection)))
+            rig(stored = stored, jobs = listOf(project), twins = listOf(small)).asks(standard)
+            return this@ManagerBookingEditorTest.asked.getValue("canWriteBooking").last()[2]
+        }
+        assertEquals(small, asked("smallWorks"))
+        assertEquals(project, asked("projects"))
+        assertEquals(project, asked(null))
     }
 
     @Test fun whatCannotBeRemovedSaysWhyAndWritesNothing() = runTest {

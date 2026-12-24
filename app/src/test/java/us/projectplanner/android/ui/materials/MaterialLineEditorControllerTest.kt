@@ -67,14 +67,16 @@ class MaterialLineEditorControllerTest {
         val deleted = mutableListOf<String>()
         override suspend fun blocked(): MaterialLineSave? =
             if (connection.value) null else MaterialLineSave.OnlineOnly("Connect to the internet to change this")
-        override suspend fun create(session: Session, jobId: String, input: MaterialLineInput): MaterialLineSave {
+        val kinds = mutableListOf<String?>()
+        override suspend fun create(session: Session, jobId: String, input: MaterialLineInput, kind: String?): MaterialLineSave {
             created += input
+            kinds += kind
             return answers.removeFirst()
         }
         val against = mutableListOf<Pair<List<JsonObject>?, Boolean>>()
-        override suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean): MaterialLineSave {
+        override suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean, kind: String?): MaterialLineSave {
             against += catalogue to addAnyway
-            return create(session, jobId, input)
+            return create(session, jobId, input, kind)
         }
         override suspend fun update(
             session: Session, jobId: String, id: String, input: MaterialLineInput, opened: MaterialLineInput,
@@ -97,7 +99,7 @@ class MaterialLineEditorControllerTest {
     private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
 
     private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
-        MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it })
+        MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
 
     private val savedDays = mutableListOf<String>()
 
@@ -125,6 +127,7 @@ class MaterialLineEditorControllerTest {
         val saved = editing.created.single()
         assertEquals("Glue", saved.name)
         assertEquals("draft", saved.status)
+        assertEquals("the page's own collection, for who is told", listOf<String?>("smallWorks"), editing.kinds)
         assertEquals("Other", saved.category)
         assertNull("a saved line closes the sheet", c.editor.value)
     }

@@ -132,6 +132,18 @@ class WorksListDataTest {
         assertEquals(listOf("s-now"), ids(list("smallWorks").visible))
     }
 
+    /** A job stored in both collections under one id is on both lists, each with its own document, as iOS and web show it. */
+    @Test fun aSmallWorkWhoseIdAProjectHasIsOnBothLists() = runTest(timeout = 120.seconds) {
+        val both = stored + ("smallWorks" to stored.getValue("smallWorks") +
+            doc("p-now", "jobNumber" to "S9", "siteName" to "Now, small", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")))
+        val projects = list("projects", both).visible
+        assertEquals(listOf("p-now", "p-later", "p-done", "p-off"), ids(projects))
+        assertEquals("P1", projects.first().text("jobNumber"))
+        val smallWorks = list("smallWorks", both)
+        assertEquals(setOf("S1", "S9"), smallWorks.visible.map { it.text("jobNumber") }.toSet())
+        assertEquals("small works no project hides", 2, smallWorks.counts["active"])
+    }
+
     @Test fun myProjectsAreTheJobsTheyManageUntilTheySave() = runTest(timeout = 120.seconds) {
         val state = list("projects")
         assertEquals("mine", state.defaultTab)

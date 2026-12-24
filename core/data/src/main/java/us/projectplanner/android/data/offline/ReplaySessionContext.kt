@@ -17,7 +17,20 @@ import us.projectplanner.android.data.ViewerState
  * `JobAccessViewer`, the loaded jobs as their reader gives them, and the managers list rows. iOS: `JobAccessContext`
  * (`readViewer`, `jobFieldsById`, `managers`), read by `FirebaseBackend.offlineDeleteAllowed`.
  */
-data class ReplayBookingAccess(val viewer: JsonObject, val jobs: List<JsonObject>, val managers: List<JsonObject>)
+data class ReplayBookingAccess(
+    val viewer: JsonObject,
+    val jobs: List<JsonObject>,
+    val managers: List<JsonObject>,
+    /** The small works whose id one of the [jobs] has too (`Live.Rows.twinSmallWorks`), for a notice about one of them. */
+    val twinSmallWorks: List<JsonObject> = emptyList(),
+) {
+    /**
+     * [jobs] to look one job up in by its id, when the booking, variation or material names the job's [collection]
+     * (`jobCollection`, as web's `firestore.rules` `callerManagesJobIn`): a small work whose id a project has too comes
+     * before that project. Null or `projects`: the project.
+     */
+    fun jobsFor(collection: String?): List<JsonObject> = if (collection == "smallWorks") twinSmallWorks + jobs else jobs
+}
 
 /**
  * What a replay pass may read of the session that is open now, the way iOS's replay reads its in-memory stores
@@ -109,7 +122,7 @@ class SessionListsReplayReads(
         val ready = viewer.first { it !is ViewerState.Loading } as? ViewerState.Ready ?: return@waited null
         val jobRows = jobs.first { it != null } as? Live.Rows ?: return@waited null
         val managerRows = managers.first() as? Live.Rows ?: return@waited null
-        ReplayBookingAccess(ready.viewer.viewer, jobRows.items, managerRows.items)
+        ReplayBookingAccess(ready.viewer.viewer, jobRows.items, managerRows.items, jobRows.twinSmallWorks)
     }
 
     override suspend fun linkedRowInputs(): LinkedRowInputs? = waited {

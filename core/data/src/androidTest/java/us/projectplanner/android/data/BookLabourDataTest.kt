@@ -212,7 +212,7 @@ class BookLabourDataTest {
         assertTrue("admin-uid" in me.personIds)
         // An admin may book themself onto every job; nobody manages job-1, so "My projects and small works" is empty.
         assertEquals(listOf("job-1"), snap.projects.map { it.text("id") })
-        assertTrue(snap.managedJobIds.isEmpty())
+        assertTrue(snap.managedJobs.isEmpty())
 
         val job = snap.projects.single()
         val input = withContext(Dispatchers.Default) {

@@ -10,6 +10,8 @@ import us.projectplanner.android.data.ChangedBooking
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.bookingPermissionRef
+import us.projectplanner.android.data.jobOfBooking
+import us.projectplanner.android.data.jobWithId
 import us.projectplanner.android.data.write.CreateDocumentFields
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
@@ -340,7 +342,9 @@ internal class BookingReplay(
      * `canDeleteBooking(viewer, booking, job, managers)` for the live booking as its document reader reads it, or null
      * when this phone cannot judge (iOS `offlineDeleteAllowed`): no [access] (another organisation or account, or the
      * lists not loaded), no live copy, a document the reader rejects, no rulebook answer, or a job the booking names
-     * (`bookingJobId`) that is not loaded. Never a guess: null leaves the decision to the security rules.
+     * (`bookingJobId`) that is not loaded; or a job stored as a project and as a small work when the booking does not say
+     * which (no `jobCollection`), where the security rules take the managers of either (`callerManagesJobAt`). Never a
+     * guess: null leaves the decision to the security rules.
      */
     internal suspend fun mayDelete(
         access: ReplayBookingAccess?,
@@ -356,11 +360,9 @@ internal class BookingReplay(
         val ref = bookingPermissionRef(collection, row)
         val jobId = engine.bookingJobId(ref) ?: return null
         val job = jobId.value?.takeIf { it.isNotBlank() }?.let { id ->
-            val key = engine.normalizeDocumentId(id) ?: return null
-            access.jobs.firstOrNull { job ->
-                val other = job.text("id")?.takeIf { it.isNotBlank() } ?: return@firstOrNull false
-                (engine.normalizeDocumentId(other) ?: return null) == key
-            } ?: return null
+            // As stored: the manager bookings' reader fills `jobCollection` in from `locationType`, the security rules do not.
+            if (live.text("jobCollection") == null && (engine.jobWithId(access.twinSmallWorks, id) ?: return null).value != null) return null
+            (engine.jobOfBooking(live, id, access.jobs, access.twinSmallWorks) ?: return null).value ?: return null
         }
         return engine.canDeleteBooking(access.viewer, ref, job, access.managers)
     }

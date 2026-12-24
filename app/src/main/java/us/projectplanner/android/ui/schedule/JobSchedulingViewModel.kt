@@ -227,6 +227,7 @@ class JobSchedulingViewModel @Inject constructor(
     private val week = MutableStateFlow<String?>(null)
     private var jobId = ""
     private var smallWorks = false
+    private val collection get() = if (smallWorks) "smallWorks" else "projects"
     private var session: Session? = null
     private var need: ((List<String>) -> Unit)? = null
     private val neededDays = MutableStateFlow<List<String>>(emptyList())
@@ -246,7 +247,7 @@ class JobSchedulingViewModel @Inject constructor(
                     Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else {
                         // Quick Add's snapshot; while it loads (or has no answer) no tile opens Quick Add.
                         val quick = d.quick.state().map { (it as? ScheduleBookingState.Ready)?.snapshot }.onStart { emit(null) }
-                        combine(d.grid.week(jobId, w), pending, quick) { state, marks, snap -> present(state, marks, snap) }
+                        combine(d.grid.week(jobId, w, collection), pending, quick) { state, marks, snap -> present(state, marks, snap) }
                     }
                 }
             },
@@ -284,7 +285,6 @@ class JobSchedulingViewModel @Inject constructor(
                 return@launch
             }
             val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
-            val collection = if (smallWorks) "smallWorks" else "projects"
             data.value = Sources(
                 grid = JobScheduleData(engine, sources, shared.bankHolidays),
                 quick = ScheduleQuickAddData(engine, sources, ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)),

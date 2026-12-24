@@ -386,7 +386,8 @@ class HomeOverviewData(
             bookings = rows[3].items,
             managerBookings = rows[4].items,
             tasks = rows[5].items,
-            jobs = rows[6].items,
+            // Both documents of a job stored in both collections, as iOS and web pass them; the rules sort them out.
+            jobs = rows[6].everyJob,
             leave = rows[7].items,
             nonWorkingDayKeys = years.dayKeys,
             chosen = chosen,

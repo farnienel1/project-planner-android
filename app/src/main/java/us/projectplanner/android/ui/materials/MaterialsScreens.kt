@@ -119,9 +119,11 @@ fun JobMaterialsScreen(
     onBack: () -> Unit,
     onHistory: () -> Unit,
     onSend: (String) -> Unit,
+    /** The job's collection, `projects` or `smallWorks` (a job stored in both under one id). */
+    kind: String? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "materials.refresh.$jobId"),
 ) {
-    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // iOS `MaterialsView` `.refreshable` (:63, `loadMaterials(isInitial: false)`): the materials are a live listener
     // here and are kept (known issue #85), so a pull sends what is waiting (online only, as the other lists, Q145) and

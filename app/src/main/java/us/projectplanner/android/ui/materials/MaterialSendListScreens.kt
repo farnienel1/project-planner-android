@@ -189,14 +189,14 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, dayKey: String) {
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, dayKey: String, kind: String? = null) {
         if (data.value != null) return
         val name = session.user.text("displayName")?.trim().orEmpty()
         target = jobId to dayKey
         _controller.value = MaterialSendListController(
             shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone), emailSending, session, wholesalers,
         )
-        data.value = MaterialSendListData(shared.engine, shared.organization(session), shared.listener, session, jobId, dayKey, viewModelScope) to session.timeZone
+        data.value = MaterialSendListData(shared.engine, shared.organization(session), shared.listener, session, jobId, dayKey, viewModelScope, kind = kind) to session.timeZone
     }
 
     /** "Try again" on "Couldn't load the rules — try again". */
@@ -218,8 +218,8 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
 }
 
 @Composable
-fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewModel: MaterialSendListViewModel, jobId: String, dayKey: String, onBack: () -> Unit) {
-    LaunchedEffect(session, jobId, dayKey) { viewModel.open(session, shared, jobId, dayKey) }
+fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewModel: MaterialSendListViewModel, jobId: String, dayKey: String, onBack: () -> Unit, kind: String? = null) {
+    LaunchedEffect(session, jobId, dayKey) { viewModel.open(session, shared, jobId, dayKey, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return

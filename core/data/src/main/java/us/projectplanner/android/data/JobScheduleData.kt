@@ -164,17 +164,18 @@ class JobScheduleData(
     private val holidays: Flow<BankHolidayYears> =
         bankHolidays.watch(sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
 
-    fun week(jobId: String, dayKey: String): Flow<JobScheduleState> {
+    /** [collection]: the page's job's, `projects` or `smallWorks` (a job stored in both under one id); null when not known. */
+    fun week(jobId: String, dayKey: String, collection: String? = null): Flow<JobScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.bookings,
             org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer, org.formerPeople,
         )
         return combine(inputs) { it.toList() }
-            .mapLatest { values -> build(jobId, dayKey, values) }
+            .mapLatest { values -> build(jobId, dayKey, collection, values) }
             .distinctUntilChanged()
     }
 
-    private suspend fun build(jobId: String, dayKey: String, values: List<Any?>): JobScheduleState {
+    private suspend fun build(jobId: String, dayKey: String, collection: String?, values: List<Any?>): JobScheduleState {
         val lists = values.subList(0, 10).map { it as Live? }
         val now = values[10] as Long
         val holidayYearsLoaded = values[11] as BankHolidayYears
@@ -189,7 +190,7 @@ class JobScheduleData(
         val labour = rows[5]; val schedule = rows[6]; val subBookings = rows[7]; val leave = rows[8]; val jobs = rows[9]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else JobScheduleState.Loading
-        val job = jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return JobScheduleState.NotFound
+        val job = jobs.jobsKindFirst(collection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return JobScheduleState.NotFound
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val week = engine.organizationWeek(dayKey, zone) ?: return unavailable
