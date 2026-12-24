@@ -43,6 +43,7 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
 
@@ -356,7 +357,7 @@ class ScheduleBookingContentTest {
     /** iOS `scheduleBookingHeader`: the client and type under the job, then the three steps, or the booking at a glance. */
     @Test fun theHeaderNamesTheClientThenTheStepsThenTheGlance() {
         var job by mutableStateOf(ready().copy(jobDetail = "Acme · CAT A"))
-        rule.setContent { ScheduleBookingContent(job, ScheduleBookingActions()) }
+        rule.setContent { ProjectPlannerTheme { ScheduleBookingContent(job, ScheduleBookingActions()) } }
         rule.onNodeWithTag("scheduleOperative.jobDetail").assertTextEquals("Acme · CAT A")
         listOf("Dates", "Hours", "Operatives").forEach { rule.onNode(hasText(it) and hasAnyAncestor(hasTestTag("scheduleOperative.steps")), useUnmergedTree = true).assertExists() }
         rule.runOnIdle { job = ready(days = listOf("2026-12-14"), people = listOf(annRow)) }

@@ -97,7 +97,7 @@ class WeeklyReportContentTest {
     }) {
         listOf("report.brand.name", "report.brand.organization", "report.range").forEach { tag ->
             rule.onNodeWithTag(tag).assertIsDisplayed()
-            rule.onNodeWithTag(tag, useUnmergedTree = true).assertTextNotCut()
+            rule.assertTextsNotCut(tag)
         }
         listOf("report.start", "report.end").forEach { tag ->
             rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.quick"))

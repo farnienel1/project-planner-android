@@ -44,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 /**
  * Edit booking for hand-made states. Every figure and label below stands in for a rulebook answer (the controller copies
@@ -111,7 +112,7 @@ class BookingHoursEditorContentTest {
         saveLabel = "Save · 11.75 hours",
     )
 
-    private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
+    private fun show(ui: BookingEditorUi) = rule.setContent { ProjectPlannerTheme { BookingHoursEditorContent(ui, actions) } }
 
     @Test fun theEditorShowsTheRulebooksFigures() {
         show(ready)

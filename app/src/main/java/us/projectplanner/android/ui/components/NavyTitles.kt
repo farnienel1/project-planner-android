@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -95,7 +96,7 @@ fun OverviewTitle(eyebrow: String, count: String, label: String, tag: String, mo
 @Composable
 fun NavyPill(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, dot: Boolean = false) {
     Row(
-        modifier.heightIn(min = 26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier.semantics(mergeDescendants = true) {}.heightIn(min = 26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot) Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))

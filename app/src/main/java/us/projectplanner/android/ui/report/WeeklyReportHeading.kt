@@ -2,7 +2,6 @@ package us.projectplanner.android.ui.report
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ReportRange
+import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -88,18 +87,10 @@ internal fun WeeklyReportHeading(heading: ReportHeading, range: ReportRange) {
         Box(Modifier.width(40.dp).height(2.dp).background(Orange))
         Box(Modifier.weight(1f).height(2.dp).background(ReportCyan))
     }
-    // iOS `PPOnNavyPill`.
-    Row(
-        Modifier.padding(top = 16.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-        Text(
-            stringResource(R.string.report_generate_range, ScheduleFormat.fullDay(range.startDayKey), ScheduleFormat.fullDay(range.endDayKey)),
-            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("report.range"),
-        )
-    }
+    NavyPill(
+        stringResource(R.string.report_generate_range, ScheduleFormat.fullDay(range.startDayKey), ScheduleFormat.fullDay(range.endDayKey)),
+        Modifier.padding(top = 16.dp).testTag("report.range"), Icons.Rounded.CalendarMonth,
+    )
 }
 
 /** A size that does not grow with the phone's text size, as iOS `.system(size:)`: PROJECT PLANNER here is a drawn mark. */

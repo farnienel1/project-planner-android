@@ -52,14 +52,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.SignalWifiStatusbarConnectedNoInternet4
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.Warning
@@ -937,11 +935,11 @@ internal fun SheetContent(
                 val reviewed = sheet.managerSigned
                 entriesCard(
                     if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
-                    sheet.priceWork, "pay.sheet.priceWork", Icons.Rounded.Bolt,
+                    sheet.priceWork, "pay.sheet.priceWork",
                 )
                 entriesCard(
                     if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
-                    sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
+                    sheet.expenses, "pay.sheet.expenses",
                 )
             }
             val own = sheet.note
@@ -1225,7 +1223,7 @@ internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value:
     }
 }
 
-private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String) {
     item { GroupTitle(stringResource(title)) }
     item {
         PPCard(tag = tag) {
@@ -1233,8 +1231,7 @@ private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int,
             entries.forEachIndexed { i, entry ->
                 if (i > 0) RowDivider()
                 Row(Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(icon, PPInk.Violet, PPInk.VioletTint)
-                    Spacer(Modifier.width(12.dp))
+                    // Words only, as iOS `managerExtraRow` (InvoicingView.swift:7513–7568).
                     Column(Modifier.weight(1f)) {
                         Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = if (entry.decision == "declined") TextDecoration.LineThrough else null)
                         if (entry.details.isNotBlank()) Text(entry.details, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)

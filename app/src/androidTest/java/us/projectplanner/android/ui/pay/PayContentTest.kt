@@ -227,7 +227,7 @@ class PayContentTest {
         rule.showUnderEachCondition(content = { UserTimesheetsContent(PageState.Ready(users), tab, "Europe/London", onTab = {}, onBack = {}, onOpen = {}) }) {
             tab = UserTimesheetsTab.Awaiting
             rule.waitForIdle()
-            rule.onNodeWithTag("pay.users.run").assertTextContains("7–13 Dec 2026")
+            rule.onNodeWithTag("pay.users.heading").assertTextContains("7–13 Dec 2026")
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.list"))
             // iOS: no line limit (InvoicingView.swift:5194–5196), beside the status pill.
             rule.onNodeWithTag("pay.users.row.figures.meta", useUnmergedTree = true).performScrollTo().assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true).assertTextContains("30 Nov – 6 Dec 2026 · Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00")
@@ -694,7 +694,8 @@ class PayContentTest {
         }) { condition ->
             rule.onNodeWithTag("pay.landing.back").assertUsable()
             rule.onNodeWithTag("pay.landing.title").assertUsable().assertTextNotCut()
-            rule.onNodeWithTag("pay.landing.run").assertUsable().assertTextNotCut()
+            // iOS: two lines, shrunk to 70 % first (InvoicingView.swift:271–277).
+            rule.onNodeWithTag("pay.landing.run").assertUsable().assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
             listOf("mine", "overtime", "users").forEach { tile ->
                 rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$tile"))
                 rule.onNodeWithTag("pay.landing.$tile").assertUsable().performClick()
@@ -818,7 +819,8 @@ class PayContentTest {
             OvertimeHubContent(PageState.Ready(OvertimeHub(true, true, null, "Overtime, Expenses & Price Work", "My Overtime, Expenses & Price Work", "Users")), {}, { opened += "mine" }, { opened += "users" })
         }) { condition ->
             rule.onNodeWithTag("pay.overtime.back").assertUsable()
-            rule.onNodeWithTag("pay.overtime.title").assertUsable().assertTextNotCut()
+            // iOS: the bar's one-line title (`OvertimeScreenScaffold`, OvertimeViews.swift:166–167).
+            rule.onNodeWithTag("pay.overtime.title").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
             listOf("mine", "users").forEach { tile ->
                 rule.onNodeWithTag("pay.overtime.$tile").assertUsable().performClick()
                 rule.assertTextsNotCut("pay.overtime.$tile")

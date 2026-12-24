@@ -34,6 +34,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.booking.PendingChangeUi
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.assertTextSize
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 @RunWith(AndroidJUnit4::class)
 class DailyOverviewContentTest {
@@ -63,7 +64,7 @@ class DailyOverviewContentTest {
 
     /** iOS starts the day's name at `.title2`, 22 (DailyOverviewView.swift:315–320), and makes it smaller only when it does not fit. */
     @Test fun theDaysNameStartsAtTheIphonesSize() {
-        rule.setContent { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        rule.setContent { ProjectPlannerTheme { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onToday = {}, onBack = {}, onNext = {}) } }
         rule.assertTextSize("dailyOverview.dayLabel", 22.sp)
     }
 

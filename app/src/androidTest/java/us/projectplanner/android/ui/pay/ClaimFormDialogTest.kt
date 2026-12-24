@@ -243,6 +243,8 @@ class ClaimFormDialogTest {
             rule.waitForIdle()
             scrollTo("pay.claims.form.error")
             rule.onNodeWithTag("pay.claims.form.error").assertTextEquals(message)
+            // iOS `PayeClaimFormCard`: each group stands in its own white card, with its message.
+            rule.onNode(hasTestTag("pay.claims.form.error") and hasAnyAncestor(hasTestTag("pay.claims.form.card.${cards.getValue(message).name.lowercase()}"))).assertExists()
             assertTrue("$message is under its own field", top("pay.claims.form.error") > top(field) && top("pay.claims.form.error") - top(field) < 400 * rule.density.density)
         }
         fake.ui = fake.ui.copy(draftError = "No evidence")

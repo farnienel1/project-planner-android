@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -352,10 +353,10 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithContentDescription("Add site audit").performClick()
         assertEquals(1, added)
         rule.onNodeWithText("All · 2").assertIsDisplayed()
-        rule.onNodeWithTag("siteAudits.chip.Snags").performClick()
+        rule.onNodeWithTag("siteAudits.chip.Snags").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.row.s1").assertExists()
         rule.onNodeWithTag("siteAudits.row.g1").assertDoesNotExist()
-        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performClick()
+        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.empty").assertExists()
     }
 }

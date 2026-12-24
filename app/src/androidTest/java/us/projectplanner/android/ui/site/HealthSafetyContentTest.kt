@@ -80,7 +80,7 @@ class HealthSafetyContentTest {
     @Test fun trackingShowsTheRulebooksStatus() {
         rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithText("High Street").assertIsDisplayed()
-        rule.onNodeWithText("P1 · Project").assertIsDisplayed()
+        rule.onNodeWithText("P1 · PROJECT").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.issue.I1").assertIsDisplayed()
         rule.onNodeWithText("W/C 7 Dec 2026").assertIsDisplayed()
         rule.onNodeWithText("Signed").assertIsDisplayed()
@@ -109,7 +109,7 @@ class HealthSafetyContentTest {
         // iOS `HSOperativeTab`: Toolbox first, and this person is not a signer of anything here.
         rule.onNodeWithTag("healthSafety.toolbox.empty").assertIsDisplayed()
         rule.onNodeWithText("No talks this week").assertIsDisplayed()
-        rule.onNodeWithText("P1 · Small Work").assertIsDisplayed()
+        rule.onNodeWithText("P1 · SMALL WORK").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.tab.other").performClick()
         assertEquals(listOf("other"), picked)
     }

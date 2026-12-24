@@ -204,7 +204,6 @@ internal fun JobDetailContent(
         title = title,
         tag = "job",
         onBack = onBack,
-        roundedTitle = true,
         actions = {
             // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
             if (ready?.canEdit == true) {

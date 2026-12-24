@@ -168,8 +168,9 @@ class PersonLeaveContentTest {
 
     @Test fun thePersonsCalendarAndRecords() {
         show(person())
-        rule.onNodeWithTag("personLeave.title").assertIsDisplayed()
-        rule.onNodeWithText("Ollie Op").assertIsDisplayed()
+        // iOS: the name in the bar (OperativeAnnualLeaveViews.swift:729) and again as the page's title (:1097).
+        rule.onNodeWithTag("personLeave.title").assertIsDisplayed().assertTextEquals("Ollie Op")
+        rule.onNodeWithTag("personLeave.heading").assertIsDisplayed().assertTextEquals("Ollie Op")
         rule.onNodeWithText("Operative · ollie@example.test").assertIsDisplayed()
         rule.onNodeWithText("Electrician").assertIsDisplayed()
         rule.onNodeWithText("December 2026").assertIsDisplayed()

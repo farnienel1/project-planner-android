@@ -31,8 +31,9 @@ fun statTint(highlight: Boolean): Color = if (highlight) PPColor.WarningAmber el
 
 /**
  * The figures of a navy header (iOS `PPStat` with `PPStatDivider`): side by side in equal widths with a hairline between
- * them. When one figure's longest word is wider than its share (large text on a small phone) they stand under each other
- * instead, so a figure such as "4.5h OT × 1.5 = 6.75h" is never split inside a number. [compact] is iOS's `PPStatRow`
+ * them. When one figure's longest word is wider than its share, or its label needs more than iOS's two lines (large text on
+ * a small phone), they stand under each other instead, so a figure such as "4.5h OT × 1.5 = 6.75h" is never split inside a
+ * number and no label ends in "…". [compact] is iOS's `PPStatRow`
  * (`.title2` figures, 22), used by the booking pages; `PPStat`'s are `.title` (28). Look only, no rule.
  */
 @Composable
@@ -46,6 +47,8 @@ fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour:
             widestWord(stat.hint.orEmpty(), typography.labelSmall),
         )
     }
+    val measurer = rememberTextMeasurer()
+    val label = typography.labelMedium
     Layout(
         contents = listOf(
             { stats.forEach { Stat(it, figure, if (compact) 4.dp else 6.dp, labelColour) } },
@@ -57,7 +60,9 @@ fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour:
         val gap = 12.dp.roundToPx()
         val line = 1.dp.roundToPx()
         val share = (width - (gap * 2 + line) * lines.size) / figures.size.coerceAtLeast(1)
-        if (share > 0 && words.all { it <= share }) {
+        val fits = share > 0 && words.all { it <= share } &&
+            stats.all { measurer.measure(it.label, label, constraints = Constraints(maxWidth = share)).lineCount <= 2 }
+        if (fits) {
             val placed = figures.map { it.measure(Constraints.fixedWidth(share)) }
             val height = placed.maxOfOrNull { it.height } ?: 0
             val drawn = lines.map { it.measure(Constraints.fixed(line, height)) }
