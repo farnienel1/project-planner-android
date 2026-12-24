@@ -23,7 +23,9 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.QueuedBookingChange
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.textOf
@@ -324,6 +326,13 @@ class DailyOverviewContentTest {
         }
     }
 
+    /** The day shrinks to fit its line, as on the iPhone: a long one was cut off on a 412 dp phone. */
+    @Test fun aLongDayIsWholeAtNormalText() {
+        rule.showAtNormalTextOn(content = {
+            DailyOverviewContent(OverviewUi.Ready(view(isToday = false).copy(dayKey = "2026-12-09", dayLabel = "Wednesday, 9 December 2026")), onClose = {}, onToday = {}, onBack = {}, onNext = {})
+        }) { rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("Wednesday, 9 December 2026").assertTextNotCut() }
+    }
+
     /**
      * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, the top buttons
      * (Done, Today, previous and next day) can be seen and pressed, and the figures, the Other card and a job's people
@@ -351,7 +360,8 @@ class DailyOverviewContentTest {
             rule.textOf("dailyOverview.viewByDate").assertTextNotCut()
             rule.onNodeWithTag("dailyOverview.back").assertUsable().performClick()
             rule.onNodeWithTag("dailyOverview.chevronRight").assertUsable().performClick()
-            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable()
+            // iOS `lineLimit(1)`, `minimumScaleFactor(0.7)`, then "…" (DailyOverviewView.swift:366–367).
+            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
             rule.onNodeWithTag("dailyOverview.hours").assertUsable().assertTextNotCut()
             for (figure in listOf("dailyOverview.standard", "dailyOverview.overtime", "dailyOverview.jobsActive")) {
                 rule.onNodeWithTag(figure).assertUsable()
