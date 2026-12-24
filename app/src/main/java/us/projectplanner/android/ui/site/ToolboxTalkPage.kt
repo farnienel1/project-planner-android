@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +82,8 @@ internal fun ToolboxTalkPageContent(issue: HsIssueView, onClose: () -> Unit) {
                     val reference = issue.reference?.takeIf { it.isNotEmpty() }
                     val trade = issue.trade?.takeIf { it.isNotEmpty() }
                     if (reference != null || trade != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // The next chip goes on a line of its own where the text is too large for both.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             reference?.let { SiteChip(it) }
                             trade?.let { SitePill(it, HS.Blue, HS.BlueBg) }
                         }
