@@ -83,5 +83,9 @@ class HealthSafetyUploadRulesTest {
         assertEquals(listOf("S2"), removal.signatures!!.map { it.jsonObject.text("id") })
         val issue = objOf("""{"id":"I1","status":"scheduled","recipientUserIds":["Vic"]}""")
         assertEquals(listOf("scheduled"), engine.healthSafetyIssueStatuses(listOf(issue), removal.signatures!!.map { it.jsonObject }))
+        // Somebody who has signed, asked about alone, in another spelling of their id: their other talk does not count.
+        val alone = objOf("""{"id":"i1","status":"scheduled","recipientUserIds":["uma"]}""")
+        val hers = listOf(objOf("""{"issueId":"I0","userId":"Uma","status":"pending"}"""), objOf("""{"issueId":"I1","userId":"Uma","status":"signed"}"""))
+        assertEquals(listOf("complete"), engine.healthSafetyIssueStatuses(listOf(alone), hers))
     }
 }
