@@ -35,14 +35,14 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 - **The owner said yes on 24 Dec, 21:19** to rulebooks 1.168.0 to 1.172.0; the web chat merged them that night. What to build with each is in
   `docs/coordinator/plans-1172/README.md`; whatever is still 🟡 in the checklist after tonight's last batch is what was not reached.
 - **The site map is in** (#423): asked about the app's name (known issue #692), the owner said "What does web app ios say? Go with that".
-- **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0) and P765: "Generate Timesheet" on the person's own sheet
-  (known issue #699) and a line manager's decisions in its figures before they sign it off (#777). Do not build either again. What needed no
-  missing rule went in with branch `ready-1167`.
+- **Branch `use-rulebook-1167`** holds finished work that waits for P765: "Generate Timesheet" on the person's own sheet (known issue #699). Do not
+  build it again. Its other part, #777, was built newly for rulebook 1.171.0 and is in batch 20: never merge that branch's version of it. What
+  needed no missing rule went in with branch `ready-1167`.
 - **P785 (known issue #840)** is in with batch 20. The iPhone still has to take rulebook 1.173.0.
-- **Being built on rulebook 1.174.0:** `task-two-people`, `firms-two-people`, `home-company-edit`, `replace-people-1172`. The four rules P678,
-  P655, P60 and P97 come in web's 1.175.0, for A73, A45, A81 and A68.
+- **Being built for batch 21:** `task-two-people`, `firms-two-people`, `home-company-edit` (rulebook 1.174.0), `replace-people-1172` (P712, P713),
+  and on rulebook 1.175.0 `leave-days-job-types` (P678, P655), `offline-replace-words` (P60) and `overtime-pending-cards` (P97).
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
-- **After launch, by web's own list:** P655, P678, P709, P710, P350, P480, P481, P483, P730, P590, P592 to P596, P700 to P702, P111 (e), P530,
+- **After launch, by web's own list:** P709, P710, P350, P480, P481, P483, P590, P592 to P596, P700 to P702, P111 (e), P530,
   P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
 - **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
 

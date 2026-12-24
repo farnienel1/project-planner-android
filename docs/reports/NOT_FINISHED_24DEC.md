@@ -17,7 +17,7 @@ The app lets you carry on here and doesn't warn you.
 |---|---|---|---|
 | My Timesheets | Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save is refused, on the web app too (643) | Press "Correct this timesheet" if the page offers it; if not, ask the office | Web, P661 |
 | New task | The task isn't yours unless you pick your own name; the iPhone puts you on it, the web app doesn't (782) | Pick your own name | You, then web, P767 |
-| Edit task | Two people changing the files of one task at once: the last to save wins, and what the other added comes off the task (669) | Look at the files again after saving | Web, P682 |
+| Edit task | Two people changing the files of one task at once: the last to save wins, and what the other added comes off the task (669) | Look at the files again after saving | Android: being built on rulebook 1.174.0 |
 | Site audit PDF | A photo that could not be loaded is a grey box, with no warning (77) | Look through the PDF before you send it | Web, P130 |
 | Photos on tasks, deadlines, site audits, sub contractor documents and Health & Safety | A photo in the HEIC format keeps the place where it was taken inside the file (76, 78, 669, 705) | Set the phone's camera to save JPEG | Web, P131 |
 | Variation, adding a material | Picking a material from the catalogue doesn't change the unit (514) | Check the unit before you save | Web, P593 |
@@ -35,8 +35,9 @@ The app lets you carry on here and doesn't warn you.
 | Screen | What is missing | What to do instead | Waits for |
 |---|---|---|---|
 | My Timesheets | Making your own timesheet document (699) | Use the iPhone or web app; the page says so | Web, P765 |
-| My Timesheets | The "Line manager adjustments" list (401) | Once your line manager has signed, each changed line shows its old and new amount | Web, P759 |
+| My Timesheets | The "Line manager adjustments" list (401) | Each line your line manager changed shows its old and new amount | Web, P759 |
 | My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run; the iPhone and web app show one (819) | Open both to see which one is right | Web, P781 |
+| My Timesheets, Review Timesheet | An old signed timesheet whose signed copy holds no days can show £0 for labour; the web app works it out again from the bookings (885) | Open it on the web app | Android |
 | My Timesheets | Without a signal it may say "Loading bookings…"; the iPhone shows the last ones it had (401, 793) | Wait for a signal; they then load by themselves | Nobody: the rule. A clearer message: Android |
 | Review Timesheet | Approving, declining or signing off without a signal; the iPhone keeps it and sends it later (152) | Wait for a signal | Nobody: the rule |
 | Review Timesheet | A new amount typed as "£12" or "1,250" is refused (408) | Type 12 or 1250 | Web, P497 |
@@ -125,6 +126,7 @@ The app lets you carry on here and doesn't warn you.
 | A task's attachment or completion proof, a site audit's photo | A few old ones can't be opened: their saved link has lost its key (64) | Upload the file again | Nobody: rare, old files |
 | Home | The "Maintenance" card says "Soon" and "Coming in a future update", and can't be pressed (798) | Nothing; it isn't built on any app | You: keep it, or hide it on both |
 | My Schedule, My leave | An operative with two people records on one email doesn't see what is filed under the second one (729) | An admin moves it to the login they use, and checks the timesheet for missing days | Web, P721 |
+| My Timesheets | A timesheet signed in a second company can be short of the days booked there under an old login, and the page does not say so; the web app does the same (730) | An admin checks it for missing days | Web, P721 |
 | My Timesheets | Somebody moved from manager to operative during a pay run signs without the site bookings they had before (733) | Have them sign before you change their level | Web, P721 |
 | My Timesheets | An operative whose sign-in was replaced (a new invite) doesn't see a timesheet kept under the old one (575), and with private pay on can't open it (760). It can also be missing from their line manager's lists and export (697) | An admin checks before anybody signs that pay run again | Web, P750 |
 | Job types | A job type deleted while a job still uses it, or one of the five standard ones, comes back in the list (633) | Leave it | Web, P655 |
