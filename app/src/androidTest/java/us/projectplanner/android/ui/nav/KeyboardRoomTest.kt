@@ -35,6 +35,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.qualifications.LibraryUi
+import us.projectplanner.android.ui.qualifications.QualificationPickerContent
+import us.projectplanner.android.ui.qualifications.QualificationPickerUi
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
 
@@ -112,6 +116,13 @@ class KeyboardRoomTest {
     @Test fun aTabsOwnScreenEndsWhereTheKeyboardStarts() {
         showWithTheKeyboardUp { Tabs(insidePage = null) }
         assertEquals(keyboardTop.value, bottomOf("tab.screen").value, 1f)
+    }
+
+    /** Its own window over the page (`decorFitsSystemWindows = false`), so it makes the room itself. */
+    @Test fun theQualificationPickerEndsWhereTheKeyboardStarts() {
+        val ui = QualificationPickerUi(PageState.Ready(LibraryUi(0, emptyList(), "", false, emptyList())), emptySet(), "")
+        showWithTheKeyboardUp { QualificationPickerContent(ui, onSearch = {}, onChip = {}, onToggle = {}, onDone = {}) }
+        assertEquals(keyboardTop.value, bottomOf("qualificationPicker.page").value, 1f)
     }
 
     @Composable
