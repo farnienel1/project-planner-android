@@ -6,14 +6,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
@@ -40,11 +43,13 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.currencySymbol
+import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.isPayeAccount
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.isTimesheetOperativeSigned
+import us.projectplanner.android.rulebook.jobQueryPlan
 import us.projectplanner.android.rulebook.latestTimesheetVersions
 import us.projectplanner.android.rulebook.lineManagerLabels
 import us.projectplanner.android.rulebook.overtimeHubAccess
@@ -66,6 +71,7 @@ import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parseTimesheetEntries
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.lineManagerIds
+import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
@@ -568,7 +574,8 @@ class PayData(
      * The manager site bookings of a person who goes by [ids] (`userId ==` each), as far as the signed-in person may ask:
      * only when THEIR `bookingQueryPlan` reads the collection (iOS `FirebaseBackend.bookingReadSources`). The rules
      * refuse it to an operative once `enforcedReads` is on, so it is then not asked: an empty, complete answer from the
-     * server, never a failed read. Null: no rulebook answer.
+     * server, never a failed read. So somebody moved from manager to operative signs without the site bookings they made
+     * before, as on the iPhone, and no page says so (known issue #733). Null: no rulebook answer.
      */
     internal fun siteBookings(b: Base, ids: List<String>): Flow<PlannedRows>? {
         val plan = b.bookingPlan ?: return null
@@ -956,7 +963,7 @@ class PayData(
         // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
         val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val own = ownsSheet(myIds, personId) && !reviewer && payVisible
-        val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person) else flowOf(null)
+        val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person, startDayKey, endDayKey) else flowOf(null)
         combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { (rows, read), offline ->
@@ -981,9 +988,10 @@ class PayData(
      * The person's own labour inputs, live (web `TimesheetPeriodPage`, iOS `MyTimesheetView.payrollLines`): their labour
      * and manager site bookings ([siteBookings]) under every id `overtimePersonIds` gives, the organisation's operatives and jobs, their
      * pay profile while `privatePay` is on ([RosterPayOverlay], [OwnPayProfile]) and the pay-rate history `rateHistoryQueryPlan` lets them
-     * read. A cache-only read waits [offlineWaitMs], then is used and shown offline.
+     * read. A cache-only read waits [offlineWaitMs], then is used and shown offline. The bookings count as loaded only once
+     * the job of each one from [start] to [end] has answered ([sheetJobs]): what is signed holds the job's number and name.
      */
-    private fun ownLabourReads(b: Base, person: JsonObject): Flow<OwnLabourRead> = flow {
+    private fun ownLabourReads(b: Base, person: JsonObject, start: String?, end: String?): Flow<OwnLabourRead> = flow {
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         if (ids == null) { emit(OwnLabourRead.RulesUnavailable); return@flow }
         val creator = b.organization.text("creatorUserId")
@@ -993,13 +1001,14 @@ class PayData(
         emitAll(payProfiles(b).flatMapLatest { state ->
             when (state) {
                 RosterPayProfiles.RulesUnavailable -> flowOf(OwnLabourRead.RulesUnavailable)
-                else -> ownLabourRows(b, person, ids, viewer, people, state !is RosterPayProfiles.Off, OwnPayProfile(engine, listener, orgId).read(person, state))
+                else -> ownLabourRows(b, person, ids, viewer, people, state !is RosterPayProfiles.Off, OwnPayProfile(engine, listener, orgId).read(person, state), start, end)
             }
         })
     }.distinctUntilChanged()
 
     private suspend fun ownLabourRows(
         b: Base, person: JsonObject, ids: List<String>, viewer: JsonObject, people: List<JsonObject>, privatePay: Boolean, ownPay: Flow<OwnPay?>,
+        start: String?, end: String?,
     ): Flow<OwnLabourRead> {
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(viewer), people, privatePay) ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val historyQueries = when (plan.text("kind")) {
@@ -1010,18 +1019,23 @@ class PayData(
         }
         val labourRows = labourBookings(b, session.uid, ids) ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val siteRows = siteBookings(b, ids) ?: return flowOf(OwnLabourRead.RulesUnavailable)
-        val bookings = combine(
-            labourRows,
-            siteRows,
-            listenOrNone(historyQueries),
-        ) { labour, site, rates -> Triple(labour, site, rates) }
-        return combine(bookings, org.operatives, org.jobs, waited(), ownPay) { (labour, site, rates), operatives, jobs, waited, pay ->
-            if (operatives is Live.RulesUnavailable || jobs is Live.RulesUnavailable || pay == null) return@combine OwnLabourRead.RulesUnavailable
-            val operativeRows = (operatives as? Live.Rows)?.items
-            val jobRows = (jobs as? Live.Rows)?.items
+        val wanted = MutableStateFlow<Set<String>?>(null)
+        val bookings = combine(labourRows, siteRows, listenOrNone(historyQueries)) { labour, site, rates ->
+            val parsedLabour = engine.parseBookings(labour.documents, zone)
+            val parsedSite = engine.parseManagerSiteBookings(site.documents, zone)
+            if (parsedLabour == null || parsedSite == null) return@combine null
+            val jobIds = jobIdsBetween(start, end, parsedLabour.map { it to it.text("projectId") } + parsedSite.map { it to it.text("locationId") }) ?: return@combine null
+            OwnBookings(labour, site, rates, parsedLabour, parsedSite, jobIds).also { wanted.value = jobIds }
+        }
+        val jobReads = combine(org.jobs, wanted.filterNotNull().flatMapLatest(::sheetJobs).onStart { emit(SheetJobs(emptySet())) }) { jobs, sheet -> jobs to sheet }
+        return combine(bookings, org.operatives, jobReads, waited(), ownPay) { own, operatives, (jobs, sheetJobs), waited, pay ->
             val unavailable = OwnLabourRead.RulesUnavailable
-            val parsedLabour = engine.parseBookings(labour.documents, zone) ?: return@combine unavailable
-            val parsedSite = engine.parseManagerSiteBookings(site.documents, zone) ?: return@combine unavailable
+            if (own == null || operatives is Live.RulesUnavailable || jobs is Live.RulesUnavailable || sheetJobs == null || pay == null) return@combine unavailable
+            val (labour, site, rates) = Triple(own.labour, own.site, own.rates)
+            val operativeRows = (operatives as? Live.Rows)?.items
+            val jobRows = (jobs as? Live.Rows)?.items?.let { rows -> (sheetJobs.items + rows).distinctBy { it.text("id") } }
+            val jobsHere = jobRows.orEmpty().mapNotNullTo(HashSet()) { it.text("id") }
+            val jobsAnswered = jobsHere.containsAll(own.jobIds) || (sheetJobs.answered && sheetJobs.ids.containsAll(own.jobIds))
             val parsedRates = engine.parsePayRateHistoryDocuments(rates.documents, zone) ?: return@combine unavailable
             val fromServer = listOf(labour, site).all { !it.fromCache && it.failedSources == 0 } && operativeRows != null
             val failed = listOf(labour, site).any { it.failedSources > 0 }
@@ -1031,14 +1045,14 @@ class PayData(
                     payProfile = pay.profile,
                     aliasUserIds = null,
                     roster = b.users.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) },
-                    bookings = parsedLabour,
-                    managerSiteBookings = parsedSite,
+                    bookings = own.labourItems,
+                    managerSiteBookings = own.siteItems,
                     operatives = operativeRows.orEmpty(),
                     jobs = jobRows.orEmpty(),
                     payRateHistory = parsedRates,
                     organization = b.organization,
                     // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
-                    bookingsLoaded = fromServer && jobRows != null,
+                    bookingsLoaded = fromServer && jobRows != null && jobsAnswered,
                     bookingsFailed = failed,
                     bookingsFromServer = fromServer,
                     payProfileLoaded = pay.loaded,
@@ -1047,6 +1061,51 @@ class PayData(
                 offline = failed || rates.failedSources > 0 || (waited && !fromServer),
             )
         }.distinctUntilChanged()
+    }
+
+    private class OwnBookings(
+        val labour: PlannedRows, val site: PlannedRows, val rates: PlannedRows,
+        val labourItems: List<JsonObject>, val siteItems: List<JsonObject>,
+        /** The jobs of those from the sheet's first day to its last. */
+        val jobIds: Set<String>,
+    )
+
+    /** The jobs [ids], as read for one sheet; [answered] once the server has said what each is, "gone" and "not yours" included. */
+    private class SheetJobs(val ids: Set<String>, val items: List<JsonObject> = emptyList(), val answered: Boolean = false)
+
+    /** The job ids of [rows] (a booking and its job) on the days [start] to [end], or of all without them. Null: no rulebook answer. */
+    private suspend fun jobIdsBetween(start: String?, end: String?, rows: List<Pair<JsonObject, String?>>): Set<String>? {
+        val placed = rows.mapNotNull { (row, job) ->
+            val id = job?.trim()?.ifEmpty { null } ?: return@mapNotNull null
+            (row["dateMs"] as? JsonPrimitive)?.doubleOrNull?.let { DailyOverviewInput.iso(it.toLong()) to id }
+        }
+        val days = engine.dayKeysInOrganizationZone(placed.map { it.first }, zone) ?: return null
+        return placed.filterIndexed { i, _ -> start == null || end == null || days[i] in start..end }.mapTo(LinkedHashSet()) { it.second }
+    }
+
+    /**
+     * The jobs behind a sheet's bookings, read by the signed-in person's `jobQueryPlan` (iOS `FirebaseBackend.jobReadSources`).
+     * [OrganizationData.jobs] follows the days the Schedule has downloaded, so an operative's list can't say whether a job
+     * is still to come or doesn't exist. Staff list every job: that list is the answer, with no second read. A job
+     * document that is gone or refused has answered ([FirestorePlannedListener]). Null: no rulebook answer.
+     */
+    private fun sheetJobs(ids: Set<String>): Flow<SheetJobs?> = org.viewer.distinctUntilChanged().flatMapLatest { state ->
+        when (state) {
+            ViewerState.Loading -> flowOf(SheetJobs(ids))
+            ViewerState.RulesUnavailable -> flowOf(null)
+            is ViewerState.Ready -> {
+                val plan = engine.jobQueryPlan(state.viewer.viewer, ids.sorted(), state.viewer.enforcedReads)
+                when {
+                    plan == null -> flowOf(null)
+                    plan.isEmpty() -> flowOf(SheetJobs(ids, answered = true))
+                    plan.any { it is PlannedQuery.All } -> org.jobs.map { SheetJobs(ids, answered = it is Live.Rows && it.serverAnswered) }
+                    else -> combine(plan.map { query -> listener.listen(orgId, listOf(query)).map { query.collection to it } }) { parts ->
+                        val items = parts.map { (collection, rows) -> engine.parseJobs(rows.documents, collection, zone) }
+                        if (items.any { it == null }) null else SheetJobs(ids, items.filterNotNull().flatten(), answered = parts.all { it.second.serverAnswered })
+                    }.onStart { emit(SheetJobs(ids)) }
+                }
+            }
+        }
     }
 
     /**

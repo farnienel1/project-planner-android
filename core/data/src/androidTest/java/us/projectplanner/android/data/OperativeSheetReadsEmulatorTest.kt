@@ -93,6 +93,8 @@ class OperativeSheetReadsEmulatorTest {
                     r.seed("$org/bookings", "b2-${who.uid}", labour("old-${who.uid}", "2026-12-03"))
                     r.seed("$org/bookings", "b3-${who.uid}", labour("row-${who.uid}", "2026-12-04"))
                 }
+                // A job that was deleted since: the server says so, and it must not keep him from signing.
+                r.seed("$org/bookings", "b4-${sam.uid}", JsonObject(labour(sam.uid, "2026-12-05") + ("projectId" to JsonPrimitive("gone"))))
                 r.seed("$org/bookings", "nov-${sam.uid}", labour(sam.uid, "2026-11-27"))
                 r.seed("$org/managerSiteBookings", "office", rigObj("userId" to mia.uid, "date" to seconds("2026-12-02"), "timeSlot" to "FULL DAY", "locationType" to "office"))
                 r.seed("$org/overtimeRequests", "request", rigObj("userId" to pia.uid, "rangeStart" to FROM, "rangeEnd" to TO, "status" to "withdrawn", "lines" to emptyList<String>()))
@@ -177,7 +179,7 @@ class OperativeSheetReadsEmulatorTest {
     /** The bug: with the switch on the manager site bookings were asked for too, refused, and nobody could sign. */
     @Test fun anOperativeSignsTheirTimesheetWithTheSwitchOn() = runBlocking<Unit> {
         rig()
-        signs(sam, enforced = true, "2026-12-01", "2026-12-15", listOf("b1-${sam.uid}", "b2-${sam.uid}", "b3-${sam.uid}"))
+        signs(sam, enforced = true, "2026-12-01", "2026-12-15", listOf("b1-${sam.uid}", "b2-${sam.uid}", "b3-${sam.uid}", "b4-${sam.uid}"))
     }
 
     @Test fun anOperativeSignsTheirTimesheetWithTheSwitchOff() = runBlocking<Unit> {
