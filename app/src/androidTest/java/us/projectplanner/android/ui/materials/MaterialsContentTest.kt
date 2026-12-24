@@ -12,7 +12,10 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,6 +33,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertBeside
@@ -98,6 +103,41 @@ class MaterialsContentTest {
         rule.onNodeWithTag("materials.day.2026-12-10").performClick()
         assertEquals(listOf(1, -1), weeks)
         assertEquals(listOf(3), picked)
+    }
+
+    /** #240: in operative mode a person edits and deletes their own lines, and nobody else's. */
+    @Test fun anOperativeChangesOnlyTheirOwnLines() {
+        val edited = mutableListOf<String>()
+        val deleted = mutableListOf<String>()
+        fun opened(id: String) = MaterialLineOpened(id, MaterialLineInput(name = "Glue", dayKey = "2026-12-08", quantity = "1"), null, null)
+        val ui = ready(lines = listOf(draft.copy(mayManage = true, opened = opened("m1")), ordered.copy(mayManage = false, opened = opened("m2"))), operative = true)
+        rule.setContent {
+            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }, onDelete = { deleted += it })
+        }
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1"))
+        rule.onNodeWithTag("materials.line.m1").performClick()
+        rule.onNodeWithTag("materials.line.m1").performTouchInput { longClick() }
+        rule.onNodeWithTag("materials.line.m1.delete").performClick()
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m2"))
+        rule.onNodeWithTag("materials.line.m2").assertHasNoClickAction()
+        assertEquals(listOf("m1"), edited)
+        assertEquals(listOf("m1"), deleted)
+    }
+
+    /** iOS `MaterialsDraftSendBanner`: under the lines or the empty day, opening the Send list of the day it names. */
+    @Test fun aDraftReadyToSendOpensItsDay() {
+        var ui by mutableStateOf(ready(lines = emptyList()).value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
+        val opened = mutableListOf<String>()
+        rule.setContent { JobMaterialsContent(PageState.Ready(ui), onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onSend = { opened += it }) }
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.draftBanner"))
+        rule.onNodeWithText("Draft ready to send", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("materials.draftBanner.cutOff", useUnmergedTree = true).assertTextEquals("Cut-off 16:00 today")
+        rule.onNodeWithTag("materials.draftBanner").performClick()
+        assertEquals(listOf("2026-12-10"), opened)
+        rule.runOnIdle { ui = ui.copy(cutOff = null) }
+        rule.onNodeWithTag("materials.draftBanner.cutOff", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { ui = ui.copy(draftDay = null) }
+        rule.onNodeWithTag("materials.draftBanner").assertDoesNotExist()
     }
 
     @Test fun theHistoryButtonOnlyWhenTheRulebookAllows() {
@@ -177,9 +217,10 @@ class MaterialsContentTest {
         val send = MaterialSendUi(
             id = "s1", isQuote = false, sentAt = "5 Dec 2026 at 09:00", itemCount = 1, sentBy = "Ada Admin",
             recipients = listOf(RecipientUi("Sam", "sam@cef.test", "CEF"), RecipientUi("Tia", "tia@x.test", null), RecipientUi("Uma", "uma@x.test", null)),
-            lines = listOf(SendLineUi("Twin & Earth", "2no 50m drums")),
+            lines = listOf(SendLineUi("Twin & Earth", "2no 50m drums")), delivery = "Monday 14 December at 08:00",
         )
         rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, listOf(send))), onBack = {}) }
+        rule.onNodeWithTag("materialsHistory.send.s1.required", useUnmergedTree = true).assertTextEquals("Required Monday 14 December at 08:00")
         rule.onNodeWithTag("materialsHistory.title").assertTextEquals("Quote & order history")
         rule.onNodeWithTag("materialsHistory.send.s1.kind", useUnmergedTree = true).assertTextEquals("ORDER")
         rule.onNodeWithText("1 item · sent by Ada Admin", useUnmergedTree = true).assertExists()
@@ -284,8 +325,9 @@ class MaterialsContentTest {
         rule.onNodeWithTag("wholesaler.name").assertTextEquals("acme electrical")
         // GroupTitle upper-cases its text.
         rule.onNodeWithText("CONTACTS · 3").assertIsDisplayed()
-        rule.onNodeWithTag("wholesaler.contact.c1.email", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("wholesaler.contact.c2.email", useUnmergedTree = true).assertDoesNotExist()
+        // Shown greyed out for a contact with no email, as iOS.
+        rule.onNodeWithTag("wholesaler.contact.c1.email", useUnmergedTree = true).assertIsEnabled()
+        rule.onNodeWithTag("wholesaler.contact.c2.email", useUnmergedTree = true).assertIsNotEnabled()
         rule.onNodeWithTag("wholesaler.page").performScrollToNode(hasTestTag("wholesaler.account"))
         rule.onNodeWithText("AC-1", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("1 High St, Leeds", useUnmergedTree = true).assertExists()
@@ -298,13 +340,15 @@ class MaterialsContentTest {
 
     /**
      * Launch checklist 6.7: a job's Materials at the largest text, in dark mode, on a small phone and all together: the
-     * week arrows and title, each day of the week strip, the day's title with History and Send, and both lines (name,
-     * quantity, status and who sent it), each drawn whole and reachable, the arrows, days and buttons pressable.
+     * week arrows and title, each day of the week strip, the day's title with History and Send, both lines (name,
+     * quantity, status and who sent it) and "Draft ready to send", each drawn whole and reachable, the arrows, days and
+     * buttons pressable.
      */
     @Test fun materialsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val sent = mutableListOf<String>()
+        val ui = PageState.Ready(ready().value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
         rule.showUnderEachCondition(content = {
-            JobMaterialsContent(ready(), onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
+            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
         }) { condition ->
             rule.onNodeWithTag("materials.back").assertUsable()
             rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()
@@ -333,12 +377,16 @@ class MaterialsContentTest {
                 rule.assertTextsMatchIosLimit("materials.line.$id", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("materials.line.$id.meta"))
             }
             if (condition.dark) rule.textOf("materials.line.m2.meta").assertStandsOutInDark()
+            // iOS `MaterialsDraftSendBanner`: two lines of text with no limit (MaterialsProjectListUI.swift:166–198).
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.draftBanner"))
+            rule.assertTextsMatchIosLimit("materials.draftBanner", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.onNodeWithTag("materials.draftBanner").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), weeks)
         assertEquals(List(times) { 3 }, picked)
         assertEquals(times, historyOpened)
-        assertEquals(List(times) { "2026-12-08" }, sent)
+        assertEquals(List(times) { listOf("2026-12-08", "2026-12-10") }.flatten(), sent)
     }
 
     /**

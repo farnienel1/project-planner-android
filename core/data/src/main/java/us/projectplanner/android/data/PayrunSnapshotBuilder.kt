@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.DayKeyRange
+import us.projectplanner.android.rulebook.PayrunBookingChanges
 import us.projectplanner.android.rulebook.PayrunPeriod
 import us.projectplanner.android.rulebook.PayrunPeriods
 import us.projectplanner.android.rulebook.PayrunRow
@@ -15,16 +17,23 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
 import us.projectplanner.android.rulebook.overlayPayProfile
+import us.projectplanner.android.rulebook.overlayPayProfiles
 import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.parsePayeClaimReports
 import us.projectplanner.android.rulebook.parsePayeClaims
+import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.parsePayrunSnapshotSheets
 import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.payRunsOverlapping
+import us.projectplanner.android.rulebook.payrunSnapshotBookingChanges
 import us.projectplanner.android.rulebook.payrunSnapshotRows
+import us.projectplanner.android.rulebook.payrunSnapshotRowsWithUnreadSheet
+import us.projectplanner.android.rulebook.payrunSnapshotSheetRuns
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
 
@@ -38,10 +47,27 @@ data class PayrunSnapshot(
     /** The organisation's today (`YYYY-MM-DD`): the custom range starts on it when no PAYE payrun is set. */
     val todayKey: String,
     val input: JsonObject,
+    /** The people one of whose sheets could not be checked for booking changes (`payrunSnapshotBookingChanges`). */
+    val unreadPersonIds: List<String> = emptyList(),
+    /**
+     * The first organisation day the booking download holds: `""` for every day, null while there is none. A period that
+     * needs earlier bookings asks for them ([PayrunSnapshotData.need]) and its rows wait ([PayrunSnapshotBuilder.bookings]).
+     */
+    val bookingsFrom: String? = null,
+    /** The rulebook gave no answer for moving the booking download ([OrganizationData.downloadStartUnanswered]). */
+    val downloadUnanswered: Boolean = false,
+    /**
+     * The server has answered for this download's bookings and for the jobs. False while they are only the ones saved on
+     * this phone, which cannot say that a signed sheet changed: the rows then wait, and the page stops when no answer comes.
+     */
+    val bookingsAnswered: Boolean = true,
 )
 
-/** One person's row, and the sheet a Timesheet cell opens (its `documentId`, else `timesheetDocumentId` of the link). */
-data class PayrunSnapshotRow(val row: PayrunRow, val timesheetDocumentId: String?)
+/**
+ * One person's row, the sheet a Timesheet cell opens (its `documentId`, else `timesheetDocumentId` of the link), and
+ * `PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE` when one of their sheets could not be checked for booking changes.
+ */
+data class PayrunSnapshotRow(val row: PayrunRow, val timesheetDocumentId: String?, val unreadNote: String? = null)
 
 sealed interface PayrunSnapshotLoad {
     data object Loading : PayrunSnapshotLoad
@@ -111,8 +137,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
      * laid over when it is there. Null when the engine had no answer.
      */
     internal suspend fun employment(user: JsonObject, profiles: Map<String, JsonObject>?, annualLeaveDefaults: JsonObject?): Map<String, JsonElement>? {
-        val ids = listOfNotNull(user.text("id")) + ((user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
-        val profile = profiles?.let { all -> ids.firstNotNullOfOrNull { all[it] } }
+        val profile = profileOf(user, profiles)
         val row = if (profile == null) user else {
             // The users row's pay fields in the stored shape `overlayPayProfile` lays the profile over (iOS
             // `payProfileFieldsJSON`), then read back by the users reader (`parseUserDocument`).
@@ -130,6 +155,12 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
             "employmentTypeTransitionFrom" to (row["employmentTypeTransitionFrom"] ?: JsonNull),
             "employmentTypeEffectiveAt" to (effectiveMs?.let { JsonPrimitive(DailyOverviewInput.iso(it.toLong())) } ?: JsonNull),
         )
+    }
+
+    /** The person's pay profile: filed under their own id, else a former one (iOS `payEditorRecord`). */
+    private fun profileOf(user: JsonObject, profiles: Map<String, JsonObject>?): JsonObject? {
+        val ids = listOfNotNull(user.text("id")) + ((user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
+        return profiles?.let { all -> ids.firstNotNullOfOrNull { all[it] } }
     }
 
     /**
@@ -155,10 +186,59 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
     )
 
     /**
-     * Everything `payrunSnapshotRows` takes but the period, as iOS passes it (`Rulebook+PayrunSnapshot.swift` :130–155,
-     * `PayrunSnapshotView.recompute` :264–310). Each sheet goes in without `bookingsChange` until web P84 (known
-     * issue #70): a signed sheet whose bookings changed shows its signed state. Null when the engine had no answer.
+     * Every stored timesheet with what its bookings did since it was signed (`payrunSnapshotBookingChanges`; iOS
+     * `PayrunSnapshotView.recompute`, web `payrunSnapshotChangeReader`): who signs for themselves, whose sheet it is and
+     * its pay run are the rulebook's. Pay is not compared, so no rate history is sent. Null when the engine had no answer.
      *
+     * @param people [people]'s answer; a person's own pay profile from [profiles] is laid over for this question only.
+     * @param organization the organisation document as stored, for its working hours.
+     * @param bookingsLoadedFrom `"all"`, the first day [labour] and [site] hold, or null while they are not the server's.
+     */
+    suspend fun bookingChanges(
+        stored: List<StoredDocument>,
+        people: List<JsonObject>,
+        profiles: Map<String, JsonObject>?,
+        organization: JsonObject,
+        invoicing: JsonObject,
+        labour: List<JsonObject>,
+        site: List<JsonObject>,
+        jobs: List<JsonObject>,
+        operatives: List<JsonObject>,
+        todayKey: String,
+        nowMs: Long,
+        bookingsLoadedFrom: String?,
+    ): PayrunBookingChanges? {
+        val documents = stored.associate { it.id to it.data }
+        val sheets = (engine.parsePayrunSnapshotSheets(stored, timeZone) ?: return null).map { sheet ->
+            documents[sheet.text("documentId")]?.let { JsonObject(sheet + ("sheet" to it)) } ?: sheet
+        }
+        val laid = if (profiles == null) people else engine.overlayPayProfiles(people.map { it to profileOf(it, profiles) }) ?: return null
+        // The profile's stored date is the row's already, as the rules read it ([employment]).
+        val dated = setOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
+        val roster = laid.mapIndexed { i, person -> JsonObject(person + people[i].filterKeys { it in dated }) }
+        val policyState = engine.parsePayrollTimePolicyState(organization, timeZone) ?: return null
+        return engine.payrunSnapshotBookingChanges(JsonObject(mapOf(
+            "sheets" to JsonArray(sheets),
+            "roster" to JsonArray(roster),
+            "bookings" to JsonArray(labour.map(OwnTimesheetLabour::withInstants)),
+            "managerSiteBookings" to JsonArray(site.map(OwnTimesheetLabour::withInstants)),
+            "operatives" to JsonArray(operatives.map(OwnTimesheetLabour::withInstants)),
+            "jobs" to JsonArray(jobs.map { job -> JsonObject(listOf("id", "jobNumber", "siteName").associateWith { job[it] ?: JsonNull }) }),
+            "payRateHistory" to JsonNull,
+            "policyState" to policyState,
+            "invoicing" to invoicing,
+            "todayKey" to JsonPrimitive(todayKey),
+            "nowMs" to JsonPrimitive(nowMs),
+            "timeZone" to JsonPrimitive(timeZone),
+            "bookingsLoadedFrom" to JsonPrimitive(bookingsLoadedFrom),
+        )))
+    }
+
+    /**
+     * Everything `payrunSnapshotRows` takes but the period, as iOS passes it (`Rulebook+PayrunSnapshot.swift` :130–155,
+     * `PayrunSnapshotView.recompute` :264–310). Null when the engine had no answer.
+     *
+     * @param sheets [bookingChanges]' sheets, each signed one with its `bookingsChange`.
      * @param people [people]'s answer. @param viewer the signed-in person's row among them (null: no links).
      * @param bookings labour and manager schedule bookings as their readers give them, with [jobs] for their labels.
      * @param operatives `{ id, email }` of every Operatives row. @param timesheetSubjectIds `userTimesheetSubjects`.
@@ -168,6 +248,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         people: List<JsonObject>,
         viewer: JsonObject?,
         timesheetSubjectIds: List<String>,
+        sheets: List<JsonObject>,
         stored: Stored,
         labour: List<JsonObject>,
         site: List<JsonObject>,
@@ -175,7 +256,6 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         operatives: List<JsonObject>,
         organizationId: String,
     ): JsonObject? {
-        val sheets = engine.parsePayrunSnapshotSheets(stored.sheets, timeZone) ?: return null
         val requests = engine.parseOvertimeRequests(stored.overtimeRequests) ?: return null
         val reviews = engine.parseOvertimeReviews(stored.overtimeReviews) ?: return null
         val reports = engine.parseOvertimeReports(stored.overtimeReports) ?: return null
@@ -202,21 +282,53 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
     }
 
     /**
+     * The first day whose bookings [period]'s rows need: the first pay run that touches it may start before it
+     * (`payRunsOverlapping`), and so may a sheet made under older pay run settings (`payrunSnapshotSheetRun`). A signed
+     * sheet is checked against its whole run. Null without an answer.
+     */
+    suspend fun bookingsNeededFrom(input: JsonObject, period: PayrunPeriod, todayKey: String): String? {
+        val invoicing = (input["organization"] as? JsonObject)?.get("invoicing") as? JsonObject ?: JsonObject(emptyMap())
+        val runs = engine.payRunsOverlapping(DayKeyRange(period.start, period.end), invoicing, timeZone) ?: return null
+        val first = minOf(period.start, runs.firstOrNull()?.startDayKey ?: period.start)
+        val earlier = (input["sheets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.filter { sheet -> sheet.text("startDayKey")?.let { it < first } == true }
+        val covered = engine.payrunSnapshotSheetRuns(earlier, invoicing, todayKey, timeZone) ?: return null
+        return covered.mapNotNull { it.value }.filter { it.endDayKey >= period.start }.minOfOrNull { it.startDayKey } ?: first
+    }
+
+    /** What the rows of a period can be worked out from now. */
+    enum class Bookings { Here, Coming, RulesUnavailable }
+
+    /**
+     * Whether [snapshot] holds the bookings from [neededFrom] on, as the server gave them. Until then a signed sheet cannot
+     * be checked: its row would say Signed and then change. When the rulebook cannot say where the download starts they
+     * will not come, and the page says the rules could not be loaded.
+     */
+    fun bookings(snapshot: PayrunSnapshot, neededFrom: String): Bookings = when {
+        snapshot.bookingsFrom == null || snapshot.bookingsFrom > neededFrom -> if (snapshot.downloadUnanswered) Bookings.RulesUnavailable else Bookings.Coming
+        !snapshot.bookingsAnswered -> Bookings.Coming
+        else -> Bookings.Here
+    }
+
+    /**
      * `payrunSnapshotRows` for [period], and for each Timesheet cell that links, the sheet it opens: the stored sheet the
      * cell names, else `timesheetDocumentId` of the link's person and pay run start (the page of a sheet not yet saved;
-     * iOS opens that pay run for the person). Null when the engine had no answer.
+     * iOS opens that pay run for the person). A person in [unreadPersonIds] gets the rulebook's note
+     * (`payrunSnapshotRowHasUnreadSheet`). Null when the engine had no answer.
      */
-    suspend fun rows(input: JsonObject, period: PayrunPeriod): List<PayrunSnapshotRow>? {
+    suspend fun rows(input: JsonObject, period: PayrunPeriod, unreadPersonIds: List<String> = emptyList()): List<PayrunSnapshotRow>? {
         val period = JsonObject(mapOf("start" to JsonPrimitive(period.start), "end" to JsonPrimitive(period.end)))
         val rows = engine.payrunSnapshotRows(JsonObject(input + ("period" to period))) ?: return null
-        return rows.map { row ->
+        val roster = input["roster"] as? JsonArray ?: JsonArray(emptyList())
+        val unread = engine.payrunSnapshotRowsWithUnreadSheet(rows.map { it.personId }, roster, unreadPersonIds) ?: return null
+        val note = if (unread.any { it }) engine.textConstant("PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE") ?: return null else null
+        return rows.mapIndexed { i, row ->
             val link = row.timesheet.link
             val doc = when {
                 link == null -> null
                 link.documentId != null -> link.documentId
                 else -> engine.timesheetDocumentId(link.personId, link.start, timeZone) ?: return null
             }
-            PayrunSnapshotRow(row, doc)
+            PayrunSnapshotRow(row, doc, note.takeIf { unread[i] })
         }
     }
 }

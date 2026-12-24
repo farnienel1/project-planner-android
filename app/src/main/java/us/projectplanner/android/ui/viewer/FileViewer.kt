@@ -11,6 +11,11 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +28,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,8 +48,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -50,11 +59,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +77,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -83,6 +98,7 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPSystem
 import java.io.File
+import kotlin.math.ceil
 
 /** The app-wide [StoredFileFetcher] (DataModule), for viewers opened from any screen. */
 @EntryPoint
@@ -241,6 +257,47 @@ private fun Retry(message: String, tag: String, onRetry: () -> Unit) {
     }
 }
 
+/**
+ * Two fingers zoom what is shown (iOS `PDFView` and Quick Look), 1 (fitted) to [MAX_VIEWER_ZOOM] times. One finger is left
+ * to the scrolling inside. [onZoom] gets the change and where between the fingers it happened.
+ */
+private fun Modifier.pinch(key: Any, onZoom: (Float, Offset) -> Unit): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            // The initial pass: before the scrolling inside, which would take the first finger's drag.
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } > 1) {
+                val change = event.calculateZoom()
+                if (change != 1f) onZoom(change, event.calculateCentroid())
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
+/**
+ * [content] at the screen's width, wider when zoomed ([pinch]), then scrolled sideways too. [content] gets the zoom and
+ * the screen's width and height; [down] moves its own up-and-down scroll so what is between the fingers stays there.
+ */
+@Composable
+private fun Zoomed(key: Any, tag: String, down: (Float, Float) -> Unit, content: @Composable (Float, Dp, Dp) -> Unit) {
+    var zoom by remember(key) { mutableFloatStateOf(1f) }
+    val sideways = rememberScrollState()
+    val pinched = Modifier.pinch(key) { change, at ->
+        val next = (zoom * change).coerceIn(1f, MAX_VIEWER_ZOOM)
+        val by = next / zoom
+        zoom = next
+        sideways.dispatchRawDelta((sideways.value + at.x) * (by - 1))
+        down(at.y, by)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().then(pinched).testTag(tag)) {
+        val width = maxWidth
+        val height = maxHeight
+        Box(Modifier.fillMaxSize().horizontalScroll(sideways)) { content(zoom, width, height) }
+    }
+}
+
 /** iOS `PDFView` (`singlePageContinuous`, vertical, auto-scaled): every page one under the other at the screen's width. */
 @Composable
 private fun PdfPages(file: File, pages: Int) {
@@ -254,18 +311,28 @@ private fun PdfPages(file: File, pages: Int) {
     }
     DisposableEffect(opened) { onDispose { opened?.close() } }
     if (opened == null) return
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("fileViewer.pdf")) {
-        val widthPx = with(LocalDensity.current) { (maxWidth - 16.dp).roundToPx() }.coerceIn(1, MAX_PDF_PAGE_PX)
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val list = rememberLazyListState()
+    Zoomed(file, "fileViewer.pdf", down = { at, by -> list.dispatchRawDelta((list.firstVisibleItemScrollOffset + at) * (by - 1)) }) { zoom, width, height ->
+        // Drawn sharper in whole steps, not on every movement of a pinch.
+        val widthPx = (with(LocalDensity.current) { (width - 16.dp).roundToPx() } * ceil(zoom).toInt()).coerceIn(1, MAX_PDF_PAGE_PX)
+        LazyColumn(Modifier.width(width * zoom).height(height), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(pages) { index ->
                 // Each page is drawn while it is on screen and its bitmap freed when it scrolls away, so a long PDF
                 // holds only the visible pages in memory.
-                val page by produceState<RenderedPage?>(null, opened, index, widthPx) {
-                    val rendered = opened.render(index, widthPx)
-                    value = rendered
-                    awaitDispose {
-                        value = null
-                        rendered?.bitmap?.recycle()
+                var page by remember(opened, index) { mutableStateOf<RenderedPage?>(null) }
+                LaunchedEffect(opened, index, widthPx) {
+                    val sharper = opened.render(index, widthPx) ?: return@LaunchedEffect
+                    // The page drawn before stays until the sharper one shows, so zooming never blanks it.
+                    val before = page
+                    page = sharper
+                    repeat(2) { withFrameNanos {} }
+                    before?.bitmap?.recycle()
+                }
+                DisposableEffect(opened, index) {
+                    onDispose {
+                        val left = page
+                        page = null
+                        left?.bitmap?.recycle()
                     }
                 }
                 val shown = page
@@ -340,8 +407,16 @@ private fun FittedImage(file: File, failed: @Composable () -> Unit) {
     when {
         decoded == null -> Box(Modifier.fillMaxSize().testTag("fileViewer.image"))
         decoded.isFailure -> failed()
-        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("fileViewer.image")) {
-            Image(decoded.getOrThrow(), contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
+        else -> {
+            val scroll = rememberScrollState()
+            Zoomed(file, "fileViewer.image", down = { at, by -> scroll.dispatchRawDelta((scroll.value + at) * (by - 1)) }) { zoom, width, height ->
+                Column(Modifier.width(width * zoom).height(height).verticalScroll(scroll).padding(16.dp)) {
+                    Image(
+                        decoded.getOrThrow(), contentDescription = null, contentScale = ContentScale.FillWidth,
+                        modifier = Modifier.fillMaxWidth().testTag("fileViewer.image.picture"),
+                    )
+                }
+            }
         }
     }
 }
@@ -404,6 +479,7 @@ fun shareViewerFile(context: Context, file: File, mimeType: String) {
     }
 }
 
-private const val MAX_PDF_PAGE_PX = 1440
+private const val MAX_PDF_PAGE_PX = 2160
+private const val MAX_VIEWER_ZOOM = 5f
 private const val MAX_IMAGE_EDGE_PX = 2048
 private const val PAGE_RATIO_GUESS = 0.707f

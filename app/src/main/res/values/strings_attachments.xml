@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Putting files, photos and site audits on a deadline or a task (parity A42, A43): the iPhone's words
+     (`DLEditDeadlineScreen.attachSection`, `DLSiteAuditAttachSheet`). A task's are the rulebook's `TASK_COPY`. -->
+<resources>
+    <string name="attach_camera_name" translatable="false">Photo.jpg</string>
+
+    <string name="deadline_form_attach">Attach</string>
+    <string name="deadline_form_no_file">None — tap to upload</string>
+    <string name="deadline_form_no_audit">None — tap to attach one</string>
+    <string name="deadline_file_not_attached">The file could not be attached, so the deadline was not saved. Check your connection and try again.</string>
+
+    <string name="attach_audit_title">Attach site audit</string>
+    <string name="attach_audit_deadline_note">One per deadline</string>
+    <string name="attach_audit_task_note">One per task</string>
+    <string name="attach_audit_empty">No site audits yet</string>
+    <string name="attach_audit_empty_why">Create a site audit on this job first, then attach it here.</string>
+    <!-- As job_active_not_loaded: offline, with none kept on this phone. -->
+    <string name="attach_audit_not_loaded">The site audits for this job haven\'t loaded yet. They appear when you\'re back online.</string>
+    <!-- "Snags · Riser cupboard" -->
+    <string name="attach_audit_named">%1$s · %2$s</string>
+    <!-- "Sam Reid · 4 items · 11 Dec 2026" -->
+    <string name="attach_audit_line">%1$s · %2$d items · %3$s</string>
+    <string name="attach_audit_add">Attach site audit</string>
+    <string name="attach_audit_remove">Remove site audit</string>
+    <string name="attach_audit_done">Done</string>
+    <string name="attach_audit_use">Use this site audit</string>
+
+    <!-- A task's files (`TaskFilesController`): the website's words where the rulebook has none. -->
+    <string name="task_files_not_uploaded">A file didn\'t upload. Retry it or remove it, then try again.</string>
+    <string name="task_files_photo">Photo %1$d</string>
+    <string name="task_files_document">Attached file</string>
+    <string name="task_files_uploading">Uploading %1$d%%</string>
+    <string name="task_files_uploaded">Uploaded</string>
+    <!-- Read out for the cross on a file: "Remove Photo.jpg" -->
+    <string name="task_files_remove_named">%1$s %2$s</string>
+</resources>

@@ -128,24 +128,6 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
             },
             timeZone = timeZone,
         ) ?: return null
-        val rows = (answer["rows"] as? JsonArray)?.map { raw ->
-            val row = raw as? JsonObject ?: return null
-            SheetChangeRow(
-                dayLabel = row.text("dayLabel").orEmpty(),
-                title = row.text("title").orEmpty(),
-                beforeText = row.text("beforeText"),
-                afterText = row.text("afterText"),
-                chipLabel = row.text("chipLabel").orEmpty(),
-                tone = row.text("tone").orEmpty(),
-                accessibilityLabel = row.text("accessibilityLabel").orEmpty(),
-            )
-        } ?: return null
-        return SheetChanges(
-            heading = answer.text("heading").orEmpty(),
-            summary = answer.text("summary").orEmpty(),
-            rows = rows,
-            collapsedCount = (answer["collapsedCount"] as? JsonPrimitive)?.intOrNull ?: return null,
-            showAllLabel = answer.text("showAllLabel"),
-        )
+        return sheetChangesOf(answer)
     }
 }

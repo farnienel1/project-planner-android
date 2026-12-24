@@ -68,6 +68,7 @@ class MyProfileFiguresBuilderTest {
         assertEquals(23.0, ready.summary.leave.remaining!!, 0.0)
         assertEquals(listOf("Mark Jones", "Zoe Hart"), ready.summary.lineManagers.map { it.name })
         assertEquals("12", ready.hoursText)
+        assertEquals("the days are worded by the rulebook (P160)", "23 days", ready.leave.remaining)
         assertEquals("the years myProfileBankHolidayRange named are asked for", listOf(2025, 2026), built.holidayYears)
         // The leave defaults are the organisation document's top-level map (iOS `data["annualLeaveDefaults"]`).
         assertEquals(obj("daysPerYear" to 25), engine.asked.getValue("parseAnnualLeaveDefaults").single()[0])

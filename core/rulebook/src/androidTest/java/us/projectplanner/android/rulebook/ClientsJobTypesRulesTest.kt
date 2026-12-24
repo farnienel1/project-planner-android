@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -75,5 +76,100 @@ class ClientsJobTypesRulesTest {
         val manager = user("id" to "m2", "role" to "manager", "permissions" to user("adminAccess" to true))
         assertEquals(true, engine.canOpenClients(manager))
         assertEquals(true, engine.canOpenJobTypes(manager))
+    }
+
+    // MARK: - The pages' own rules (RULEBOOK 1.158.0, P561 to P568)
+
+    private fun JsonObject.name() = getValue("name").jsonPrimitive.content
+    private fun JsonObject.arg(index: Int) = getValue("args").jsonArray[index]
+    private fun JsonObject.rowsAt(index: Int) = arg(index).jsonArray.map { it.jsonObject }
+
+    private suspend fun each(function: String, atLeast: Int, check: suspend (JsonObject) -> Unit) {
+        val all = samples(function)
+        assertTrue("the contract has samples of $function", all.size >= atLeast)
+        all.forEach { check(it) }
+    }
+
+    @Test fun whoMayDeleteAClient() = runTest {
+        each("canDeleteClient", 5) { assertEquals(it.name(), it.getValue("expected").jsonPrimitive.content.toBooleanStrict(), engine.canDeleteClient(it["input"] as? JsonObject)) }
+    }
+
+    @Test fun theListsOrder() = runTest {
+        each("clientsListOrder", 1) { sample ->
+            assertEquals(sample.name(), sample.getValue("expected"), JsonArray(engine.clientsListOrder(sample.getValue("input").jsonArray.map { it.jsonObject })!!))
+        }
+    }
+
+    @Test fun aClientsJobs() = runTest {
+        val all = samples("clientJobs")
+        assertTrue("the contract has samples", all.size >= 5)
+        // "nobody signed in" and "no client" are not calls this app makes: both come as an object here.
+        val ours = all.filter { it.arg(0) is JsonObject && it.arg(2) is JsonObject }
+        assertTrue("admin, manager and operative", ours.size >= 3)
+        ours.forEach { assertEquals(it.name(), it.getValue("expected"), JsonArray(engine.clientJobs(it.arg(0).jsonObject, it.rowsAt(1), it.arg(2).jsonObject, it.arg(3).jsonObject)!!)) }
+    }
+
+    @Test fun aNewClientsDocument() = runTest {
+        val ours = samples("clientCreateDocument").filter { "createdAtMs" in it.arg(1).jsonObject }
+        assertTrue("the contract has samples", ours.size >= 3)
+        ours.forEach { sample ->
+            val context = sample.arg(1).jsonObject
+            val answer = engine.clientCreateDocument(
+                sample.arg(0).jsonObject, context.getValue("id").jsonPrimitive.content,
+                context.getValue("organizationId").jsonPrimitive.content, context.getValue("createdAtMs").jsonPrimitive.content.toLong(),
+            )
+            val expected = sample.getValue("expected").jsonObject
+            if (expected.getValue("ok").jsonPrimitive.content == "true") {
+                val document = (answer as CreateDocumentAnswer.Ok).document
+                assertEquals(sample.name(), expected.getValue("set"), document.set)
+                assertEquals(sample.name(), listOf("createdAt") to listOf("updatedAt"), document.timestampFields to document.serverTimeFields)
+                assertTrue(sample.name(), document.withWriteMetadata)
+            } else assertEquals(sample.name(), CreateDocumentAnswer.Refused(expected.getValue("errors").jsonArray.map { it.jsonPrimitive.content }), answer)
+        }
+    }
+
+    @Test fun anEditedClientsFields() = runTest {
+        each("clientEditFields", 8) { sample ->
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                sample.name(),
+                ClientEditFields(
+                    expected.getValue("set").jsonObject, expected.getValue("remove").jsonArray.map { it.jsonPrimitive.content },
+                    expected.getValue("serverTimeFields").jsonArray.map { it.jsonPrimitive.content }, expected.getValue("changed").jsonPrimitive.content.toBooleanStrict(),
+                ),
+                engine.clientEditFields(sample.arg(0).jsonObject, sample.arg(1).jsonObject),
+            )
+        }
+    }
+
+    @Test fun whoHearsOfANewClient() = runTest {
+        each("clientCreatedNotices", 2) { sample ->
+            val client = sample.arg(0).jsonObject
+            val context = sample.arg(1).jsonObject
+            val rows = engine.clientCreatedNotices(
+                client.getValue("id").jsonPrimitive.content, client.getValue("name").jsonPrimitive.content, context.getValue("organizationId").jsonPrimitive.content,
+                context.getValue("actor").jsonObject, context.getValue("roster").jsonArray.map { it.jsonObject },
+            )!!
+            assertEquals(sample.name(), sample.getValue("expected"), JsonArray(rows))
+        }
+    }
+
+    @Test fun jobTypesFoundOnTheJobs() = runTest {
+        each("jobTypesRecoveredFromJobs", 1) { sample ->
+            val documents = sample.getValue("input").jsonArray.map { it.jsonObject }.map { StoredDocument(it.getValue("id").jsonPrimitive.content, it.getValue("data").jsonObject) }
+            assertEquals(sample.name(), sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, engine.jobTypesRecoveredFromJobs(documents))
+        }
+    }
+
+    /** The contract has no sample of `jobTypesChangeWriteFields`: one name in, one out, and nothing to write. */
+    @Test fun oneJobTypeInOrOut() = runTest {
+        fun list(vararg names: String) = JobTypesWrite.Change(JsonObject(mapOf("jobTypes" to JsonArray(names.map(::JsonPrimitive)))))
+        val stored = listOf("CAT A", "Heritage")
+        val added = engine.jobTypesChangeWriteFields(stored, add = listOf(" Roofing ")) as JobTypesWrite.Change
+        assertEquals(setOf("CAT A", "Heritage", "Roofing"), added.set.getValue("jobTypes").jsonArray.map { it.jsonPrimitive.content }.toSet())
+        assertEquals(list("CAT A"), engine.jobTypesChangeWriteFields(stored, remove = listOf("Heritage")))
+        assertEquals(JobTypesWrite.Nothing, engine.jobTypesChangeWriteFields(stored, add = listOf("heritage")))
+        assertEquals(JobTypesWrite.Nothing, engine.jobTypesChangeWriteFields(stored, remove = listOf("Roofing")))
+        assertEquals(JobTypesWrite.Nothing, engine.jobTypesChangeWriteFields(stored, add = listOf("  ")))
     }
 }

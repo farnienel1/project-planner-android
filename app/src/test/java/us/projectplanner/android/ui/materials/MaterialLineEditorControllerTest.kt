@@ -24,6 +24,7 @@ import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -70,9 +71,14 @@ class MaterialLineEditorControllerTest {
             created += input
             return answers.removeFirst()
         }
+        val against = mutableListOf<Pair<List<JsonObject>?, Boolean>>()
+        override suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean): MaterialLineSave {
+            against += catalogue to addAnyway
+            return create(session, jobId, input)
+        }
         override suspend fun update(
             session: Session, jobId: String, id: String, input: MaterialLineInput, opened: MaterialLineInput,
-            openedEditor: Pair<String?, String?>,
+            openedEditor: Pair<String?, String?>, catalogue: List<JsonObject>?,
         ): MaterialLineSave {
             updated += listOf(id, input, opened, openedEditor)
             return answers.removeFirst()
@@ -91,7 +97,9 @@ class MaterialLineEditorControllerTest {
     private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
 
     private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
-        MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1")
+        MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1", onSaved = { savedDays += it })
+
+    private val savedDays = mutableListOf<String>()
 
     private val drumItem = MaterialSuggestion(
         id = "cat:cat1", fromCatalogue = true, name = "Cable 2.5mm", brand = "Prysmian", brandText = "Prysmian",
@@ -119,6 +127,49 @@ class MaterialLineEditorControllerTest {
         assertEquals("draft", saved.status)
         assertEquals("Other", saved.category)
         assertNull("a saved line closes the sheet", c.editor.value)
+    }
+
+    @Test fun aSavedLinesDayIsGivenBack() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Failed("no"); answers += MaterialLineSave.Saved }
+        val c = controller(editing)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Glue", dayKey = "2026-12-23"))
+        c.save()
+        assertEquals("not for a save that failed", emptyList<String>(), savedDays)
+        c.save()
+        assertEquals(listOf("2026-12-23"), savedDays)
+    }
+
+    @Test fun aDuplicateAsksAndAddAnywaySaves() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Duplicate("Add anyway?"); answers += MaterialLineSave.Saved }
+        val c = controller(editing)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        val held = canned["refs"]!!.jsonObject["catalogue"]!!.jsonArray.map { it.jsonObject }
+        c.setCatalogue(ReadState.Ready(held), listOf("Electrical"))
+        c.change(c.editor.value!!.form.copy(name = "Cable"))
+        c.save()
+        assertEquals(MaterialLineAlert.Duplicate("Add anyway?"), c.alert.value)
+        assertEquals("Cable", c.editor.value!!.form.name)
+        c.addAnyway()
+        assertEquals(listOf<Pair<List<JsonObject>?, Boolean>>(held to false, held to true), editing.against)
+        assertNull(c.editor.value)
+    }
+
+    /** A catalogue read from this phone, or one that failed, is never what a material is checked against or joins. */
+    @Test fun aCatalogueThatDidNotLoadIsNotHandedOver() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        for (state in listOf(ReadState.Loading, ReadState.Ready(emptyList<JsonObject>(), fromCache = true), ReadState.Ready(emptyList<JsonObject>(), failedSources = 1))) {
+            editing.answers += MaterialLineSave.Saved
+            c.openNew("2026-12-21")
+            advanceUntilIdle()
+            c.setCatalogue(state, emptyList())
+            c.change(c.editor.value!!.form.copy(name = "Glue"))
+            c.save()
+        }
+        assertEquals(listOf(null, null, null), editing.against.map { it.first })
     }
 
     @Test fun aRefusedSaveKeepsTheSheetAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {

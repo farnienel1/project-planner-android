@@ -18,12 +18,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.toolboxTalkPicker
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.newVariationNumberChoice
+import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationExportRows
+import us.projectplanner.android.rulebook.variationParentName
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -63,6 +67,10 @@ class SiteDataTest {
 
     /** Answers each query with the stored documents of its collection, `==` / `in` filters applied as Firestore would. */
     private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        /** What a query the rules may refuse answers instead (null: its stored documents). */
+        var unlessRefused: PlannedRows? = null
+        override fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> =
+            unlessRefused?.let { flowOf(it) } ?: listen(organizationId, listOf(query))
         private fun matches(query: PlannedQuery, doc: StoredDocument) = when (query) {
             is PlannedQuery.Where -> doc.data.text(query.field) in query.values
             is PlannedQuery.Documents -> doc.id in query.ids
@@ -133,11 +141,46 @@ class SiteDataTest {
         assertTrue(page.trackerEnabled)
         assertEquals("P1", page.job.jobNumber)
         assertEquals(listOf("v1", "v2", "v4", "v5"), page.variations.map { it.id })
+        assertEquals("what a new variation stores as its job", engine.variationParentName("P1", page.job.siteName), page.jobStoredName)
         assertEquals(listOf("open", "submitted", "closed", "open"), page.variations.map { it.status })
         assertEquals(8.0, page.hours, 0.0)
         assertEquals("£300.00", page.cost)
         // `openVariationCount`: v1 and v5 (v3 is removed).
         assertEquals(2, page.openCount)
+    }
+
+    /** An older iPhone build stored the job's id in capitals: its variation and its settings copy are this job's, and their numbers count. */
+    @Test fun variationsStoredUnderTheJobsCapitalIdCountWhenNumbering() = runTest(timeout = 120.seconds) {
+        val id = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+        val w = world(mapOf(
+            "variations" to listOf(
+                doc("n1", "parentId" to id, "voNumber" to "VO-001", "sequence" to 1, "status" to "open", "heading" to "New"),
+                doc("o1", "parentId" to id.uppercase(), "voNumber" to "VO-002", "sequence" to 2, "status" to "open", "heading" to "Old"),
+                doc("vx", "parentId" to "p-now", "voNumber" to "VO-009", "sequence" to 9, "status" to "open", "heading" to "Other job"),
+            ),
+            "settings" to listOf(
+                doc("variationItem_o2", "recordType" to "variationItem", "parentId" to id.uppercase(), "voNumber" to "VO-003", "sequence" to 3, "status" to "open", "heading" to "Old copy"),
+            ),
+        ))
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, id, "projects", w.scope).page)
+        assertEquals(listOf("n1", "o1", "o2"), page.variations.map { it.id })
+        assertEquals("VO-004", engine.nextVariationNumber(page.exportRows, page.numberPrefix, page.numberPadding))
+        assertEquals("o1's number is taken", "VO-002", engine.newVariationNumberChoice("VO-002", page.exportRows)!!.also { assertTrue("$it", it.error != null) }.voNumber)
+    }
+
+    /** The rules refuse a manager the list of settings copies: no "Last updated", and the next number is still right. */
+    @Test fun theRefusedSettingsCopiesAreNotAFailedRead() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        suspend fun page(): SiteState.Ready<VariationsPage> =
+            VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading } as SiteState.Ready
+        w.listener.unlessRefused = PlannedRows(emptyList(), fromCache = false, failedSources = 0)
+        val refused = page()
+        assertEquals(false, refused.offline)
+        assertEquals(listOf("v1", "v2", "v4"), refused.value.variations.map { it.id })
+        // VO-006 was the highest (a removed one).
+        assertEquals("VO-007", engine.nextVariationNumber(refused.value.exportRows, refused.value.numberPrefix, refused.value.numberPadding))
+        w.listener.unlessRefused = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        assertEquals("any other error counts", true, page().offline)
     }
 
     /** The Excel export's inputs (A52, iOS `VariationsListView.exportWorkbook`): every variation as read, costs, currency. */
@@ -241,29 +284,69 @@ class SiteDataTest {
             doc("a-new", "projectId" to "p-now", "projectJobNumber" to "P1", "projectName" to "High Street", "type" to "Snags", "customTitle" to "Handover",
                 "authorName" to "Bo Boss", "date" to at("2026-12-07T09:00:00Z"), "createdAt" to at("2026-12-07T09:00:00Z"),
                 "items" to listOf(
-                    mapOf("id" to "i1", "title" to "Crack", "location" to "Hall", "comments" to "Fill it", "imageURL" to "https://files.test/crack.jpg"),
+                    mapOf("id" to "i1", "title" to "Crack", "location" to "Hall", "comments" to "Fill it", "imageURL" to "https://files.test/crack.jpg", "imageCapturedAt" to at("2026-12-06T09:00:00Z")),
                     mapOf("id" to "i2", "title" to "Paint", "imageURL" to "http://elsewhere.test/x.jpg"),
                 )),
-            doc("a-elsewhere", "projectId" to "p-off", "type" to "General", "createdAt" to at("2026-12-08T09:00:00Z")),
+            doc("a-hidden", "projectId" to "p-now", "type" to "Snags", "visibleToOperatives" to false, "createdByUserId" to "admin-uid", "createdAt" to at("2026-10-01T09:00:00Z")),
+            doc("a-own", "projectId" to "p-now", "type" to "Old type", "visibleToOperatives" to false, "createdByUserId" to "op-uid", "createdAt" to at("2026-09-01T09:00:00Z")),
+            doc("a-elsewhere", "projectId" to "p-off", "type" to "General", "createdByUserId" to "op-uid", "createdAt" to at("2026-12-08T09:00:00Z")),
         ),
     )
 
     @Test fun aJobsAuditsNewestFirstWithSafePhotoLinks() = runTest(timeout = 120.seconds) {
         val w = world(audits)
         val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
-        assertEquals(listOf("a-new", "a-old"), page.audits.map { it.id })
+        assertEquals(listOf("a-new", "a-old", "a-hidden", "a-own"), page.audits.map { it.id })
+        assertEquals(listOf("Pre-Start" to 0, "General" to 2, "Variations" to 0, "Snags" to 2), page.stats!!.chips)
+        assertEquals("a type that is not one of the four counts as General", "General", page.audits.last().chip)
         val audit = page.audits.first()
         assertEquals("Snags", audit.type)
         assertEquals("2026-12-07", audit.dayKey)
         assertEquals("7 Dec 2026", audit.dayText)
+        assertEquals("SA-P1-1796634000", audit.reference)
+        assertEquals(listOf("6 Dec 2026", ""), audit.items.map { it.takenText })
         assertEquals(listOf("https://files.test/crack.jpg", null), audit.items.map { it.photoUrl })
         assertEquals(listOf("https://files.test/crack.jpg", "http://elsewhere.test/x.jpg"), audit.items.map { it.photoRef })
     }
 
-    @Test fun operativesAuditsWaitForTheRulebook() = runTest(timeout = 120.seconds) {
+    /** An older iPhone build stored the job's id in capitals: `jobIdQueryValues` asks for both, so those audits are listed too. */
+    @Test fun anAuditStoredWithTheJobsIdInCapitalsIsListed() = runTest(timeout = 120.seconds) {
+        val old = doc("a-capitals", "projectId" to "P-NOW", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
+        val elsewhere = doc("a-off-capitals", "projectId" to "P-OFF", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
+        val w = world(mapOf("siteAudits" to listOf(old, elsewhere)), uid = "op-uid")
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-capitals"), page.audits.map { it.id })
+        assertEquals("P1", page.job.jobNumber)
+        // Opened by the capital form itself, the job is still the job.
+        assertEquals("P1", ready(SiteAuditData(engine, w.org, w.listener, w.session, "P-NOW", "projects", w.scope).page).job.jobNumber)
+        // The hub lists the job of an audit they wrote, whichever case it names it in.
+        assertTrue("p-off" in ready(SiteAuditJobsData(engine, w.org, w.listener, w.session, "projects", w.scope).browse).map { it.id })
+    }
+
+    /** `siteAuditsVisibleToViewer`: an operative sees what is marked visible to operatives (a missing mark is visible) and their own. */
+    @Test fun operativesSeeTheVisibleAuditsAndTheirOwn() = runTest(timeout = 120.seconds) {
         val w = world(audits, uid = "op-uid")
-        val state = SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading }
-        assertEquals(SiteState.RulesUnavailable, state)
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-new", "a-old", "a-own"), page.audits.map { it.id })
+        assertEquals(3, page.stats!!.auditCount)
+    }
+
+    /** The hub's jobs: an operative's own, with the jobs of the audits they wrote; new audits only for who may add them. */
+    @Test fun theHubsJobs() = runTest(timeout = 120.seconds) {
+        val boss = world(audits)
+        val theirs = SiteAuditJobsData(engine, boss.org, boss.listener, boss.session, "projects", boss.scope)
+        assertTrue("p-now" in ready(theirs.browse).map { it.id })
+        val choice = ready(theirs.create)
+        assertTrue(choice.allowed)
+        assertEquals(ready(theirs.browse), choice.jobs)
+        assertEquals(SiteAuditJob("p-now", "projects", "P1", "High Street", "1 High St, Leeds"), choice.jobs.first { it.id == "p-now" })
+        assertTrue("p-now" in choice.tabs.getValue("active"))
+
+        val w = world(audits, uid = "op-uid")
+        val jobs = SiteAuditJobsData(engine, w.org, w.listener, w.session, "projects", w.scope)
+        assertTrue("the job of an audit they wrote", "p-off" in ready(jobs.browse).map { it.id })
+        assertTrue("p-now" in ready(jobs.browse).map { it.id })
+        assertEquals("no Site audit toggle", SiteAuditJobChoice(), ready(jobs.create))
     }
 
     @Test fun personalAuditsAreTheOwnersOnly() = runTest(timeout = 120.seconds) {
@@ -361,6 +444,40 @@ class SiteDataTest {
         assertEquals("2 recipients", waiting.recipientsText)
         assertEquals(listOf("admin-uid", "b"), waiting.issue.recipientUserIds)
         assertEquals("T1", page.storedTalks.single().jsonObject["id"]?.jsonPrimitive?.content)
+    }
+
+    /** The person's own talks by week, Overdue, and a built-in talk's name when the job holds no copy of it. */
+    @Test fun aPersonsOwnTalksAreListedByWeekAndTheLateOnesAreOverdue() = runTest(timeout = 120.seconds) {
+        val none = JsonArray(emptyList())
+        val builtIn = engine.toolboxTalkPicker(none, none, "", null)!!.groups.first().talks.first()
+        fun issue(id: String, talk: String, week: String, status: String = "awaiting") =
+            mapOf("id" to id, "talkId" to talk, "weekCommencing" to week, "issuedAt" to "${week}T09:00:00Z", "recipientUserIds" to listOf("admin-uid"), "status" to status)
+        fun row(id: String, issue: String, user: String, status: String) = mapOf("id" to id, "issueId" to issue, "userId" to user, "status" to status)
+        val w = world(mapOf(
+            "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders", "trades" to listOf("Roofing"))),
+                "issues" to listOf(issue("I3", builtIn.id, "2020-01-13"), issue("I2", "T1", "2020-01-06"), issue("I1", "T1", "2020-01-06", "completed")),
+                "signatures" to listOf(
+                    row("S3", "I3", "ADMIN-UID", "pending"), row("S2", "I2", "admin-uid", "pending"), row("S2b", "I2", "b", "signed"),
+                    row("S1", "I1", "admin-uid", "signed"),
+                ),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(mapOf("I3" to builtIn.title, "I2" to "Ladders", "I1" to "Ladders"), page.issues.associate { it.id to it.title })
+        assertEquals(mapOf("I3" to "Overdue", "I2" to "Overdue", "I1" to null), page.issues.associate { it.id to it.overdueText })
+        assertEquals(mapOf("I3" to "Overdue", "I2" to "Overdue", "I1" to null), page.issues.associate { it.id to it.mine?.overdueText })
+        assertEquals(mapOf("I3" to "S3", "I2" to "S2", "I1" to "S1"), page.issues.associate { it.id to it.mine?.id })
+        assertEquals("Roofing", page.issues.first { it.id == "I2" }.trade)
+        assertEquals(2, page.pendingMine)
+
+        val talks = page.yourTalks
+        assertEquals(listOf("13 Jan 2020", "6 Jan 2020"), talks.weeks.map { it.label })
+        assertEquals("2020-01-13", talks.shownWeek(null))
+        assertEquals(listOf("I3"), talks.issueIds(null))
+        assertEquals(listOf("I2", "I1"), talks.issueIds("2020-01-06"))
+        assertEquals("a week that is gone shows the newest", listOf("I3"), talks.issueIds("2019-12-30"))
+        assertEquals(listOf("Your talks", "No talks this week"), listOf(talks.title, talks.emptyTitle))
     }
 
     @Test fun aJobWithNoHealthAndSafetyIsEmptyNotLoading() = runTest(timeout = 120.seconds) {

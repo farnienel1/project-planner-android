@@ -550,6 +550,7 @@ private fun HoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
                 title = stringResource(if (field == TimeField.START) R.string.booking_edit_start else R.string.booking_edit_end),
                 minutes = minutes,
                 onChange = set,
+                offersMidnight = field == TimeField.END && ui.midnightFinish,
             )
         }
     }
@@ -561,17 +562,17 @@ private fun InlineHoursCard(ui: BookingEditorUi, actions: BookingEditorActions) 
     EditorCard(Modifier.testTag("bookingEditor.inlineHours")) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             InlineWheel(stringResource(R.string.booking_edit_start), ui.startText, ui.startMinutes, actions.onStart, "start", Modifier.weight(1f))
-            InlineWheel(stringResource(R.string.booking_edit_finish), ui.endText, ui.endMinutes, actions.onEnd, "end", Modifier.weight(1f))
+            InlineWheel(stringResource(R.string.booking_edit_finish), ui.endText, ui.endMinutes, actions.onEnd, "end", Modifier.weight(1f), offersMidnight = ui.midnightFinish)
         }
     }
 }
 
 @Composable
-private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (Int) -> Unit, tag: String, modifier: Modifier) {
+private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (Int) -> Unit, tag: String, modifier: Modifier, offersMidnight: Boolean = false) {
     Column(modifier.testTag("bookingEditor.inline.$tag")) {
         Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("bookingEditor.inline.$tag.value"))
-        QuarterHourWheels(title = "", minutes = minutes, onChange = onChange, tagPrefix = tag)
+        QuarterHourWheels(title = "", minutes = minutes, onChange = onChange, tagPrefix = tag, offersMidnight = offersMidnight)
     }
 }
 
@@ -596,9 +597,12 @@ internal fun TimeTile(title: String, value: String, active: Boolean, tag: String
     }
 }
 
-/** The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. */
+/**
+ * The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. [offersMidnight]: a
+ * finish the rulebook says is 24:00 (`midnightFinish`) has 24 as one more hour at the end, on the hour only.
+ */
 @Composable
-internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null) {
+internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null, offersMidnight: Boolean = false) {
     // Two wheels side by side (the inline hours) need their own tags; the tiles' single wheel keeps the plain ones.
     val tag = if (tagPrefix == null) "bookingEditor" else "bookingEditor.$tagPrefix"
     val hour = minutes / 60
@@ -614,9 +618,12 @@ internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> U
                 (0..23).forEach { h ->
                     WheelItem(h.toString().padStart(2, '0'), h == hour, "$tag.hour.$h") { onChange(h * 60 + minute) }
                 }
+                if (offersMidnight) WheelItem("24", minutes == BookingEditorController.MIDNIGHT, "$tag.hour.24") { onChange(BookingEditorController.MIDNIGHT) }
             }
             Column(Modifier.weight(1f)) {
-                BookingEditorController.QUARTERS.forEach { m ->
+                // Nothing comes after 24:00.
+                val quarters = if (minutes == BookingEditorController.MIDNIGHT) listOf(0) else BookingEditorController.QUARTERS
+                quarters.forEach { m ->
                     WheelItem(m.toString().padStart(2, '0'), m == minute, "$tag.minute.$m") { onChange(hour * 60 + m) }
                 }
             }

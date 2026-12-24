@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,6 +64,7 @@ import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -197,7 +197,7 @@ private fun LinkButton(text: String, tag: String, modifier: Modifier = Modifier,
 
 /** One choice of a row of chips; the chosen one is filled. */
 @Composable
-private fun PickChip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PickChip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -446,33 +446,61 @@ internal fun ToolboxLibraryContent(
     PPPage(title = stringResource(R.string.tbi_library), tag = "toolboxLibrary", onBack = onClose, inlineTitle = true, plainBar = true) {
         stateItems(page, "toolboxLibrary") { p ->
             val library = p.library ?: return@stateItems
-            item { SearchField(form.talkSearch, library.searchPlaceholder, "toolboxLibrary.search") { text -> actions.edit { it.copy(talkSearch = text) } } }
-            item { ChipRow(library.trades, form.talkTrade, "toolboxLibrary.trade") { trade -> actions.edit { it.copy(talkTrade = trade) } } }
-            if (p.libraryIncomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "toolboxLibrary.incomplete") }
-            item {
-                Text(
-                    library.countText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
-                    modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp).testTag("toolboxLibrary.count"),
+            toolboxLibraryItems(
+                library, p.libraryIncomplete, form.talkSearch, form.talkTrade, "toolboxLibrary",
+                onSearch = { text -> actions.edit { it.copy(talkSearch = text) } },
+                onTrade = { trade -> actions.edit { it.copy(talkTrade = trade) } },
+                onOpen = onPick,
+            ) { talk ->
+                val chosen = form.talk?.id == talk.id
+                Icon(
+                    if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
+                    tint = if (chosen) HS.Teal else PPInk.Ink3, modifier = Modifier.size(24.dp),
                 )
             }
-            if (library.groups.isEmpty()) item { TalkCard(null, library.emptyText, "toolboxLibrary.empty") }
-            library.groups.forEachIndexed { at, group ->
-                item(key = "category-$at") { CapsTitle(group.category) }
-                itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
-                    val chosen = form.talk?.id == talk.id
-                    PPCard(tag = "toolboxLibrary.talk.${talk.id}", onClick = { onPick(talk) }) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(talk.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                if (talk.detailText.isNotBlank()) Text(talk.detailText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Icon(
-                                if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
-                                tint = if (chosen) HS.Teal else PPInk.Ink3, modifier = Modifier.size(24.dp),
-                            )
-                        }
+        }
+    }
+}
+
+/**
+ * The rulebook's talks with its search, chips, count and headings: "View Library" on the issue form and the Library tab
+ * draw the same list. [belowChips] is the tab's own button under the chips; [end] is what each talk's card ends with; a
+ * tap on the card is [onOpen]. Every tag starts with [tag].
+ */
+internal fun LazyListScope.toolboxLibraryItems(
+    library: ToolboxTalkPicker,
+    incomplete: Boolean,
+    search: String,
+    trade: String?,
+    tag: String,
+    onSearch: (String) -> Unit,
+    onTrade: (String?) -> Unit,
+    onOpen: (ToolboxPickerTalk) -> Unit,
+    belowChips: (@Composable () -> Unit)? = null,
+    end: @Composable (ToolboxPickerTalk) -> Unit,
+) {
+    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", onSearch) }
+    item(key = "$tag.trade") { ChipRow(library.trades, trade, "$tag.trade", onTrade) }
+    belowChips?.let { item { it() } }
+    if (incomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "$tag.incomplete") }
+    item {
+        Text(
+            library.countText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+            modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp).testTag("$tag.count"),
+        )
+    }
+    if (library.groups.isEmpty()) item { TalkCard(null, library.emptyText, "$tag.empty") }
+    library.groups.forEachIndexed { at, group ->
+        item(key = "category-$at") { CapsTitle(group.category) }
+        itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
+            PPCard(tag = "$tag.talk.${talk.id}", onClick = { onOpen(talk) }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(talk.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        if (talk.detailText.isNotBlank()) Text(talk.detailText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
+                    Spacer(Modifier.width(10.dp))
+                    end(talk)
                 }
             }
         }
@@ -506,26 +534,16 @@ internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> U
 
 // MARK: - What a press came to
 
-/** The alert after a press that is not simply saved. Every refusal is the rulebook's own sentence. */
+/** The alert after a press that is not simply saved. What it came to and every refusal are the rulebook's own sentences. */
 @Composable
-internal fun ToolboxIssueOutcomeAlert(outcome: ToolboxIssueOutcome, onClose: () -> Unit) {
-    val lines = when (outcome) {
-        is ToolboxIssueOutcome.Saved -> listOfNotNull(notTold(outcome.notTold, outcome.scheduled))
-        is ToolboxIssueOutcome.AlreadySent -> {
-            val words = when {
-                !outcome.sameTalk -> R.string.tbi_other_talk_sent
-                outcome.scheduled -> if (outcome.addedNow) R.string.tbi_already_scheduled_added else R.string.tbi_already_scheduled
-                else -> if (outcome.addedNow) R.string.tbi_already_sent_added else R.string.tbi_already_sent
-            }
-            listOfNotNull(stringResource(words), notTold(outcome.notTold, outcome.scheduled))
-        }
-        ToolboxIssueOutcome.NobodyNew -> listOf(stringResource(R.string.tbi_nobody_new))
+internal fun ToolboxIssueOutcomeAlert(end: ToolboxIssueEnd, onClose: () -> Unit) {
+    val lines = when (val outcome = end.outcome) {
+        is ToolboxIssueOutcome.Saved, is ToolboxIssueOutcome.AlreadySent, ToolboxIssueOutcome.NobodyNew, ToolboxIssueOutcome.Unconfirmed -> end.words
         is ToolboxIssueOutcome.Refused -> listOf(outcome.message)
         is ToolboxIssueOutcome.Offline -> listOf(outcome.message)
         ToolboxIssueOutcome.RulesUnavailable -> listOf(stringResource(R.string.engine_failed))
         is ToolboxIssueOutcome.Failed ->
             listOf(outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbi_not_sent_reason, it) } ?: stringResource(R.string.tbi_not_sent))
-        ToolboxIssueOutcome.Unconfirmed -> listOf(stringResource(R.string.tbi_unconfirmed))
     }
     if (lines.isEmpty()) return
     AlertDialog(
@@ -535,7 +553,3 @@ internal fun ToolboxIssueOutcomeAlert(outcome: ToolboxIssueOutcome, onClose: () 
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("toolboxIssue.outcome.ok")) { Text(stringResource(R.string.ok)) } },
     )
 }
-
-@Composable
-private fun notTold(count: Int, scheduled: Boolean): String? =
-    if (count > 0) pluralStringResource(if (scheduled) R.plurals.tbi_not_told_scheduled else R.plurals.tbi_not_told, count, count) else null

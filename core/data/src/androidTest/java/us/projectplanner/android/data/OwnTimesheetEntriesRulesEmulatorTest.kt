@@ -36,7 +36,7 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         private var rig: WriterRulesRig? = null
         /** An operative, who signs for a line manager to counter-sign. */
         private lateinit var sam: WriterRulesRig.Person
-        /** An admin who signs for themselves. */
+        /** An admin who signs for themselves (`timesheetSelfSign`: without it the rules refuse to take their signed copy off). */
         private lateinit var ada: WriterRulesRig.Person
 
         @BeforeClass @JvmStatic
@@ -51,7 +51,7 @@ class OwnTimesheetEntriesRulesEmulatorTest {
                     "enforcedReadsOrganizationIds" to listOf(r.org), "privatePayOrganizationIds" to listOf(r.org), "operativeOwnLeaveOrganizationIds" to listOf(r.org),
                 ))
                 sam = r.person("sam", "operative")
-                ada = r.person("ada", "admin")
+                ada = r.person("ada", "admin", extra = rigObj("timesheetSelfSign" to true))
                 rig = r
             }
         }
@@ -142,18 +142,39 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         assertEquals(1, saved.rows("priceWorkEntries").size)
     }
 
-    /** Known issue #575: a sheet kept under a login the person had before is theirs, and stays that login's sheet. */
+    /** A sheet for 1 to 15 September kept under [old], a login [sam] had before. */
+    private suspend fun olderSheet(old: String): OwnEntriesRequest {
+        val id = engine.timesheetDocumentId(old, "2026-09-01", WriterRulesRig.ZONE)!!
+        seed(id, rigObj("userId" to old, "weekStartKey" to "2026-09-01", "weekEndKey" to "2026-09-15"))
+        return request(sam, "2026-09-01", "2026-09-15").copy(documentId = id, ownerUserIds = listOf(sam.uid, old))
+    }
+
+    /** Known issue #575: a sheet kept under the person's second login on the same email is theirs, and stays that login's sheet. */
     @Test fun aSheetUnderAnOlderLoginTakesEntriesToo() = runBlocking<Unit> {
         rig()
         val old = "old-${sam.uid}"
-        rig().seed("users", sam.uid, JsonObject(sam.document + rigObj("formerUserIds" to listOf(old))))
-        val id = engine.timesheetDocumentId(old, "2026-09-01", WriterRulesRig.ZONE)!!
-        seed(id, rigObj("userId" to old, "weekStartKey" to "2026-09-01", "weekEndKey" to "2026-09-15"))
-        val sheet = request(sam, "2026-09-01", "2026-09-15").copy(documentId = id, ownerUserIds = listOf(sam.uid, old))
+        rig().seed("users", old, sam.document)
+        rig().seed("users", sam.uid, JsonObject(sam.document + rigObj("sameEmailUserIds" to listOf(old))))
+        val sheet = olderSheet(old)
         assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, priceWork, skirting.copy(dateKey = "2026-09-02", endDateKey = null)))
-        val saved = fields(sam, id)
+        val saved = fields(sam, sheet.documentId)
         assertEquals(listOf(old, sam.uid), listOf(saved["userId"], saved["updatedBy"]))
         assertEquals("Skirting", saved.rows("priceWorkEntries").single()["title"])
+    }
+
+    /**
+     * Known issue #760 (P750): with private pay on, the rules let nobody but an admin read a sheet whose login no longer has
+     * a `users` document. The save says it failed, never that it was saved. When web lets the person read it, this
+     * test fails: change it then to expect [OwnEntryOutcome.Saved].
+     */
+    @Test fun aSheetUnderALoginThatIsGoneIsNotSaidToBeSaved() = runBlocking<Unit> {
+        rig()
+        val gone = "gone-${sam.uid}"
+        rig().seed("users", sam.uid, JsonObject(sam.document + rigObj("formerUserIds" to listOf(gone))))
+        val sheet = olderSheet(gone)
+        val outcome = save(sam, sheet, priceWork, skirting.copy(dateKey = "2026-09-02", endDateKey = null))
+        assertTrue("$outcome", outcome is OwnEntryOutcome.Failed)
+        assertNull(rig().stored(ada.db, path(sheet.documentId))!!["priceWorkEntries"])
     }
 
     /** The line manager signed: the signed entries are closed, a late extra is written on its own, and none after the export. */

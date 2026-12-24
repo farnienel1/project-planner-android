@@ -5,7 +5,6 @@
     <string name="materials_email_no_name">No name</string>
     <string name="materials_email_name_hint">Name (for email greeting)</string>
     <string name="materials_email_email_hint">Email</string>
-    <string name="materials_email_needs_name">Add a name to include this email.</string>
     <string name="materials_email_add">Add</string>
     <string name="materials_email_remove">Remove %1$s</string>
     <string name="materials_email_plain_text">Send Material List in Plain Text</string>

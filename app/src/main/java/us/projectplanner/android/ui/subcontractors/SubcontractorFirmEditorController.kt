@@ -1,0 +1,286 @@
+package us.projectplanner.android.ui.subcontractors
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorFirmEditing
+import us.projectplanner.android.data.SubcontractorFirmInput
+import us.projectplanner.android.data.SubcontractorFirmSave
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SubcontractorContactForm
+import us.projectplanner.android.rulebook.subcontractorContactNameParts
+import us.projectplanner.android.rulebook.subcontractorContactPositions
+import us.projectplanner.android.rulebook.subcontractorDefaultPosition
+import us.projectplanner.android.rulebook.subcontractorTrades
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+
+/** The firm sheet (iOS `SubcontractorFirmEditorView`). [opened]: the firm's reader row as opened, null for a new one. */
+data class FirmEditorUi(val opened: JsonObject?, val input: SubcontractorFirmInput, val trades: List<String> = emptyList(), val ready: Boolean = false)
+
+/**
+ * The operative sheet (iOS `SubcontractorOperativeEditorSheet`). [suggestions]: `SUBCONTRACTOR_CONTACT_POSITIONS`, then
+ * the company's trades. [firm]: the firm's reader row to save at once (its own page); null inside the firm sheet.
+ */
+data class OperativeEditorUi(
+    val firm: JsonObject?,
+    val firmName: String,
+    val editing: Boolean,
+    val form: SubcontractorContactForm,
+    val positions: List<String>,
+    val trades: List<String>,
+    val ready: Boolean = false,
+) {
+    val suggestions: List<String> get() = (positions + trades).distinct()
+}
+
+/** What applies to whichever sheet is open: a save on its way, offline, no rulebook answer, waiting for the server. */
+data class FirmSaveState(
+    val busy: Boolean = false,
+    val blocked: String? = null,
+    val rulesUnavailable: Boolean = false,
+    val serverWait: ServerWaitState? = null,
+) {
+    val open: Boolean get() = !busy && blocked == null && !rulesUnavailable && serverWait == null
+}
+
+/** iOS "Not saved": [message] is the server's or the rulebook's words, null for "Couldn't load the rules — try again"; [person] names the operative. */
+data class FirmNotSaved(val message: String?, val person: String? = null)
+
+/**
+ * The firm and operative editors' sheets (parity A46; iOS `SubcontractorsView` "+", `SubcontractorFirmDetailView`'s
+ * pencil, Add and an operative's row). It keeps what is typed; whether it may be saved, what an operative and the firm
+ * come to, and what is written are [SubcontractorFirmEditing]'s, asked of the rulebook. A sheet stays open until the save
+ * is answered, so a refusal keeps what was typed (iOS closes the operative's sheet first).
+ */
+class SubcontractorFirmEditorController(
+    private val engine: RulebookEngine,
+    private val editing: SubcontractorFirmEditing,
+    private val scope: CoroutineScope,
+    private val session: Session,
+) {
+    private val _firm = MutableStateFlow<FirmEditorUi?>(null)
+    val firm: StateFlow<FirmEditorUi?> = _firm
+
+    private val _operative = MutableStateFlow<OperativeEditorUi?>(null)
+    val operative: StateFlow<OperativeEditorUi?> = _operative
+
+    private val _save = MutableStateFlow(FirmSaveState())
+    val save: StateFlow<FirmSaveState> = _save
+
+    private val _notSaved = MutableStateFlow<FirmNotSaved?>(null)
+    val notSaved: StateFlow<FirmNotSaved?> = _notSaved
+
+    /** Counts sheets opened and closed, so a late answer changes only the sheet that saved. */
+    private var sheet = 0
+    private var watching: Job? = null
+    private var checking: Job? = null
+    /** The rulebook did not say whether a save may be made now, or whether the sheet is ready; either shows "Couldn't load the rules". */
+    private var blockedUnanswered = false
+    private var readyUnanswered = false
+    /** The company's firms as last read, for the trades the boxes suggest. */
+    var firms: List<JsonObject> = emptyList()
+
+    /** "+": New sub contractor. */
+    fun openNew() = openFirm(null)
+
+    /** The pencil: Edit sub contractor, filled from the reader's own row. */
+    fun openFirm(row: JsonObject?) {
+        start()
+        _operative.value = null
+        _firm.value = FirmEditorUi(row, row?.let(::firmInput) ?: SubcontractorFirmInput())
+        checkFirm()
+        scope.launch {
+            val trades = engine.subcontractorTrades(firms) ?: return@launch
+            _firm.update { it?.copy(trades = trades) }
+        }
+    }
+
+    fun change(input: SubcontractorFirmInput) {
+        _firm.update { it?.copy(input = input.copy(contacts = it.input.contacts)) }
+        checkFirm()
+    }
+
+    /** The ✕ on an operative in the firm sheet: off the list, saved with the firm. */
+    fun removeContact(id: String) = _firm.update { ui -> ui?.copy(input = ui.input.copy(contacts = ui.input.contacts.filterNot { it.text("id") == id })) }
+
+    private fun checkFirm() {
+        checking?.cancel()
+        checking = scope.launch {
+            val input = _firm.value?.input ?: return@launch
+            val ready = editing.firmReady(input)
+            _firm.update { if (it == null || it.input.name != input.name || it.input.trade != input.trade) it else it.copy(ready = ready == true) }
+            readyUnanswered = ready == null
+            showRules()
+        }
+    }
+
+    /** "Add operative" in the firm sheet ([row] null), or "Add" on the firm's page ([row]: the firm). */
+    fun openNewOperative(row: JsonObject?) = openOperative(row, null)
+
+    /** An operative's row on the firm's page: Edit operative. */
+    fun openOperative(row: JsonObject?, contact: JsonObject?) {
+        if (_firm.value == null) start()
+        scope.launch {
+            val positions = engine.subcontractorContactPositions()
+            val default = engine.subcontractorDefaultPosition()
+            val trades = engine.subcontractorTrades(firms)
+            val names = if (contact == null) "" to "" else engine.subcontractorContactNameParts(contact.text("name").orEmpty())
+            if (positions == null || default == null || trades == null || names == null) {
+                _notSaved.value = FirmNotSaved(null)
+                return@launch
+            }
+            _operative.value = OperativeEditorUi(
+                firm = row, firmName = row?.text("name") ?: _firm.value?.input?.name.orEmpty(), editing = contact != null,
+                form = SubcontractorContactForm(
+                    id = contact?.text("id") ?: editing.newContactId(), firstName = names.first, lastName = names.second,
+                    email = contact?.text("email").orEmpty(), contactNumber = contact?.text("contactNumber").orEmpty(),
+                    position = contact?.text("position") ?: default, tradeType = contact?.text("tradeType").orEmpty(),
+                    createdAtMs = contact?.get("createdAtMs"),
+                ),
+                positions = positions, trades = trades,
+            )
+            checkOperative()
+        }
+    }
+
+    fun changeOperative(form: SubcontractorContactForm) {
+        _operative.update { it?.copy(form = form) }
+        checkOperative()
+    }
+
+    /** A suggestion: the trade, and the position too when it is one of the rulebook's positions (iOS `applyTradeSelection`). */
+    fun pickTrade(suggestion: String) = _operative.update { ui ->
+        ui?.copy(form = ui.form.copy(tradeType = suggestion, position = if (suggestion in ui.positions) suggestion else ui.form.position))
+    }
+
+    private fun checkOperative() {
+        scope.launch {
+            val form = _operative.value?.form ?: return@launch
+            val ready = editing.contactReady(form)
+            _operative.update { if (it == null || it.form.firstName != form.firstName || it.form.lastName != form.lastName) it else it.copy(ready = ready == true) }
+            readyUnanswered = ready == null
+            showRules()
+        }
+    }
+
+    /** The operative sheet's Save: into the firm sheet's list, or on the firm's page saved with the firm. */
+    fun saveOperative() {
+        val ui = _operative.value ?: return
+        if (!ui.ready || _save.value.busy) return
+        val row = ui.firm
+        if (row != null && !_save.value.open) return
+        val mine = sheet
+        val person = "${ui.form.firstName.trim()} ${ui.form.lastName.trim()}"
+        if (row != null) _save.update { it.copy(busy = true) }
+        scope.launch {
+            val before = if (row != null) firmInput(row).contacts else _firm.value?.input?.contacts.orEmpty()
+            val contacts = editing.contactsWith(before, ui.form)
+            when {
+                contacts == null -> {
+                    _save.update { it.copy(busy = false) }
+                    _notSaved.value = FirmNotSaved(null)
+                }
+                row == null -> {
+                    _firm.update { it?.copy(input = it.input.copy(contacts = contacts)) }
+                    _operative.value = null
+                }
+                else -> show(editing.save(session, row, firmInput(row).copy(contacts = contacts)), mine, person)
+            }
+        }
+    }
+
+    /** The firm sheet's Save. */
+    fun saveFirm() {
+        val ui = _firm.value ?: return
+        if (!ui.ready || !_save.value.open) return
+        val mine = sheet
+        _save.update { it.copy(busy = true) }
+        scope.launch { show(editing.save(session, ui.opened, ui.input), mine, null) }
+    }
+
+    private suspend fun show(result: SubcontractorFirmSave, mine: Int, person: String?) {
+        val here = sheet == mine
+        if (here) _save.update { it.copy(busy = false) }
+        Feedback.saved(FeedbackOutcomes.subcontractorFirm(result))
+        when (result) {
+            SubcontractorFirmSave.Saved, SubcontractorFirmSave.NothingToSave, SubcontractorFirmSave.PendingSync -> if (here) close()
+            is SubcontractorFirmSave.WaitingForServer -> {
+                if (here) _save.update { it.copy(serverWait = ServerWaitState.WAITING) }
+                val late = followServerAnswer(result.confirmation) { if (sheet == mine) _save.update { it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) } }
+                if (sheet == mine) _save.update { it.copy(serverWait = null) }
+                show(late, mine, person)
+            }
+            SubcontractorFirmSave.RulesUnavailable -> _notSaved.value = FirmNotSaved(null)
+            is SubcontractorFirmSave.OnlineOnly -> _notSaved.value = FirmNotSaved(result.message, person)
+            is SubcontractorFirmSave.Failed -> _notSaved.value = FirmNotSaved(result.message, person)
+        }
+    }
+
+    /** Cancel on the open sheet: the operative's first (back to the firm sheet when it came from there). */
+    fun cancel() {
+        if (_save.value.busy) return
+        if (_operative.value != null && _firm.value != null) _operative.value = null else close()
+    }
+
+    private fun start() {
+        sheet++
+        blockedUnanswered = false
+        readyUnanswered = false
+        _save.value = FirmSaveState()
+        watching?.cancel()
+        watching = scope.launch { editing.connection.collectLatest { refreshBlocked() } }
+    }
+
+    private suspend fun refreshBlocked() {
+        val blocked = editing.blocked()
+        blockedUnanswered = blocked == SubcontractorFirmSave.RulesUnavailable
+        _save.update { it.copy(blocked = (blocked as? SubcontractorFirmSave.OnlineOnly)?.message) }
+        showRules()
+    }
+
+    private fun showRules() = _save.update { it.copy(rulesUnavailable = blockedUnanswered || readyUnanswered) }
+
+    /** Try again on a sheet's "Couldn't load the rules — try again". */
+    fun retry() {
+        scope.launch {
+            refreshBlocked()
+            if (_firm.value != null) checkFirm()
+            if (_operative.value != null) checkOperative()
+        }
+    }
+
+    private fun close() {
+        sheet++
+        watching?.cancel()
+        watching = null
+        checking?.cancel()
+        checking = null
+        _firm.value = null
+        _operative.value = null
+        _save.value = FirmSaveState()
+    }
+
+    fun dismissNotSaved() {
+        _notSaved.value = null
+    }
+}
+
+/** The firm sheet's fields for a firm as the rulebook read it (`parseSubcontractorDocument`), nothing tidied (iOS `onAppear`). */
+internal fun firmInput(row: JsonObject) = SubcontractorFirmInput(
+    name = row.text("name").orEmpty(),
+    trade = row.text("subcontractorType").orEmpty(),
+    website = row.text("website").orEmpty(),
+    address = row.text("address").orEmpty(),
+    contacts = (row["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject },
+)

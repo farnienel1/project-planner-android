@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.deadlines
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -17,17 +20,29 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.AttachableAudit
+import us.projectplanner.android.data.AttachableAudits
+import us.projectplanner.android.data.AttachmentOutcome
+import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.DeadlineAudit
 import us.projectplanner.android.data.DeadlineDraft
 import us.projectplanner.android.data.DeadlineEditing
+import us.projectplanner.android.data.DeadlineFile
 import us.projectplanner.android.data.DeadlineFormChoices
 import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredUpload
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
 
 /**
  * The New / Edit, Reschedule and progress steps (parity A43). Days, notes, reasons and which reason needs a note are the
@@ -73,6 +88,152 @@ class DeadlineEditControllerTest {
     private fun TestScope.controller() = DeadlineEditController(
         engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
     )
+
+    // MARK: - Attach
+
+    private class Uploads : AttachmentUploads {
+        var checked: UploadCheckResult = UploadCheckResult.Allowed("application/pdf")
+        var hold: CompletableDeferred<Unit>? = null
+        val outcomes = ArrayDeque<AttachmentOutcome>()
+        val sent = mutableListOf<Pair<AttachmentPlace, String>>()
+        val back = mutableListOf<StoredUpload>()
+        override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = checked.takeIf { sizeBytes > 10 }
+        override suspend fun check(kind: String, source: UploadSource) = checked
+        override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
+            sent += place to source.fileName
+            hold?.await()
+            return outcomes.removeFirst()
+        }
+        override fun takeBack(session: Session, files: List<StoredUpload>) { back += files }
+    }
+
+    private val uploads = Uploads()
+    private val offered = AttachableAudit("A-7", "Riser cupboard", "Snagging", "P-104 High Street", "Mia Manager", 2, "11 Dec 2026")
+    private fun TestScope.attaching() = DeadlineEditController(
+        engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
+        attaching = DeadlineAttaching(uploads, AttachmentIntake(uploads, "health_safety", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), flowOf(AttachableAudits.Ready(listOf(offered)))),
+    )
+    private fun picked(name: String) = UploadSource(File.createTempFile("pick", ".pdf").apply { deleteOnExit() }, name, "application/pdf", photo = false)
+    private fun up(name: String) = StoredUpload("path/$name", "https://files.test/$name")
+
+    /** The file goes up first and the deadline is saved with its link; a refused save tried again never sends it twice. */
+    @Test fun aPickedFileGoesUpBeforeTheDeadlineIsSaved() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        assertNull(c.form.value!!.fileName)
+        val source = picked("Riser plan.pdf")
+        c.pickFile(source)
+        c.pickAudit(offered)
+        runCurrent()
+        assertEquals("Riser plan.pdf" to DeadlineAudit("A-7", "Riser cupboard"), c.form.value!!.let { it.fileName to it.siteAudit })
+        assertTrue("nothing goes up before Save", uploads.sent.isEmpty())
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        editing.answers += listOf(DeadlineSave.Failed("permission-denied"), DeadlineSave.Saved("D-1"))
+        c.saveForm()
+        runCurrent()
+        assertEquals(DeadlineAlert.NotSaved, c.alert.value)
+        c.dismissAlert()
+        c.saveForm()
+        runCurrent()
+        assertNull(c.form.value)
+        assertEquals(listOf<Pair<AttachmentPlace, String>>(AttachmentPlace.Deadline("job-1") to "Riser plan.pdf"), uploads.sent)
+        assertEquals(List(2) { DeadlineFile("Riser plan.pdf", "https://files.test/plan") }, editing.drafts.map { it.file })
+        assertEquals(DeadlineAudit("A-7", "Riser cupboard"), editing.drafts.last().siteAudit)
+        assertTrue("a saved file is never taken back", uploads.back.isEmpty())
+        assertFalse("the app's copy is gone", source.file.exists())
+    }
+
+    @Test fun aFileThatDoesNotGoUpSavesNothing() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        listOf(
+            AttachmentOutcome.Failed(stalled = true) to DeadlineAlert.FileNotAttached,
+            AttachmentOutcome.Refused("Use a photo or a PDF.") to DeadlineAlert.Words("Use a photo or a PDF."),
+        ).forEach { (outcome, alert) ->
+            uploads.outcomes += outcome
+            c.saveForm()
+            runCurrent()
+            assertEquals(alert, c.alert.value)
+            assertEquals(Triple("plan.pdf", false, false), c.form.value!!.let { Triple(it.fileName, it.busy, it.uploading) })
+            c.dismissAlert()
+        }
+        assertTrue(editing.asked.isEmpty())
+    }
+
+    @Test fun closingStopsAnUploadAndTakesTheFileBack() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.hold = CompletableDeferred()
+        c.saveForm()
+        runCurrent()
+        assertTrue(c.form.value!!.uploading)
+        c.closeForm()
+        assertNull(c.form.value)
+        uploads.hold!!.complete(Unit)
+        runCurrent()
+        assertTrue("nothing was saved", editing.asked.isEmpty())
+
+        // Up, but the save was refused: closing the form takes it back.
+        uploads.hold = null
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("one"))
+        editing.answers += DeadlineSave.NotAllowed
+        c.saveForm()
+        runCurrent()
+        c.closeForm()
+        assertEquals(listOf(up("one")), uploads.back)
+
+        // No answer came: the deadline may name it, so it stays, even once another file is picked.
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("two"))
+        editing.answers += DeadlineSave.Unconfirmed()
+        c.saveForm()
+        runCurrent()
+        c.dismissAlert()
+        c.pickFile(picked("other.pdf"))
+        runCurrent()
+        assertEquals("other.pdf" to null, c.form.value!!.let { it.fileName to it.stored })
+        c.closeForm()
+        assertEquals(listOf(up("one")), uploads.back)
+    }
+
+    @Test fun aFileTheRulebookRefusesIsNotPicked() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        uploads.checked = UploadCheckResult.Refused("This file is too large.")
+        assertFalse(c.mayPick("plan.pdf", "application/pdf", 11))
+        assertEquals(DeadlineAlert.Words("This file is too large."), c.alert.value)
+        c.dismissAlert()
+        val source = picked("plan.pdf")
+        c.pickFile(source)
+        runCurrent()
+        assertEquals(DeadlineAlert.Words("This file is too large."), c.alert.value)
+        assertNull(c.form.value!!.picked)
+        assertFalse(source.file.exists())
+        // No answer is no "no": it is asked again with the same file.
+        c.dismissAlert()
+        uploads.checked = UploadCheckResult.RulesUnavailable
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.checked = UploadCheckResult.Allowed("application/pdf")
+        c.retryAlert()
+        runCurrent()
+        assertEquals("plan.pdf", c.form.value!!.fileName)
+    }
 
     // MARK: - New / Edit
 

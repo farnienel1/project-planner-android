@@ -21,7 +21,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -531,17 +530,21 @@ class MainTabsTest {
         rule.onNodeWithTag("menu.help").assertDoesNotExist()
     }
 
-    /** Clients and Job types have no Android page yet: their rows are left out for everyone, as Home's tiles. */
-    @Test fun unbuiltPagesHaveNoMoreRow() {
+    /** An admin's Clients and Job types rows open their pages; a manager without the answers has neither. */
+    @Test fun clientsAndJobTypesHaveARow() {
         show()
-        // Clients would be the sheet's first row: absent as soon as the sheet opens, before any scrolling.
+        openMoreAndScrollTo("menu.clients")
+        rule.onNodeWithTag("menu.clients").assertIsDisplayed()
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.jobTypes"))
+        rule.onNodeWithTag("menu.jobTypes").assertIsDisplayed()
+    }
+
+    @Test fun withoutTheRulebooksYesThereIsNoClientsOrJobTypesRow() {
+        show(manager)
         rule.onNodeWithTag("tab.more").performClick()
-        rule.onNodeWithTag("more.sheet").assertExists()
         rule.onNodeWithTag("menu.clients").assertDoesNotExist()
-        rule.onNodeWithTag("more.sheet").performTouchInput { swipeUp() }
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.wholesalers"))
         rule.onNodeWithTag("menu.jobTypes").assertDoesNotExist()
-        rule.onNodeWithTag("menu.wholesalers").assertIsDisplayed()
     }
 
     @Test fun noRulesShowsNoGuessedMenu() {
@@ -788,14 +791,14 @@ class MainTabsTest {
      */
     @Test fun theRowsShowTheRulebooksDetailsOnTheRight() {
         rule.setContent { Shell(details = flowOf(adminDetails)) }
-        openMoreAndScrollTo("menu.projects")
+        openMoreAndScrollTo("menu.clients")
+        detail("menu.clients").assertTextEquals("2 on file")
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.projects"))
         detail("menu.projects").assertTextEquals("1 in progress")
         detail("menu.smallWorks").assertTextEquals("1 open")
         detail("menu.operatives").assertTextEquals("1 team members")
         detail("menu.managers").assertTextEquals("3 active")
         detail("menu.annualLeave").assertDoesNotExist()
-        // Clients has a detail ("2 on file", MenuDetailsTest) but no Android page yet, so no row: `unbuiltPagesHaveNoMoreRow`.
-        detail("menu.clients").assertDoesNotExist()
         val title = rule.onNode(hasText("Managers") and hasAnyAncestor(hasTestTag("menu.managers")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val words = detail("menu.managers").fetchSemanticsNode().boundsInRoot
         assertTrue("the detail sits on the right of the title", words.left > title.right)

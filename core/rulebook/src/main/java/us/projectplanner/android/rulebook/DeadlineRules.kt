@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 
 /*
@@ -53,6 +54,13 @@ fun deadlineRuleRow(item: JsonObject, createdAt: String? = null): JsonObject = J
     "completedAt" to (item["completedAtMs"] ?: JsonNull),
     "title" to (item["title"] ?: JsonPrimitive("")),
 ))
+
+/**
+ * `canManageDeadlines(user)` (1.166.0, P630): may this person add and change a job's deadlines? [user] is the signed-in
+ * person's users document. Null: no answer. iOS has no wrapper yet: `ProjectDeadlinesView` asks `!isOperativeMode()`.
+ */
+suspend fun RulebookEngine.canManageDeadlines(user: JsonObject): Boolean? =
+    (call("canManageDeadlines", args(user)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
 /**
  * `scopedDeadlines({ deadlines, viewer, roster })` (1.148.0, P21): the deadlines this viewer sees, as given and in

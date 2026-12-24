@@ -1,5 +1,6 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -70,9 +71,14 @@ import us.projectplanner.android.rulebook.textConstant
  * A delete's `mayDelete` is `canDeleteBooking` for the signed-in person on the live booking and its job (known issue
  * #50), as iOS `FirebaseBackend.offlineDeleteAllowed` (`JobAccessContext.bookingRemoveAction == "delete"`, the same
  * rulebook answer): null, so the security rules decide, when this phone cannot judge it (another organisation's or
- * account's item, no viewer yet, the job not loaded, or no rulebook answer). A Replace's `mayDelete` / `mayCreate` are
- * not passed yet. The zone a fingerprint is compared in is the one it
- * was taken in, kept with the queued item.
+ * account's item, no viewer yet, the job not loaded, or no rulebook answer). A Replace passes it for each booking it
+ * removes, as iOS `replaceBookingOffline` does; `mayCreate` is not passed (iOS passes none: the security rules decide).
+ * The zone a fingerprint is compared in is the one it was taken in, kept with the queued item.
+ *
+ * A create whose reply was lost (the server stored it, then the app was closed before the item left the queue) is never
+ * written a second time: a booking asks `offlineReplaceReplayDecision` with nothing to replace (its new booking "already
+ * exists or is tombstoned" → `alreadyApplied`, "never re-created"), and a leave request that is already stored is left as
+ * it is. A second whole-document write would put back what somebody changed, or approved, since.
  *
  * @param context the session open now ([ReplaySessionContext]); null judges nothing (the security rules decide).
  */
@@ -96,7 +102,10 @@ internal class BookingReplay(
             return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
         }
         val document = if (payload.isCreate) payload.createDocument() else null
-        if (payload.isCreate) unsendableCreate(path, document)?.let { return it }
+        if (payload.isCreate) {
+            unsendableCreate(path, document)?.let { return it }
+            createdAlready(entry, payload, path)?.let { return it }
+        }
         val result = if (document != null) {
             writer.createDocument(
                 path = path,
@@ -120,6 +129,73 @@ internal class BookingReplay(
         if (result == WriteResult.Saved) confirmed(entry, payload)
         return saveOutcome(entry, payload, path, result)
     }
+
+    /**
+     * What a queued booking create comes to without writing it, or null when it is to be written: the new booking and its
+     * tombstone read in one transaction, and `offlineReplaceReplayDecision` asked with no booking to replace
+     * (`alreadyApplied` → [ReplayOutcome.Sent], `createOnly` → written). A read the security rules refuse cannot tell: the
+     * create is then sent and they decide it, as before.
+     */
+    private suspend fun createdAlready(entry: OutboxEntry, payload: BookingSavePayload, path: String): ReplayOutcome? {
+        val tombstone = engine.bookingTombstonePath(entry.organizationId, payload.documentId) ?: return ReplayOutcome.NoRules
+        val tombstoneAt = tombstone.value ?: return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
+        val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
+            val exists = read(path) != null
+            val tombstoned = read(tombstoneAt) != null
+            engine.offlineReplaceReplayDecision(
+                booking = BookingRef(payload.collection, payload.documentId),
+                queuedReplaced = emptyList(),
+                newBookingDeleted = false,
+                newBookingExists = exists,
+                newBookingTombstoned = tombstoned,
+                replaced = emptyList(),
+                mayCreate = null,
+                timeZone = payload.timeZone,
+            ) ?: noAnswer()
+        }
+        return when (result) {
+            is TransactionResult.Committed -> when (result.value.decision) {
+                OfflineReplaceDecision.ALREADY_APPLIED -> ReplayOutcome.Sent
+                OfflineReplaceDecision.CREATE_ONLY, OfflineReplaceDecision.APPLY -> null
+                else -> ReplayOutcome.Retry(OutboxReplayer.UNKNOWN_OPERATION, countsAsAttempt = false)
+            }
+            else -> unreadCreate(result)
+        }
+    }
+
+    /** What a create's check comes to when it could not be read: null when the security rules refused the read. */
+    private suspend fun unreadCreate(result: TransactionResult<*>): ReplayOutcome? = when (result) {
+        TransactionResult.RulesUnavailable -> ReplayOutcome.NoRules
+        TransactionResult.NotAllowed -> ReplayOutcome.Retry(OutboxReplayer.NOT_ALLOWED, countsAsAttempt = false)
+        is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(result.code)) {
+            null -> ReplayOutcome.NoRules
+            OfflineRefusalDecision.REFUSE_PERMISSION, OfflineRefusalDecision.ALREADY_GONE -> null
+            // Never written blind: the next pass looks again.
+            else -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
+        }
+        is TransactionResult.Committed -> null
+    }
+
+    /**
+     * Whether the server holds the document at [path]: true or false once read, null when that is not known: it could not
+     * be asked within [limitMillis], or the security rules refused the read (a refusal never says a document is not there).
+     * For a leave request taken back after a pass had started to send it. Not
+     * there is read twice, once every write this phone handed to Firestore has landed: a create still on its way would
+     * land after the first read.
+     */
+    suspend fun stored(path: String, uid: String, limitMillis: Long): Boolean? = withTimeoutOrNull(limitMillis) {
+        when (storedNow(path, uid)) {
+            true -> true
+            null -> null
+            false -> if (writer.awaitPendingWrites(limitMillis)) storedNow(path, uid) else null
+        }
+    }
+
+    private suspend fun storedNow(path: String, uid: String): Boolean? =
+        when (val result = writer.transaction(uid, SyncWriteTrigger.USER_ACTION) { read(path) != null }) {
+            is TransactionResult.Committed -> result.value
+            else -> null
+        }
 
     /**
      * The server confirmed a queued save, at once or late: an edit tells the person whose overtime line it reopened,
@@ -326,13 +402,20 @@ internal class BookingReplay(
         val newCreateHeld = unsendableCreate(newPath, newDocument)
         var unwritable = false
 
+        // Who is asking, read once before the transaction, as [delete] does.
+        val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()
+
         for (attempt in 1..2) {
             var reads: List<ReplaceLiveTarget> = emptyList()
             val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
                 val exists = read(newPath) != null
                 val tombstoned = read(newTombstoneAt) != null
                 val rows = plan?.deletes.orEmpty().map { d ->
-                    ReplaceLiveTarget(d.collection, d.bookingId, read(d.path), read(d.tombstonePath) != null, mayDelete = null)
+                    val live = read(d.path)
+                    ReplaceLiveTarget(
+                        d.collection, d.bookingId, live, read(d.tombstonePath) != null,
+                        mayDelete = mayDelete(access, d.collection, d.bookingId, live, newBooking.timeZone),
+                    )
                 }
                 reads = rows
                 val decision = engine.offlineReplaceReplayDecision(
@@ -457,6 +540,14 @@ internal class BookingReplay(
     ): ReplayOutcome {
         val document = payload.createDocument()
         unsendableCreate(payload.documentPath, document)?.let { return it }
+        val seen = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) { read(payload.documentPath) != null }
+        if (seen is TransactionResult.Committed) {
+            // Stored by an earlier try whose reply was lost: confirmed, and never written over (it may be approved by now).
+            if (seen.value) {
+                confirmed?.invoke()
+                return ReplayOutcome.Sent
+            }
+        } else unreadCreate(seen)?.let { return it }
         return when (val result = writer.createDocument(
             path = payload.documentPath,
             document = document!!,

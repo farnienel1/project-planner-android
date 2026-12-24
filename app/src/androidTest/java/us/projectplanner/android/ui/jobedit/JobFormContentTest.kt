@@ -68,7 +68,12 @@ class JobFormContentTest {
     private var saves = 0
     private var cancels = 0
     private val picks = mutableListOf<Set<String>>()
-    private val actions = JobFormActions(onCancel = { cancels++ }, onSave = { saves++ }, onApplyPicks = { picks += it })
+    private var newClients = 0
+    private var jobTypePages = 0
+    private val actions = JobFormActions(
+        onCancel = { cancels++ }, onSave = { saves++ }, onApplyPicks = { picks += it },
+        onCreateClient = { newClients++ }, onManageJobTypes = { jobTypePages++ },
+    )
 
     private fun show(ui: JobFormUi.Ready) = rule.setContent { JobFormContent(ui, creating = ui.creating, smallWorks = ui.smallWorks, actions = actions) }
 
@@ -92,6 +97,17 @@ class JobFormContentTest {
         show(ready(creating = false))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.editDuration"))
         rule.onNodeWithText("Project duration: 0 months, 14 days").assertIsDisplayed()
+    }
+
+    /** iOS `clientMenuRow` / `jobTypeMenuRow`: the last choice of each menu; a company with no client yet can add one from here. */
+    @Test fun theMenusEndWithCreateClientAndManageJobTypes() {
+        show(ready(creating = true).copy(clients = emptyList()))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.classification"))
+        rule.onNodeWithTag("jobForm.client").performClick()
+        rule.onNodeWithTag("jobForm.client.more").assertTextEquals("Create client…").performClick()
+        rule.onNodeWithTag("jobForm.jobType").performClick()
+        rule.onNodeWithTag("jobForm.jobType.more").assertTextEquals("Manage job types…").performClick()
+        assertEquals(1 to 1, newClients to jobTypePages)
     }
 
     @Test fun smallWorksSaysSmallWorks() {

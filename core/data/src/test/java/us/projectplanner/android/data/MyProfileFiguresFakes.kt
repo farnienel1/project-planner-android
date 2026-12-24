@@ -91,9 +91,14 @@ internal class CannedFiguresEngine(private val summary: JsonElement? = FIGURES_S
             "parseAnnualLeaveAdjustmentDocument" -> RuleAnswer.Value(JsonObject(c.args[1].jsonObject + ("id" to first!!)))
             "myProfileSummary" -> summary?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no answer")
             "formatOverviewHours" -> RuleAnswer.Value(JsonPrimitive("12"))
+            // Web `leaveDaysText` / `leaveAllowanceDaysText`, for the whole and half days these tests use.
+            "leaveAllowanceDaysText" -> RuleAnswer.Value(JsonPrimitive(daysNumber(first)))
+            "leaveDaysText" -> RuleAnswer.Value(JsonPrimitive(daysNumber(first).let { if (it == "1") "1 day" else "$it days" }))
             else -> RuleAnswer.NoAnswer("not canned: ${c.function}")
         }
     }
+
+    private fun daysNumber(days: JsonElement?): String = (days as JsonPrimitive).content.removeSuffix(".0")
 
     fun summaryInput(): JsonObject = asked.getValue("myProfileSummary").last()[0].jsonObject
 }

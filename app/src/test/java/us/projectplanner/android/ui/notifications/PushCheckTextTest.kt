@@ -1,9 +1,19 @@
 package us.projectplanner.android.ui.notifications
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.R
 import us.projectplanner.android.data.push.PushTestResult
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 
 /** My notifications › Notifications check, "Saved to your account" (A15; iOS `NotificationsCheckCard.savedText`). */
 class PushCheckTextTest {
@@ -46,5 +56,27 @@ class PushCheckTextTest {
             R.string.notifications_check_test_failed to listOf("Connect to the internet to change this"),
             pushTestText(PushTestResult.OnlineOnly("Connect to the internet to change this")),
         )
+    }
+
+    @Test fun lastSavedIsTheRulebooksWordsInTheOrganisationsZone() = runTest {
+        val asked = mutableListOf<JsonArray>()
+        val engine = stampEngine { asked += it; JsonPrimitive("24 Dec 2026, 09:05") }
+        assertEquals(LastSavedText.At("24 Dec 2026, 09:05"), engine.lastSavedText(1_798_103_100_000, "Europe/London"))
+        assertEquals(listOf(JsonArray(listOf(JsonPrimitive(1_798_103_100_000), JsonPrimitive("Europe/London")))), asked)
+        assertEquals("not saved this session", null, engine.lastSavedText(null, "Europe/London"))
+        assertEquals("nothing is asked for no time", 1, asked.size)
+    }
+
+    @Test fun lastSavedWithNoRulebookAnswerIsNeverGuessed() = runTest {
+        assertEquals(LastSavedText.RulesUnavailable, stampEngine { null }.lastSavedText(1L, "Europe/London"))
+    }
+
+    private fun stampEngine(answer: (JsonArray) -> JsonElement?) = object : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            (if (function == "claimEvidencePhotoStampText") answer(args) else null)?.let { RuleAnswer.Value(it) }
+                ?: RuleAnswer.NoAnswer("no stand-in for $function")
     }
 }

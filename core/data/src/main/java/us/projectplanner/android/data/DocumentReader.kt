@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -14,7 +15,10 @@ import kotlin.time.Duration.Companion.seconds
 sealed interface DocumentRead {
     data class Found(val data: Map<String, Any?>, val fromCache: Boolean) : DocumentRead
     data object Missing : DocumentRead
-    data class Failed(val error: Throwable) : DocumentRead
+    data class Failed(val error: Throwable) : DocumentRead {
+        /** The security rules said no, as opposed to no answer (no connection). */
+        val refused: Boolean get() = (error as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+    }
 }
 
 /** Single-document reads, timed like iOS. Reading only: what a field means is the rulebook's job. */

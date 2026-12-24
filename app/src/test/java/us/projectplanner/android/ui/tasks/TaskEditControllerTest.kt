@@ -1,11 +1,17 @@
 package us.projectplanner.android.ui.tasks
 
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,16 +25,22 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.AttachmentOutcome
+import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDetailState
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.data.TaskEditing
+import us.projectplanner.android.data.TaskProof
 import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.pay.claims.LocationStrip
 
 /**
  * The task pages' controller (parity A42). The words, people, priorities, limits and the complete step are the
@@ -66,17 +78,22 @@ class TaskEditControllerTest {
         val updated = mutableListOf<Pair<String, TaskDraft>>()
         val acted = mutableListOf<String>()
         val completed = mutableListOf<Pair<List<String>, String>>()
+        val proofs = mutableListOf<TaskProof>()
+        var refusal: TaskSave? = null
+        override suspend fun formRefusal(session: Session, draft: TaskDraft, creating: Boolean): TaskSave? = refusal
         val deleted = mutableListOf<String>()
         override suspend fun blocked(): TaskSave? = null
         override suspend fun create(session: Session, draft: TaskDraft): TaskSave { created += draft; return answers.removeFirst() }
         override suspend fun update(session: Session, taskId: String, draft: TaskDraft): TaskSave { updated += taskId to draft; return answers.removeFirst() }
         override suspend fun act(session: Session, taskId: String, action: String, isAssignee: Boolean): TaskSave { acted += action; return answers.removeFirst() }
-        override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave {
+        override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
             completed += ticks to notes
+            proofs += proof
             return answers.removeFirst()
         }
-        override suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave {
+        override suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
             completed += ticks to notes
+            proofs += proof
             return answers.removeFirst()
         }
         override suspend fun delete(session: Session, taskId: String): TaskSave { deleted += taskId; return answers.removeFirst() }
@@ -208,6 +225,88 @@ class TaskEditControllerTest {
         advanceUntilIdle()
         assertEquals(TaskAlert.Failed(message), c.alert.value)
         assertTrue("nothing is written", editing.created.isEmpty())
+    }
+
+    // MARK: - With files (parity A42)
+
+    private val uploads = FakeTaskUploads()
+    private fun TestScope.withFiles(editing: FakeEditing) = TaskEditController(
+        TaskFilesEngine(engine()), editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
+        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", null),
+    )
+    private fun TestScope.pick(c: TaskEditController, name: String) {
+        c.files!!.pick(UploadSource(File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }, name, null, photo = false))
+        runCurrent()
+    }
+
+    /** The form is checked, then its file goes up under the new task's id, then the task is saved once, with the link. */
+    @Test fun aNewTasksFileGoesUpBeforeTheTaskIsSaved() = runTest {
+        val editing = FakeEditing()
+        val c = withFiles(editing)
+        c.openNew(board(), "J1")
+        runCurrent()
+        pick(c, "one.jpg")
+        editing.refusal = TaskSave.Invalid(mapOf("title" to "Add a task name."))
+        c.saveForm()
+        runCurrent()
+        assertEquals(mapOf("title" to "Add a task name."), c.form.value!!.errors)
+        assertTrue("nothing goes up for a form that can't be saved", uploads.sent.isEmpty())
+        editing.refusal = null
+        uploads.answers["one.jpg"] = ArrayDeque(listOf(AttachmentOutcome.Failed()))
+        c.saveForm()
+        runCurrent()
+        assertEquals(TaskAlert.Failed("not uploaded"), c.alert.value)
+        assertTrue("nothing is saved without its file", editing.created.isEmpty())
+        assertFalse(c.form.value!!.busy)
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        runCurrent()
+        assertNull(c.form.value)
+        val saved = editing.created.single()
+        assertEquals("NEW" to listOf("https://files.test/one.jpg"), saved.id to saved.attachments!!.newImages)
+        assertEquals(AttachmentPlace.Task("NEW", image = true), uploads.sent.last().first)
+        assertTrue(uploads.back.isEmpty())
+    }
+
+    @Test fun leavingWhileAFileGoesUpStopsIt() = runTest {
+        val editing = FakeEditing()
+        val c = withFiles(editing)
+        c.openNew(board(), "J1")
+        runCurrent()
+        pick(c, "one.jpg")
+        uploads.holds["one.jpg"] = CompletableDeferred()
+        c.saveForm()
+        runCurrent()
+        assertTrue(c.files!!.uploading)
+        c.cancelForm()
+        assertTrue("it asks first", c.form.value!!.confirmDiscard)
+        c.discard()
+        assertNull(c.form.value)
+        uploads.holds.getValue("one.jpg").complete(AttachmentOutcome.Stored(uploads.up("one.jpg")))
+        runCurrent()
+        assertTrue(editing.created.isEmpty())
+        // The complete step too: its proof goes up first, and leaving stops it.
+        uploads.holds.clear()
+        c.openComplete(task, isAssignee = true)
+        runCurrent()
+        pick(c, "done.jpg")
+        editing.answers += TaskSave.Saved
+        c.saveProgress()
+        runCurrent()
+        assertNull(c.complete.value)
+        assertEquals(TaskProof(images = listOf("https://files.test/done.jpg")), editing.proofs.single())
+        c.openComplete(task, isAssignee = true)
+        runCurrent()
+        pick(c, "more.jpg")
+        uploads.holds["more.jpg"] = CompletableDeferred()
+        c.saveProgress()
+        runCurrent()
+        c.closeComplete()
+        assertNull(c.complete.value)
+        uploads.holds.getValue("more.jpg").complete(AttachmentOutcome.Stored(uploads.up("more.jpg")))
+        runCurrent()
+        assertEquals(1, editing.proofs.size)
     }
 
     @Test fun cancelAsksFirstOnlyWhenSomethingChanged() = runTest {

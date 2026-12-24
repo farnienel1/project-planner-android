@@ -15,6 +15,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.notificationCreateDocument
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
+import us.projectplanner.android.rulebook.pushTestNoticeMessage
+import us.projectplanner.android.rulebook.pushTestNoticeTitle
 import us.projectplanner.android.rulebook.pushTestNoticeType
 import us.projectplanner.android.rulebook.pushTestRecipients
 
@@ -61,8 +63,7 @@ sealed interface PushTestResult {
  *   that uid.
  * - **Type**: `PUSH_TEST_NOTICE_TYPE` (`push_test`): pushed to its own sender (`notificationPushesToActor`), no toggle
  *   turns it off; `relatedId` none (`NOTIFICATION_RELATED_ID`).
- * - **Words**: [TITLE] and [MESSAGE], the text iOS (`NotificationService.swift`) and web (`PUSH_TEST_TITLE`,
- *   `PUSH_TEST_MESSAGE`) both write; the rulebook exports no words for this row yet (proposal P270).
+ * - **Words**: `PUSH_TEST_NOTICE_TITLE` and `PUSH_TEST_NOTICE_MESSAGE` (P270), the same on every app.
  * - **When**: online only: `offlineAvailability('notifications.push_test')` (not in `OFFLINE_ACTIONS`, so `onlineOnly`;
  *   an Android addition: iOS writes it offline too, where it is pushed only once the phone reconnects).
  * - **The row**: this phone's token is saved again first ([PushTokenRegistrar.reregisterIfAvailable], as iOS), then
@@ -104,6 +105,8 @@ class PushTestSender(
             ActionGate.RulesUnavailable -> return PushTestResult.RulesUnavailable
         }
         val type = engine.pushTestNoticeType() ?: return PushTestResult.RulesUnavailable
+        val title = engine.pushTestNoticeTitle() ?: return PushTestResult.RulesUnavailable
+        val message = engine.pushTestNoticeMessage() ?: return PushTestResult.RulesUnavailable
 
         // Make sure this phone's token is on the account before the push function looks for it (iOS does the same).
         registrar?.reregisterIfAvailable()
@@ -115,8 +118,8 @@ class PushTestSender(
                 "id" to JsonPrimitive(id),
                 "organizationId" to JsonPrimitive(org),
                 "type" to JsonPrimitive(type),
-                "title" to JsonPrimitive(TITLE),
-                "message" to JsonPrimitive(MESSAGE),
+                "title" to JsonPrimitive(title),
+                "message" to JsonPrimitive(message),
                 "userId" to JsonPrimitive(target),
                 "actorUserId" to JsonPrimitive(authUid),
                 // `push_test` carries no relatedId (`NOTIFICATION_RELATED_ID`); never a made-up id.
@@ -140,13 +143,6 @@ class PushTestSender(
     }
 
     companion object {
-        /**
-         * The row's words, as iOS `sendTemporaryPushDiagnosticToCurrentUser` and web `PUSH_TEST_TITLE` /
-         * `PUSH_TEST_MESSAGE` write them. Not a rule: the same literal text in both apps; P270 asks web to export them.
-         */
-        const val TITLE = "Test notification"
-        const val MESSAGE = "If you can read this on your phone, notifications are working."
-
         /** The `offlineAvailability` action id. Not in `OFFLINE_ACTIONS`, so the rulebook answers `onlineOnly`. */
         const val OFFLINE_ACTION = "notifications.push_test"
 

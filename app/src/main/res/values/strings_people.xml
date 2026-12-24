@@ -102,6 +102,23 @@
     <string name="client_details_title">Client Details</string>
     <string name="client_projects">Projects (%1$d)</string>
     <string name="client_not_found">Client not found</string>
+    <string name="client_details_edit">Edit</string>
+    <string name="client_new_title">New Client</string>
+    <string name="client_edit_title">Edit Client</string>
+    <string name="client_information">Client Information</string>
+    <string name="client_name">Client Name</string>
+    <string name="client_email">Email</string>
+    <string name="client_phone">Phone</string>
+    <string name="client_address">Address</string>
+    <string name="client_create">Create Client</string>
+    <string name="client_save">Save Changes</string>
+    <string name="client_delete">Delete Client</string>
+    <string name="client_delete_button">Delete</string>
+    <string name="client_delete_message">Are you sure you want to delete %1$s? This action cannot be undone.</string>
+    <string name="client_created_title">Client Created</string>
+    <string name="client_created_message">Client \'%1$s\' has been created successfully!</string>
+    <string name="client_not_saved">Could not save client</string>
+    <string name="client_not_deleted">Could not delete client</string>
 
     <!-- Job types -->
     <string name="job_types_title">Job Types Management</string>
@@ -115,6 +132,18 @@
     <string name="job_types_empty_body">Add job types that you can assign to your projects. These will appear as options when creating or editing projects.</string>
     <string name="job_types_empty_footnote">Recommended: Create job types like \'CAT A\', \'CAT B\', \'Small Works\', \'Maintenance\', or any custom types you use.</string>
     <string name="job_types_group">Job types</string>
+    <string name="job_types_add">Add Job Type</string>
+    <string name="job_types_add_first">Add Your First Job Type</string>
+    <string name="job_types_more">More for %1$s</string>
+    <string name="job_types_delete">Delete</string>
+    <string name="job_types_not_deleted">Could not delete job type</string>
+    <string name="job_type_new_title">Add New Job Type</string>
+    <string name="job_type_new_body">Enter the name of the job type you want to add for your projects.</string>
+    <string name="job_type_name">Job Type Name</string>
+    <string name="job_type_name_hint">e.g., Renovation, New Build, Repair</string>
+    <string name="job_type_create">Create New Job Type</string>
+    <string name="job_type_done">Done</string>
+    <string name="job_type_exists">This job type already exists</string>
 
     <!-- Sub contractors -->
     <string name="subcontractors_title">Sub contractors</string>
@@ -133,7 +162,7 @@
     </plurals>
     <string name="subcontractors_group">Firms</string>
     <string name="subcontractors_empty_title">No sub contractors yet</string>
-    <string name="subcontractors_empty_body">Sub contractors added on the iPhone or web app show here, ready to book on projects and small works.</string>
+    <string name="subcontractors_empty_body">Sub contractors show here, ready to book on projects and small works.</string>
     <string name="subcontractors_more">More</string>
     <string name="subcontractors_more_count">(+%1$d)</string>
     <string name="firm_title">Firm details</string>

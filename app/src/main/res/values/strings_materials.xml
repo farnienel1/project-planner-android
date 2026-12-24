@@ -88,6 +88,9 @@
     <string name="materials_history_not_available">Quote &amp; order history isn\'t available for your role.</string>
     <!-- Send list, WhatsApp part only (iOS MaterialsSendListSheet). Quote and Order emails come in slice 7b. -->
     <string name="materials_send_list">Send list</string>
+    <!-- iOS MaterialsDraftSendBanner -->
+    <string name="materials_draft_ready">Draft ready to send</string>
+    <string name="materials_draft_cut_off">Cut-off %1$s today</string>
     <string name="materials_send_items">%1$d items</string>
     <string name="materials_send_in_this_send">Materials in this send</string>
     <string name="materials_send_wholesalers">WHOLESALERS · %1$d selected</string>

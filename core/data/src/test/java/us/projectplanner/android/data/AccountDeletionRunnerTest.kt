@@ -36,6 +36,7 @@ class AccountDeletionRunnerTest {
         override suspend fun idToken(): String? = "token-1"
         override suspend fun post(token: String, body: String): DeletionHttpAnswer =
             CompletableDeferred<DeletionHttpAnswer>().also { posts += it }.await()
+        override suspend fun loginIsGone(): Boolean = false
     }
 
     private val backend = SlowBackend()

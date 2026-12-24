@@ -2,7 +2,8 @@
 <!--
   Issuing a toolbox talk (parity A54): the iPhone's words (ProjectHealthSafetyView.swift managerHub, managerTracking,
   HSIssueTalkSheet, HSScheduledTalksView, HSTrackIssueView). The titles, the buttons that send, the people list's words and
-  every refusal are the rulebook's (TOOLBOX_ISSUE_COPY, TOOLBOX_ISSUE_REFUSALS), so they are not here.
+  every refusal are the rulebook's (TOOLBOX_ISSUE_COPY, TOOLBOX_ISSUE_REFUSALS), so they are not here. Nor is what a press
+  that was not simply saved came to (TOOLBOX_ISSUE_COPY, toolboxTalkNotNotifiedText).
 -->
 <resources>
     <string name="tbi_issue_a_talk">Issue a talk</string>
@@ -30,19 +31,4 @@
     <string name="tbi_sending">Sending…</string>
     <string name="tbi_not_sent">The talk was not sent. Try again.</string>
     <string name="tbi_not_sent_reason">The talk was not sent. %1$s Try again.</string>
-    <string name="tbi_unconfirmed">We could not confirm that the talk was saved. Check your connection, then press the button again. It will not be sent to anybody twice.</string>
-    <string name="tbi_nobody_new">Everyone you picked already has this talk, so nothing was sent.</string>
-    <string name="tbi_already_sent">This talk had already been sent, so it was not sent again. The page shows who has it.</string>
-    <string name="tbi_already_sent_added">This talk had already been sent. The people you picked since then now have it too.</string>
-    <string name="tbi_already_scheduled">This talk had already been scheduled, so it was not saved again. The page shows who will get it.</string>
-    <string name="tbi_already_scheduled_added">This talk had already been scheduled. The people you picked since then will get it too.</string>
-    <string name="tbi_other_talk_sent">The talk you picked first was saved. The one picked now was not sent. Press the button again to send it too.</string>
-    <plurals name="tbi_not_told">
-        <item quantity="one">The talk is saved, but %1$d person could not be notified. They will still see it to sign in the app.</item>
-        <item quantity="other">The talk is saved, but %1$d people could not be notified. They will still see it to sign in the app.</item>
-    </plurals>
-    <plurals name="tbi_not_told_scheduled">
-        <item quantity="one">The talk is scheduled, but %1$d person could not be notified. They will see it to sign in the app once it goes out.</item>
-        <item quantity="other">The talk is scheduled, but %1$d people could not be notified. They will see it to sign in the app once it goes out.</item>
-    </plurals>
 </resources>

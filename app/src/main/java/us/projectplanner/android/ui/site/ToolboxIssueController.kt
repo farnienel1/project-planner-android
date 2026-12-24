@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
 import us.projectplanner.android.data.ToolboxIssueOutcome
@@ -26,24 +29,38 @@ import us.projectplanner.android.data.ToolboxIssueRequest
 import us.projectplanner.android.data.ToolboxJob
 import us.projectplanner.android.data.ToolboxPeople
 import us.projectplanner.android.data.ToolboxPlatformTalks
+import us.projectplanner.android.data.openableStoredFileRefs
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ToolboxIssueCopy
+import us.projectplanner.android.rulebook.ToolboxIssueOutcomeCopy
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxRecipientChoices
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.rulebook.ToolboxScheduleTime
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.safeExternalUrls
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxIssueCopy
+import us.projectplanner.android.rulebook.toolboxIssueOutcomeCopy
 import us.projectplanner.android.rulebook.toolboxRecipientsSelectedText
 import us.projectplanner.android.rulebook.toolboxScheduleDefaults
 import us.projectplanner.android.rulebook.toolboxScheduleTime
 import us.projectplanner.android.rulebook.toolboxTalkById
+import us.projectplanner.android.rulebook.toolboxTalkDetailText
+import us.projectplanner.android.rulebook.toolboxTalkNotNotifiedTexts
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
+import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
 import us.projectplanner.android.ui.components.PageState
 import java.util.Locale
 import java.util.UUID
+
+/**
+ * What a press came to, and the rulebook's sentences for it (`TOOLBOX_ISSUE_COPY`, `toolboxTalkNotNotifiedText`): empty when
+ * it has none of its own (a refusal carries its message).
+ */
+data class ToolboxIssueEnd(val outcome: ToolboxIssueOutcome, val words: List<String>)
 
 /** What the open "Issue toolbox talk" or "Send to further operatives" page holds: only what the person typed and picked. */
 data class ToolboxIssueForm(
@@ -85,6 +102,25 @@ data class ToolboxIssuePage(
     val schedule: ToolboxSchedulePart,
 )
 
+/** What the Library tab holds: what was typed, the chip tapped (null: the first, "All") and the talk whose page is open. */
+data class ToolboxBrowse(val search: String = "", val trade: String? = null, val openTalkId: String? = null)
+
+/** The Library tab's list: `toolboxTalkPicker`, the one "Issue toolbox talk" picks from. */
+data class ToolboxLibraryPage(val picker: ToolboxTalkPicker, val incomplete: Boolean)
+
+/** One talk's own page (iOS `HSToolboxTalkDetailView`), from `toolboxTalkById`. */
+data class ToolboxTalkPage(
+    /** The talk as the issue form holds a picked one. */
+    val talk: ToolboxPickerTalk,
+    val tradeText: String,
+    val purpose: String,
+    val keyPoints: List<String>,
+    /** The organisation uploaded it (`source` `uploaded`): its file is the talk. */
+    val uploaded: Boolean,
+    /** An uploaded talk's file, when the rulebook lets it be opened. */
+    val fileUrl: String?,
+)
+
 /**
  * The state behind both pages (parity A54; iOS `HSIssueTalkSheet` and `HSAddRecipientsSheet`). Every list, chip, word and
  * time is the rulebook's; this only holds what was typed and picked and hands it over. One per Health & Safety page.
@@ -113,10 +149,10 @@ class ToolboxIssueController(
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending
 
-    private val _outcome = MutableStateFlow<ToolboxIssueOutcome?>(null)
+    private val _outcome = MutableStateFlow<ToolboxIssueEnd?>(null)
 
     /** The last press the page still has to word (an alert); null when there is nothing to say. */
-    val outcome: StateFlow<ToolboxIssueOutcome?> = _outcome
+    val outcome: StateFlow<ToolboxIssueEnd?> = _outcome
 
     private val open: Flow<ToolboxIssueForm> = form.filterNotNull()
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -228,11 +264,60 @@ class ToolboxIssueController(
         }
     }.stateIn(scope, sharing, PageState.Loading)
 
+    // MARK: The Library tab
+
+    private val _browse = MutableStateFlow(ToolboxBrowse())
+    val browse: StateFlow<ToolboxBrowse> = _browse
+
+    fun editBrowse(change: (ToolboxBrowse) -> ToolboxBrowse) = _browse.update(change)
+
+    /** The Library tab's talks for its own search and chip, whatever the open form has picked. Asked for while the tab shows. */
+    val libraryPage: StateFlow<PageState<ToolboxLibraryPage>> = combine(
+        browse.map { it.search to it.trade }.distinctUntilChanged(), talks,
+    ) { ask, talks -> ask to talks }.mapLatest { (ask, talks) ->
+        when (talks) {
+            Part.Loading -> PageState.Loading
+            Part.NoAnswer -> PageState.RulesUnavailable
+            is Part.Value -> engine.toolboxTalkPicker(talks.value.platform, talks.value.stored, ask.first, ask.second)
+                ?.let { PageState.Ready(ToolboxLibraryPage(it, talks.value.failed)) } ?: PageState.RulesUnavailable
+        }
+    }.stateIn(scope, sharing, PageState.Loading)
+
+    /** The open talk's page; null while none is, or when the talk is no longer in the library. */
+    val talkPage: StateFlow<PageState<ToolboxTalkPage>?> = browse.map { it.openTalkId }.distinctUntilChanged().flatMapLatest { id ->
+        if (id == null) flowOf(null)
+        else talks.mapLatest { talks ->
+            when (talks) {
+                Part.Loading -> PageState.Loading
+                Part.NoAnswer -> PageState.RulesUnavailable
+                is Part.Value -> talkPage(talks.value, id)
+            }
+        }.onStart { emit(PageState.Loading) }
+    }.stateIn(scope, sharing, null)
+
+    private suspend fun talkPage(talks: Talks, id: String): PageState<ToolboxTalkPage>? {
+        val talk = (engine.toolboxTalkById(talks.platform, talks.stored, id) ?: return PageState.RulesUnavailable).value ?: return null
+        val trade = engine.toolboxTalkTradeTexts(listOf(talk))?.singleOrNull() ?: return PageState.RulesUnavailable
+        val detail = engine.toolboxTalkDetailText(talk) ?: return PageState.RulesUnavailable
+        val uploaded = talk.text("source") == "uploaded"
+        val file = listOf(talk.text("fileURL").takeIf { uploaded })
+        val safe = engine.safeExternalUrls(file) ?: return PageState.RulesUnavailable
+        val open = engine.openableStoredFileRefs(file, safe) ?: return PageState.RulesUnavailable
+        return PageState.Ready(
+            ToolboxTalkPage(
+                ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), detail),
+                trade, talk.text("purpose").orEmpty(),
+                (talk["keyPoints"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+                uploaded, open.single(),
+            ),
+        )
+    }
+
     // MARK: What the person does
 
-    /** iOS "Issue a talk" / "Issue a toolbox talk": a new form with its own issue id. */
-    fun openIssue() {
-        if (_form.value == null) _form.value = ToolboxIssueForm(issueId = newId())
+    /** iOS "Issue a talk" / "Issue a toolbox talk": a new form with its own issue id; [talk] is picked already from the Library tab. */
+    fun openIssue(talk: ToolboxPickerTalk? = null) {
+        if (_form.value == null) _form.value = ToolboxIssueForm(issueId = newId(), talk = talk)
     }
 
     /** iOS `HSTrackIssueView`'s "Send to further operatives": the same people list, on the talk already sent. */
@@ -272,27 +357,66 @@ class ToolboxIssueController(
         val ready = (built.value as? PageState.Ready)?.value?.takeIf { it.issueId == form.issueId } ?: return
         if (!_sending.compareAndSet(expect = false, update = true)) return
         scope.launch {
-            val outcome = try {
-                submit(form, ready)
+            val end = try {
+                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it)) } }
+                    ?: ToolboxIssueEnd(ToolboxIssueOutcome.RulesUnavailable, emptyList())
             } finally {
                 _sending.value = false
             }
+            val outcome = end.outcome
             onOutcome(outcome)
             when (outcome) {
                 is ToolboxIssueOutcome.Saved -> {
                     _form.value = null
-                    if (outcome.notTold > 0) _outcome.value = outcome
+                    if (end.words.isNotEmpty()) _outcome.value = end
                     onSent(null)
                 }
                 is ToolboxIssueOutcome.AlreadySent -> {
                     _form.update { if (outcome.sameTalk) null else it?.copy(issueId = newId()) }
-                    _outcome.value = outcome
+                    _outcome.value = end
                     if (outcome.sameTalk) onSent(outcome.issueId)
                 }
-                else -> _outcome.value = outcome
+                else -> _outcome.value = end
             }
         }
     }
+
+    /**
+     * The rulebook's sentences for whatever a press may come to, loaded before it is sent: once the talk is saved its page
+     * closes, and "Couldn't load the rules — try again" then would make somebody send it twice.
+     */
+    private class Words(val copy: ToolboxIssueOutcomeCopy, private val saved: List<String>, private val scheduled: List<String>) {
+        fun notTold(count: Int, scheduled: Boolean): String? = (if (scheduled) this.scheduled else saved).getOrNull(count)
+    }
+
+    /** [Words] with the "could not be notified" sentence for every count up to [people]; null: no answer, so nothing is sent. */
+    private suspend fun loadWords(people: Int): Words? {
+        val counts = (0..people).toList()
+        return Words(
+            engine.toolboxIssueOutcomeCopy() ?: return null,
+            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = false) ?: return null,
+            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = true) ?: return null,
+        )
+    }
+
+    /** [ToolboxIssueEnd.words]. */
+    private suspend fun Words.of(outcome: ToolboxIssueOutcome): List<String> = when (outcome) {
+        is ToolboxIssueOutcome.Saved -> notToldLines(outcome.notTold, outcome.scheduled)
+        is ToolboxIssueOutcome.AlreadySent -> listOf(
+            when {
+                !outcome.sameTalk -> copy.otherTalkSent
+                outcome.scheduled -> if (outcome.addedNow) copy.alreadyScheduledAdded else copy.alreadyScheduled
+                else -> if (outcome.addedNow) copy.alreadySentAdded else copy.alreadySent
+            },
+        ) + notToldLines(outcome.notTold, outcome.scheduled)
+        ToolboxIssueOutcome.NobodyNew -> listOf(copy.nobodyNew)
+        ToolboxIssueOutcome.Unconfirmed -> listOf(copy.notConfirmed)
+        is ToolboxIssueOutcome.Refused, is ToolboxIssueOutcome.Offline, ToolboxIssueOutcome.RulesUnavailable, is ToolboxIssueOutcome.Failed -> emptyList()
+    }
+
+    /** More people than were loaded for (those on a talk an earlier press stored): asked now, and left out without an answer. */
+    private suspend fun Words.notToldLines(count: Int, scheduled: Boolean): List<String> =
+        if (count > 0) listOfNotNull(notTold(count, scheduled) ?: engine.toolboxTalkNotNotifiedTexts(listOf(count), scheduled)?.single()) else emptyList()
 
     private suspend fun submit(form: ToolboxIssueForm, ready: Built): ToolboxIssueOutcome {
         val people = form.chosen.filter { it in ready.eligible }

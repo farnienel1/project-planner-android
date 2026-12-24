@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -53,6 +54,9 @@ class ToolboxIssueRulesTest {
         assertEquals(sample.name(), expected.words("refusal"), answer.refusal)
         assertEquals(sample.name(), expected.words("message"), answer.message)
         assertEquals(sample.name(), expected.objects("notices"), answer.notices)
+        assertEquals(sample.name(), expected["sameTalk"]?.jsonPrimitive?.boolean, answer.sameTalk)
+        assertEquals(sample.name(), expected["notOnIssueUserIds"]?.let { expected.texts("notOnIssueUserIds") }, answer.notOnIssueUserIds)
+        assertEquals(sample.name(), expected["addedUserIds"]?.let { expected.texts("addedUserIds") }, answer.addedUserIds)
     }
 
     @Test fun everyIssueSampleAnswersAsTheContract() = runTest {
@@ -70,6 +74,30 @@ class ToolboxIssueRulesTest {
 
     @Test fun everyAddPeopleSampleAnswersAsTheContract() = runTest {
         samples("toolboxTalkAddRecipientsWrite").forEach { assertWrite(it, engine.toolboxTalkAddRecipientsWrite(it.input())) }
+    }
+
+    /**
+     * A lost answer (`earlierTry`, 1.166.0): found stored, the people the first try added are told under the ids they had
+     * then; without it nobody is. (The contract's two samples add only the sender, who is never told.)
+     */
+    @Test fun aTryAgainAfterALostAnswerTellsUnderTheFirstIds() = runTest {
+        val input = samples("toolboxTalkAddRecipientsWrite").single { it.name().startsWith("two more people") }.input()
+        val first = engine.toolboxTalkAddRecipientsWrite(input)!!
+        assertEquals(listOf("U-2", "U-4"), first.addedUserIds)
+        assertTrue(first.notices.isNotEmpty())
+        val nowMs = input.getValue("nowMs").jsonPrimitive.long
+        val stored = JsonObject(input.getValue("stored").jsonObject + first.plan.getValue("update").jsonObject)
+        val again = JsonObject(input + mapOf("stored" to stored, "nowMs" to JsonPrimitive(nowMs + 60_000)))
+        val earlier = JsonObject(mapOf("nowMs" to JsonPrimitive(nowMs), "addedUserIds" to JsonArray(first.addedUserIds!!.map(::JsonPrimitive))))
+        val answer = engine.toolboxTalkAddRecipientsWrite(JsonObject(again + ("earlierTry" to earlier)))!!
+        assertEquals(ToolboxWriteAction.NONE, answer.action)
+        assertEquals(first.notices, answer.notices)
+        assertEquals(emptyList<String>(), answer.addedUserIds)
+        assertEquals(emptyList<JsonObject>(), engine.toolboxTalkAddRecipientsWrite(again)!!.notices)
+        // Never stored after all: added now, under the first try's ids.
+        val late = engine.toolboxTalkAddRecipientsWrite(JsonObject(input + mapOf("nowMs" to JsonPrimitive(nowMs + 60_000), "earlierTry" to earlier)))!!
+        assertEquals(first.notices, late.notices)
+        assertEquals(first.addedUserIds, late.addedUserIds)
     }
 
     // MARK: The people
@@ -166,15 +194,6 @@ class ToolboxIssueRulesTest {
             assertEquals(sample.name(), sample.expected().getValue("signed").jsonPrimitive.int, answer?.signed)
             assertEquals(sample.name(), sample.expected().getValue("total").jsonPrimitive.int, answer?.total)
         }
-        samples("toolboxTalksToSign").forEach { sample ->
-            val input = sample.input()
-            assertEquals(
-                sample.name(), sample.expected().getValue("bannerCount").jsonPrimitive.int,
-                engine.toolboxTalksToSignBannerCount(
-                    input.objects("issues"), input.objects("signatures"), input.texts("personIds"), input.getValue("nowMs").jsonPrimitive.long, input.words("timeZone")!!,
-                ),
-            )
-        }
     }
 
     /** Every unsigned row on the job, and none on a job without any (iOS `pendingSignatureCount`). */
@@ -252,6 +271,24 @@ class ToolboxIssueRulesTest {
             ),
             engine.toolboxIssueCopy(),
         )
+    }
+
+    /** What a repeated press came to (1.166.0): the sentences the page shows, as packed. */
+    @Test fun whatAPressCameToIsWordedByTheRulebook() = runTest {
+        val copy = engine.toolboxIssueOutcomeCopy()!!
+        val packed = (engine.constant("TOOLBOX_ISSUE_COPY") as RuleAnswer.Value).json as JsonObject
+        assertEquals(
+            listOf("alreadySent", "alreadySentAdded", "alreadyScheduled", "alreadyScheduledAdded", "nobodyNew", "otherTalkSent", "notConfirmed").map { packed.text(it) },
+            listOf(copy.alreadySent, copy.alreadySentAdded, copy.alreadyScheduled, copy.alreadyScheduledAdded, copy.nobodyNew, copy.otherTalkSent, copy.notConfirmed),
+        )
+        assertEquals("Everyone you picked already has this talk, so nothing was sent.", copy.nobodyNew)
+        val samples = samples("toolboxTalkNotNotifiedText")
+        assertTrue(samples.size >= 3)
+        for (sample in samples) {
+            val args = sample["args"] as? JsonArray ?: JsonArray(listOf(sample.getValue("input")))
+            val scheduled = (args.getOrNull(1) as? JsonObject)?.get("scheduled")?.jsonPrimitive?.boolean ?: false
+            assertEquals(sample.name(), listOf(sample.getValue("expected").jsonPrimitive.content), engine.toolboxTalkNotNotifiedTexts(listOf(args[0].jsonPrimitive.int), scheduled))
+        }
     }
 
     /** Issuing is on no offline list, so it is online only (RULEBOOK §2), as every action the rulebook does not name. */

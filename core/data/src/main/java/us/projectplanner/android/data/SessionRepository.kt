@@ -25,6 +25,10 @@ import us.projectplanner.android.rulebook.shouldClearRememberedOrganization
 import us.projectplanner.android.rulebook.subscriptionAccess
 import us.projectplanner.android.rulebook.subscriptionLapsedMessage
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.TrialMembership
+import us.projectplanner.android.rulebook.hasAccess
+import us.projectplanner.android.rulebook.organizationIsTrial
+import us.projectplanner.android.rulebook.trialLoginBlockMessage
 
 /** The signed-in session, once every gate is open. */
 data class Session(
@@ -79,6 +83,13 @@ sealed interface SessionGate {
      */
     data class Deactivated(val organizationId: String) : SessionGate
 
+    /**
+     * `trialLoginBlockMessage` (RULEBOOK §36, P13): the company is locked, or it is the person's second trial.
+     * [message] is its words. iOS `rejectTrialBlockedOrganizationIfNeeded`: the person is signed out and the sign-in
+     * page shows it.
+     */
+    data class TrialBlocked(val message: String) : SessionGate
+
     /** `organizationDeletionState(...).locked`, and not the platform owner. */
     data class OrganizationDeleted(val organizationName: String, val message: String, val organizationId: String = "") : SessionGate
 
@@ -111,6 +122,7 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
+ *  4b. a company that is locked, or the person's second trial (`trialLoginBlockMessage`), signs them out;
  *  5. in a company that is not the person's home one (`isHomeOrganization` false), whether it opens
  *     (`organizationOpenDecision`) and the person as that company sees them (`organizationSessionUser`; P46, P264,
  *     P265, [OrganizationSessionUser]);
@@ -125,13 +137,14 @@ class SessionRepository(
     private val store: SessionStore,
     /** The legal pack version this app carries (`customer-legal-pack.json`, taken from web). */
     private val legalPackVersion: String,
+    /** Every company the person belongs to (iOS `fetchOrganizationsForCurrentUser`), read only for a trial company. */
+    private val companies: suspend (uid: String, organizationId: String) -> MembershipList =
+        { _, _ -> MembershipList.RulesUnavailable },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private class NoAnswer : Exception()
 
     private fun <T> T?.orNoAnswer(): T = this ?: throw NoAnswer()
-
-    private val otherCompany = OrganizationSessionUser(engine, reader)
 
     /**
      * The session for [user]. [explicitOrganizationId] is a switch the person asked for (iOS
@@ -143,6 +156,22 @@ class SessionRepository(
         SessionGate.RulesUnavailable
     }
 
+    /**
+     * The session as it would open now from [documents], for the company already open ([organizationId]; null when none
+     * is). [SessionAccessWatch] asks while the app is open. The steps and the rulebook answers are [open]'s, with the
+     * open company in the remembered one's place, so `chooseSessionOrganization` leaves it only when the person is
+     * definitely not a member any more, never because `users/{uid}.organizationId` moved (a switch on another device;
+     * as web and iOS). Nothing this phone remembers is read or changed.
+     */
+    suspend fun reopen(user: SignedInUser, organizationId: String?, documents: DocumentReader): SessionGate = try {
+        build(user, null, documents, OpenCompany(organizationId))
+    } catch (_: NoAnswer) {
+        SessionGate.RulesUnavailable
+    }
+
+    /** The company a session is already open in, or none. */
+    private class OpenCompany(val id: String?)
+
     /** Whether a switch to [organizationId] may start (iOS `switchActiveOrganization`'s checks before it changes anything). */
     sealed interface SwitchCheck {
         /** Start it: reopen the session with [organizationId] as the explicit choice. */
@@ -153,6 +182,12 @@ class SessionRepository(
 
         /** iOS `OrganizationSwitchError.notAMember`: the rulebook would not open it for this person. */
         data object NotAMember : SwitchCheck
+
+        /**
+         * iOS `OrganizationSwitchError.trialBlocked` / `.subscriptionLapsed`: the company is locked, a second trial, or
+         * its subscription is not open. [message] is the rulebook's words.
+         */
+        data class Refused(val message: String) : SwitchCheck
 
         /** The account or the organisation couldn't be read from the server. */
         data object Unreadable : SwitchCheck
@@ -180,10 +215,10 @@ class SessionRepository(
             is DocumentRead.Failed -> return SwitchCheck.Unreadable
         }
         val organizationRead = reader.serverOnly("organizations/$id")
-        when (organizationRead) {
+        val organizationData = when (organizationRead) {
             DocumentRead.Missing -> return SwitchCheck.NotFound
             is DocumentRead.Failed -> return SwitchCheck.Unreadable
-            is DocumentRead.Found -> Unit
+            is DocumentRead.Found -> organizationRead.data
         }
         val documentOrganizationId = engine.organizationIdFromValue(userData["organizationId"] ?: JsonNull).orNoAnswer()
         val choice = engine.chooseSessionOrganization(
@@ -193,16 +228,41 @@ class SessionRepository(
             probes = mapOf(id to probe(uid, id, organizationRead)),
         ).orNoAnswer()
         if (!engine.organizationIdsMatch(choice.organizationId, id).orNoAnswer()) return SwitchCheck.NotAMember
+        // iOS's last two checks before it changes anything, in its order.
+        trialBlockMessage(uid, id, FirestoreJson.document(organizationData), fromCache = false)?.let { return SwitchCheck.Refused(it) }
+        if (!engine.hasAccess(FirestoreJson.organizationMap(organizationData["billing"]), clock()).orNoAnswer()) {
+            return SwitchCheck.Refused(engine.subscriptionLapsedMessage().orNoAnswer())
+        }
         return SwitchCheck.Allowed(id)
     }
 
-    private suspend fun build(user: SignedInUser, explicitOrganizationId: String?): SessionGate {
+    /**
+     * Why this company does not open, or null (iOS `rejectTrialBlockedOrganizationIfNeeded`): a lock is known from the
+     * company alone; only a trial needs the person's other companies, so only then are they read. With no connection
+     * ([fromCache]) they cannot be, and the rulebook then lets only a lock refuse.
+     */
+    private suspend fun trialBlockMessage(uid: String, organizationId: String, organization: JsonObject, fromCache: Boolean): String? {
+        engine.trialLoginBlockMessage(organizationId, organization, emptyList(), complete = false).orNoAnswer().value?.let { return it }
+        if (fromCache || !engine.organizationIsTrial(organization).orNoAnswer()) return null
+        val list = companies(uid, organizationId) as? MembershipList.Ready ?: throw NoAnswer()
+        val rows = list.rows.map { TrialMembership(it.id, it.isTrial, it.createdAt) }
+        return engine.trialLoginBlockMessage(organizationId, organization, rows, complete = list.complete).orNoAnswer().value
+    }
+
+    private suspend fun build(
+        user: SignedInUser,
+        explicitOrganizationId: String?,
+        reader: DocumentReader = this.reader,
+        openCompany: OpenCompany? = null,
+    ): SessionGate {
         val uid = user.uid
 
         // 1. iOS `prepareRememberedOrganizationOwner`.
-        val previousOwner = store.ownerUserId()
-        if (engine.shouldClearRememberedOrganization(previousOwner, uid).orNoAnswer()) store.forgetOrganization()
-        if (previousOwner != uid) store.setOwner(uid)
+        if (openCompany == null) {
+            val previousOwner = store.ownerUserId()
+            if (engine.shouldClearRememberedOrganization(previousOwner, uid).orNoAnswer()) store.forgetOrganization()
+            if (previousOwner != uid) store.setOwner(uid)
+        }
 
         // 2. The account.
         val userData = when (val read = reader.serverThenCache("users/$uid")) {
@@ -213,12 +273,12 @@ class SessionRepository(
         val documentOrganizationId = engine.organizationIdFromValue(userData["organizationId"] ?: JsonNull).orNoAnswer()
 
         // 3. iOS `applySessionOrganizationChoice`: an explicit switch, then the remembered, then the document company.
-        val remembered = store.rememberedOrganizationId()
+        val remembered = if (openCompany == null) store.rememberedOrganizationId() else openCompany.id
         val probes = linkedMapOf<String, String>()
         for (raw in listOf(explicitOrganizationId, remembered, documentOrganizationId)) {
             val id = engine.organizationIdFromValue(JsonPrimitive(raw.orEmpty())).orNoAnswer()
             if (id.isEmpty() || probes.containsKey(id)) continue
-            probes[id] = probe(uid, id)
+            probes[id] = probe(uid, id, reader = reader)
         }
         val choice = engine.chooseSessionOrganization(
             explicitOrganizationId = explicitOrganizationId,
@@ -226,7 +286,7 @@ class SessionRepository(
             documentOrganizationId = documentOrganizationId,
             probes = probes,
         ).orNoAnswer()
-        choice.persistOrganizationId?.let { store.rememberOrganization(it) }
+        if (openCompany == null) choice.persistOrganizationId?.let { store.rememberOrganization(it) }
         val organizationId = choice.organizationId.trim()
 
         // 4. The organisation.
@@ -234,6 +294,12 @@ class SessionRepository(
             if (organizationId.isEmpty()) null else reader.serverThenCache("organizations/$organizationId")
         val organizationData = (organizationRead as? DocumentRead.Found)?.data
         val organization = organizationData?.let { FirestoreJson.document(it) }
+        // Only when somebody signs in or switches, as iOS: a company already open is not closed over another company's trial,
+        // nor because the person's list of companies could not be read just now.
+        if (organization != null && openCompany == null) {
+            trialBlockMessage(uid, organizationId, organization, fromCache = (organizationRead as? DocumentRead.Found)?.fromCache == true)
+                ?.let { return SessionGate.TrialBlocked(it) }
+        }
         // The one `parseCompanyDetails` wrapper's country, as iOS `CanonicalBusinessEngine.parseCompanyDetails(orgDocument:)`
         // (known issue #120). No answer, or no text country in it: no session, as before.
         val country = organization?.let { engine.parseCompanyDetails(it)?.text("countryCode").orNoAnswer() }
@@ -261,7 +327,7 @@ class SessionRepository(
                 is DocumentRead.Found -> Unit
             }
             if (organizationData == null) return SessionGate.Unreadable
-            when (val other = otherCompany.load(uid, organizationId, userData, organizationData)) {
+            when (val other = OrganizationSessionUser(engine, reader).load(uid, organizationId, userData, organizationData)) {
                 is OrganizationSessionUser.Result.Ready -> {
                     profileLevel = other.profile.level
                     otherCompanyInputs = other.inputs
@@ -331,7 +397,12 @@ class SessionRepository(
      * iOS `probeSessionOrganizationAccess`: 2.5-second server reads; a failed read is never proof of "denied".
      * [organizationRead] is the organisation's server read when the caller already has it.
      */
-    private suspend fun probe(uid: String, organizationId: String, organizationRead: DocumentRead? = null): String {
+    private suspend fun probe(
+        uid: String,
+        organizationId: String,
+        organizationRead: DocumentRead? = null,
+        reader: DocumentReader = this.reader,
+    ): String {
         var orgRead = "failed"
         var listed = false
         var isCreator = false

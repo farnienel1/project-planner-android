@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +52,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,10 +154,30 @@ fun JobDetailScreen(
     onOpenTile: (JobTile) -> Unit,
     onOpenLocation: () -> Unit,
     onEdit: () -> Unit = {},
+    /** The section a notice opened this job for (iOS `WorkCatalogueDeepLink.pendingSection`), opened once. */
+    startTile: JobTile? = null,
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    OpenStartTile(ui, startTile, onOpenTile)
     JobDetailContent(ui, onBack, onOpenTile, onOpenLocation, onEdit)
+}
+
+/**
+ * Opens [tile] once, as soon as the job shows, if this person has that tile (the rulebook's tiles, [JobUi.Ready.tiles];
+ * iOS `applyCatalogueDeepLinkFocus` checks the same access). Back then shows the job, and nothing opens again.
+ */
+@Composable
+internal fun OpenStartTile(ui: JobUi, tile: JobTile?, onOpenTile: (JobTile) -> Unit) {
+    if (tile == null) return
+    var done by rememberSaveable { mutableStateOf(false) }
+    val tiles = (ui as? JobUi.Ready)?.tiles
+    LaunchedEffect(tiles != null) {
+        if (tiles != null && !done) {
+            done = true
+            if (tiles.any { it.tile == tile }) onOpenTile(tile)
+        }
+    }
 }
 
 /** The page for one state, with no live data (tests). */
@@ -406,17 +431,21 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
  * `isMappableSiteAddress` refuses) the buttons are hidden. No map preview: it needs a maps SDK and an API key the owner
  * has not given (known issue #44).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
+internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenActiveUsers: () -> Unit = {}, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
     // iOS's location page sits on `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark), not the page grey.
     PPPage(systemBar = true, systemBarPage = PPInk.WorksCanvas, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
         stateItems(ui.pageState(), "jobLocation") { job ->
             item {
                 PPCard(tag = "jobLocation.card") {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.job_site_location), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                    FlowRow(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.job_site_location), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        }
+                        JobActiveUsersShortcut(job, onOpenActiveUsers)
                     }
                     Text(
                         job.location ?: stringResource(R.string.job_site_location_unavailable),
@@ -469,11 +498,11 @@ internal fun openMaps(context: Context, url: String, google: Boolean) {
 private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
 @Composable
-fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel: JobDetailViewModel, jobId: String, kind: String, onBack: () -> Unit) {
+fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel: JobDetailViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpenActiveUsers: () -> Unit) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    JobLocationContent(ui, onBack) { url, google -> openMaps(context, url, google) }
+    JobLocationContent(ui, onBack, onOpenActiveUsers) { url, google -> openMaps(context, url, google) }
 }
 
 /** A Manage section Android has not built yet: its name and a line saying so, never a blank. */

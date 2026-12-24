@@ -1,10 +1,14 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.data.ReadState
+import us.projectplanner.android.data.fromServer
+import us.projectplanner.android.rulebook.materialCategoryChips
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -57,6 +61,8 @@ data class CatalogueEditorUi(
     val busy: Boolean = false,
     /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out, Cancel closes it. */
     val serverWait: ServerWaitState? = null,
+    /** "Category suggestions" (`materialCategoryChips`): the categories already used that fit what is typed. */
+    val categoryChips: List<String> = emptyList(),
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == input.orderUnit }
 }
@@ -68,6 +74,9 @@ sealed interface CatalogueAlert {
 
     /** iOS "Could not delete material" with the reason. */
     data class DeleteFailed(val message: String) : CatalogueAlert
+
+    /** iOS "Duplicate material" (Cancel / Add anyway): [message] is `materialCatalogueDuplicateMessage`. */
+    data class Duplicate(val message: String) : CatalogueAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
     data class RulesUnavailable(val retry: () -> Unit) : CatalogueAlert
@@ -113,6 +122,27 @@ class CatalogueEditorController(
      */
     val removed: StateFlow<Boolean> = _removed
 
+    /** The catalogue as last read ([setCatalogue]): a new item is saved against it, and its categories are suggested. */
+    private var catalogue: ReadState<List<JsonObject>> = ReadState.Loading
+    private var chips: Job? = null
+
+    /** The catalogue's items (`parseMaterialCatalogueDocument` rows), given again whenever they change. */
+    fun setCatalogue(state: ReadState<List<JsonObject>>) {
+        catalogue = state
+        suggestCategories()
+    }
+
+    /** iOS `categorySuggestions`, the rulebook's `materialCategoryChips`; no answer shows none. */
+    private fun suggestCategories() {
+        chips?.cancel()
+        val typed = _editor.value?.input?.category ?: return
+        val used = (catalogue as? ReadState.Ready)?.value.orEmpty().mapNotNull { it.text("category") }
+        chips = scope.launch {
+            val shown = engine.materialCategoryChips(used, typed).orEmpty()
+            _editor.update { it?.copy(categoryChips = shown) }
+        }
+    }
+
     /**
      * "Add item": an empty New material sheet (iOS `MaterialQuantityDraft.newLine`: Each, nothing in one; iOS shows and
      * saves the unit's first measure when none is picked, so the first measure is picked here).
@@ -133,6 +163,7 @@ class CatalogueEditorController(
             val units = units()
             val shown = if (fitNew && units != null) fit(input, units) else input
             _editor.value = CatalogueEditorUi(id, shown, opened = if (id != null) input else null, units = units)
+            suggestCategories()
         }
     }
 
@@ -143,7 +174,11 @@ class CatalogueEditorController(
     }
 
     /** A text field changed (name, category, brand, code, what's in one, size). */
-    fun change(input: CatalogueItemInput) = _editor.update { it?.copy(input = input) }
+    fun change(input: CatalogueItemInput) {
+        val before = _editor.value?.input?.category
+        _editor.update { it?.copy(input = input) }
+        if (before != input.category) suggestCategories()
+    }
 
     /** An order unit button: the measure kept only when the new unit offers it (iOS `fitMeasureToUnit`). */
     fun selectUnit(unit: String) = _editor.update { ui ->
@@ -161,13 +196,21 @@ class CatalogueEditorController(
     }
 
     /** Save (greyed out while the name is blank, as iOS). */
-    fun save() {
+    fun save() = save(addAnyway = false)
+
+    /** "Duplicate material" › "Add anyway". */
+    fun addAnyway() {
+        _alert.value = null
+        save(addAnyway = true)
+    }
+
+    private fun save(addAnyway: Boolean) {
         val ui = _editor.value ?: return
         if (ui.busy || ui.input.name.isBlank()) return
         _editor.value = ui.copy(busy = true, contentError = null)
         val mine = sheet
         scope.launch {
-            val result = if (ui.editingId == null) editing.create(session, ui.input)
+            val result = if (ui.editingId == null) editing.create(session, ui.input, catalogue.fromServer(), addAnyway)
             else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
             _editor.update { it?.copy(busy = false) }
             showSave(result, mine)
@@ -192,6 +235,7 @@ class CatalogueEditorController(
             }
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _editor.value = null
             is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
+            is CatalogueSave.Duplicate -> _alert.value = CatalogueAlert.Duplicate(result.message)
             CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable(::save)
             is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(result.message)
             CatalogueSave.NotAllowed -> notAllowed(::save) { CatalogueAlert.SaveFailed(it) }
@@ -210,6 +254,7 @@ class CatalogueEditorController(
         val show: suspend () -> Unit = when (late) {
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> return
             is CatalogueSave.Invalid -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
+            is CatalogueSave.Duplicate -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
             is CatalogueSave.OnlineOnly -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
             is CatalogueSave.Failed -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
             CatalogueSave.RulesUnavailable -> { { _alert.value = CatalogueAlert.RulesUnavailable(::dismissAlert) } }
@@ -244,6 +289,7 @@ class CatalogueEditorController(
                 CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable { remove(id) }
                 is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 is CatalogueSave.Invalid -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
+                is CatalogueSave.Duplicate -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 CatalogueSave.NotAllowed -> notAllowed({ remove(id) }) { CatalogueAlert.DeleteFailed(it) }
                 is CatalogueSave.Failed -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 // A delete is a transaction, never waiting for the server; listed so every answer has one.

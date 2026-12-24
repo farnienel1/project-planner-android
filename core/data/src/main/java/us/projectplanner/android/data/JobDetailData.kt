@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.canScheduleOperatives
+import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.canSeeVariations
 import us.projectplanner.android.rulebook.canViewJobActiveUsers
 import us.projectplanner.android.rulebook.effectivePermissions
@@ -136,7 +137,7 @@ class JobDetailData(
                 JobTile.Materials.takeIf { permissions.flag("materials") == true },
                 JobTile.HealthSafety,
                 JobTile.Deadlines,
-                // Site audit is left out: which audits an operative may see has no rulebook function yet (known issue #25).
+                JobTile.SiteAudit.takeIf { engine.canOpenSiteAudit(session.userDocument) ?: return no },
             )
         } else {
             listOfNotNull(

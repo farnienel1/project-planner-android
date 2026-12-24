@@ -1,0 +1,272 @@
+package us.projectplanner.android.ui.site
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.HealthSafetyPage
+import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsSignatureView
+import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.data.HsUploadOutcome
+import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import java.io.File
+
+/**
+ * Uploading a RAMS, an H&S document and a company's own talk, taking one person off a scheduled talk, and reading a
+ * library talk as a page (parity A54; iOS `HSRamsUploadSheet`, `HSOtherDocumentUploadSheet`, `HSUploadTalkSheet`,
+ * `HSScheduledTalkDetailView`, `HSSignTalkView`): what the person taps. What is saved: `HealthSafetyUploadControllerTest`
+ * and core/data `HealthSafetyUploadsTest`.
+ */
+@RunWith(AndroidJUnit4::class)
+class HealthSafetyUploadContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val empty = HealthSafetyPage(SiteJob("p1", "projects", "P1", "High Street"), operativeMode = false, issues = emptyList(), rams = emptyList(), others = emptyList())
+
+    private val answers = HsUploadPage(
+        "PDF or photo, up to 10 MB", listOf(StaffTradeType("General", "General"), StaffTradeType("Roofing", "Roofing")), "2026-12-24", "24 Dec 2026",
+    )
+
+    private var form by mutableStateOf(HsUploadForm(HsUploadKind.Rams, "N1"))
+    private val pressed = mutableListOf<String>()
+    private val actions = object : HsUploadActions {
+        override fun edit(change: (HsUploadForm) -> HsUploadForm) { form = change(form) }
+        override fun pick() { pressed += "pick" }
+        override fun save() { pressed += "save" }
+        override fun close() { pressed += "close" }
+    }
+
+    @Composable private fun Page(saving: Boolean = false) = HsUploadContent(form, PageState.Ready(answers), saving, actions)
+
+    private fun reach(tag: String) = rule.onNodeWithTag("hsUpload.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+
+    private val pdf = UploadSource(File("roof.pdf"), "Roof RAMS.pdf", "application/pdf", photo = false)
+
+    @Test fun theHubOffersTheThreeUploadsInTheIPhonesOrder() {
+        val opened = mutableListOf<HsUploadKind>()
+        rule.setContent { HealthSafetyContent(PageState.Ready(empty), "projects", "hub", onTab = {}, onBack = {}, onOpenFile = {}, onUpload = { opened += it }) }
+        for (kind in listOf("Talk", "Rams", "Other")) {
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.upload$kind"))
+            rule.onNodeWithTag("healthSafety.hub.upload$kind").performClick()
+        }
+        assertEquals(listOf(HsUploadKind.Talk, HsUploadKind.Rams, HsUploadKind.Other), opened)
+    }
+
+    @Test fun ramsAndOtherOfferTheirUploadAboveTheListAndInAnEmptyOne() {
+        val opened = mutableListOf<HsUploadKind>()
+        var tab by mutableStateOf("rams")
+        rule.setContent { HealthSafetyContent(PageState.Ready(empty), "projects", tab, onTab = {}, onBack = {}, onOpenFile = {}, onUpload = { opened += it }) }
+        for ((name, words) in listOf("rams" to "Upload RAMS", "other" to "Add document")) {
+            rule.runOnIdle { tab = name }
+            rule.onNodeWithTag("healthSafety.$name.upload").performClick()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.$name.empty"))
+            rule.onNodeWithTag("healthSafety.$name.empty.action", useUnmergedTree = true).assertTextEquals(words).performClick()
+        }
+        assertEquals(listOf(HsUploadKind.Rams, HsUploadKind.Rams, HsUploadKind.Other, HsUploadKind.Other), opened)
+    }
+
+    @Test fun theLibraryOffersUploadYourOwn() {
+        var opened = 0
+        val library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(ToolboxTalkPicker("0 talks", emptyList(), emptyList(), "Search talks", "No talks found"), incomplete = false)))
+        rule.setContent {
+            HealthSafetyContent(PageState.Ready(empty), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}, onUpload = { if (it == HsUploadKind.Talk) opened++ }, library = library)
+        }
+        rule.onNodeWithTag("healthSafety.library.upload").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun anOperativeUploadsNothing() {
+        var tab by mutableStateOf("rams")
+        rule.setContent { HealthSafetyContent(PageState.Ready(empty.copy(operativeMode = true)), "projects", tab, onTab = {}, onBack = {}, onOpenFile = {}) }
+        for (name in listOf("rams", "other")) {
+            rule.runOnIdle { tab = name }
+            rule.onNodeWithTag("healthSafety.$name.empty").assertExists()
+            rule.onNodeWithTag("healthSafety.$name.upload").assertDoesNotExist()
+            rule.onNodeWithTag("healthSafety.$name.empty.action", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun aRamsIsPublishedWithItsTitleTradeAndFile() {
+        rule.setContent { Page() }
+        rule.onNodeWithText("PDF or photo, up to 10 MB").assertExists()
+        reach("hsUpload.pick").performClick()
+        rule.runOnIdle { form = form.copy(file = pdf) }
+        rule.onNodeWithText("Roof RAMS.pdf").assertExists()
+        rule.onNodeWithText("Ready to publish").assertExists()
+        reach("hsUpload.save").assertIsNotEnabled()
+        reach("hsUpload.name").performTextInput("Roof RAMS")
+        rule.onNodeWithContentDescription("Trade / area, Select trade (optional), change").assertExists()
+        reach("hsUpload.trade").performClick()
+        rule.onNodeWithTag("hsUpload.trade.none").assertIsDisplayed()
+        rule.onNodeWithTag("hsUpload.trade.Roofing").performClick()
+        rule.onNodeWithContentDescription("Trade / area, Roofing, change").assertExists()
+        rule.onNodeWithContentDescription("Review date, 24 Dec 2026, change").assertExists()
+        reach("hsUpload.save").assertIsEnabled().performClick()
+        assertEquals(listOf("pick", "save"), pressed)
+        assertEquals("Roof RAMS" to "Roofing", form.title to form.trade)
+    }
+
+    @Test fun anotherDocumentHasATypedTradeACategoryAndASwitch() {
+        form = HsUploadForm(HsUploadKind.Other, "N1")
+        rule.setContent { Page() }
+        reach("hsUpload.name").performTextInput("COSHH")
+        reach("hsUpload.trade").performTextInput("Electrical")
+        reach("hsUpload.category").performClick()
+        rule.onNodeWithTag("hsUpload.category.site_wide").performClick()
+        rule.onNodeWithContentDescription("Category, Site Wide, change").assertExists()
+        reach("hsUpload.issuable").performClick().assertIsOff()
+        reach("hsUpload.save").assertIsEnabled()
+        assertEquals(HsUploadForm(HsUploadKind.Other, "N1", "COSHH", "Electrical", "site_wide", issuableToClient = false), form)
+    }
+
+    @Test fun aTalkNeedsAllFourAndSaysSo() {
+        form = HsUploadForm(HsUploadKind.Talk, "N1")
+        rule.setContent { Page() }
+        rule.onNodeWithText("PDF required — this is the file people will sign against").assertExists()
+        reach("hsUpload.name").performTextInput("Site rules")
+        reach("hsUpload.hint").assertTextEquals("Add the PDF, talk title, trade and a short description to enable Save.")
+        reach("hsUpload.purpose").performTextInput("What to know")
+        reach("hsUpload.save").assertIsNotEnabled()
+        rule.runOnIdle { form = form.copy(file = pdf) }
+        rule.onNodeWithContentDescription("Trade, General, change").assertExists()
+        reach("hsUpload.save").assertIsEnabled().assertTextEquals("Save to library")
+    }
+
+    @Test fun aRefusedFileSaysWhyAndASaveOnItsWayCannotBePressedAgain() {
+        var saving by mutableStateOf(false)
+        form = form.copy(title = "Roof RAMS", problem = HsPickProblem.Refused("This file is too large."))
+        rule.setContent { Page(saving) }
+        reach("hsUpload.problem").assertTextEquals("This file is too large.")
+        rule.runOnIdle { saving = true }
+        reach("hsUpload.save").assertIsNotEnabled().assertTextEquals("Saving…")
+        reach("hsUpload.pick").assertIsNotEnabled()
+    }
+
+    @Test fun withoutTheRulesThePageSaysSo() {
+        rule.setContent { HsUploadContent(form, PageState.RulesUnavailable, false, actions) }
+        rule.onNodeWithTag("hsUpload.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("hsUpload.save").assertDoesNotExist()
+    }
+
+    @Test fun aSaveThatFailedIsWordedAsOnTheIPhone() {
+        var shown by mutableStateOf<HsUploadOutcome>(HsUploadOutcome.UploadFailed)
+        rule.setContent { HsUploadOutcomeAlert(HsUploadKind.Rams, shown) { pressed += "ok" } }
+        fun says(outcome: HsUploadOutcome, words: String) {
+            rule.runOnIdle { shown = outcome }
+            rule.onNodeWithTag("hsUpload.outcome").assertTextEquals(words)
+        }
+        says(HsUploadOutcome.UploadFailed, "Couldn't upload the RAMS file. Check your connection and try again.")
+        says(HsUploadOutcome.LinkFailed, "The file uploaded but its link could not be created. Check your connection and try again.")
+        says(HsUploadOutcome.Failed("Missing permissions."), "Your change was not saved. Missing permissions. Try again.")
+        says(HsUploadOutcome.RulesUnavailable, "Couldn't load the rules — try again")
+        rule.onNodeWithTag("hsUpload.outcome.ok").performClick()
+        assertEquals(listOf("ok"), pressed)
+    }
+
+    @Test fun aSaveThatCancelCouldNotStopSaysItWasAdded() {
+        rule.setContent { HsUploadOutcomeAlert(HsUploadKind.Rams, HsUploadOutcome.Saved, onClose = {}, closed = true) }
+        rule.onNodeWithTag("hsUpload.outcome").assertTextEquals("This was already being saved when you cancelled, so it has been added.")
+    }
+
+    private val talk = HsIssueView(
+        "I1", "Ladders", "TBT-GEN-001", "General", rams = false, weekDayKey = "2026-12-21", sentAtMs = null, weekText = "21 Dec 2026", sentText = null,
+        status = "scheduled", recipients = 2, purpose = "Use ladders safely on every site.", keyPoints = listOf("Three points of contact", "One rung in four"),
+        mine = HsSignatureView("S1", "u1", signed = false, signedAtMs = null, signedText = null, imageBase64 = null, pendingSync = false),
+        signatureCount = 2,
+        signers = listOf(HsSignerView("u1", "Sam Site", "Electrician", false, null), HsSignerView("u2", "Jo Bloggs", "Plumber", false, null)),
+        recipientUserIds = listOf("u1", "u2"),
+    )
+
+    @Test fun aScheduledTalkLosesOnePersonAtATime() {
+        val off = mutableListOf<String>()
+        var taking by mutableStateOf(emptySet<String>())
+        rule.setContent { TrackIssueContent(talk, onClose = {}, onTakeOff = { off += it.userId; taking = taking + it.userId }, takingOff = taking) }
+        rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
+        rule.onNodeWithContentDescription("Take Jo Bloggs off this talk").performClick().assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Take Sam Site off this talk").assertIsEnabled()
+        assertEquals(listOf("u2"), off)
+    }
+
+    @Test fun aTalkThatHasGoneOutHasNoCross() {
+        rule.setContent { TrackIssueContent(talk.copy(status = "awaiting"), onClose = {}) }
+        rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
+        rule.onNodeWithTag("hsTrackIssue.awaitingList.0.takeOff").assertDoesNotExist()
+        rule.onNodeWithTag("hsTrackIssue.awaitingList.0.pending", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun aLibraryTalkIsReadAsAPageBeforeSigningIt() {
+        rule.setContent { SignTalkDialog(talk, onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {}) }
+        rule.onNodeWithTag("hsSignTalk.page").performScrollToNode(hasTestTag("hsSignTalk.previewTalk"))
+        rule.onNodeWithTag("hsSignTalk.previewTalk").performClick()
+        rule.onNodeWithTag("hsTalkPage.header").assertIsDisplayed()
+        rule.onNodeWithText("TBT-GEN-001").assertExists()
+        rule.onNodeWithTag("hsTalkPage.page").performScrollToNode(hasTestTag("hsTalkPage.keyPoints"))
+        rule.onNodeWithTag("hsTalkPage.keyPoints").assertIsDisplayed()
+    }
+
+    @Test fun aTalkWithItsOwnFileOrNoTextHasNoPage() {
+        assertEquals(true, hasTalkPage(talk))
+        assertEquals(false, hasTalkPage(talk.copy(fileUrl = "https://files.test/talk.pdf")))
+        assertEquals(false, hasTalkPage(talk.copy(customTalk = true)))
+        assertEquals(false, hasTalkPage(talk.copy(rams = true)))
+        assertEquals(false, hasTalkPage(talk.copy(purpose = "", keyPoints = emptyList())))
+    }
+
+    @Test fun theUploadPageStaysUsableUnderEachCondition() = eachKind(HsUploadKind.Rams, "hsUpload.reviewDate")
+    @Test fun theDocumentPageStaysUsableUnderEachCondition() = eachKind(HsUploadKind.Other, "hsUpload.issuable")
+    @Test fun theTalkUploadPageStaysUsableUnderEachCondition() = eachKind(HsUploadKind.Talk, "hsUpload.trade")
+
+    private fun eachKind(kind: HsUploadKind, field: String) {
+        form = HsUploadForm(kind, "N1", file = pdf)
+        rule.showUnderEachCondition(content = { Page() }) { _ ->
+            for (tag in listOf("hsUpload.pick", field, "hsUpload.hint", "hsUpload.save")) {
+                reach(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun theTalkPageAndTheCrossesStayUsableUnderEachCondition() {
+        var tracking by mutableStateOf(false)
+        rule.showUnderEachCondition(content = {
+            if (tracking) TrackIssueContent(talk, onClose = {}, onTakeOff = {}) else ToolboxTalkPageContent(talk, onClose = {})
+        }) { _ ->
+            rule.runOnIdle { tracking = false }
+            for (tag in listOf("hsTalkPage.header", "hsTalkPage.purpose", "hsTalkPage.keyPoints")) {
+                rule.onNodeWithTag("hsTalkPage.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            rule.runOnIdle { tracking = true }
+            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
+            rule.onNodeWithTag("hsTrackIssue.awaitingList.1.takeOff").assertUsable()
+        }
+    }
+}

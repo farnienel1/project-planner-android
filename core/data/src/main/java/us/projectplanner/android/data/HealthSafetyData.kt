@@ -31,13 +31,23 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
 import us.projectplanner.android.rulebook.toolboxTalkAwaitingCount
 import us.projectplanner.android.rulebook.toolboxTalkSignOffTotals
-import us.projectplanner.android.rulebook.toolboxTalksToSignBannerCount
+import us.projectplanner.android.rulebook.toolboxIssueTitles
+import us.projectplanner.android.rulebook.toolboxIssuesOverdue
+import us.projectplanner.android.rulebook.toolboxLibraryTalks
+import us.projectplanner.android.rulebook.toolboxOverdueLabel
+import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
+import us.projectplanner.android.rulebook.toolboxTalksToSign
+import us.projectplanner.android.rulebook.toolboxTalksToSignInWeeks
+import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.ToolboxSignState
+import us.projectplanner.android.rulebook.ToolboxSignerLists
 import us.projectplanner.android.rulebook.variationDateTextEach
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * An issued toolbox talk or sent RAMS. [status] is `healthSafetyIssueStatus`: `complete`, `awaiting` or `scheduled`.
- * [title] is the RAMS title, else the job's stored talk title, else the talk id (the iPhone's bundled library titles are
- * Swift only). [weekDayKey] is set for a talk ("W/C …"), [sentAtMs] for RAMS ("Sent …"). [weekText] is
+ * [title] is `toolboxIssueTitle`; [reference] and [trade] are the talk's (the job's stored copy, else the built-in one;
+ * `toolboxTalkTradeText`), or the RAMS document's. [weekDayKey] is set for a talk ("W/C …"), [sentAtMs] for RAMS ("Sent …"). [weekText] is
  * `taskDateText(weekDayKey)`, [sentText] is `variationDateText(sentAtMs)` (organisation zone).
  */
 data class HsIssueView(
@@ -75,6 +85,8 @@ data class HsIssueView(
     val signers: List<HsSignerView> = emptyList(),
     /** Who it was sent to, as stored: the people "Send to further operatives" leaves out (iOS `issue.recipientUserIds`). */
     val recipientUserIds: List<String> = emptyList(),
+    /** "Overdue" when `toolboxIssueIsOverdue`: its week is over and somebody has still to sign; null otherwise. */
+    val overdueText: String? = null,
 )
 
 /**
@@ -92,8 +104,7 @@ data class HsSignerView(
 )
 
 /**
- * The signed-in person's signature row on an issue (`parseHealthSafetyDocument`'s folded `signatures`, matched to the
- * person's ids from `personIdSet` through `normalizeDocumentId`, as iOS `myIdKeys`). [signed] is the reader's `signed`
+ * The signed-in person's signature row on an issue: the one `toolboxTalksToSign` names (iOS `myIdKeys`). [signed] is the reader's `signed`
  * status. [signedText] is `variationDateText(signedAtMs)` in the organisation zone. [pendingSync]: signed, and the
  * health & safety document still holds this phone's unconfirmed write; the page keeps it only for the signatures
  * `ToolboxSigner.unconfirmed` holds (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`).
@@ -106,7 +117,31 @@ data class HsSignatureView(
     val signedText: String?,
     val imageBase64: String?,
     val pendingSync: Boolean,
+    /** "Overdue" while they have not signed it and its week is over (`toolboxTalksToSign`'s state); null otherwise. */
+    val overdueText: String? = null,
 )
+
+/** One chip of [HsYourTalks] ("7 Dec 2026") and the talks of that week, in order. */
+data class HsTalkWeek(val dayKey: String, val label: String, val issueIds: List<String>)
+
+/**
+ * A person's own talks to sign, week by week (`toolboxTalksToSign`; iOS `operativeToolboxList`): the rulebook's title,
+ * empty words and [weeks], newest first. [firstDayKey] and [first] are the week it opens on and its talks (a person whose
+ * talks have no stored week has no chips, and [first] is all of them).
+ */
+data class HsYourTalks(
+    val title: String = "",
+    val emptyTitle: String = "",
+    val emptyMessage: String = "",
+    val weeks: List<HsTalkWeek> = emptyList(),
+    val firstDayKey: String? = null,
+    val first: List<String> = emptyList(),
+) {
+    /** The chip to show as chosen: [chosen] while its week is still there, else the first. */
+    fun shownWeek(chosen: String?): String? = if (weeks.any { it.dayKey == chosen }) chosen else firstDayKey
+
+    fun issueIds(chosen: String?): List<String> = weeks.firstOrNull { it.dayKey == shownWeek(chosen) }?.issueIds ?: first
+}
 
 /**
  * A RAMS document. [url] is the file reference a viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link, or
@@ -153,6 +188,8 @@ data class HealthSafetyPage(
     val scheduled: HsScheduledTalks = HsScheduledTalks(),
     /** The job's `talks` as stored, for the library's own talks (`toolboxTalkPicker`, `toolboxTalkById`). */
     val storedTalks: JsonArray = JsonArray(emptyList()),
+    /** The operative Toolbox tab's week chips and lists; the talks themselves are in [issues]. */
+    val yourTalks: HsYourTalks = HsYourTalks(),
 )
 
 /**
@@ -210,7 +247,7 @@ class HealthSafetyData(
         docs as Docs.Rows
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return Built(SiteState.RulesUnavailable)
         val operativeMode = role.flag("isOperativeMode") ?: return Built(SiteState.RulesUnavailable)
-        val merged = merge(docs.documents) ?: return Built(SiteState.RulesUnavailable)
+        val merged = mergedHealthSafetyDocuments(engine, docs.documents) ?: return Built(SiteState.RulesUnavailable)
         val parsed = engine.parseHealthSafetyDocument(merged, jobId, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
 
         val talks = parsed.siteRows("talks")
@@ -220,13 +257,19 @@ class HealthSafetyData(
         val otherRows = parsed.siteRows("otherDocuments")
         // One moment for every question, so a talk going live now is not scheduled in one answer and issued in another.
         val at = nowMs()
-        val waiting = engine.toolboxScheduledTalks(issues, talks, ramsRows, at, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
+        // The rulebook names a talk by its id, title, trades and file; the rest of a row (key points, signature images) stays here.
+        val library = libraryTalks(issues.mapNotNull { it.text("talkId")?.ifBlank { null } }) ?: return Built(SiteState.RulesUnavailable)
+        val talkNames = talks.map { slim(it, TALK_FIELDS) }
+        val libraryNames = library.map { slim(it, TALK_FIELDS) }
+        val signerRows = signatures.map { slim(it, SIGNER_FIELDS) }
+        val waiting = engine.toolboxScheduledTalks(issues, talkNames, ramsRows, at, session.timeZone, libraryNames) ?: return Built(SiteState.RulesUnavailable)
         val waitingIds = waiting.rows.map { it.issueId }.toSet()
         val statuses = engine.healthSafetyIssueStatuses(issues, signatures) ?: return Built(SiteState.RulesUnavailable)
         val ramsById = ramsRows.associateBy { it.text("id").orEmpty() }
+        // As the rulebook looks a talk up: the job's stored copy, else the built-in one.
         val talkById = talks.associateBy { it.text("id").orEmpty() }
         // iOS `isCustomUpload`: an uploaded talk's own file is previewed; a library talk has none stored.
-        val issueTalks = issues.map { talkById[it.text("talkId").orEmpty()] }
+        val issueTalks = issues.map { issue -> issue.text("talkId")?.let { talkById[it] ?: builtIn[it]?.value } }
         val issueFiles = issues.mapIndexed { index, issue ->
             val rams = issue.text("ramsDocumentId")?.let { ramsById[it] }
             rams?.text("fileURL") ?: issueTalks[index]?.takeIf { it.text("source") == "uploaded" }?.text("fileURL")
@@ -241,30 +284,47 @@ class HealthSafetyData(
         val moments = issues.map { it.siteNumber("issuedAtMs") } + (ramsRows + otherRows).map { it.siteNumber("uploadedAtMs") }
         val momentTexts = engine.variationDateTextEach(moments, session.timeZone) ?: return Built(SiteState.RulesUnavailable)
 
-        val mine = mySignatures(viewer.viewer.viewer, issues, signatures) ?: return Built(SiteState.RulesUnavailable)
+        val ownIds = ownIds(viewer.viewer.viewer)
+        val lists = engine.toolboxTalksToSign(issues, signerRows, talkNames, libraryNames, ramsRows, ownIds, null, at, session.timeZone)
+            ?: return Built(SiteState.RulesUnavailable)
+        val yourTalks = yourTalks(lists, issues, signerRows, ownIds, at) ?: return Built(SiteState.RulesUnavailable)
+        val assigned = lists.assigned.associateBy { it.issueId }
+        // The stored row behind each of the person's: it holds the signature's image and time.
+        val mine = issues.map { issue ->
+            assigned[issue.text("id").orEmpty()]?.let { row ->
+                val rows = signatures.filter { it.text("id").orEmpty().trim() == row.signatureId && it.text("userId") == row.signatureUserId }
+                rows.firstOrNull { it.text("issueId") == row.issueId } ?: rows.singleOrNull()
+            }
+        }
+        val titles = engine.toolboxIssueTitles(issues.map { slim(it, ISSUE_NAME_FIELDS) }, talkNames, libraryNames, ramsRows.map { slim(it, RAMS_FIELDS) })
+            ?: return Built(SiteState.RulesUnavailable)
+        val tradeTexts = engine.toolboxTalkTradeTexts(issueTalks.map { talk -> talk?.let { slim(it, TALK_FIELDS) } ?: JsonObject(emptyMap()) })
+            ?: return Built(SiteState.RulesUnavailable)
+        // The status the page shows, which the stored one can be behind.
+        val overdue = engine.toolboxIssuesOverdue(
+            issues.mapIndexed { index, issue -> JsonObject(slim(issue, setOf("weekCommencingMs")) + ("status" to JsonPrimitive(statuses[index]))) }, at, session.timeZone,
+        ) ?: return Built(SiteState.RulesUnavailable)
+        val overdueLabel = engine.toolboxOverdueLabel() ?: return Built(SiteState.RulesUnavailable)
         val signedTexts = engine.variationDateTextEach(mine.map { it?.siteNumber("signedAtMs") }, session.timeZone)
             ?: return Built(SiteState.RulesUnavailable)
         val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return Built(SiteState.RulesUnavailable)
         val signerName = engine.rosterPersonName(session.user) ?: return Built(SiteState.RulesUnavailable)
-        val awaiting = engine.toolboxTalkAwaitingCount(issues, signatures, users.items, at) ?: return Built(SiteState.RulesUnavailable)
-        val totals = engine.toolboxTalkSignOffTotals(issues, signatures, at) ?: return Built(SiteState.RulesUnavailable)
-        val toSign = engine.toolboxTalksToSignBannerCount(issues, signatures, ownIds(viewer.viewer.viewer), at, session.timeZone)
-            ?: return Built(SiteState.RulesUnavailable)
+        val awaiting = engine.toolboxTalkAwaitingCount(issues, signerRows, users.items, at) ?: return Built(SiteState.RulesUnavailable)
+        val totals = engine.toolboxTalkSignOffTotals(issues, signerRows, at) ?: return Built(SiteState.RulesUnavailable)
         val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
         val signerViews = signers(signatures, users.items) ?: return Built(SiteState.RulesUnavailable)
         val signersByIssue = signatures.indices.groupBy({ signatures[it].text("issueId").orEmpty() }, { signerViews[it] })
         val allIssues = issues.mapIndexed { index, issue ->
             val ramsId = issue.text("ramsDocumentId")
             val rams = ramsId?.let { ramsById[it] }
-            val talkId = issue.text("talkId").orEmpty()
             val talk = issueTalks[index]
             val own = mine[index]
             val signed = own?.text("status") == HsSignatureCounts.SIGNED
             HsIssueView(
                 id = issue.text("id").orEmpty(),
-                title = rams?.text("title") ?: talk?.text("title")?.takeIf { it.isNotBlank() } ?: talkId,
+                title = titles[index],
                 reference = talk?.text("id") ?: ramsId,
-                trade = rams?.text("trade"),
+                trade = if (talk != null) tradeTexts[index] else rams?.text("trade"),
                 rams = ramsId != null,
                 weekDayKey = if (ramsId == null) issue.text("weekCommencingDayKey") else null,
                 sentAtMs = if (ramsId != null) issue.siteLong("issuedAtMs") else null,
@@ -287,12 +347,14 @@ class HealthSafetyData(
                         signedText = signedTexts[index].ifEmpty { null },
                         imageBase64 = it.text("signatureImageBase64"),
                         pendingSync = signed && docs.pendingWrites,
+                        overdueText = assigned[issue.text("id").orEmpty()]?.takeIf { row -> row.state == ToolboxSignState.OVERDUE }?.stateText,
                     )
                 },
                 signatureCount = counts[index].total,
                 signedCount = counts[index].signed,
                 signers = signersByIssue[issue.text("id").orEmpty()].orEmpty(),
                 recipientUserIds = (issue["recipientUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+                overdueText = overdueLabel.takeIf { overdue[index] },
             )
         }
         val issueViews = allIssues.filter { it.id !in waitingIds }
@@ -325,7 +387,7 @@ class HealthSafetyData(
         val page = SiteState.Ready(
             HealthSafetyPage(
                 SiteJob.find(jobs.items, jobId, kind), operativeMode, issueViews, ramsViews, otherViews,
-                pendingMine = toSign,
+                pendingMine = lists.bannerCount,
                 signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
                 signedOfflineLabel = signedOfflineLabel,
                 pendingSignatures = awaiting,
@@ -336,6 +398,7 @@ class HealthSafetyData(
                     waiting.rows.mapNotNull { row -> viewById[row.issueId]?.let { HsScheduledTalk(it, row.title, row.whenText, row.recipientsText) } },
                 ),
                 storedTalks = objectsOf(merged["talks"]),
+                yourTalks = yourTalks,
             ),
             offline = docs.failed || jobs.failedSources > 0,
         )
@@ -346,21 +409,36 @@ class HealthSafetyData(
     private fun ownIds(viewer: JsonObject): List<String> =
         (viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty() + session.uid
 
+    /** The built-in talks behind [talkIds], each asked for once: the library is inside the packed script and never changes. */
+    private suspend fun libraryTalks(talkIds: List<String>): List<JsonObject>? {
+        val ids = talkIds.distinct()
+        val missing = ids.filterNot(builtIn::containsKey)
+        val found = engine.toolboxLibraryTalks(missing) ?: return null
+        missing.forEachIndexed { index, id -> builtIn[id] = found[index] }
+        return ids.mapNotNull { builtIn[it]?.value }
+    }
+
+    private val builtIn = ConcurrentHashMap<String, Maybe<JsonObject>>()
+
     /**
-     * For each issue, this person's signature row (iOS `myAssignedIssueEntries`: the first row of the issue whose user is
-     * one of the person's [ownIds]). Every id is compared as `normalizeDocumentId` gives it. Null when the engine had no
-     * answer.
+     * The person's talks week by week. The rulebook lists one week an answer: the newest is in [lists] already, and each
+     * other chip's week is asked for with the person's own rows only, so choosing a chip never waits.
      */
-    private suspend fun mySignatures(viewer: JsonObject, issues: List<JsonObject>, signatures: List<JsonObject>): List<JsonObject?>? {
-        val ownIds = ownIds(viewer)
-        val signers = signatures.map { it.text("userId").orEmpty() }
-        val keys = engine.normalizeDocumentIds(ownIds + signers) ?: return null
-        val mine = keys.take(ownIds.size).filter { it.isNotEmpty() }.toSet()
-        val signerKeys = keys.drop(ownIds.size)
-        return issues.map { issue ->
-            val issueId = issue.text("id").orEmpty()
-            signatures.indices.firstOrNull { signatures[it].text("issueId") == issueId && signerKeys[it] in mine }?.let { signatures[it] }
-        }
+    private suspend fun yourTalks(lists: ToolboxSignerLists, issues: List<JsonObject>, signerRows: List<JsonObject>, ownIds: List<String>, at: Long): HsYourTalks? {
+        val first = lists.rows.map { it.issueId }
+        val others = lists.weeks.map { it.dayKey } - setOfNotNull(lists.weekDayKey)
+        val own = lists.assigned.map { it.issueId }.toSet()
+        val ownRows = lists.assigned.map { it.signatureId to it.signatureUserId }.toSet()
+        val answers = engine.toolboxTalksToSignInWeeks(
+            issues.filter { it.text("id").orEmpty() in own }.map { slim(it, ISSUE_WEEK_FIELDS) },
+            signerRows.filter { (it.text("id").orEmpty().trim() to it.text("userId")) in ownRows },
+            ownIds, others, at, session.timeZone,
+        ) ?: return null
+        val byWeek = others.zip(answers).toMap()
+        return HsYourTalks(
+            lists.title, lists.emptyTitle, lists.emptyMessage,
+            lists.weeks.map { HsTalkWeek(it.dayKey, it.label, byWeek[it.dayKey] ?: first) }, lists.weekDayKey, first,
+        )
     }
 
     /**
@@ -393,32 +471,43 @@ class HealthSafetyData(
             )
         }
     }
-
-    /**
-     * iOS `mergedHealthSafetyDocuments`: the first copy, each later copy's rows joined in by `mergeHealthSafetyRowCopies`,
-     * signatures added together, signature records kept from the first copy that has them. Null when the engine had no
-     * answer (iOS keeps the first copy's rows then; Android shows "Couldn't load the rules").
-     */
-    private suspend fun merge(documents: List<JsonObject>): JsonObject? {
-        var merged = documents.firstOrNull() ?: return JsonObject(emptyMap())
-        for (other in documents.drop(1)) {
-            val next = merged.toMutableMap()
-            for (field in listOf("talks", "issues", "ramsDocuments", "otherDocuments")) {
-                next[field] = engine.mergeHealthSafetyRowCopies(objectsOf(merged[field]), objectsOf(other[field])) ?: return null
-            }
-            next["signatures"] = JsonArray(listOfArray(merged["signatures"]) + listOfArray(other["signatures"]))
-            val records = (merged["signatureRecords"] as? JsonObject).orEmpty().toMutableMap()
-            (other["signatureRecords"] as? JsonObject).orEmpty().forEach { (key, value) -> if (key !in records) records[key] = value }
-            next["signatureRecords"] = JsonObject(records)
-            merged = JsonObject(next)
-        }
-        return merged
-    }
-
-    private fun objectsOf(value: kotlinx.serialization.json.JsonElement?) = JsonArray((value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty())
-
-    private fun listOfArray(value: kotlinx.serialization.json.JsonElement?) = (value as? JsonArray)?.toList().orEmpty()
 }
+
+/**
+ * iOS `mergedHealthSafetyDocuments`: the first copy, each later copy's rows joined in by `mergeHealthSafetyRowCopies`,
+ * signatures added together, signature records kept from the first copy that has them. Null when the engine had no
+ * answer (iOS keeps the first copy's rows then; Android shows "Couldn't load the rules"). The page and a reminder
+ * ([ToolboxReminderSender]) read the job's records through it.
+ */
+internal suspend fun mergedHealthSafetyDocuments(engine: RulebookEngine, documents: List<JsonObject>): JsonObject? {
+    var merged = documents.firstOrNull() ?: return JsonObject(emptyMap())
+    for (other in documents.drop(1)) {
+        val next = merged.toMutableMap()
+        for (field in listOf("talks", "issues", "ramsDocuments", "otherDocuments")) {
+            next[field] = engine.mergeHealthSafetyRowCopies(objectsOf(merged[field]), objectsOf(other[field])) ?: return null
+        }
+        next["signatures"] = JsonArray(listOfArray(merged["signatures"]) + listOfArray(other["signatures"]))
+        val records = (merged["signatureRecords"] as? JsonObject).orEmpty().toMutableMap()
+        (other["signatureRecords"] as? JsonObject).orEmpty().forEach { (key, value) -> if (key !in records) records[key] = value }
+        next["signatureRecords"] = JsonObject(records)
+        merged = JsonObject(next)
+    }
+    return merged
+}
+
+/** [row] with only [fields]: what a rulebook function reads of it, so signature images and key points never cross the bridge. */
+private fun slim(row: JsonObject, fields: Set<String>) = JsonObject(row.filterKeys { it in fields })
+
+// What `toolboxTalkSigning.ts` reads of each row (`ToolboxTalkRow`, `ToolboxSignatureRow`, `ToolboxIssueRow`, `ToolboxRamsRow`).
+private val TALK_FIELDS = setOf("id", "title", "isGeneral", "trades", "fileURL")
+private val SIGNER_FIELDS = setOf("id", "issueId", "userId", "status")
+private val ISSUE_NAME_FIELDS = setOf("id", "talkId", "ramsDocumentId")
+private val ISSUE_WEEK_FIELDS = setOf("id", "status", "weekCommencingMs", "issuedAtMs", "publishAtMs", "ramsDocumentId")
+private val RAMS_FIELDS = setOf("id", "title", "trade")
+
+private fun objectsOf(value: kotlinx.serialization.json.JsonElement?) = JsonArray((value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty())
+
+private fun listOfArray(value: kotlinx.serialization.json.JsonElement?) = (value as? JsonArray)?.toList().orEmpty()
 
 /**
  * "N of M operatives signed" on one issue's card: counts of the rulebook reader's signature rows

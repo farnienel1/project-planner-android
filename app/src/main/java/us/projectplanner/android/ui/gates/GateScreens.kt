@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
@@ -124,6 +126,7 @@ fun ForcedUpdateScreen() {
         iconSize = 48,
         title = stringResource(R.string.update_required),
         titleSize = 20,
+        spacing = 20,
         titleTag = "forcedUpdate.title",
         body = stringResource(R.string.update_body),
         bodyTag = "forcedUpdate.body",
@@ -153,6 +156,7 @@ fun AccountDeactivatedGate(hasOther: Boolean?, onSwitch: () -> Unit, onSignOut: 
     GateLayout(
         icon = Icons.Outlined.PersonOff,
         title = stringResource(R.string.account_deactivated),
+        spacing = 20,
         titleTag = "accountDeactivated.title",
         bottom = { GateAccountActions("accountDeactivated", onSwitch = null, onSignOut = onSignOut, onDelete = onDelete) },
     ) {
@@ -191,6 +195,7 @@ fun SubscriptionLapsedGate(message: String, onSwitch: () -> Unit, onSignOut: () 
         icon = Icons.Outlined.ErrorOutline,
         title = message,
         titleTag = "subscriptionLapsed.headline",
+        spacing = 20,
         bottom = { GateAccountActions("subscriptionLapsed", onSwitch = null, onSignOut = onSignOut, onDelete = onDelete) },
     ) {
         PrimaryGateButton(stringResource(R.string.gate_switch_organisation), "subscriptionLapsed.switchOrganisation", onSwitch)
@@ -246,21 +251,25 @@ private fun GateLayout(
     iconTint: Color = PPInk.Ink3,
     iconSize: Int = 44,
     titleSize: Int = 17,
+    /** Between the symbol, the words and the button: 18, or 20 on iOS's deactivated, lapsed and update screens. */
+    spacing: Int = 18,
     body: String? = null,
     bodyTag: String? = null,
     bottom: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
     Surface(Modifier.fillMaxSize(), color = PPInk.Page) {
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) { Column(
+            // The words in the middle of the space above [bottom]; with very large text the page scrolls instead.
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(0.dp))
             Column(
                 Modifier.widthIn(max = 420.dp).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.dp),
             ) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(iconSize.dp))
                 Text(
@@ -276,9 +285,8 @@ private fun GateLayout(
                 }
                 actions()
             }
-            Spacer(Modifier.weight(1f))
             Box(Modifier.padding(bottom = 28.dp)) { bottom() }
-        }
+        } }
     }
 }
 

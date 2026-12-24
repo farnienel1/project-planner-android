@@ -68,6 +68,19 @@ class OfflineSyncControlTest {
         assertTrue(control.refused.value.isEmpty())
     }
 
+    /** RULEBOOK §29: a chosen sign-out removes the person's site audit drafts, a forced one keeps them. The queue goes either way. */
+    @Test fun onlyAChosenSignOutClearsTheDrafts() = runTest {
+        for (chosen in listOf(false, true)) {
+            val replayer = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+            var draftsCleared = false
+            val control = OfflineSyncControl(store, replayer, online, backgroundScope, alsoClear = { draftsCleared = true })
+            store.enqueue(partialEntry(id = "a"))
+            control.clearOnSignOut(chosen)
+            assertEquals(chosen, draftsCleared)
+            assertTrue(control.entries.value.isEmpty())
+        }
+    }
+
     @Test fun theTryLimitIsReadFromTheEntry() = runTest {
         val (_, control) = parts()
         assertTrue(control.reachedAttemptLimit(partialEntry(attempts = OutboxReplayer.MAX_ATTEMPTS)))

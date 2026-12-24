@@ -4,9 +4,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -19,6 +18,7 @@ import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
@@ -36,7 +36,6 @@ import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.rosterPeople
-import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveValueMax
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -53,6 +52,31 @@ sealed interface SensitiveFields {
      * field limit `SENSITIVE_VALUE_MAX`.
      */
     data class Shown(val vat: String, val utr: String, val vatMasked: String, val utrMasked: String, val maxLength: Int) : SensitiveFields
+
+    /**
+     * The viewer may see them and they could not be read ([TaxIdsRead.NotRead]): the page says so in place of the fields,
+     * so a save never sends a number it could not read as blank.
+     */
+    data object NotLoaded : SensitiveFields
+}
+
+/** The rows for a viewer `canViewSensitiveProfile` lets see them, from [read] and the [stored] users document. Null: no rulebook answer. */
+internal suspend fun shownSensitiveFields(engine: RulebookEngine, read: TaxIdsRead, stored: JsonObject): SensitiveFields? {
+    val document = when (read) {
+        TaxIdsRead.RulesUnavailable -> return null
+        is TaxIdsRead.NotRead -> return SensitiveFields.NotLoaded
+        is TaxIdsRead.Read -> read.document
+    }
+    val resolved = engine.resolveSensitiveProfile(document, stored) ?: return null
+    val vat = resolved.text("vatNumber").orEmpty()
+    val utr = resolved.text("utrNumber").orEmpty()
+    return SensitiveFields.Shown(
+        vat = vat,
+        utr = utr,
+        vatMasked = if (vat.isEmpty()) "" else engine.maskSensitiveValue(vat) ?: return null,
+        utrMasked = if (utr.isEmpty()) "" else engine.maskSensitiveValue(utr) ?: return null,
+        maxLength = engine.sensitiveValueMax() ?: return null,
+    )
 }
 
 /** `ANNUAL_LEAVE_ALLOWANCE_COPY`'s toggle words and the stored switch (`hasAnnualLeaveAllowance`). */
@@ -146,7 +170,41 @@ sealed interface EditUserState {
          * answer: a save then says the row was not updated.
          */
         val linkedRow: LinkedRowInputs? = null,
+        /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
+        val entitlement: LeaveEntitlement? = null,
     ) : EditUserState
+}
+
+/**
+ * Edit user's state while the organisation document (the creator, for `editUserAccess`) has not been read. Only the
+ * phone's cache answered and the server may still: [EditUserState.Loading]. A read failed, or the wait for the server
+ * is over ([offline], the person's page shows the offline banner): [EditUserState.RulesUnavailable], "Couldn't load the
+ * rules — try again", never a guess. The listener stays open, so the page loads by itself once the server answers.
+ */
+internal fun withoutOrganization(fromCache: Boolean, failedSources: Int, offline: Boolean): EditUserState =
+    if (fromCache && failedSources == 0 && !offline) EditUserState.Loading else EditUserState.RulesUnavailable
+
+/** What Edit user knows of the person's VAT and UTR document (`users/{id}/private/taxIds`). */
+internal sealed interface SensitiveRead {
+    data object Unread : SensitiveRead
+
+    /** This viewer may not see it (`canViewSensitiveProfile`), so it was not asked for: the page says an admin holds it. */
+    data object NotAsked : SensitiveRead
+
+    /** The viewer may see it, or the rulebook gave no answer ([TaxIdsRead.RulesUnavailable]). */
+    data class Answered(val read: TaxIdsRead) : SensitiveRead
+}
+
+/** [id]'s tax ids for the signed-in viewer, read only when `canViewSensitiveProfile` says they may see them: the security rules refuse everyone else. */
+internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, session: Session, id: String): Flow<SensitiveRead> = flow {
+    when (engine.taskViewerRole(session.userDocument)?.let { engine.canViewSensitiveProfile(session.uid, id, it) }) {
+        null -> emit(SensitiveRead.Answered(TaxIdsRead.RulesUnavailable))
+        false -> emit(SensitiveRead.NotAsked)
+        true -> {
+            emit(SensitiveRead.Unread)
+            emitAll(taxIdsRead(engine, listener, id).map { SensitiveRead.Answered(it) })
+        }
+    }
 }
 
 /**
@@ -157,15 +215,6 @@ sealed interface EditUserState {
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
  * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
  */
-/**
- * Edit user's state while the organisation document (the creator, for `editUserAccess`) has not been read. Only the
- * phone's cache answered and the server may still: [EditUserState.Loading]. A read failed, or the wait for the server
- * is over ([offline], the person's page shows the offline banner): [EditUserState.RulesUnavailable], "Couldn't load the
- * rules — try again", never a guess. The listener stays open, so the page loads by itself once the server answers.
- */
-internal fun withoutOrganization(fromCache: Boolean, failedSources: Int, offline: Boolean): EditUserState =
-    if (fromCache && failedSources == 0 && !offline) EditUserState.Loading else EditUserState.RulesUnavailable
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
     private val engine: RulebookEngine,
@@ -175,18 +224,17 @@ class EditUserData(
     private val org: OrganizationData,
 ) {
     fun state(id: String): Flow<EditUserState> {
-        val stored: Flow<List<JsonObject>?> = listener.listenUsers(session.organizationId)
-            .map<PlannedRows, List<JsonObject>?> { rows -> rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
+        // Nobody at home in another company is edited here: what a save would do to an account that belongs to another
+        // company is not the rulebook's yet (known issue #734). The roster beside them is everyone's.
+        val stored: Flow<StoredPeople?> = org.storedRoster.map<StoredRoster, StoredPeople?> { roster ->
+            val people = roster.rows.documents.map(::withId)
+            StoredPeople(people.firstOrNull { it.text("id") == id && id !in roster.visitingIds }, people)
+        }
             .onStart { emit(null) }
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
-        val sensitiveDoc: Flow<SensitiveRead> = flow { emit(engine.sensitiveProfileDocPath(id)) }
-            .flatMapLatest { path ->
-                if (path == null) flowOf(SensitiveRead.RulesUnavailable)
-                else listener.listenDocument(path).map<PlannedRows, SensitiveRead> { SensitiveRead.Read(it.documents.firstOrNull()?.data) }
-                    .onStart { emit(SensitiveRead.Unread) }
-            }
+        val sensitiveDoc = sensitiveRead(engine, listener, session, id)
         // The person's own roster row's inputs (1.146.0, P303): read alongside, never holding the page back.
         val rowInputs: Flow<RowInputs> = combine(org.operatives.onStart<Live?> { emit(null) }, org.privatePay) { rows, privatePay -> RowInputs(rows, privatePay) }
         val sensitiveAndRows = combine(sensitiveDoc, rowInputs) { sensitive, rows -> sensitive to rows }
@@ -197,18 +245,17 @@ class EditUserData(
             .distinctUntilChanged()
     }
 
-    private sealed interface SensitiveRead {
-        data object Unread : SensitiveRead
-        data object RulesUnavailable : SensitiveRead
-        data class Read(val data: JsonObject?) : SensitiveRead
-    }
-
     /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
     private data class RowInputs(val rows: Live?, val privatePay: Boolean?)
 
+    /** [person]: the one edited, null when they are not on the roster or at home in another company; [roster] everyone on it, as stored. */
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>)
+
+    private fun withId(document: StoredDocument) = JsonObject(document.data + ("id" to JsonPrimitive(document.id)))
+
     private data class Inputs(
         val summary: PersonState,
-        val stored: List<JsonObject>?,
+        val stored: StoredPeople?,
         val users: Live,
         val organization: Live,
         val sensitive: SensitiveRead,
@@ -225,8 +272,9 @@ class EditUserData(
         }
         if (inputs.users is Live.RulesUnavailable) return unavailable
         val roster = (inputs.users as Live.Rows).items
-        val storedRoster = inputs.stored ?: return EditUserState.Loading
-        val stored = storedRoster.firstOrNull { it.text("id") == id } ?: return EditUserState.NotFound(summary.offline)
+        val people = inputs.stored ?: return EditUserState.Loading
+        val storedRoster = people.roster
+        val stored = people.person ?: return EditUserState.NotFound(summary.offline)
         val person = summary.person
         val viewer = session.userDocument + ("id" to JsonPrimitive(session.uid))
         val viewerRow = JsonObject(viewer)
@@ -280,21 +328,11 @@ class EditUserData(
 
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val sensitive = if (engine.canViewSensitiveProfile(session.uid, id, role) ?: return unavailable) {
-            val doc = when (val s = inputs.sensitive) {
+            when (val s = inputs.sensitive) {
                 SensitiveRead.Unread -> return EditUserState.Loading
-                SensitiveRead.RulesUnavailable -> return unavailable
-                is SensitiveRead.Read -> s.data
+                SensitiveRead.NotAsked -> return unavailable
+                is SensitiveRead.Answered -> shownSensitiveFields(engine, s.read, stored) ?: return unavailable
             }
-            val resolved = engine.resolveSensitiveProfile(doc, stored) ?: return unavailable
-            val vat = resolved.text("vatNumber").orEmpty()
-            val utr = resolved.text("utrNumber").orEmpty()
-            SensitiveFields.Shown(
-                vat = vat,
-                utr = utr,
-                vatMasked = if (vat.isEmpty()) "" else engine.maskSensitiveValue(vat) ?: return unavailable,
-                utrMasked = if (utr.isEmpty()) "" else engine.maskSensitiveValue(utr) ?: return unavailable,
-                maxLength = engine.sensitiveValueMax() ?: return unavailable,
-            )
         } else {
             SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
         }
@@ -352,6 +390,7 @@ class EditUserData(
             tradeCustom = person.text("tradeTypeCustom").orEmpty(),
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
+            entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
         )
     }
 

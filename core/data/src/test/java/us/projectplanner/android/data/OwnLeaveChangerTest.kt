@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.offline.QueuedLeaveAnswer
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -292,5 +293,41 @@ class OwnLeaveChangerTest {
             CannedEngine(rules - "ownLeaveRemoveOutcomeText"), FirestoreWriter(engine, sink, PendingWrites()), online, notices, backgroundScope,
         )
         assertEquals(null, noAnswer.removeOutcomeText(LeaveChangeResult.Saved(pendingSync = false)))
+    }
+
+    // MARK: - Remove while the request is still in this phone's queue (known issue #382)
+
+    private val asked = mutableListOf<List<String>>()
+
+    private fun TestScope.withQueue(answer: QueuedLeaveAnswer) = OwnLeaveChanger(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope,
+        queued = { organizationId, userId, documentId, documentPath ->
+            asked += listOf(organizationId, userId, documentId, documentPath)
+            answer
+        },
+    )
+
+    @Test fun aRequestTakenOutOfTheQueueIsRemovedWithNothingWritten() = runTest {
+        online.value = false
+        val r = withQueue(QueuedLeaveAnswer.TAKEN_BACK)
+        val result = r.removeOwn(basis(), record)
+        assertEquals(LeaveChangeResult.Saved(pendingSync = false), result)
+        assertEquals("Annual leave removed.", r.removeOutcomeText(result))
+        assertTrue(sink.batches.isEmpty())
+        assertEquals(listOf(listOf("o1", "uid-ann", "H1", "organizations/o1/holidayBookings/H1")), asked)
+    }
+
+    @Test fun aRequestTheServerHoldsIsDeletedThere() = runTest {
+        for (answer in listOf(QueuedLeaveAnswer.STORED, QueuedLeaveAnswer.NOT_QUEUED)) {
+            assertEquals(LeaveChangeResult.Saved(pendingSync = false), withQueue(answer).removeOwn(basis(), record))
+        }
+        assertEquals(List(2) { listOf<SinkOp>(SinkOp.DeleteDoc("organizations/o1/holidayBookings/H1")) }, sink.batches)
+    }
+
+    @Test fun aRequestThatMayBeStoredIsNeverSaidToBeRemoved() = runTest {
+        val r = withQueue(QueuedLeaveAnswer.CANNOT_TELL)
+        val result = r.removeOwn(basis(), record)
+        assertEquals("That annual leave could not be removed. Check the connection and try again.", r.removeOutcomeText(result))
+        assertTrue(sink.batches.isEmpty())
     }
 }

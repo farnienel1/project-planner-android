@@ -64,6 +64,44 @@ suspend fun RulebookEngine.toolboxIssueCopy(): ToolboxIssueCopy? {
     )
 }
 
+/**
+ * What a press that is not simply saved came to (`TOOLBOX_ISSUE_COPY`, 1.166.0). The sentences are the rulebook's proposal:
+ * the owner has not confirmed them yet, so they are changed there, never here. iOS has no wrapper yet.
+ */
+data class ToolboxIssueOutcomeCopy(
+    val alreadySent: String,
+    val alreadySentAdded: String,
+    val alreadyScheduled: String,
+    val alreadyScheduledAdded: String,
+    val nobodyNew: String,
+    /** The stored talk is not the one picked now. */
+    val otherTalkSent: String,
+    /** The server gave no answer, so the talk may be saved or not. */
+    val notConfirmed: String,
+)
+
+suspend fun RulebookEngine.toolboxIssueOutcomeCopy(): ToolboxIssueOutcomeCopy? {
+    val copy = constant("TOOLBOX_ISSUE_COPY").valueOrNull() as? JsonObject ?: return null
+    return ToolboxIssueOutcomeCopy(
+        alreadySent = copy.text("alreadySent") ?: return null,
+        alreadySentAdded = copy.text("alreadySentAdded") ?: return null,
+        alreadyScheduled = copy.text("alreadyScheduled") ?: return null,
+        alreadyScheduledAdded = copy.text("alreadyScheduledAdded") ?: return null,
+        nobodyNew = copy.text("nobodyNew") ?: return null,
+        otherTalkSent = copy.text("otherTalkSent") ?: return null,
+        notConfirmed = copy.text("notConfirmed") ?: return null,
+    )
+}
+
+/**
+ * `toolboxTalkNotNotifiedText(count, { scheduled })` (1.166.0) for each of [counts]: saved, but that many people's notices could
+ * not be written ("" for none).
+ */
+suspend fun RulebookEngine.toolboxTalkNotNotifiedTexts(counts: List<Int>, scheduled: Boolean): List<String>? {
+    val options = JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled)))
+    return batchInTrips(counts.map { RuleCall("toolboxTalkNotNotifiedText", args(JsonPrimitive(it), options)) }).map { it.valueOrNull().asText() ?: return null }
+}
+
 // MARK: - The library
 
 /** `TOOLBOX_PLATFORM_LIBRARY_DOC_IDS`: the documents under `platformConfig`; the first one with talks is used. */
@@ -246,7 +284,8 @@ data class ToolboxScheduledTalks(val title: String, val emptyText: String, val r
 /**
  * `toolboxScheduledTalks({ issues, talks, ramsDocuments, nowMs, timeZone })`: the talks still waiting for their time, the
  * soonest first. Every issue not among them has been issued: nobody is asked to sign, counted or reminded for a
- * scheduled one (RULEBOOK §39). The lists are the health & safety reader's rows.
+ * scheduled one (RULEBOOK §39). The lists are the health & safety reader's rows; [libraryTalks] the built-in talks behind
+ * them ([toolboxLibraryTalks]), for their names.
  */
 suspend fun RulebookEngine.toolboxScheduledTalks(
     issues: List<JsonObject>,
@@ -254,10 +293,11 @@ suspend fun RulebookEngine.toolboxScheduledTalks(
     ramsDocuments: List<JsonObject>,
     nowMs: Long,
     timeZone: String,
+    libraryTalks: List<JsonObject> = emptyList(),
 ): ToolboxScheduledTalks? {
     val input = JsonObject(mapOf(
         "issues" to JsonArray(issues), "talks" to JsonArray(talks), "ramsDocuments" to JsonArray(ramsDocuments),
-        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
+        "libraryTalks" to JsonArray(libraryTalks), "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
     ))
     val answer = call("toolboxScheduledTalks", args(input)).valueOrNull() as? JsonObject ?: return null
     return ToolboxScheduledTalks(
@@ -298,25 +338,6 @@ suspend fun RulebookEngine.toolboxTalkSignOffTotals(issues: List<JsonObject>, si
     return ToolboxSignOffTotals(answer["signed"].longOrNull()?.toInt() ?: return null, answer["total"].longOrNull()?.toInt() ?: return null)
 }
 
-/**
- * `toolboxTalksToSign({ issues, signatures, personIds, nowMs, timeZone }).bannerCount`: the iPhone's banner and tab count,
- * "N toolbox talks to sign". [personIds] is every id the person goes by. It also counts a talk still scheduled
- * (RULEBOOK §39: an open owner question of 23 Dec 2026), so it can be more than the talks listed.
- */
-suspend fun RulebookEngine.toolboxTalksToSignBannerCount(
-    issues: List<JsonObject>,
-    signatures: List<JsonObject>,
-    personIds: List<String>,
-    nowMs: Long,
-    timeZone: String,
-): Int? {
-    val input = JsonObject(mapOf(
-        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "personIds" to strings(personIds),
-        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
-    ))
-    return (call("toolboxTalksToSign", args(input)).valueOrNull() as? JsonObject)?.get("bannerCount").longOrNull()?.toInt()
-}
-
 // MARK: - The writes
 
 /** What `toolboxTalkIssueWrite` / `toolboxTalkAddRecipientsWrite` say to do (`action`). */
@@ -342,6 +363,12 @@ data class ToolboxTalkWrite(
     val refusal: String?,
     val message: String?,
     val notices: List<JsonObject>,
+    /** 1.166.0, issuing, with `none`: the talk picked now is the one stored. Null: not said. */
+    val sameTalk: Boolean? = null,
+    /** 1.166.0, issuing, with `none`: who was picked now (the issuer too, when ticked) and is not on the stored talk. */
+    val notOnIssueUserIds: List<String>? = null,
+    /** 1.166.0, adding people: who this write puts on the talk; kept for `earlierTry` until the save is answered. */
+    val addedUserIds: List<String>? = null,
 )
 
 private fun JsonElement?.asToolboxTalkWrite(): ToolboxTalkWrite? {
@@ -355,21 +382,28 @@ private fun JsonElement?.asToolboxTalkWrite(): ToolboxTalkWrite? {
         refusal = answer.text("refusal"),
         message = answer.text("message"),
         notices = (answer["notices"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null,
+        sameTalk = answer["sameTalk"].boolean(),
+        notOnIssueUserIds = answer["notOnIssueUserIds"].asStrings(),
+        addedUserIds = answer["addedUserIds"].asStrings(),
     )
 }
+
 
 /**
  * `toolboxTalkIssueWrite(input)`: `input` is `{ stored (the document read in the same transaction, null when missing),
  * issueId (one per opened form, never per attempt), talk (from [toolboxTalkById]), recipientUserIds, includeIssuer,
  * issuer (with their own names), scheduled, publishAt, jobId, jobCollection, siteName, roster, nowMs, timeZone }`. The
- * same `issueId` again writes nothing and gives the notices of the people on the stored issue only.
+ * same `issueId` again writes nothing and gives the notices of the people on the stored issue only, and says how this
+ * press differs from it ([ToolboxTalkWrite.sameTalk], [ToolboxTalkWrite.notOnIssueUserIds], 1.166.0).
  */
 suspend fun RulebookEngine.toolboxTalkIssueWrite(input: JsonObject): ToolboxTalkWrite? =
     call("toolboxTalkIssueWrite", args(input)).valueOrNull().asToolboxTalkWrite()
 
 /**
  * `toolboxTalkAddRecipientsWrite(input)`: `input` is `{ stored, issueId, addedUserIds, sender, talkTitle, jobId,
- * jobCollection, siteName, roster, nowMs }`. Only people the talk has not gone to; nobody new writes nothing.
+ * jobCollection, siteName, roster, nowMs, earlierTry }`. Only people the talk has not gone to; nobody new writes nothing.
+ * `earlierTry` (1.166.0) is `{ nowMs, addedUserIds }` of the tries of this press that got no answer: whoever of them is on
+ * the talk now is told too, under the ids of the first try.
  */
 suspend fun RulebookEngine.toolboxTalkAddRecipientsWrite(input: JsonObject): ToolboxTalkWrite? =
     call("toolboxTalkAddRecipientsWrite", args(input)).valueOrNull().asToolboxTalkWrite()

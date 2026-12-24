@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.LeaveEntitlement
+import us.projectplanner.android.data.LeaveEntitlementChange
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
@@ -27,17 +30,28 @@ import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.LeaveYearMonths
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.leaveYearFrom
+import us.projectplanner.android.rulebook.leaveYearTo
 import us.projectplanner.android.rulebook.lineManagerRequiredError
 import us.projectplanner.android.rulebook.memberLineManagerWriteFields
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.staffTradeComplete
 import us.projectplanner.android.rulebook.staffTradeLabel
+import us.projectplanner.android.rulebook.validateLeaveYearMonths
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.person
+import us.projectplanner.android.ui.feedback.personDelete
 import us.projectplanner.android.ui.profile.SensitiveDraft
+import java.time.Instant
 
 /*
  * Edit user (parity A56, A60; iOS `EditUserView` in ManageUsersView.swift, `LineManagersMultiSelectSheet`, the Change
@@ -57,6 +71,8 @@ data class EditUserDraft(
     val utr: SensitiveDraft = SensitiveDraft(),
     /** The trade as picked and typed (1.146.0, P303). */
     val trade: TradePick? = null,
+    /** The leave figures and start date as typed and picked (parity A64), whether or not they differ from the stored ones. */
+    val leave: LeaveEntitlementChange = LeaveEntitlementChange(),
     /**
      * The last save left the person's own roster row behind (RULEBOOK §11): what the page says about it, and the next
      * Save copies the row again. Null once a save settles it.
@@ -115,9 +131,22 @@ interface EditUserRules {
 
     /** The trade needs its own words: `staffTradeComplete(preset, "")` is false for a chosen trade ("Other"), as Add user asks. */
     suspend fun tradeNeedsWords(preset: String): Boolean?
+
+    /** The 12-month leave year from [startMonth] (`leaveYearEndMonth`), and to [endMonth] (`leaveYearStartMonth`). */
+    suspend fun leaveYearFrom(startMonth: Int): LeaveYearMonths? = null
+    suspend fun leaveYearTo(endMonth: Int): LeaveYearMonths? = null
+
+    /** `validateLeaveYearMonths(start, end)`: the sentence under the months, `Answered(null)` when they are a year. */
+    suspend fun leaveYearError(startMonth: Int, endMonth: Int): Answered<String>? = null
+
+    /** `englishDayKeyText(dayKey, "dayShortMonthYear")`: "17 Nov 2026". */
+    suspend fun dayText(dayKey: String): String? = null
+
+    /** The organisation's today (`dayKeyInOrganizationZone`), never the phone's. */
+    suspend fun todayKey(timeZone: String): String? = null
 }
 
-class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
+class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
     override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = engine.lineManagerSummaryLabel(person, roster)
 
     override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = engine.lineManagerRequiredError(person, roster)
@@ -136,6 +165,12 @@ class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
 
     override suspend fun tradeNeedsWords(preset: String): Boolean? =
         if (preset.isBlank()) false else engine.staffTradeComplete(preset, "")?.not()
+
+    override suspend fun leaveYearFrom(startMonth: Int): LeaveYearMonths? = engine.leaveYearFrom(startMonth)
+    override suspend fun leaveYearTo(endMonth: Int): LeaveYearMonths? = engine.leaveYearTo(endMonth)
+    override suspend fun leaveYearError(startMonth: Int, endMonth: Int): Answered<String>? = engine.validateLeaveYearMonths(startMonth, endMonth)
+    override suspend fun dayText(dayKey: String): String? = engine.englishDayKeyText(dayKey, "dayShortMonthYear")
+    override suspend fun todayKey(timeZone: String): String? = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), timeZone)
 }
 
 /** One Edit user page as shown. */
@@ -180,6 +215,8 @@ data class EditUserUi(
     val tradeCustomShown: Boolean = false,
     /** A delete is being sent (the button and the dialog's Delete are greyed out). */
     val deleting: Boolean = false,
+    /** The leave entitlement editor (parity A64): while the allowance is on, for whoever may change it; else null. */
+    val entitlement: LeaveEntitlementUi? = null,
 ) {
     /**
      * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (`editUserAccess` may edit, not the
@@ -202,6 +239,15 @@ interface EditUserActions {
     /** A trade picked from the list: "Other"'s words are kept only when the same trade is picked again (as Add user). */
     fun setTradePreset(value: String) = Unit
     fun setTradeCustom(text: String) = Unit
+    /** The leave entitlement editor (parity A64). */
+    fun setLeaveDays(text: String) = Unit
+    fun setLeaveStartMonth(month: Int) = Unit
+    fun setLeaveEndMonth(month: Int) = Unit
+    fun setLeaveCarriesOver(on: Boolean) = Unit
+    /** "Set start date": the organisation's today. */
+    fun setStartDateToday() = Unit
+    /** The start date picked (`YYYY-MM-DD`), or null for "Clear". */
+    fun setStartDate(dayKey: String?) = Unit
     fun save()
     fun askDeactivate()
     fun cancelDeactivate()
@@ -298,6 +344,7 @@ class EditUserController(
         val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
         val trade = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
         val tradeLabel = rules.tradeLabel(trade.preset, trade.custom) ?: return null
+        val entitlement = leaveShown(loaded, d)?.let { entitlementUi(it, d.leave, loaded.viewerIsAdmin) ?: return null }
         val tradeCustomShown = loaded.sections.trade && (rules.tradeNeedsWords(trade.preset) ?: return null)
         return EditUserUi(
             loaded = loaded,
@@ -322,6 +369,26 @@ class EditUserController(
             trade = trade,
             tradeLabel = tradeLabel,
             tradeCustomShown = tradeCustomShown,
+            entitlement = entitlement,
+        )
+    }
+
+    /** The figures the editor shows (iOS `shouldShowAnnualLeaveEntitlementSection`): only while the allowance is on. */
+    private fun leaveShown(loaded: EditUserState.Ready, d: EditUserDraft): LeaveEntitlement? =
+        loaded.entitlement?.takeIf { d.annualLeave ?: loaded.allowance.on }
+
+    private suspend fun entitlementUi(stored: LeaveEntitlement, change: LeaveEntitlementChange, mayDate: Boolean): LeaveEntitlementUi? {
+        val start = change.startMonth ?: stored.startMonth
+        val end = change.endMonth ?: stored.endMonth
+        val day = change.startDay.let { if (it == null) stored.startDayKey else it.value }
+        return LeaveEntitlementUi(
+            daysText = change.daysText ?: leaveDaysField(stored.daysPerYear),
+            startMonth = start,
+            endMonth = end,
+            carriesOver = change.carriesOver ?: stored.carriesOver,
+            yearError = (rules.leaveYearError(start, end) ?: return null).value,
+            startDate = if (mayDate) StartDateUi(day, day?.let { rules.dayText(it) ?: return null }.orEmpty()) else null,
+            daysEdited = change.daysText != null,
         )
     }
 
@@ -346,6 +413,7 @@ class EditUserController(
             active = d.active?.takeIf { sections.activeAction && it != loaded.active },
             sensitive = sensitive,
             trade = d.trade?.takeIf { sections.trade && it != TradePick(loaded.tradePreset, loaded.tradeCustom) },
+            leave = leaveShown(loaded, d)?.let { d.leave.against(it, mayDate = loaded.viewerIsAdmin) },
             retryRow = d.rowLeft != null,
         )
     }
@@ -375,6 +443,37 @@ class EditUserController(
         edited { d -> d.copy(trade = (d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)).copy(custom = text)) }
     }
 
+    override fun setLeaveDays(text: String) = editedLeave { it.copy(daysText = text) }
+    override fun setLeaveCarriesOver(on: Boolean) = editedLeave { it.copy(carriesOver = on) }
+    override fun setStartDate(dayKey: String?) = editedLeave { it.copy(startDay = Answered(dayKey)) }
+
+    /** The start month picked: the end follows (`leaveYearEndMonth`), as iOS `startSelection`. */
+    override fun setLeaveStartMonth(month: Int) = pickMonth({ it.copy(startMonth = month) }) { rules.leaveYearFrom(month) }
+
+    /** The end month picked: the start follows (`leaveYearStartMonth`), as iOS `endSelection`. */
+    override fun setLeaveEndMonth(month: Int) = pickMonth({ it.copy(endMonth = month) }) { rules.leaveYearTo(month) }
+
+    private var monthPick: Job? = null
+
+    /** No answer: the picked month stands and the page says the rules could not be loaded; Save checks the year again. */
+    private fun pickMonth(picked: (LeaveEntitlementChange) -> LeaveEntitlementChange, year: suspend () -> LeaveYearMonths?) {
+        editedLeave(picked)
+        monthPick?.cancel()
+        monthPick = scope.launch {
+            val months = year()
+            if (months == null) refusal.value = RULES_UNAVAILABLE else editedLeave { it.copy(startMonth = months.start, endMonth = months.end) }
+        }
+    }
+
+    override fun setStartDateToday() {
+        scope.launch {
+            val today = rules.todayKey(session.timeZone)
+            if (today == null) refusal.value = RULES_UNAVAILABLE else setStartDate(today)
+        }
+    }
+
+    private fun editedLeave(change: (LeaveEntitlementChange) -> LeaveEntitlementChange) = edited { it.copy(leave = change(it.leave)) }
+
     /** iOS `saveChanges`. */
     override fun save() {
         val loaded = latest.value as? EditUserState.Ready ?: return
@@ -401,9 +500,11 @@ class EditUserController(
         val loaded = edit.loaded
         saving.value = true
         refusal.value = null
+        val sentLeave = draft.value.leave
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
+            Feedback.saved(FeedbackOutcomes.person(result))
             // The roster row stays "not updated" until a save copies it: only a save that went through with the copy (or
             // a failure after it) settles it; Offline, Refused and no rulebook answer copied nothing, so the line stays.
             val rowLeft = when (result) {
@@ -412,7 +513,9 @@ class EditUserController(
                 is UserEditSave.Saved, UserEditSave.NothingToSave, UserEditSave.PendingSync -> null
                 else -> draft.value.rowLeft
             }
-            draft.update { it.copy(rowLeft = rowLeft) }
+            // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
+            val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
+            draft.update { d -> d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave) }
             when (result) {
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
@@ -446,6 +549,7 @@ class EditUserController(
         scope.launch {
             val result = deleter.delete(session, loaded)
             delete.value = DeleteChrome()
+            Feedback.saved(FeedbackOutcomes.personDelete(result))
             when (result) {
                 is UserDeleteResult.Deleted -> {
                     result.notice?.let { deleteNotices?.post(session.organizationId, it) }
@@ -499,6 +603,7 @@ class EditUserController(
             val shown = rows.map { it.field }.toSet()
             val screen = current.toggles.filterKeys { it in shown }
             val result = editing.changeType(session, loaded, current.kind, screen)
+            Feedback.saved(FeedbackOutcomes.person(result))
             when (result) {
                 is UserEditSave.Saved -> { sheet.value = null; note.value = result.note }
                 UserEditSave.PendingSync -> { sheet.value = null; note.value = loaded.pendingSyncLabel }

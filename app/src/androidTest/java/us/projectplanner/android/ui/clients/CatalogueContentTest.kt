@@ -4,12 +4,17 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -24,6 +29,8 @@ import us.projectplanner.android.ui.subcontractors.FirmPersonUi
 import us.projectplanner.android.ui.subcontractors.FirmUi
 import us.projectplanner.android.ui.subcontractors.SubcontractorsContent
 import us.projectplanner.android.ui.subcontractors.SubcontractorsUi
+import us.projectplanner.android.ui.works.WorkRow
+import us.projectplanner.android.ui.works.WorksKind
 
 /** Clients, Job types and Sub contractors, drawn from plain states. */
 @RunWith(AndroidJUnit4::class)
@@ -46,14 +53,41 @@ class CatalogueContentTest {
         rule.onNodeWithText("No Clients Added Yet").assertIsDisplayed()
     }
 
+    private val project = ClientJobUi(WorksKind.Projects, WorkRow(
+        id = "p1", jobNumber = "P100", type = "CAT B", swatch = "blue", siteName = "Mill", client = "Acme Homes",
+        address = "2 Mill Lane, LS1 2AB", manager = "Pat Lee", dates = "1 Dec 2026 – 20 Dec 2026", status = "active",
+        progress = 37, deadline = "12 days left", deadlineTone = "soon",
+    ))
+    private val smallWork = ClientJobUi(WorksKind.SmallWorks, project.row.copy(id = "s1", jobNumber = "S7", manager = null))
+    private val acme = PageState.Ready(ClientDetailUi(ClientUi("c1", "Acme", null, null, "1 High Street, SW1X 9HR"), listOf(project, smallWork)))
+
+    /** Each job is the Projects list's card: number, type, site, client, address, managers, dates, progress and status. */
     @Test fun aClientListsTheirProjects() {
         val jobs = mutableListOf<ClientJobUi>()
-        val job = ClientJobUi("p1", "projects", "P1 · Mill", null)
-        rule.setContent { ClientDetailContent(PageState.Ready(ClientDetailUi(ClientUi("c1", "Acme Homes", null, null, null), listOf(job))), {}, { jobs += it }) }
-        rule.onNodeWithTag("clientDetails.name").assertTextEquals("Acme Homes")
-        rule.onNodeWithText("Projects (1)").assertIsDisplayed()
-        rule.onNodeWithTag("clientDetails.job.p1").performClick()
-        assertEquals(listOf(job), jobs)
+        rule.setContent { ClientDetailContent(acme, {}, { jobs += it }) }
+        rule.onNodeWithTag("clientDetails.name").assertTextEquals("Acme")
+        rule.onNodeWithText("1 High Street, SW1X 9HR").assertIsDisplayed()
+        rule.onNodeWithText("Projects (2)").assertIsDisplayed()
+        val card = "clientDetails.job.p1"
+        rule.onNodeWithTag("clientDetails.page").performScrollToNode(hasTestTag(card))
+        rule.onNodeWithTag(card).assertContentDescriptionContains("P100, Mill, CAT B", substring = true)
+        for (text in listOf("P100", "CAT B", "Mill", "Acme Homes", "2 Mill Lane, LS1 2AB", "Pat Lee", "1 Dec 2026 – 20 Dec 2026", "37%", "Active")) {
+            rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(card)), useUnmergedTree = true).assertExists()
+        }
+        rule.onNodeWithTag(card).performClick()
+        rule.onNodeWithTag("clientDetails.page").performScrollToNode(hasTestTag("clientDetails.job.s1"))
+        rule.onNodeWithTag("clientDetails.job.s1").performClick()
+        assertEquals(listOf(project, smallWork), jobs)
+    }
+
+    @Test fun aClientsPageUnderEachCondition() {
+        rule.showUnderEachCondition(content = { ClientDetailContent(acme, {}, {}) }) {
+            rule.onNodeWithTag("clientDetails.edit").assertDoesNotExist()
+            for (tag in listOf("name", "projects", "job.p1", "job.s1")) {
+                rule.onNodeWithTag("clientDetails.page").performScrollToNode(hasTestTag("clientDetails.$tag"))
+                rule.onNodeWithTag("clientDetails.$tag").assertUsable()
+            }
+        }
     }
 
     @Test fun jobTypesAreListed() {
