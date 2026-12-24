@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -357,6 +358,12 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
 @Composable
 internal fun ClaimNote(text: String, tag: String, colour: Color = PPInk.Ink2) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+}
+
+/** The picks a form came back without after Android closed the app (known issue #810). */
+@Composable
+internal fun PicksGone(count: Int, tag: String) {
+    if (count > 0) ClaimNote(pluralStringResource(R.plurals.files_picked_gone, count, count), tag, PPInk.Red)
 }
 
 @Composable
@@ -693,6 +700,7 @@ internal fun ClaimFormDialog(
                     ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink2)
                     if (timesheet != null) FieldError(ui.check.errors.evidence?.takeIf { ui.started }, "pay.claims.form.evidence.missing")
                     ui.evidenceError?.let { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) }
+                    PicksGone(ui.picksGone, "pay.claims.form.evidence.gone")
                     // As iOS: a file that could not be added comes before the rulebook's own words about the evidence.
                     if (timesheet == null && ui.evidenceError == null) CardError(ui, words, ClaimCard.EVIDENCE)
                     // An evidence check with no rulebook answer stays on the Evidence card, never the form's notice (#179 review);
@@ -707,6 +715,8 @@ internal fun ClaimFormDialog(
                 if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check", onRetry = { form.edit { it } }) }
                 ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink2) } }
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
+                // Beside Save too: the Evidence card can be out of sight there.
+                if (ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.gone") }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!bar) OutlinedButton(onClick = onClose, enabled = mayLeave, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {

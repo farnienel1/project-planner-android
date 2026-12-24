@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -257,6 +258,19 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.evidenceError").assertTextEquals("Too big")
         rule.onNodeWithTag("pay.claims.form.error").assertDoesNotExist()
         rule.onNodeWithText("Evidence (at least one)").assertExists()
+        // A receipt picked before Android closed the app and gone since: on its card, and beside Save.
+        fake.ui = fake.ui.copy(evidenceError = null, picksGone = 1)
+        rule.waitForIdle()
+        for (tag in listOf("pay.claims.form.evidence.gone", "pay.claims.form.gone")) {
+            scrollTo(tag)
+            rule.onNodeWithTag(tag).assertTextEquals("A photo or file you picked is no longer on this phone, so it is not on this form. Add it again.")
+        }
+        // Right above Save: whoever can tap Save can read it.
+        scrollTo("pay.claims.form.save")
+        rule.onNodeWithTag("pay.claims.form.gone").assertIsDisplayed()
+        fake.ui = fake.ui.copy(picksGone = 0)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.form.gone").assertDoesNotExist()
         // One the form does not know is under the whole form.
         fake.ui = fake.ui.copy(evidenceError = null, draftError = "Something else")
         rule.waitForIdle()

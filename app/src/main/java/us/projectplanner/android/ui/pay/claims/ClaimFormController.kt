@@ -90,6 +90,11 @@ data class ClaimFormUi(
     val draftUnavailable: Boolean = false,
     /** A photo or file that could not be added (the rulebook's words), shown on the Evidence card. */
     val evidenceError: String? = null,
+    /**
+     * Picked before Android closed the app and gone from the phone since: said on the Evidence card and right above Save, so
+     * nothing goes in without its receipt unseen, until each has been added again.
+     */
+    val picksGone: Int = 0,
     /** Picks still being copied, checked or cleaned ([ClaimFormActions.whileAddingEvidence], [ClaimFormActions.addEvidence]): Save waits for them. */
     val addingEvidence: Int = 0,
     /**
@@ -321,18 +326,18 @@ class ClaimFormController(
     private val removedWhileSaving = mutableListOf<PendingClaimEvidence>()
 
     @Serializable
-    private data class Filled(val editing: JsonObject?, val fields: ClaimFields, val kept: List<JsonObject>, val pending: List<FilledPick>)
+    private data class Filled(val editing: JsonObject?, val fields: ClaimFields, val kept: List<JsonObject>, val pending: List<FilledPick>, val gone: Int = 0)
 
     @Serializable
     private data class FilledPick(val file: FilledFile, val label: String, val kind: String, val audit: JsonObject?)
 
     /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
     fun filled(): String? = _ui.value?.takeIf { it.saving == null && !it.waitingForServer && !it.done }?.let { ui ->
-        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }).asFilled()
+        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }, ui.picksGone).asFilled()
     }
 
     /**
-     * Opens the form again as [filled] left it, a picked file that is gone from the phone left out. False when it can't be
+     * Opens the form again as [filled] left it, a picked file that is gone from the phone left out and said ([ClaimFormUi.picksGone]). False when it can't be
      * read; a form already open stays as it is (the phone was only turned).
      */
     fun reopen(filled: String): Boolean {
@@ -350,10 +355,10 @@ class ClaimFormController(
         opened++
         scope.launch {
             val start = work.start(editing)
-            _ui.value = if (before == null) start else start.copy(
-                fields = before.fields, kept = before.kept,
-                pending = before.pending.mapNotNull { pick -> pick.file.source()?.let { PendingClaimEvidence(it, pick.label, pick.kind, pick.audit) } },
-            )
+            _ui.value = if (before == null) start else {
+                val here = before.pending.mapNotNull { pick -> pick.file.source()?.let { PendingClaimEvidence(it, pick.label, pick.kind, pick.audit) } }
+                start.copy(fields = before.fields, kept = before.kept, pending = here, picksGone = before.gone + before.pending.size - here.size)
+            }
             recheck()
             refreshGate()
         }
@@ -434,7 +439,7 @@ class ClaimFormController(
                 when (ready) {
                     is PreparedEvidence.Ready -> {
                         if (made != null) deletePicks(listOf(piece))
-                        _ui.update { it?.copy(pending = it.pending + (made?.named(it.evidenceCount) ?: piece), evidenceError = null) }
+                        _ui.update { it?.copy(pending = it.pending + (made?.named(it.evidenceCount) ?: piece), evidenceError = null, picksGone = (it.picksGone - 1).coerceAtLeast(0)) }
                     }
                     is PreparedEvidence.Refused -> {
                         deletePicks(listOf(piece))

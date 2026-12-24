@@ -772,7 +772,17 @@ class ClaimsControllerTest {
         assertEquals("Tiling, day 2" to "12", ui.fields.title to ui.fields.amount)
         assertEquals("the receipt taken off stays off", emptyList<JsonObject>(), ui.kept)
         assertEquals("a pick gone from the phone is left out", listOf(here), ui.pending)
+        assertEquals("and the form says so", 1, ui.picksGone)
         assertTrue(ui.canSave)
+
+        // Closed again before it was picked again: it still says so. The receipt picked again ends it.
+        val third = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        assertTrue(third.reopen(again.filled()!!))
+        advanceUntilIdle()
+        assertEquals(1, third.ui.value!!.picksGone)
+        third.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertEquals(0, third.ui.value!!.picksGone)
 
         // Still open (the phone was only turned): what was typed since stays.
         again.edit { it.copy(title = "Tiling, day 3") }
