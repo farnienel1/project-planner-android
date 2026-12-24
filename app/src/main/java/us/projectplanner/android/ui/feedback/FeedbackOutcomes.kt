@@ -174,11 +174,12 @@ object FeedbackOutcomes {
     /**
      * Signing a toolbox talk or RAMS (parity A54): iOS `Feedback.saved(signed, pendingSync: queued)` after `signTalk`.
      */
-    fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback = when (result) {
+    fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback? = when (result) {
         ToolboxSignOutcome.Saved -> saved
         is ToolboxSignOutcome.PendingSync -> offline
         is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
         is ToolboxSignOutcome.LateFailed -> refused
+        ToolboxSignOutcome.AlreadySigning -> null
     }
 
     /** Issuing a toolbox talk or sending it to more people (parity A54): iOS `Feedback.saved(issued)` after `issueTalk`. */

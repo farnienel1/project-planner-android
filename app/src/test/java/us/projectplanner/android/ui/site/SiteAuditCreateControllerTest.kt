@@ -419,6 +419,18 @@ class SiteAuditCreateControllerTest {
         assertFalse("Back closes the page", r.form.back())
     }
 
+    @Test fun aTapAfterItWasSubmittedSubmitsNothingMore() = runTest {
+        val r = withItem()
+        r.form.next()
+        r.form.submit()
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, r.ui.step)
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(1, r.sending.submitted.size)
+    }
+
     @Test fun aRefusedSubmitStaysOnThePreview() = runTest {
         val r = withItem()
         r.form.next()

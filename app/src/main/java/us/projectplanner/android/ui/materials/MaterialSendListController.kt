@@ -357,7 +357,7 @@ class MaterialSendListController(
         val s = session ?: return
         val ui = _email.value
         val lines = selectedLines(list)
-        if (lines.isEmpty() || recipientCount() == 0 || ui.sending || ui.review != null) return
+        if (lines.isEmpty() || recipientCount() == 0 || ui.sending || ui.sent != null || ui.review != null) return
         val contactIds = _selection.value.contactIds
         val tickedWholesalers = list.wholesalers.filter { wholesaler ->
             (wholesaler["contacts"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.text("id") in contactIds }

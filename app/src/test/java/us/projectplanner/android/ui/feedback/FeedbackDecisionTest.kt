@@ -158,6 +158,7 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Offline("offline")))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.RulesUnavailable))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Invalid))
+        assertEquals(null, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.AlreadySigning))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Failed("x")))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.LateFailed(null)))
     }

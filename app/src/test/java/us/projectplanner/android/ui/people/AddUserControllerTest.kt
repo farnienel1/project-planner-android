@@ -333,6 +333,21 @@ class AddUserControllerTest {
         assertEquals(25.0, s.adding.ghosts.single().leave.daysPerYear!!, 0.0)
     }
 
+    /** The page takes a moment to show the person was added: a tap on Add in that moment adds nobody twice. */
+    @Test
+    fun aTapAfterThePersonIsAddedAddsNobodyTwice() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(1, s.adding.ghosts.size)
+    }
+
     @Test
     fun aRefusedRateShowsUnderTheRateField() = runTest {
         val s = setup()

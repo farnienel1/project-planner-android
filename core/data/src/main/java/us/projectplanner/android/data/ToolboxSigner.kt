@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -100,6 +101,9 @@ sealed interface ToolboxSignOutcome {
      * signature made offline was not saved. … Please sign again."); [message] is Firestore's, null when it gave none.
      */
     data class LateFailed(val message: String?) : ToolboxSignOutcome
+
+    /** This row's signature is already being saved (a second tap on Submit): nothing written, and nothing to say. */
+    data object AlreadySigning : ToolboxSignOutcome
 }
 
 /**
@@ -132,6 +136,9 @@ class ToolboxSigner(
 ) {
     private val gate = OfflineGate(engine)
 
+    /** The rows being signed now: each save adds one row to `signatures`, so a second tap would add another. */
+    private val signing = ConcurrentHashMap.newKeySet<ToolboxSignRequest>()
+
     private val _lateFailures = MutableSharedFlow<ToolboxSignOutcome.LateFailed>(extraBufferCapacity = 8)
 
     /** Signatures kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), for the open page. */
@@ -147,6 +154,16 @@ class ToolboxSigner(
     val unconfirmed: StateFlow<Set<PendingSignature>> = _unconfirmed.asStateFlow()
 
     suspend fun sign(session: Session, request: ToolboxSignRequest): ToolboxSignOutcome {
+        val row = request.copy(signatureImageBase64 = "")
+        if (!signing.add(row)) return ToolboxSignOutcome.AlreadySigning
+        return try {
+            signOnce(session, request)
+        } finally {
+            signing.remove(row)
+        }
+    }
+
+    private suspend fun signOnce(session: Session, request: ToolboxSignRequest): ToolboxSignOutcome {
         when (val answer = gate.gate(SIGN_ACTION, online.value)) {
             ActionGate.Enabled -> Unit
             is ActionGate.Disabled -> return ToolboxSignOutcome.Offline(answer.message)
