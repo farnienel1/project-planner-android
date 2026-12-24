@@ -92,9 +92,9 @@ class MaterialRequestSenderTest {
 
     private var ids = 0
 
-    private fun sender(engine: Canned, sink: FakeSink, transport: MaterialEmailTransport, online: Boolean = true) = MaterialRequestSender(
+    private fun sender(engine: Canned, sink: FakeSink, transport: MaterialEmailTransport, online: Boolean = true, log: (String) -> Unit = {}) = MaterialRequestSender(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(online),
-        newId = { if (ids++ == 0) "r1" else "r$ids" }, nowMs = { now },
+        newId = { if (ids++ == 0) "r1" else "r$ids" }, nowMs = { now }, log = log,
     )
 
     private fun input(type: String = "order", typed: List<String> = listOf("One@Other.test")) = MaterialSendInput(
@@ -136,6 +136,21 @@ class MaterialRequestSenderTest {
         assertEquals("N/A", pipe["brand"]!!.jsonPrimitive.content)
         assertEquals(setOf("material", "quantity", "unit", "notes", "orderUnit"), box.keys)
         assertEquals("Grey", box["notes"]!!.jsonPrimitive.content)
+    }
+
+    /** The release app writes these lines to the phone's log too (launch check 5.4). */
+    @Test fun theLogHoldsNoAddressIdOrServerMessage() = runTest {
+        val logged = mutableListOf<String>()
+        val refusedOne = MaterialEmailAnswer.Sent(sentCount = 1, failed = listOf("one@other.test"), deduped = false)
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
+        sender(engine(), sink, FakeTransport(refusedOne)) { logged += it }.send(session, input())
+        sender(engine(silent = setOf("materialSendStatusWriteFields", "materialSendRecordCreateFields")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
+            .send(session, input())
+        assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
+        assertTrue("a write that failed is still logged: $logged", logged.any { "was not written" in it })
+        val ids = lines.map { it["id"]!!.jsonPrimitive.content }
+        val private = listOf("@", "org1", "organizations/", "No document", "r1") + ids
+        assertEquals(emptyList<String>(), logged.filter { line -> private.any { it in line } })
     }
 
     @Test fun aQuoteLeavesTheDeliveryOutAsTheRulebookSays() = runTest {

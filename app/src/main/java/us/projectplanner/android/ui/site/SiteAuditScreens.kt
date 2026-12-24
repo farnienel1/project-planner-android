@@ -108,6 +108,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.openOrSay
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -494,7 +495,7 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
             state.asPage(),
             auditId,
             onBack,
-            onOpenPhoto = { openSafeLink(context, it) },
+            onOpenPhoto = { photo -> openOrSay(context, R.string.open_no_browser) { check(openSafeLink(context, photo)) } },
             onReportFile = { reporting = it },
             report = report,
             onShare = { audit, job -> controller?.share(audit, job) },

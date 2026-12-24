@@ -478,6 +478,8 @@ internal fun OnNavyCircleButton(
     glyph: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
     // iOS: the glyph at 42 % of the button, semibold; the rounded chevron's arrow fills half of its 24 box.
     glyphSize: Dp = size * 0.67f,
+    /** False: faded and not pressable, while the page says why. */
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -486,10 +488,10 @@ internal fun OnNavyCircleButton(
         Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
             .background(Color.White.copy(alpha = if (pressed) 0.2f else 0.12f))
             .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { Icon(glyph, contentDescription = null, tint = Color.White, modifier = Modifier.size(glyphSize)) }
+    ) { Icon(glyph, contentDescription = null, tint = if (enabled) Color.White else PPColor.OnNavySecondary, modifier = Modifier.size(glyphSize)) }
 }
 
 /**
