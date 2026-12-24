@@ -22,6 +22,7 @@ import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.listenerReattachTriggers
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
@@ -1103,11 +1104,15 @@ object DataModule {
 
     /**
      * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
-     * Failed sources are attached again at once on new claims and on each return to the app (parity A79).
+     * Failed sources are attached again at once on new claims, on each return to the app (parity A79) and on Retry.
      */
     @Provides @Singleton
-    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds))
+    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds, retries: ReadRetries): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds, retries))
+
+    /** Said each time Retry is pressed on a page whose read failed. */
+    @Provides @Singleton
+    fun provideReadRetries(): ReadRetries = ReadRetries()
 
     /** Said each time the app comes back to the foreground (iOS `willEnterForegroundNotification`). */
     @Provides @Singleton

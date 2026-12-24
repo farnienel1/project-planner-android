@@ -43,6 +43,7 @@ import us.projectplanner.android.data.leavePersonName
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
@@ -236,6 +237,8 @@ data class BalanceHero(
     val carried: String?,
     val adjusted: String?,
     val notes: List<String>,
+    /** How full the ring is drawn, 0 to 1 (iOS `ringFraction`): taken and waiting out of all three of the rulebook's figures. */
+    val ring: Float = 0f,
 )
 
 /**
@@ -335,6 +338,8 @@ sealed interface LeaveUi {
         /** The figures at the top of Team; null draws none (no Team). */
         val teamHero: TeamHeroUi?,
         val offline: Boolean,
+        /** The leave could not be read (iOS `holidayStore.errorMessage`): the card with Retry, in place of "Last updated". */
+        val leaveFailed: Boolean = false,
         val balance: BalanceUi? = null,
         /** Some bank holidays did not load: a small notice under the calendar. */
         val holidaysMissing: Boolean = false,
@@ -358,6 +363,7 @@ class AnnualLeaveViewModel @Inject constructor(
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
     changer: OwnLeaveChanger,
+    private val readRetries: ReadRetries,
 ) : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
@@ -505,8 +511,12 @@ class AnnualLeaveViewModel @Inject constructor(
         is LeaveRequestResult.Sent, LeaveRequestResult.RulesUnavailable -> BookMessage.Error(null)
     }
 
-    /** Pull to refresh: the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]). */
-    fun askBankHolidaysAgain() {
+    /**
+     * Pull to refresh and Retry (iOS `holidayStore.loadData()`): a leave read that failed is attached again at once, and
+     * the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]).
+     */
+    fun askAgain() {
+        readRetries.ask()
         data.value?.askBankHolidaysAgain()
     }
 
@@ -579,6 +589,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 teamDays = teamCells(state),
                 teamHero = teamHero(state.team, team.figures),
                 offline = state.failedSources > 0,
+                leaveFailed = state.leaveFailed,
                 balance = balance(state.balance),
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )
@@ -788,7 +799,14 @@ class AnnualLeaveViewModel @Inject constructor(
                 carried = if (hasAllowance && carried > 0.001) days(carried) else null,
                 adjusted = if (hasAllowance) balance.adjustmentLabel else null,
                 notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
+                ring = if (hasAllowance) ringShare(used = taken + pending, left = headline) else 0f,
             ), card)
+        }
+
+        /** Drawing only: [used] as a share of [used] and [left] (the whole pot, adjustments with it), full once nothing is left. */
+        private fun ringShare(used: Double, left: Double): Float = when {
+            used + left > 0 -> (used / (used + left)).coerceIn(0.0, 1.0).toFloat()
+            else -> 0f
         }
 
         internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""

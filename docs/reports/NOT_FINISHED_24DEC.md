@@ -35,8 +35,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
   have them sign before you change their level (733).
 
 ## Health & Safety
-- Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
-- A signed talk as a PDF: use the iPhone or web app (371).
 - Sending a new RAMS out to be signed: use the iPhone (706).
 
 ## Site audits and the map
@@ -57,28 +55,30 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Deadlines
 - A photo over 10 MB is refused, not made smaller: use a smaller one (669).
-- History and "Knock-on effects": read them on the iPhone or web app (603).
+- History, "Knock-on effects" and how many deadlines depend on one you move: read them on the iPhone or web app (603).
+- The people on the job first, and "Select all live users", when you choose who works on a deadline: pick them from the one list (600).
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 
 ## Materials and wholesalers
 - The catalogue's three figures (brands, categories, added today): the list itself is complete; see them on the iPhone or web app (681).
 
 ## Variations
-- Adding or removing photos and files: use the iPhone or web app (510).
+- A photo over 10 MB is refused, not made smaller: use a smaller one (756).
 - Editing a very old variation that is saved only in the old place: save it once on the iPhone or web app (511).
+- The "Half day" and "Day + 2" buttons beside the hours: type the hours (513).
 - The ready-made list of trades, and joining two lines of the same trade: type the trade; use the iPhone or web app to join (512, 517).
 
 ## People, qualifications and sub contractors
 - Searching or filtering people: use the iPhone or web app (251).
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
+- The ready-made list of qualifications, for a company whose library is still empty: open Qualifications once on the iPhone or web app (659).
 - Sending a sign-up email again later, or changing the Super Admin: use the iPhone or web app (685, 686).
 - Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 - A manager setting a person's start date: an admin does it (740).
 
 ## Company settings
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
-- Company details: the map keeps its old centre after a change of country or address (73).
-- Working hours: "Same as Monday–Friday" for what a weekend counts as: use the iPhone or web app (742).
+- Company details: the map keeps its old centre after a change of country or address: make that change on the iPhone or web app (73).
 
 ## The phone itself
 - The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run

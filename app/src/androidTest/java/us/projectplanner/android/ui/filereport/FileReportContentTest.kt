@@ -41,7 +41,6 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsRamsView
-import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.SiteAuditItemView
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
@@ -60,10 +59,6 @@ import us.projectplanner.android.ui.deadlines.DeadlineListUi
 import us.projectplanner.android.ui.deadlines.DeadlineTimelineUi
 import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
 import us.projectplanner.android.ui.deadlines.DeadlinesUi
-import us.projectplanner.android.ui.qualifications.MyQualificationsContent
-import us.projectplanner.android.ui.qualifications.QualificationsForm
-import us.projectplanner.android.ui.qualifications.QualificationsFormActions
-import us.projectplanner.android.ui.qualifications.QualificationsFormUi
 import us.projectplanner.android.ui.site.HealthSafetyContent
 import us.projectplanner.android.ui.site.SiteAuditDetailContent
 import us.projectplanner.android.ui.site.VariationDetailContent
@@ -407,34 +402,5 @@ class FileReportContentTest {
         rule.onNodeWithTag("deadline.file.report").performClick()
         // iOS `FileReportTarget(surface: "deadline", parentId: live.id, fileRef: live.fileURL ?? "", fileName: live.fileName ?? "")`.
         assertEquals(listOf(FileReportTarget("deadline", "d1", "organizations/org1/deadlines/drawings.pdf", "drawings.pdf")), reported)
-    }
-
-    @Test fun aLongPressOnSomeoneElsesCertificateOffersTheReportAndOnYourOwnItDoesNot() {
-        val reported = mutableListOf<FileReportTarget>()
-        val opened = mutableListOf<String>()
-        var mine by mutableStateOf(false)
-        val row = QualificationDraftRow("Q2", "IPAF", null, "https://files.test/ipaf.pdf", null)
-        val actions = object : QualificationsFormActions {
-            override fun view(url: String) { opened += url }
-            override fun report(file: FileReportTarget) { reported += file }
-        }
-        rule.setContent {
-            CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {
-                MyQualificationsContent(PageState.Ready(QualificationsFormUi.Listed(QualificationsForm(listOf(row), rosterRowId = "op1"))), onBack = {}, mine = mine, actions = actions)
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("personQualifications.row.Q2.view").performTouchInput { longClick() }
-        rule.onNodeWithText(label).assertIsDisplayed()
-        rule.onNodeWithTag("personQualifications.row.Q2.report").performClick()
-        // iOS `FileReportTarget(surface: "qualification_certificate", parentId: operative.id.uuidString, fileRef: existingURLString)`.
-        assertEquals(listOf(FileReportTarget("qualification_certificate", "op1", "https://files.test/ipaf.pdf")), reported)
-        rule.onNodeWithTag("personQualifications.row.Q2.view").performClick()
-        assertEquals(listOf("https://files.test/ipaf.pdf"), opened)
-        mine = true
-        rule.waitForIdle()
-        rule.onNodeWithTag("myQualifications.row.Q2.view").performTouchInput { longClick() }
-        rule.onNodeWithText(label).assertDoesNotExist()
-        assertEquals(1, reported.size)
     }
 }

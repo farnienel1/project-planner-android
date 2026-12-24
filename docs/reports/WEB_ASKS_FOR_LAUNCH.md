@@ -127,7 +127,7 @@ None of these holds a core flow up. The web chat reads the files itself, so the 
 | # | P | What it unblocks | Rows (known issues) | Paste-ready text | Owner question |
 |---|---|---|---|---|---|
 | 53 | P480 | Deleting a person also finds their rows linked by id, not only by email. | A55, A56 (#380, #460) | `docs/reports/WEB_PROMPT_P540_P541.md` (open PR people-list-delete) | — |
-| 54 | P481 | The "Operative deleted" notice to line managers. | A55, A56 (#381) | none: write it from the known issue | — |
+| 54 | P481 | The "Operative deleted" notice to the admins. | A55, A56 (#381) | `docs/reports/WEB_PROMPT_P481.md` | — |
 | 55 | P483 | Edit user's delete alert text. | A56 (#384) | none: write it from the known issue | — |
 | 56 | P540 | Manage users' delete alert: the iPhone's booking-count sentence. | — (#460) | `docs/reports/WEB_PROMPT_P540_P541.md` (open PR people-list-delete) | — |
 | 57 | P61 | A rulebook reader for the `userEmails` claim document. | A18 (#47) | `docs/reports/WEB_PROMPT_P60_P74.md`, `docs/reports/WEB_PROMPT_P76_P77.md` | — |

@@ -12,8 +12,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.LOGO_UPLOAD_FAILED_CODE
@@ -117,9 +120,13 @@ data class OrgEditState(
     val currency: String? = null,
     val currencies: List<CurrencyChoice>? = null,
     val hours: JsonObject? = null,
-    /** The scheduled date as typed (`YYYY-MM-DD`), checked by `payrollTimePolicyScheduleDateError`. */
+    /** The scheduled date as picked (`YYYY-MM-DD`), checked by `payrollTimePolicyScheduleDateError`. */
     val hoursFrom: String = "",
+    /** Where the "Effective from" picker starts ([OrgSettingsSaves.firstScheduleDay]); null until (or without) an answer. */
+    val firstScheduleDay: String? = null,
     val hoursPreview: HoursPreview? = null,
+    /** The rulebook had no answer for the hours shown: the page says so. */
+    val hoursUnanswered: Boolean = false,
     val schedule: ScheduleOptionsDraft? = null,
     val newItem: String = "",
     val cutOff: CutOffDraft? = null,
@@ -264,6 +271,20 @@ class OrgSettingsEditController(
         }
     }
 
+    /**
+     * The abbreviation as typed, then as the rulebook's `normalizeDocumentAbbreviation` stores it: letters and digits,
+     * upper case, 3 at most (iOS `handleAbbreviationTyping`). Without an answer the field keeps what was typed.
+     */
+    fun companyAbbreviation(text: String) {
+        val start = currentCompany() ?: return
+        company(start.copy(abbreviation = text))
+        scope.launch {
+            val shown = saves.abbreviationInput(text) ?: return@launch
+            val now = currentCompany() ?: return@launch
+            if (now.abbreviation == text && shown != text) company(now.copy(abbreviation = shown))
+        }
+    }
+
     /** A new country picks its first region (`defaultBankHolidayRegionForCountry`), as iOS `onChange(of: countryCode)`. */
     fun companyCountry(code: String) {
         val start = currentCompany() ?: return
@@ -385,12 +406,57 @@ class OrgSettingsEditController(
     fun currentHours(): JsonObject? = mutable.value.hours ?: base?.policy
 
     /** One field of the policy changed ([path] inside it, e.g. `saturday`, `definedWindowStart`). */
-    fun hoursField(path: List<String>, value: JsonElement) {
+    fun hoursField(path: List<String>, value: JsonElement) = hoursFields(listOf(path to value))
+
+    /** Several fields as one change. */
+    private fun hoursFields(changed: List<Pair<List<String>, JsonElement>>) {
         val b = base ?: return
         val now = currentHours() ?: return
         if (mutable.value.hours == null) hoursBase = b.organization to b.policy
-        mutable.update { it.copy(hours = now.with(path, value), notes = it.notes - OrgSettingsSave.Hours) }
+        val next = changed.fold(now) { policy, (path, value) -> policy.with(path, value) }
+        mutable.update { it.copy(hours = next, notes = it.notes - OrgSettingsSave.Hours) }
         refreshHoursPreview()
+    }
+
+    /**
+     * "Same setup as Saturday". On: Sunday takes Saturday's rules, lunch break included (RULEBOOK §4.3, 1.19.0; iOS
+     * `draft.sunday = draft.saturday`), so it still has them when the switch goes off again.
+     */
+    fun sundaySameAsSaturday(on: Boolean) {
+        val same = JsonPrimitive(on)
+        val saturday = (currentHours()?.get("saturday") as? JsonObject)?.takeIf { on }
+        if (saturday == null) hoursField(listOf("sunday", "sameAsSaturday"), same)
+        else hoursField(listOf("sunday"), JsonObject(saturday + ("sameAsSaturday" to same)))
+    }
+
+    /** "Same as Monday–Friday" on [day] (`saturday` / `sunday`), as the rulebook stores it. */
+    fun weekendSameAsWeekday(day: String, on: Boolean) = weekendChange(day) { saves.weekendSameAsWeekday(it, on) }
+
+    /** + or − on [day]'s "Counts as". */
+    fun weekendCountsAsStep(day: String, up: Boolean) = weekendChange(day) { saves.weekendCountsAsStepped(it, day, up) }
+
+    /** One at a time, each from the draft as the last one left it, so two quick presses are two steps. */
+    private val weekendChanges = Mutex()
+
+    private fun weekendChange(day: String, fields: suspend (JsonObject) -> Map<String, JsonElement>?) {
+        val generation = discards
+        scope.launch {
+            weekendChanges.withLock {
+                val changed = fields(currentHours() ?: return@launch) ?: return@launch
+                // Discarded, or a save began, while the rulebook answered: the press is dropped.
+                if (generation != discards || mutable.value.saving != null) return@launch
+                hoursFields(changed.map { (name, value) -> listOf(day, name) to value })
+            }
+        }
+    }
+
+    /** "Schedule for a later date" was opened: it starts on the first day a change may start (iOS `firstSchedulableDay`). */
+    fun openSchedule() {
+        val s = session ?: return
+        scope.launch {
+            val first = saves.firstScheduleDay(s) ?: return@launch
+            mutable.update { it.copy(firstScheduleDay = first, hoursFrom = it.hoursFrom.ifBlank { first }) }
+        }
     }
 
     fun hoursFrom(text: String) = mutable.update { it.copy(hoursFrom = text, notes = it.notes - OrgSettingsSave.Hours) }
@@ -401,7 +467,7 @@ class OrgSettingsEditController(
         val loaded = hoursBase?.second ?: base?.policy ?: return
         scope.launch {
             val preview = saves.hoursPreview(policy, loaded, s.timeZone)
-            if (currentHours() == policy) mutable.update { it.copy(hoursPreview = preview) }
+            if (currentHours() == policy) mutable.update { it.copy(hoursPreview = preview, hoursUnanswered = preview == null) }
         }
     }
 

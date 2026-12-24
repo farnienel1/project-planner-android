@@ -49,6 +49,13 @@ class OrganisationSettingsRulesTest {
         )
     }
 
+    /** The abbreviation while typing: letters and digits, upper case, 3 at most. */
+    @Test fun theAbbreviationAsItIsStored() = runTest {
+        assertEquals("RAC", engine.normalizeDocumentAbbreviation("r.a c x"))
+        assertEquals("A1", engine.normalizeDocumentAbbreviation("a1"))
+        assertEquals("", engine.normalizeDocumentAbbreviation(" - "))
+    }
+
     @Test fun countryAndRegionTitles() = runTest {
         assertEquals("United Kingdom", engine.bankHolidayCountryTitle("GB"))
         assertEquals("Ireland", engine.bankHolidayCountryTitle("ie"))

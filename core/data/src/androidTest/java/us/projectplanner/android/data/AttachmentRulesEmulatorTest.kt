@@ -25,10 +25,11 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.text
 
 /**
- * Files put on a deadline and on a task (parity A42, A43) against **web's real security rules** on the Firebase emulators
+ * Files put on a deadline, a task and a variation (parity A42, A43, A52) against **web's real security rules** on the Firebase emulators
  * (`storage.rules` and `firestore.rules` read in place, never copied), with enforced reads, private pay and operatives' own
  * leave all switched on: the app's own [AttachmentUploader] at the
  * rulebook's paths, then the task saved by [TaskEditor] with the links. The deadline's own write is
@@ -103,6 +104,48 @@ class AttachmentRulesEmulatorTest {
         true
     } catch (e: StorageException) {
         if (e.errorCode == StorageException.ERROR_OBJECT_NOT_FOUND) false else throw e
+    }
+
+    private inner class Variations(val who: WriterRulesRig.Person, val session: Session) {
+        val editor = VariationEditor(engine, rig().writer(who.db), FirestoreDocumentReader(who.db), OfflineGate(engine), MutableStateFlow(true), { _, _, _ -> })
+        val uploader = AttachmentUploader(engine, StorageUploader(engine, Store(who)), { storage(who).reference.child(it).downloadUrl.await().toString() }, CoroutineScope(Dispatchers.Default + SupervisorJob()), { who.uid })
+
+        suspend fun upload(id: String) = uploader.upload(session, AttachmentPlace.Variation("JOB-1"), source(jpeg, "$id.jpg", "image/jpeg"))
+
+        fun file(id: String, up: StoredUpload) = VariationEvidenceFile(id, "$id.jpg", "image/jpeg", 12, up.path, up.url, System.currentTimeMillis())
+    }
+
+    private suspend fun evidenceOf(path: String, list: String = "evidence") =
+        (rig().stored(manager.db, "organizations/${rig().org}/$path")?.get(list) as? JsonArray).orEmpty().map { (it as JsonObject).text("id") ?: it.text("path") }
+
+    /** Variation evidence (parity A52): up, on the variation and both its copies, and off again with the record of it. */
+    @Test fun aManagerPutsEvidenceOnAVariationAndTakesItOff() = runBlocking {
+        rig()
+        val m = Variations(manager, rig().session(manager))
+        val id = m.editor.newId()
+        assertEquals(VariationSave.Saved(id), m.editor.add(m.session, id, VariationJob("JOB-1", "projects", "J-1 · Station Road"), VariationFormInput("VO-$id", "Lighting", ""), emptyList(), "VO-", 3))
+        val (wall, roof) = listOf("wall", "roof").map { (m.upload(it) as AttachmentOutcome.Stored).file }
+        assertEquals(VariationEvidenceLink(linked = setOf(wall.path, roof.path)), m.editor.linkEvidence(m.session, id, listOf(m.file("wall", wall), m.file("roof", roof))))
+        assertEquals(listOf("wall", "roof"), evidenceOf("variations/$id"))
+        assertEquals(listOf("wall", "roof"), evidenceOf("settings/variationItem_$id"))
+        // Again, as after a lost reply: already on it, never twice.
+        assertEquals(VariationEvidenceLink(linked = setOf(wall.path)), m.editor.linkEvidence(m.session, id, listOf(m.file("wall", wall))))
+        assertEquals(VariationSave.Saved(id), m.editor.removeEvidence(m.session, id, "wall"))
+        assertTrue("their own new file may be deleted", m.uploader.remove(m.session, wall.path, null))
+        assertTrue(!exists(manager, wall.path) && exists(manager, roof.path))
+        for (path in listOf("variations/$id", "settings/variationItem_$id")) {
+            assertEquals(path, listOf("roof"), evidenceOf(path))
+            assertEquals(path, listOf(wall.path), evidenceOf(path, "removedEvidence"))
+        }
+        assertEquals(VariationSave.Unchanged, m.editor.removeEvidence(m.session, id, "wall"))
+
+        // An operative neither sends evidence nor changes a variation's list.
+        val o = Variations(operative, rig().session(operative))
+        assertTrue(o.upload("mine") is AttachmentOutcome.Failed)
+        val refused = o.editor.linkEvidence(o.session, id, listOf(o.file("mine", StoredUpload("organizations/${rig().org}/healthSafety/JOB-1/variations/x.jpg", "https://x.test"))))
+        assertTrue("$refused", refused.linked.isEmpty() && refused.notLinked.isEmpty() && refused.problem is VariationSave.Failed)
+        assertTrue(o.editor.removeEvidence(o.session, id, "roof") is VariationSave.Failed)
+        assertEquals(listOf("roof"), evidenceOf("variations/$id"))
     }
 
     /** Each file goes up at the rulebook's path, its link is given, and its uploader can take it back at once. */

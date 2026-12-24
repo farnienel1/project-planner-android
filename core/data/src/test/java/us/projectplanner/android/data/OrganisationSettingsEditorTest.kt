@@ -251,6 +251,90 @@ class OrganisationSettingsEditorTest {
         assertEquals(mapOf("saturday" to WeekendHours("Lunch break on saturday", "DETAIL", paid = false, JsonPrimitive(45), "11:30", "12:15", "SAT NOTE")), preview.weekend)
     }
 
+    // MARK: the boxes (A72, #742 and #73 (4))
+
+    /** The two steps and the lunch limits as `PAYROLL_*` give them, and the words of `weekendCountsAsCopy`. */
+    private fun boxRules(policy: JsonObject) = cannedOfflineRules + builders + mapOf<String, (JsonArray) -> JsonElement>(
+        "withDerivedWeekdayPaidHours" to { a -> a[0] },
+        "validatePayrollTimePolicy" to { _ -> JsonNull },
+        "PAYROLL_POLICY_TIME_STEP_MINUTES" to { _ -> JsonPrimitive(30) },
+        "PAYROLL_BREAK_TIME_STEP_MINUTES" to { _ -> JsonPrimitive(15) },
+        "PAYROLL_POLICY_LIMITS" to { _ -> json("""{"breakMinutes":{"min":0,"max":60}}""") },
+        "payrollPolicyTimeOnStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.takeLast(2) in setOf("00", "30")) },
+        "payrollBreakTimeOnStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.takeLast(2) in setOf("00", "15", "30", "45")) },
+        "payrollBreakMinutesOnStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.toInt() % 15 == 0) },
+        "weekendCountsAsCopy" to { _ -> json("""{"label":"LABEL","sameAsWeekdayLabel":"SAME"}""") },
+        "weekendCountsAsHours" to { a ->
+            assertEquals("the whole draft is passed", policy, a[1])
+            val day = a[0] as JsonObject
+            if (day["countsAsFollowsWeekday"] == JsonPrimitive(true)) JsonPrimitive(7.25) else day["countsAsStandardHours"] ?: JsonNull
+        },
+        "weekendCountsAsMax" to { _ -> JsonPrimitive(7) },
+        "weekendCountsAsStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.toDouble() + 0.5 * (a[1] as JsonPrimitive).content.toInt()) },
+        "formatOverviewHours" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content + " worded") },
+        "weekendDayPreview" to { a ->
+            if (a[1] == JsonPrimitive("saturday")) json("""{"summary":"SUM","start":"08:00","end":"13:00","rows":[{"line":"LINE","lines":[{"kind":"standard","label":"L1","value":"V1"},{"kind":"total","label":"L2","value":"V2"}]}]}""")
+            else json("""{"summary":"SUN","start":"09:00","end":"12:00","rows":[{"line":"ONLY LINE","lines":[]}]}""")
+        },
+    )
+
+    private val boxPolicy = json(
+        """{"standardDayStart":"07:45","standardDayEnd":"16:00","breakWindowStart":"12:10","breakWindowEnd":"12:45","unpaidBreakMinutes":20,
+            "saturday":{"definedWindowStart":"08:00","definedWindowEnd":"13:10","countsAsStandardHours":6.5},"sunday":{"countsAsFollowsWeekday":true}}""",
+    )
+
+    @Test fun theBoxesOfferTheRulebooksStepsAndMarkWhatIsOffThem() = runTest {
+        val preview = editor(CannedEngine(boxRules(boxPolicy))).hoursPreview(boxPolicy, boxPolicy, "Europe/London")!!
+        val choices = preview.choices!!
+        assertEquals(listOf("00:00", "00:30", "01:00"), choices.dayTimes.take(3))
+        assertEquals("23:30" to 48, choices.dayTimes.last() to choices.dayTimes.size)
+        assertEquals("23:45" to 96, choices.breakTimes.last() to choices.breakTimes.size)
+        assertEquals(listOf(0, 15, 30, 45, 60), choices.breakMinutes)
+        assertEquals(setOf("standardDayStart", "breakWindowStart", "unpaidBreakMinutes", "saturday.definedWindowEnd"), preview.offStep)
+    }
+
+    @Test fun countsAsAndTheExampleAreTheRulebooks() = runTest {
+        val preview = editor(CannedEngine(boxRules(boxPolicy))).hoursPreview(boxPolicy, boxPolicy, "Europe/London")!!
+        assertEquals(WeekendCountsAs("SAME", "LABEL", sameAsWeekday = false, "6.5 worded"), preview.countsAs["saturday"])
+        assertEquals(WeekendCountsAs("SAME", "LABEL", sameAsWeekday = true, "7.25 worded"), preview.countsAs["sunday"])
+        assertEquals(
+            WeekendExample("08:00", "13:00", listOf(WeekendExample.Line("L1", "V1", total = false), WeekendExample.Line("L2", "V2", total = true)), "LINE"),
+            preview.examples["saturday"],
+        )
+        assertEquals(WeekendExample("09:00", "12:00", emptyList(), "ONLY LINE"), preview.examples["sunday"])
+    }
+
+    @Test fun withoutTheRulebooksStepsOrWordsNoListAndNoCountsAsIsMadeUp() = runTest {
+        val silent = editor(CannedEngine(boxRules(boxPolicy) - "PAYROLL_BREAK_TIME_STEP_MINUTES" - "weekendCountsAsCopy")).hoursPreview(boxPolicy, boxPolicy, "Europe/London")!!
+        assertEquals(null, silent.choices)
+        assertEquals(emptySet<String>(), silent.offStep)
+        assertEquals(emptyMap<String, WeekendCountsAs>(), silent.countsAs)
+    }
+
+    /** On: the weekday paid day. Off: the cap. − : one step from what it counts as now. Nothing without an answer. */
+    @Test fun sameAsWeekdayAndCountsAsStoreTheRulebooksNumbers() = runTest {
+        val e = editor(CannedEngine(boxRules(boxPolicy)))
+        assertEquals(mapOf("countsAsFollowsWeekday" to JsonPrimitive(true), "countsAsStandardHours" to JsonPrimitive(7.25)), e.weekendSameAsWeekday(boxPolicy, on = true))
+        assertEquals(mapOf("countsAsFollowsWeekday" to JsonPrimitive(false), "countsAsStandardHours" to JsonPrimitive(7)), e.weekendSameAsWeekday(boxPolicy, on = false))
+        assertEquals(mapOf("countsAsStandardHours" to JsonPrimitive(6.0)), e.weekendCountsAsStepped(boxPolicy, "saturday", up = false))
+        val silent = editor(CannedEngine(boxRules(boxPolicy) - "weekendCountsAsMax" - "weekendCountsAsStep"))
+        assertEquals(null, silent.weekendSameAsWeekday(boxPolicy, on = false))
+        assertEquals(null, silent.weekendCountsAsStepped(boxPolicy, "saturday", up = true))
+    }
+
+    /** The picker's first day: tomorrow in the organisation's zone, when the rulebook has nothing against it. */
+    @Test fun theFirstScheduleDayIsTomorrowWhenTheRulebookAllowsIt() = runTest {
+        val days = mapOf<String, (JsonArray) -> JsonElement>("dayKeyInOrganizationZone" to { _ -> JsonPrimitive("2026-12-31") }, "addCalendarDayKeys" to { a ->
+            assertEquals(listOf("2026-12-31", "1"), a.map { (it as JsonPrimitive).content })
+            JsonPrimitive("2027-01-01")
+        })
+        fun rules(error: JsonElement) = CannedEngine(cannedOfflineRules + builders + days + mapOf<String, (JsonArray) -> JsonElement>(
+            "payrollTimePolicyScheduleDateError" to { a -> assertEquals(listOf("2027-01-01", "2026-12-31"), a.map { (it as JsonPrimitive).content }); error },
+        ))
+        assertEquals("2027-01-01", editor(rules(JsonNull)).firstScheduleDay(session()))
+        assertEquals(null, editor(rules(JsonPrimitive("No"))).firstScheduleDay(session()))
+    }
+
     // MARK: who, and the connection
 
     @Test fun aManagerSavesNothing() = runTest {

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -65,9 +66,25 @@ class OrgSettingsEditControllerTest {
         override suspend fun defaultRegion(countryCode: String) = if (countryCode == "IE") "IE" else ""
         var postcodeAnswer: String? = "SW1X 9HR"
         override suspend fun postcodeInput(text: String) = postcodeAnswer
+        var abbreviationAnswer: String? = "RAC"
+        override suspend fun abbreviationInput(text: String) = abbreviationAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
+        var hoursAnswer = true
         override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String) =
-            HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun")
+            HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun").takeIf { hoursAnswer }
+        /** Held until completed, when set: the rulebook still answering. */
+        var weekendHold: CompletableDeferred<Unit>? = null
+        override suspend fun weekendSameAsWeekday(policy: JsonObject, on: Boolean): Map<String, JsonElement>? {
+            weekendHold?.await()
+            return mapOf("countsAsFollowsWeekday" to JsonPrimitive(on), "countsAsStandardHours" to JsonPrimitive(8))
+        }
+        override suspend fun weekendCountsAsStepped(policy: JsonObject, day: String, up: Boolean): Map<String, JsonElement>? {
+            weekendHold?.await()
+            val now = ((policy[day] as? JsonObject)?.get("countsAsStandardHours") as? JsonPrimitive)?.content?.toDouble() ?: return null
+            return mapOf("countsAsStandardHours" to JsonPrimitive(now + if (up) 0.5 else -0.5))
+        }
+        var firstDay: String? = "2026-12-25"
+        override suspend fun firstScheduleDay(session: Session) = firstDay
         override suspend fun cleanedScheduleOptions(draft: ScheduleOptionsDraft) =
             draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() })
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
@@ -305,6 +322,15 @@ class OrgSettingsEditControllerTest {
         assertEquals("SW1X 9HR", c.state.value.company!!.postcode)
     }
 
+    @Test fun theAbbreviationIsShownAsTheRulebookStoresIt() = scope {
+        val (c, saves) = controller()
+        c.companyAbbreviation("rac x")
+        assertEquals("RAC", c.state.value.company!!.abbreviation)
+        saves.abbreviationAnswer = null
+        c.companyAbbreviation("rac x")
+        assertEquals("with no answer it stays as typed", "rac x", c.state.value.company!!.abbreviation)
+    }
+
     @Test fun withoutAPostcodeAnswerTheFieldKeepsWhatWasTyped() = scope {
         val (c, saves) = controller()
         saves.postcodeAnswer = null
@@ -329,6 +355,68 @@ class OrgSettingsEditControllerTest {
         val (c, _) = controller()
         c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
         assertEquals("30-minute steps", c.state.value.hoursPreview!!.error)
+    }
+
+    @Test fun quickPressesOnCountsAsAreEachCounted() = scope {
+        val (c, saves) = controller()
+        c.weekendSameAsWeekday("saturday", false)
+        assertEquals(JsonPrimitive(false), (c.currentHours()!!["saturday"] as JsonObject)["countsAsFollowsWeekday"])
+        saves.weekendHold = CompletableDeferred()
+        c.weekendCountsAsStep("saturday", up = false)
+        c.weekendCountsAsStep("saturday", up = false)
+        saves.weekendHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(JsonPrimitive(7.0), (c.currentHours()!!["saturday"] as JsonObject)["countsAsStandardHours"])
+    }
+
+    /** RULEBOOK §4.3 (1.19.0): Sunday takes Saturday's rules, lunch break included, and nothing of its own stays. */
+    @Test fun sameSetupAsSaturdayCopiesSaturdaysRules() = scope {
+        val (c, _) = controller()
+        fun day(name: String) = c.currentHours()!![name] as JsonObject
+        c.hoursField(listOf("saturday"), JsonObject(mapOf("allHoursAtMultiplierMode" to JsonPrimitive(true), "allHoursMultiplier" to JsonPrimitive(2), "breakPaid" to JsonPrimitive(false), "sameAsSaturday" to JsonPrimitive(false))))
+        c.hoursField(listOf("sunday"), JsonObject(mapOf("allHoursAtMultiplierMode" to JsonPrimitive(false), "countsAsFollowsWeekday" to JsonPrimitive(true), "sameAsSaturday" to JsonPrimitive(false))))
+        c.sundaySameAsSaturday(true)
+        assertEquals(JsonObject(day("saturday") + ("sameAsSaturday" to JsonPrimitive(true))), day("sunday"))
+        // Off again: Sunday keeps what it took.
+        c.sundaySameAsSaturday(false)
+        assertEquals(day("saturday"), day("sunday"))
+    }
+
+    /** No answer is not the same as still loading: the page says "Couldn't load the rules — try again". */
+    @Test fun hoursWithNoAnswerSaySo() = scope {
+        val (c, saves) = controller()
+        assertFalse(c.state.value.hoursUnanswered)
+        saves.hoursAnswer = false
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:15"))
+        assertTrue(c.state.value.hoursUnanswered)
+        saves.hoursAnswer = true
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("08:00"))
+        assertFalse(c.state.value.hoursUnanswered)
+    }
+
+    @Test fun aPressStillAnsweringIsDroppedByClear() = scope {
+        val (c, saves) = controller()
+        saves.weekendHold = CompletableDeferred()
+        c.weekendSameAsWeekday("sunday", true)
+        c.discard()
+        saves.weekendHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(null, c.state.value.hours)
+    }
+
+    /** The picker starts on the first day a change may start and never moves a day already picked; opening it changes nothing. */
+    @Test fun theScheduleStartsOnTheFirstDayItMay() = scope {
+        val (c, saves) = controller()
+        c.openSchedule()
+        assertEquals("2026-12-25" to "2026-12-25", c.state.value.firstScheduleDay to c.state.value.hoursFrom)
+        assertFalse(c.state.value.dirty(OrgSettingsSave.Hours, base()))
+        c.hoursFrom("2027-01-04")
+        c.openSchedule()
+        assertEquals("2027-01-04", c.state.value.hoursFrom)
+        c.discard()
+        saves.firstDay = null
+        c.openSchedule()
+        assertEquals("", c.state.value.hoursFrom)
     }
 
     @Test fun scheduleAndCancelGoThroughTheirOwnSaves() = scope {
