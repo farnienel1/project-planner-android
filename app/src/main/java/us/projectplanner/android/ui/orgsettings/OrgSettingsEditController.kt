@@ -102,8 +102,9 @@ sealed interface OrgNote {
 
 /**
  * The editing state of the Organisation settings pages (wave 6 slice 1). A draft is null while the page follows the
- * server; the first change copies the server's value into it, and a save that went through clears it again. Every
- * choice list, preview and check is a rulebook answer through [OrgSettingsSaves].
+ * server; the first change copies the server's value into it, and a save that went through clears it again. The parts
+ * of a draft nobody changed go on following the server ([DraftFollower]). Every choice list, preview and check is a
+ * rulebook answer through [OrgSettingsSaves].
  */
 data class OrgEditState(
     /** `permissionLevelOf(...) == "admin"`; null until the rulebook answers (the pages stay read only). */
@@ -194,6 +195,8 @@ class OrgSettingsEditController(
      */
     private var hoursBase: Pair<JsonObject, JsonObject>? = null
 
+    private val followers = draftFollowers()
+
     /** Bumped by [discard]: a save that ends after it brings back no draft and no note. */
     private var discards = 0
     private var gateJob: Job? = null
@@ -219,10 +222,11 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The server's values changed ([OrganisationSettings.edit]). Clean pages follow them. */
+    /** The server's values changed ([OrganisationSettings.edit]). Clean pages follow them, and so does what a draft left as it was ([DraftFollower]). */
     fun baseChanged(edit: OrgSettingsEditBase?) {
         if (edit == base) return
         base = edit
+        if (edit != null) mutable.value = followers.fold(mutable.value) { now, page -> page.baseChanged(now, edit) }
         refreshCompanyChoices()
         refreshHoursPreview()
         refreshReminder()
@@ -247,6 +251,7 @@ class OrgSettingsEditController(
                 saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
             )
         }
+        followers.forEach { it.cleared(mutable.value, base) }
         refreshCompanyChoices()
         refreshHoursPreview()
         refreshReminder()
@@ -420,7 +425,9 @@ class OrgSettingsEditController(
         val b = base ?: return
         val now = currentHours() ?: return
         if (mutable.value.hours == null) hoursBase = b.organization to b.policy
-        val next = changed.fold(now) { policy, (path, value) -> policy.with(path, value) }
+        // Back to how they were: nothing is changed, so the page follows the server again.
+        val next = changed.fold(now) { policy, (path, value) -> policy.with(path, value) }.takeIf { it != hoursBase?.second }
+        if (next == null) hoursBase = null
         mutable.update { it.copy(hours = next, notes = it.notes - OrgSettingsSave.Hours) }
         refreshHoursPreview()
     }
@@ -587,12 +594,13 @@ class OrgSettingsEditController(
         if (mode == now.runMode) return
         scope.launch {
             val switched = saves.withRunMode(now, mode)
-            if (currentPayRuns() != now) return@launch
+            val current = currentPayRuns()
+            if (current?.runs != now.runs) return@launch
             if (switched == null) {
                 mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.PayRuns to OrgNote.RulesUnavailable)) }
                 return@launch
             }
-            mutable.update { it.copy(payRuns = switched, notes = it.notes - OrgSettingsSave.PayRuns) }
+            mutable.update { it.copy(payRuns = followPayRuns(switched, now, current), notes = it.notes - OrgSettingsSave.PayRuns) }
             refreshReminder()
         }
     }
@@ -601,20 +609,20 @@ class OrgSettingsEditController(
         val now = currentPayRuns() ?: return
         val typed = now.copy(paymentDates = now.paymentDates.toMutableList().also { while (it.size <= index) it += ""; it[index] = text })
         payRuns(typed)
-        scope.launch {
-            val moved = saves.withPaymentDate(now, index, text)
-            if (mutable.value.payRuns == typed) payRuns(moved)
-        }
+        scope.launch { payRunsMoved(typed, saves.withPaymentDate(now, index, text)) }
     }
 
     fun recurringPayDay(weekday: String) {
         val now = currentPayRuns() ?: return
         val typed = now.copy(recurringPayDay = weekday)
         payRuns(typed)
-        scope.launch {
-            val moved = saves.withRecurringPayDay(now, weekday)
-            if (mutable.value.payRuns == typed) payRuns(moved)
-        }
+        scope.launch { payRunsMoved(typed, saves.withRecurringPayDay(now, weekday)) }
+    }
+
+    /** The rulebook's [moved] for the runs as [typed]: dropped once they are others; what else changed meanwhile stays. */
+    private fun payRunsMoved(typed: PayRunsDraft, moved: PayRunsDraft) {
+        val current = mutable.value.payRuns ?: return
+        if (current.runs == typed.runs) payRuns(followPayRuns(moved, typed, current))
     }
 
     /** Timesheet reminder [index]: a day or time was chosen, so the row is the admin's own from now on (iOS `customiseTimesheet`). */
@@ -893,6 +901,7 @@ class OrgSettingsEditController(
         }
         if (generation == discards && (r == SettingsSave.Saved || r == SettingsSave.NothingToSave) && !keepDraft) {
             if (page == OrgSettingsSave.Hours) hoursBase = null
+            followers.forEach { it.cleared(mutable.value, base) }
             refreshCompanyChoices()
             refreshHoursPreview()
             refreshReminder()
