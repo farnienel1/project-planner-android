@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.deadlines
 import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
+import us.projectplanner.android.data.DeadlineToFinishFirst
 import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
@@ -57,6 +58,7 @@ internal object DeadlineSample {
         "2 deadlines depend on this", listOf("· Second fix — currently due 27 Nov", "· Testing and inspection of every board on the third floor — no due date"),
         "They are not moved automatically. Review them after saving.",
     )
+    val finishFirst = listOf(DeadlineToFinishFirst("Steels", "Due in 3 days"), DeadlineToFinishFirst("Fire stopping of every riser on the third floor", "No due date"))
     val history = listOf(
         DeadlineHistoryLine("H-3", "Moved 3 days from 7 Dec → 10 Dec · Weather · The access road was closed for the whole week", "Mia Manager · 2 Dec, 09:15", "rescheduled"),
         DeadlineHistoryLine("H-2", "Progress updated to 20%", "Al Op · 1 Dec, 16:40", "progress"),

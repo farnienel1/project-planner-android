@@ -6,10 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +20,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,6 +38,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import kotlin.math.roundToInt
 
 /** Changing deadlines on screen (parity A43): the list's tools, the page's buttons, the form, Reschedule and the alert. */
 @RunWith(AndroidJUnit4::class)
@@ -203,8 +208,8 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.name").performTextReplacement("2nd fix")
         val body = rule.onNodeWithTag("deadlineForm.page")
         body.performScrollToNode(hasTestTag("deadlineForm.floor.Roof"))
-        rule.onNodeWithTag("deadlineForm.floor.Roof").performClick()
-        rule.onNodeWithTag("deadlineForm.floor.Ground Floor").performClick()
+        rule.onNodeWithTag("deadlineForm.floor.Roof").performScrollTo().performClick()
+        rule.onNodeWithTag("deadlineForm.floor.Ground Floor").performScrollTo().performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.hasStart"))
         rule.onNodeWithTag("deadlineForm.hasStart").performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.people"))
@@ -222,6 +227,33 @@ class DeadlineChangeScreensTest {
         body.performScrollToNode(hasTestTag("deadlineForm.close"))
         rule.onNodeWithTag("deadlineForm.close").performClick()
         assertEquals("the cross works while it saves, as on iOS", listOf("start false", "save", "close"), events)
+    }
+
+    /** iOS `DLFieldRow` and `DLToggleRow` (known issue #862): a 36 square with the row's icon before the words of each row. */
+    @Test fun everyRowOfTheFormHasItsIconSquare() {
+        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, {}, onFile = {}, onAudit = {}) }
+        listOf("hasStart", "start", "due", "trade", "file", "audit", "critical", "reminder").map { "deadlineForm.$it" }.forEach { tag ->
+            rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
+            val row = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            val square = rule.onNodeWithTag("$tag.icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals("$tag's square", 36f to 36f, square.width.value.roundToInt().toFloat() to square.height.value.roundToInt().toFloat())
+            assertEquals("$tag's square starts", 14f, (square.left - row.left).value, 0.6f)
+        }
+    }
+
+    /** iOS `whereSection` (known issue #862): the floors stand on one line, and the last is reached by sliding it. */
+    @Test fun theFloorsAreOneLineThatSlides() {
+        var ui by mutableStateOf(DeadlineSample.form())
+        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.floors"))
+        rule.onNodeWithTag("deadlineForm.floor.custom").assertIsDisplayed()
+        val last = rule.onNodeWithTag("deadlineForm.floor.Multiple floors")
+        last.assertIsNotDisplayed()
+        assertEquals("one line", rule.onNodeWithTag("deadlineForm.floor.custom").getUnclippedBoundsInRoot().top, last.getUnclippedBoundsInRoot().top)
+        last.performScrollTo().assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertTrue("Multiple floors" in ui.fields.floors)
+        last.assertIsOn()
     }
 
     /** The iPhone's words, now that this phone sends the reminders too (A77, known issue #630). */

@@ -101,6 +101,19 @@ class DeadlineScopeRulesTest {
         assertEquals("none waits on anything", listOf(DeadlineDependants()), engine.deadlineDependants(emptyList(), listOf("A"), "Europe/London"))
     }
 
+    /**
+     * "Must finish first" (known issue #603): over one deadline, asked for each of the others, it has a row exactly where that one
+     * waits on the other; an id written in other letter case is the same deadline.
+     */
+    @Test fun theDependantsOfOneDeadlineSayWhatItWaitsOn() = runTest {
+        val item = JsonObject(mapOf(
+            "id" to JsonPrimitive("B"), "title" to JsonPrimitive("Second fix"), "dueMs" to JsonNull,
+            "dependsOn" to JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("GONE"))),
+        ))
+        val answers = engine.deadlineDependants(listOf(item), listOf("A", "B", "C"), "Europe/London")
+        assertEquals(listOf(true, false, false), answers?.map { it.rows.isNotEmpty() })
+    }
+
     @Test fun everyCreatedAtSampleAnswersAsTheContract() = runTest {
         val all = samples("deadlineCreatedAt")
         assertTrue("the contract has samples", all.size >= 4)
