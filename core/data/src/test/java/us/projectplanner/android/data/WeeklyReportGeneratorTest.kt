@@ -166,6 +166,53 @@ class WeeklyReportGeneratorTest {
         }
     }
 
+    private fun JsonObject.namesOf(key: String) =
+        getValue(key).jsonArray.map { it.jsonObject }.map { "${(it.getValue("firstName") as JsonPrimitive).content} ${(it.getValue("surname") as JsonPrimitive).content}" }
+
+    /**
+     * RULEBOOK §11 "Names per organisation" (known issue #701 (a)): the report printed the name on the person's account,
+     * though every other page shows the name this company gave them. In the figures, the sheets and what a failed read says.
+     */
+    @Test fun theReportNamesPeopleAsThisCompanyDoes() = runTest {
+        val world = withVi()
+        world.reads.collections["${ReportWorld.ORG}/memberNames"] = listOf(
+            StoredDocument("vi", figuresObj("firstName" to "Violet", "surname" to "Vance")),
+            // Filed under the id Ollie had before they signed up.
+            StoredDocument("INV-ollie", figuresObj("firstName" to "Oliver", "surname" to "Opie")),
+        )
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        val shown = listOf("Oliver Opie", "Ada Min", "Violet Vance")
+        assertEquals(shown, world.engine.input("weeklyReportFigures").namesOf("users"))
+        assertEquals(shown, world.engine.input("weeklyReportTimesheetInputs").namesOf("users"))
+        // Only the name is this company's: who they are and their pay stay.
+        val ollie = world.engine.input("weeklyReportFigures").getValue("users").jsonArray[0].jsonObject
+        assertEquals(JsonPrimitive("ollie"), ollie["id"])
+        assertEquals(JsonPrimitive(240), ollie["dayRate"])
+
+        world.reads.failing += "${ReportWorld.ORG}/settings?userId=vi"
+        assertTrue(world.generate() is WeeklyReportResult.Stopped)
+        assertEquals(strings("Violet Vance"), world.engine.input("reportReadsCheck")["timesheetsFailedNames"])
+    }
+
+    /** As the iPhone (`listenToMemberNames` keeps what it has): names that cannot be read leave the account's, and the report is made. */
+    @Test fun thisCompanysNamesNotReadLeaveTheAccounts() = runTest {
+        world.reads.failing += "${ReportWorld.ORG}/memberNames"
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(listOf("Ollie Op", "Ada Min"), world.engine.input("weeklyReportFigures").namesOf("users"))
+        assertTrue(world.engine.called("applyMemberNames").isEmpty())
+    }
+
+    /** The names were read and the rulebook does not answer: never a name that may be the wrong one. */
+    @Test fun anUnansweredNameRuleStopsTheReport() = runTest {
+        for (rule in listOf("MEMBER_NAMES_COLLECTION", "parseMemberNameDocuments", "applyMemberNames")) {
+            val broken = ReportWorld()
+            broken.reads.collections["${ReportWorld.ORG}/memberNames"] = listOf(StoredDocument("ollie", figuresObj("firstName" to "Oliver", "surname" to "Opie")))
+            broken.engine.answers -= rule
+            assertEquals(rule, WeeklyReportResult.RulesUnavailable, broken.generate())
+            assertTrue(rule, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+    }
+
     @Test fun aSheetOfTheirsThatCannotBeReadNamesThem() = runTest {
         val world = withVi()
         world.reads.failing += "${ReportWorld.ORG}/settings?userId=vi"

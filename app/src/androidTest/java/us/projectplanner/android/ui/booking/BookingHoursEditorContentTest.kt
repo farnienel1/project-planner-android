@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -159,6 +162,10 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.cancel").performClick()
         rule.onNodeWithTag("bookingEditor.delete").performClick()
         rule.onNodeWithTag("bookingEditor.slot.FULL_DAY").performScrollTo().performClick()
+        // What TalkBack says a tap does (iOS `accessibilityHint`).
+        for ((tag, hint) in listOf("startTile" to "Opens the start time picker", "endTile" to "Opens the end time picker")) {
+            rule.onNodeWithTag("bookingEditor.$tag").assert(SemanticsMatcher("says \"$hint\"") { it.config.getOrNull(SemanticsActions.OnClick)?.label == hint })
+        }
         rule.onNodeWithTag("bookingEditor.startTile").performScrollTo().performClick()
         rule.onNodeWithTag("bookingEditor.minute.45").performScrollTo().performClick()
         rule.onNodeWithTag("bookingEditor.breakSwitch").performScrollTo().performClick()
@@ -212,6 +219,16 @@ class BookingHoursEditorContentTest {
             for (slot in listOf("AM", "PM", "FULL_DAY", "CUSTOM")) {
                 rule.onNodeWithTag("bookingEditor.slot.$slot").assertUsable().assertHeightIsAtLeast(48.dp)
                 rule.assertTextsNotCut("bookingEditor.slot.$slot")
+            }
+        }
+    }
+
+    /** The start and finish go one under the other when they can't be whole side by side, never "07:3" / "0". */
+    @Test fun theTimesAreWholeUnderEveryCondition() {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(ready, actions) }) {
+            for (tile in listOf("bookingEditor.startTile", "bookingEditor.endTile")) {
+                rule.onNodeWithTag(tile).assertUsable()
+                rule.assertTextsNotCut(tile)
             }
         }
     }

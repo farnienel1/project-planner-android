@@ -101,7 +101,7 @@ class TasksContentTest {
         rule.setContent { JobTasksContent(JobTasksUi.NotFound, {}, {}, {}) }
         rule.onNodeWithTag("jobTasks.notFound").assertIsDisplayed()
         rule.onNodeWithText("Project unavailable").assertIsDisplayed()
-        rule.onNodeWithText("Pull to refresh and try again.").assertIsDisplayed()
+        rule.onNodeWithText("Go back and try again.").assertIsDisplayed()
     }
 
     @Test fun aTaskPage() {

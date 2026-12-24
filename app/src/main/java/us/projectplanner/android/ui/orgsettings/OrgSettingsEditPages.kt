@@ -1,5 +1,12 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.ui.components.ServerWaitNote
@@ -14,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,11 +34,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -64,6 +76,7 @@ import us.projectplanner.android.data.OrgSettingsSave
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.settings.CardDivider
@@ -108,6 +121,7 @@ data class OrgEditActions(
     val company: (us.projectplanner.android.data.CompanyDraft) -> Unit = {},
     val companyCountry: (String) -> Unit = {},
     val companyPostcode: (String) -> Unit = {},
+    val companyAbbreviation: (String) -> Unit = {},
     /** iOS "Upload logo (JPEG)": the photo picker. */
     val pickLogoPhoto: () -> Unit = {},
     /** iOS "Upload PDF": the file picker for a PDF. */
@@ -184,6 +198,7 @@ internal fun OrgSettingsEditContent(
     var askCancel by rememberSaveable { mutableStateOf(false) }
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
+    var askItem by rememberSaveable { mutableStateOf(false) }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         if (section == OrgSection.Warnings && picking) {
             BackHandler { picking = false }
@@ -198,8 +213,9 @@ internal fun OrgSettingsEditContent(
             bar = {
                 // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                 val waiting = edit.notes[page] is OrgNote.WaitingForServer
-                // Company details: off while a picked logo is still copied or checked, so Save never drops it.
-                val picking = page == OrgSettingsSave.Company && edit.logoChecking
+                // Company details: off while a picked logo is still copied or checked, so Save never drops it, and while a
+                // new country has no region picked (iOS `regionBlocksSave`).
+                val picking = page == OrgSettingsSave.Company && (edit.logoChecking || edit.companyChoices?.regionBlocksSave == true)
                 StickySaveBar(
                     // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
                     dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
@@ -218,6 +234,14 @@ internal fun OrgSettingsEditContent(
                 title = stringResource(section.titleRes()),
                 tag = tag,
                 onBack = back,
+                actions = {
+                    if (section == OrgSection.Schedule && edit.saving == null) {
+                        OnNavyCircleButton(
+                            36.dp, "$tag.addItem", onClick = { actions.newItem(""); askItem = true },
+                            label = stringResource(R.string.org_edit_add_item_title), glyph = Icons.Rounded.Add,
+                        )
+                    }
+                },
             ) {
                 when (section) {
                     OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
@@ -232,6 +256,7 @@ internal fun OrgSettingsEditContent(
                 edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
                 item { Spacer(Modifier.padding(bottom = 24.dp)) }
             }
+            AbbreviationLimit(edit.abbreviationLimits)
         }
     }
     if (askApply) {
@@ -252,6 +277,25 @@ internal fun OrgSettingsEditContent(
                     }
                 }
             },
+        )
+    }
+    if (askItem) {
+        val close = { askItem = false; actions.newItem("") }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(R.string.org_edit_add_item_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.org_edit_add_item_message), modifier = Modifier.padding(bottom = 12.dp).testTag("$tag.addItemMessage"))
+                    EditField(stringResource(R.string.org_edit_new_item), edit.newItem, "$tag.newItem", enabled = true, padded = false, onChange = actions.newItem)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { askItem = false; actions.addItem() }, enabled = edit.newItem.isNotBlank(), modifier = Modifier.testTag("$tag.add")) {
+                    Text(stringResource(R.string.org_edit_add))
+                }
+            },
+            dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("$tag.addItemCancel")) { Text(stringResource(R.string.org_edit_cancel)) } },
         )
     }
     if (askSchedule) ScheduleHoursDialog(edit, actions, tag, onDismiss = { askSchedule = false })
@@ -275,7 +319,7 @@ internal fun OrgSection.titleRes(): Int = when (this) {
     OrgSection.Currency -> R.string.org_currency
     OrgSection.Hours -> R.string.org_working_hours
     OrgSection.Leave -> R.string.org_annual_leave
-    OrgSection.Schedule -> R.string.org_schedule_options
+    OrgSection.Schedule -> R.string.org_schedule_section
     OrgSection.Warnings -> R.string.org_warnings
     OrgSection.CutOff -> R.string.org_material_cut_off
     OrgSection.PayRuns -> R.string.org_payment_runs
@@ -309,20 +353,46 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
 
 // MARK: Company details
 
+/** iOS `showAbbreviationLimitToast`: 1.4 seconds at the top, under the bar, each time more is typed than the abbreviation keeps. */
+@Composable
+private fun AbbreviationLimit(times: Int) {
+    var seen by rememberSaveable { mutableIntStateOf(times) }
+    if (times == seen) return
+    LaunchedEffect(times) {
+        delay(ABBREVIATION_LIMIT_MILLIS)
+        seen = times
+    }
+    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 72.dp), contentAlignment = Alignment.TopCenter) {
+        Text(
+            stringResource(R.string.company_details_abbreviation_limit),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(PPColor.Navy.copy(alpha = 0.94f)).padding(horizontal = 14.dp, vertical = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }.testTag("orgSettings.company.abbreviationLimit"),
+        )
+    }
+}
+
+private const val ABBREVIATION_LIMIT_MILLIS = 1_400L
+
 private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, logoUrl: String?) {
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
     val choices = edit.companyChoices
+    item { GroupTitle(stringResource(R.string.company_details_name_title)) }
     item {
-        SettingsCard {
-            EditField(stringResource(R.string.org_company_name), d.name, "$tag.name", enabled) { actions.company(d.copy(name = it)) }
-            CardDivider()
-            EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.company(d.copy(abbreviation = it)) }
-        }
+        SettingsCard { EditField(stringResource(R.string.org_company_name), d.name, "$tag.name", enabled) { actions.company(d.copy(name = it)) } }
     }
-    item { SettingsFooter(stringResource(R.string.org_edit_abbreviation_hint)) }
+    item { GroupTitle(stringResource(R.string.company_details_abbreviation_title)) }
+    item {
+        // iOS `handleAbbreviationTyping`: the rulebook's `normalizeDocumentAbbreviation` while typing.
+        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled) { actions.companyAbbreviation(it) } }
+    }
+    item { SettingsFooter(stringResource(R.string.company_details_abbreviation_footer)) }
+    item { GroupTitle(stringResource(R.string.company_details_office_title)) }
     item {
         SettingsCard {
+            SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
+            CardDivider()
             ChoiceRow(stringResource(R.string.org_company_country), choices?.countries.orEmpty(), d.countryCode, "$tag.country", enabled, onPick = actions.companyCountry)
             CardDivider()
             val regions = choices?.regions
@@ -331,12 +401,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             } else {
                 ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled) { actions.company(d.copy(regionId = it)) }
             }
-        }
-    }
-    choices?.regionPrompt?.let { prompt -> item { SettingsFooter(prompt, "$tag.regionPrompt") } }
-    item {
-        SettingsCard {
-            SwitchRow(stringResource(R.string.org_edit_office_toggle), d.hasOfficeAddress, "$tag.hasOffice", enabled) { actions.company(d.copy(hasOfficeAddress = it)) }
+            choices?.regionPrompt?.let { SettingsFooter(it, "$tag.regionPrompt", if (choices.regionBlocksSave) PPInk.RedText else PPInk.Ink2) }
             if (d.hasOfficeAddress) {
                 CardDivider()
                 EditField(stringResource(R.string.org_edit_line1), d.line1, "$tag.line1", enabled) { actions.company(d.copy(line1 = it)) }
@@ -348,6 +413,8 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             }
         }
     }
+    // iOS adds where the map centres with no office address: Android does not set the map centre yet (P111 (e)).
+    item { SettingsFooter(stringResource(R.string.company_details_office_footer)) }
     companyLogoSection(edit, actions, tag, logoUrl, enabled)
 }
 
@@ -388,10 +455,19 @@ private fun LazyListScope.currencyPage(edit: OrgEditState, base: OrgSettingsEdit
 
 // MARK: Schedule options
 
+/** iOS `MyScheduleGeneralOptionsView`: the intro, the three standard options, then the company's own ones. "+" is in the bar. */
 private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
     val d = edit.schedule ?: base.scheduleOptions
     val enabled = edit.saving == null
-    item { GroupTitle(stringResource(R.string.org_schedule_section)) }
+    item {
+        SettingsCard(Modifier.padding(top = 16.dp)) {
+            Text(
+                stringResource(R.string.org_schedule_intro), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.intro"),
+            )
+        }
+    }
+    item { GroupTitle(stringResource(R.string.org_schedule_additional)) }
     item {
         SettingsCard {
             SwitchRow(stringResource(R.string.org_edit_office), d.showOffice, "$tag.office", enabled) { actions.schedule(d.copy(showOffice = it)) }
@@ -399,21 +475,22 @@ private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEdit
             SwitchRow(stringResource(R.string.org_edit_wfh), d.showWorkingFromHome, "$tag.wfh", enabled) { actions.schedule(d.copy(showWorkingFromHome = it)) }
             CardDivider()
             SwitchRow(stringResource(R.string.org_edit_site_survey), d.showSiteSurvey, "$tag.siteSurvey", enabled) { actions.schedule(d.copy(showSiteSurvey = it)) }
-            d.customItems.forEachIndexed { index, item ->
-                CardDivider()
-                SwitchRow(item, d.customItemEnabled[item] ?: true, "$tag.custom.$index", enabled) { actions.schedule(d.copy(customItemEnabled = d.customItemEnabled + (item to it))) }
-                TextButton(onClick = { actions.removeItem(item) }, enabled = enabled, modifier = Modifier.padding(start = 8.dp).testTag("$tag.custom.$index.remove")) {
-                    Text(stringResource(R.string.org_edit_remove), color = PPInk.RedText)
-                }
-            }
         }
     }
+    if (d.customItems.isEmpty()) return
+    item { GroupTitle(stringResource(R.string.org_schedule_custom)) }
     item {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { EditField(stringResource(R.string.org_edit_new_item), edit.newItem, "$tag.newItem", enabled, padded = false, onChange = actions.newItem) }
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = actions.addItem, enabled = enabled && edit.newItem.isNotBlank(), modifier = Modifier.testTag("$tag.add")) {
-                Text(stringResource(R.string.org_edit_add))
+        SettingsCard {
+            d.customItems.forEachIndexed { index, item ->
+                if (index > 0) CardDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        SwitchRow(item, d.customItemEnabled[item] ?: true, "$tag.custom.$index", enabled) { actions.schedule(d.copy(customItemEnabled = d.customItemEnabled + (item to it))) }
+                    }
+                    IconButton(onClick = { actions.removeItem(item) }, enabled = enabled, modifier = Modifier.padding(end = 6.dp).testTag("$tag.custom.$index.remove")) {
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.org_edit_remove_item, item), tint = PPInk.RedText)
+                    }
+                }
             }
         }
     }

@@ -151,6 +151,8 @@ data class InboxRow(
     val isRead: Boolean,
     /** `notificationDestination`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`. */
     val destination: JsonObject?,
+    /** `parseNotificationDocument`'s `deepLinkWeekStartMs`: the week a timesheet notice is about (iOS `deepLinkWeekStart`). */
+    val weekStartMs: Long? = null,
 )
 
 /**
@@ -489,6 +491,7 @@ class AccountData(
                 createdAtMs = createdAtMs(row),
                 isRead = row.flag("isRead") == true,
                 destination = engine.notificationDestination(row, role),
+                weekStartMs = wholeMs(row, "deepLinkWeekStartMs"),
             )
         }
         return AccountLoad.Ready(rows, offline = read.offline)
@@ -496,6 +499,8 @@ class AccountData(
 
     private companion object {
         /** `parseNotificationDocument`'s `createdAtMs`. */
-        fun createdAtMs(row: JsonObject): Long? = (row["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong()
+        fun createdAtMs(row: JsonObject): Long? = wholeMs(row, "createdAtMs")
+
+        fun wholeMs(row: JsonObject, field: String): Long? = (row[field] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong()
     }
 }

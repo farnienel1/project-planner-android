@@ -2,6 +2,9 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -79,11 +82,16 @@ class OrgHubPeopleContentTest {
         rule.onAllNodesWithTag("organisationSettingsHub.since").assertCountEquals(0)
     }
 
+    /** The second name has a surname wider than the line at the largest text: drawn smaller, never split mid-word (#471 (6)). */
     @Test fun theOwnerLineIsWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        val long = people.copy(owner = AccountLoad.Ready(OwnerLine("Alexandra Papadopoulos Montgomery", isYou = true)))
-        rule.showUnderEachCondition(content = { Hub(long) }) { _ ->
-            rule.textOf("organisationSettingsHub.ownerName").assertTextNotCut()
-            rule.textOf("organisationSettingsHub.since").assertTextNotCut()
+        var name by mutableStateOf("Alexandra Papadopoulos Montgomery")
+        rule.showUnderEachCondition(content = { Hub(people.copy(owner = AccountLoad.Ready(OwnerLine(name, isYou = true)))) }) { _ ->
+            for (owner in listOf("Alexandra Papadopoulos Montgomery", "Alexandra Featherstonehaugh-Cholmondeley")) {
+                name = owner
+                rule.waitForIdle()
+                rule.textOf("organisationSettingsHub.ownerName").assertTextNotCut()
+                rule.textOf("organisationSettingsHub.since").assertTextNotCut()
+            }
         }
     }
 

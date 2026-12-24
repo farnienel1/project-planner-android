@@ -48,14 +48,16 @@ internal class AccountTypeSyncNoticeBuilder(private val engine: RulebookEngine, 
      * Admins only; the active people on the lists (`rosterListFor` then `rosterSegment` "active", as iOS
      * `rosterListed(organizationUsers, segment: .active)`), each asked `accountTypeSyncState` against [read]'s `members`
      * map (absent when the organisation stores none) in one batched trip, with their `sameEmailUserIds` from
-     * `rosterPeople([roster])` (1.132.0 row 5, as iOS `accountTypeSyncState(in:)`).
+     * `rosterPeople([roster])` (1.132.0 row 5, as iOS `accountTypeSyncState(in:)`). [roster] null: not everybody on it has
+     * been asked for yet, so nobody is named (known issue #392).
      */
-    suspend fun notice(ready: PeopleState.Ready, read: MembersRead, roster: List<JsonObject>): AccountTypeSyncNotice {
+    suspend fun notice(ready: PeopleState.Ready, read: MembersRead, roster: List<JsonObject>?): AccountTypeSyncNotice {
         if (!ready.viewerIsAdmin) return AccountTypeSyncNotice.Hidden
         val members = when (read) {
             MembersRead.Unread -> return AccountTypeSyncNotice.Loading
             is MembersRead.Read -> read.members ?: return AccountTypeSyncNotice.Hidden
         }
+        if (roster == null) return AccountTypeSyncNotice.Loading
         val active = ACTIVE_KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.segment == SEGMENT_ACTIVE }.map { it.person }
         if (active.isEmpty()) return AccountTypeSyncNotice.Hidden
         val folded = engine.rosterPeople(roster)?.people ?: return AccountTypeSyncNotice.RulesUnavailable

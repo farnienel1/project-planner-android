@@ -26,6 +26,10 @@
     <string name="booking_edit_hours">Hours</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>
+    <!-- What TalkBack says a tap does (iOS accessibilityHint). -->
+    <string name="booking_edit_start_hint">Opens the start time picker</string>
+    <string name="booking_edit_end_hint">Opens the end time picker</string>
+    <string name="booking_edit_more_rates_hint">Shows every overtime rate for this booking</string>
     <string name="booking_edit_unpaid_break">Unpaid break</string>
     <string name="booking_edit_no_break_taken">No unpaid break taken off</string>
     <string name="booking_edit_break_removed">Removed · full hours in total</string>
@@ -102,4 +106,11 @@
     <string name="leave_gate_dropped">%1$s · day dropped</string>
     <string name="leave_gate_drop_a11y">Drop %1$s for %2$s</string>
     <string name="leave_gate_confirm_a11y">Confirm %1$s for %2$s</string>
+    <!-- iOS `TimesheetPayrollLineEditHoursSheet`: ⚙ on a labour line of a timesheet under review. -->
+    <string name="booking_review_title">Edit Hours</string>
+    <string name="booking_review_save">Save to booking</string>
+    <string name="booking_review_amount">Revised amount (this booking)</string>
+    <string name="booking_review_no_amount">—</string>
+    <string name="booking_review_refused">Cannot save these hours</string>
+    <string name="booking_review_ok">OK</string>
 </resources>

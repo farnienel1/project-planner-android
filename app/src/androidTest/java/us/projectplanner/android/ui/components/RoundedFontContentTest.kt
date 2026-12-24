@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +28,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 /**
  * iOS's rounded design (`design: .rounded`) is drawn in Nunito ([PPFont.Rounded]) exactly where iOS uses it, and the
@@ -83,6 +86,35 @@ class RoundedFontContentTest {
         assertEquals(13.sp, group.fontSize)
         assertEquals(FontWeight.SemiBold, group.fontWeight)
         assertEquals(0.8.sp, group.letterSpacing)
+    }
+
+    /**
+     * In the app's theme a page's words are iOS's Dynamic Type sizes at the default text size, with iOS's line heights and
+     * no extra space between letters (parity A1): size, line height by iOS style name.
+     */
+    @Test fun theThemesTextStylesAreTheIphones() {
+        val styles = mutableMapOf<String, TextStyle>()
+        rule.setContent {
+            ProjectPlannerTheme {
+                val type = MaterialTheme.typography
+                styles += mapOf(
+                    "largeTitle" to type.headlineLarge, "title" to type.headlineMedium, "title2" to type.headlineSmall, "title3" to type.titleLarge,
+                    "headline" to type.titleMedium, "body" to type.bodyLarge, "subheadline" to type.bodyMedium, "footnote" to type.bodySmall,
+                    "caption" to type.labelMedium, "caption2" to type.labelSmall,
+                )
+                Text("Site diary", style = type.bodyLarge)
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(
+            mapOf(
+                "largeTitle" to (34 to 41), "title" to (28 to 34), "title2" to (22 to 28), "title3" to (20 to 25), "headline" to (17 to 22),
+                "body" to (17 to 22), "subheadline" to (15 to 20), "footnote" to (13 to 18), "caption" to (12 to 16), "caption2" to (11 to 13),
+            ),
+            styles.mapValues { (_, style) -> style.fontSize.value.toInt() to style.lineHeight.value.toInt() },
+        )
+        assertTrue(styles.values.all { it.letterSpacing == 0.sp })
+        assertEquals(17.sp, layoutOf("Site diary").layoutInput.style.fontSize)
     }
 
     /** Nunito is really bundled and drawn: the same words at the same size lay out to another width than the system font's. */

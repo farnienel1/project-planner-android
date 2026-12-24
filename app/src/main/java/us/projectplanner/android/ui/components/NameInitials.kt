@@ -1,0 +1,57 @@
+package us.projectplanner.android.ui.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.nameInitials
+
+/**
+ * The initials in people's avatar circles, as the rulebook gives them (`nameInitials`; iOS `PlannerUIInitials.from`):
+ * a Compose function cannot ask the engine, so the names drawn together are asked for in one trip and kept.
+ */
+@Stable
+class NameInitials(private val ask: suspend (List<String>) -> Map<String, String>?) {
+    private val known = mutableStateMapOf<String, String>()
+    private val waiting = LinkedHashSet<String>()
+
+    /** Null until the rulebook has answered. */
+    operator fun get(name: String): String? = known[name]
+
+    /** Main thread only, as every composition's effects are. */
+    suspend fun load(name: String) {
+        if (name in known) return
+        waiting += name
+        // The other names of the same page have asked by the time this one goes on.
+        yield()
+        if (waiting.isEmpty()) return
+        val names = waiting.toList()
+        waiting.clear()
+        // Asked for the other rows too, so not dropped when this one scrolls away.
+        withContext(NonCancellable) { ask(names) }?.let(known::putAll)
+    }
+}
+
+/** One for the app, so a name already asked for shows at once on the next page. */
+@Singleton
+class AppNameInitials @Inject constructor(engine: RulebookEngine) {
+    val names = NameInitials { engine.nameInitials(it) }
+}
+
+/** Null (a screen test with none): the circles stay empty. */
+val LocalNameInitials = staticCompositionLocalOf<NameInitials?> { null }
+
+/** The rulebook's initials for [name]; empty until it has answered. */
+@Composable
+fun nameInitials(name: String): String {
+    val initials = LocalNameInitials.current ?: return ""
+    LaunchedEffect(initials, name) { initials.load(name) }
+    return initials[name].orEmpty()
+}

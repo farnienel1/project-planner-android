@@ -1,11 +1,20 @@
 package us.projectplanner.android.ui.warnings
 
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.booking.BookingDeleteWarning
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.withFeedback
+import us.projectplanner.android.ui.schedule.MyScheduleEditing
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,17 +25,24 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.clash
 import us.projectplanner.android.data.NoticeCards
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.WarningDismissals
+import us.projectplanner.android.data.WarningLinkRules
+import us.projectplanner.android.data.WarningLinks
 import us.projectplanner.android.data.WarningRow
 import us.projectplanner.android.data.WarningsData
 import us.projectplanner.android.data.WarningsState
@@ -35,6 +51,7 @@ import us.projectplanner.android.rulebook.WarningSeverityCounts
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -88,6 +105,8 @@ sealed interface WarningsUi {
         val dismissGate: ActionGate = ActionGate.Enabled,
         /** The expired qualifications being dismissed, by card key: "Dismissing…" on their button. */
         val dismissing: Set<String> = emptySet(),
+        /** What the cards' other buttons may open or delete ([WarningLinkRules]). */
+        val links: WarningLinks = WarningLinks(),
     ) : WarningsUi {
         /** The hero's and the All chip's figure: the rulebook's total, else the rows listed. */
         val activeCount: Int get() = counts?.total ?: active.size
@@ -96,10 +115,9 @@ sealed interface WarningsUi {
 
 /**
  * Warnings (wave 4 slice 2, parity A34): clash cards and the rulebook's unbooked, leave, material, qualification and
- * unverified-account cards from [WarningsData], with "Approve for weekly report" and "Un-approve" ([ClashApprovals]) and
- * Dismiss on every card ([WarningDismissModel]). No trash on a clash row yet: the booking delete and
- * its notices are ready ([us.projectplanner.android.data.BookingEditor.delete]); the button is not built (known issue
- * #67). Gate:
+ * unverified-account cards from [WarningsData], with "Approve for weekly report" and "Un-approve" ([ClashApprovals]),
+ * Dismiss on every card ([WarningDismissModel]) and the trash on a clash's booking ([BookingEditor.delete]: that booking
+ * only, and never a dismissal of the clash, owner 20 Dec), and Refresh ([WarningsRefreshModel]). Gate:
  * `taskViewerRole` → `canViewStaffWarnings`. The sort is this person's ([WarningsSortPreference], iOS
  * `WarningsSortPreference`); the rows are sorted by the rulebook (`sortWarningsByDate`).
  */
@@ -112,6 +130,9 @@ class WarningsViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     sortStore: WarningsSortStore,
+    private val bookingEditor: BookingEditor,
+    private val signedTimesheets: SignedTimesheetSheets,
+    private val readRetries: ReadRetries,
 ) : ViewModel(), WarningsCommands {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
@@ -124,11 +145,39 @@ class WarningsViewModel @Inject constructor(
     private val _message = MutableStateFlow<WarningsMessage?>(null)
     private val ids = java.util.concurrent.atomic.AtomicLong(0)
     private var need: ((List<String>) -> Unit)? = null
+
+    /** A new scan with its own reads attached afresh; null until the page may show one. */
+    private var newScan: (() -> WarningsData)? = null
+
+    /** The last answer of the scan on screen, "loading" included, for Refresh. */
+    private val scanned = MutableStateFlow<Pair<WarningsData, WarningsState>?>(null)
+    private val refreshModel = WarningsRefreshModel(
+        online = { connectivity.isOnline.value },
+        rescan = {
+            newScan?.invoke()?.let { next ->
+                // The reads that failed and wait for their next try are asked now; the ones that work stay attached.
+                readRetries.ask()
+                data.value = next
+                WarningsRefreshModel.Scan(scanned.filter { it?.first === next }.mapNotNull { it?.second }, next::scanDays)
+            }
+        },
+        say = { kind, updated -> _message.value = messageOf(kind).copy(updated = updated) },
+    )
+
+    /** Refresh is running: its button spins. */
+    val refreshing: StateFlow<Boolean> = refreshModel.refreshing
     private var session: Session? = null
     private val visits = PageVisit(viewModelScope)
 
     /** The last list shown, for the actions (they act on what the person saw). */
     @Volatile private var shown: WarningsState.Ready? = null
+
+    /** The clash bookings whose delete is running: a second tap does nothing. */
+    private val deleting = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val _bookingNotice = MutableStateFlow<BookingEditRouting.Notice?>(null)
+
+    /** What the last trash came to, until the screen has shown it (iOS shows only the signed-timesheet alert). */
+    val bookingNotice: StateFlow<BookingEditRouting.Notice?> = _bookingNotice
 
     /** The visit shown; the screen shows Loading until its own visit has started. */
     val visit: StateFlow<String?> = visits.visit
@@ -166,13 +215,29 @@ class WarningsViewModel @Inject constructor(
                     Gate.Unanswered -> flowOf(WarningsUi.RulesUnavailable(WarningsDiagnostics.logged(WarningsDiagnostics.GATE)))
                     Gate.Locked -> flowOf(WarningsUi.Locked)
                     Gate.Open -> if (d == null || s == null) flowOf(WarningsUi.Loading) else {
-                        combine(d.clashes(s, connectivity.isOnline, cards = true).onEach { shown = it as? WarningsState.Ready }, gates, busy) { state, g2, b -> Triple(state, g2, b) }
-                            .mapLatest { (state, g2, b) -> present(state, s, g2, b) }
+                        combine(linked(d, s), gates, busy) { state, g2, b -> Triple(state, g2, b) }
+                            .mapLatest { (state, g2, b) -> present(state.first, s, g2, b, state.second) }
                     }
                 }
             },
         data.flatMapLatest { d -> d?.scanWindow()?.filterNotNull() ?: emptyFlow() }.askedWhileShown<WarningsUi> { need },
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarningsUi.Loading)
+
+    /** The list with what its buttons may open or delete, asked again when the accounts change. */
+    private fun linked(data: WarningsData, direction: String): Flow<Pair<WarningsState, WarningLinks>> = combine(
+        data.clashes(direction, connectivity.isOnline, cards = true)
+            .onEach { scanned.value = data to it }
+            .let(refreshModel::keepingTheList)
+            .onEach { shown = it as? WarningsState.Ready },
+        data.storedUsers.onStart { emit(emptyList()) },
+    ) { state, users -> state to users }.mapLatest { (state, users) ->
+        val session = session
+        if (state !is WarningsState.Ready || session == null) state to WarningLinks()
+        else state to linkRules(session).links(state, users, session.userDocument, session.uid, session.organizationId)
+    }.flowOn(Dispatchers.Default)
+
+    private fun linkRules(session: Session) =
+        WarningLinkRules(engine, removeAction = { access, booking -> bookingEditor.removeAction(access, booking, session.timeZone) })
 
     /** What the last approve, un-approve or dismissal came to, until the screen has shown it. */
     val message: StateFlow<WarningsMessage?> = _message
@@ -182,6 +247,8 @@ class WarningsViewModel @Inject constructor(
         val started = visits.start(visit) {
             gate.value = Gate.Asking
             data.value = null
+            newScan = null
+            scanned.value = null
             direction.value = null
             shown = null
             dismissModel.reset()
@@ -205,7 +272,11 @@ class WarningsViewModel @Inject constructor(
             }
             direction.value = start
             need = { days -> shared.need("warnings", days) }
-            data.value = WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)) { organization, years -> shared.bankHolidays.watch(organization, years) }
+            val scan = {
+                WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)) { organization, years -> shared.bankHolidays.watch(organization, years) }
+            }
+            newScan = scan
+            data.value = scan()
             gate.value = Gate.Open
         }
     }
@@ -217,6 +288,13 @@ class WarningsViewModel @Inject constructor(
     override fun sort(next: String) {
         val uid = session?.uid ?: return
         viewModelScope.launch { sortPreference.save(uid, next)?.let { direction.value = it } }
+    }
+
+    /** Refresh (iOS `startManualRefresh`): the last message goes, and the list on screen stays until the new one is in. */
+    override fun refresh() {
+        if (refreshing.value) return
+        _message.value = null
+        visits.scope.launch { refreshModel.refresh() }
     }
 
     /** "Approve for weekly report" on the active clash [key] ([ClashCard.cardId]; iOS `approveClash`). */
@@ -261,6 +339,42 @@ class WarningsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The trash on a booking of the clash [key]: deletes it at once, as the iPhone ([BookingEditor.delete] asks
+     * `canDeleteBooking` itself). A refusal plays its sound with no alert; a delete on a day of the person's signed
+     * timesheet is iOS's "Booking deleted" alert. The clash is never dismissed: it goes when it is no longer one.
+     */
+    override fun deleteBooking(key: String, bookingId: String) {
+        val session = session ?: return
+        val state = shown ?: return
+        val context = state.context ?: return
+        val card = state.active.clash(key) ?: return
+        val row = card.bookings.firstOrNull { it.id == bookingId } ?: return
+        val (booking, access) = context.booking(row) ?: return
+        if (!deleting.add(bookingId)) return
+        // The last clash's last pair: nothing is left (iOS `playClashBookingDeleted`).
+        val success = if (card.bookings.size == 2 && state.active.size == 1) FeedbackEvent.ALL_WARNINGS_CLEAR else FeedbackEvent.BOOKING_DELETED
+        viewModelScope.launch {
+            try {
+                val place = listOfNotNull(row.jobNumber, row.title).joinToString(" ")
+                val outcome = BookingDeleteWarning.deleteOutcome(
+                    delete = { bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, card.dayKey, place)).withFeedback(success) },
+                    outcome = { BookingEditRouting.deleteOutcome(it, labour = booking.collection == BookingCollection.LABOUR, reportsRefusal = false) },
+                    sheets = { signedTimesheets.sheets(session.organizationId, booking, context.users, context.operatives, session.timeZone) },
+                    warning = { sheets -> bookingEditor.deleteWarning(booking, session.timeZone, sheets)?.value },
+                )
+                _bookingNotice.value = BookingEditRouting.Notice(ids.incrementAndGet(), outcome)
+            } finally {
+                deleting.remove(bookingId)
+            }
+        }
+    }
+
+    /** The screen has shown the trash's notice [id]. */
+    fun bookingNoticeShown(id: Long) {
+        _bookingNotice.update { if (it?.id == id) null else it }
+    }
+
     /** Dismiss on the card [key]: asks first, or dismisses an expired qualification straight away (iOS). */
     override fun dismiss(key: String) {
         val session = session ?: return
@@ -294,7 +408,7 @@ class WarningsViewModel @Inject constructor(
         return WarningsMessage(ids.incrementAndGet(), kind, offline)
     }
 
-    private fun present(state: WarningsState, direction: String, gates: Pair<ActionGate, ActionGate>, busy: Triple<Set<String>, String?, Set<String>>): WarningsUi =
+    private fun present(state: WarningsState, direction: String, gates: Pair<ActionGate, ActionGate>, busy: Triple<Set<String>, String?, Set<String>>, links: WarningLinks): WarningsUi =
         when (state) {
             WarningsState.Loading -> WarningsUi.Loading
             is WarningsState.RulesUnavailable -> WarningsUi.RulesUnavailable(WarningsDiagnostics.logged(state.failed))
@@ -315,6 +429,7 @@ class WarningsViewModel @Inject constructor(
                 cards = state.cards,
                 dismissGate = gates.second,
                 dismissing = busy.third,
+                links = links,
             )
         }
 }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircle
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,6 +60,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -66,6 +72,7 @@ import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -465,7 +472,7 @@ internal fun ToolboxLibraryContent(
 /**
  * The rulebook's talks with its search, chips, count and headings: "View Library" on the issue form and the Library tab
  * draw the same list. [belowChips] is the tab's own button under the chips; [end] is what each talk's card ends with; a
- * tap on the card is [onOpen]. Every tag starts with [tag].
+ * tap on the card is [onOpen]. A talk with [facts] is drawn as the iPhone's `HSLibraryRow`. Every tag starts with [tag].
  */
 internal fun LazyListScope.toolboxLibraryItems(
     library: ToolboxTalkPicker,
@@ -476,6 +483,7 @@ internal fun LazyListScope.toolboxLibraryItems(
     onSearch: (String) -> Unit,
     onTrade: (String?) -> Unit,
     onOpen: (ToolboxPickerTalk) -> Unit,
+    facts: Map<String, ToolboxTalkRowFacts> = emptyMap(),
     belowChips: (@Composable () -> Unit)? = null,
     end: @Composable (ToolboxPickerTalk) -> Unit,
 ) {
@@ -494,7 +502,8 @@ internal fun LazyListScope.toolboxLibraryItems(
         item(key = "category-$at") { CapsTitle(group.category) }
         itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
             PPCard(tag = "$tag.talk.${talk.id}", onClick = { onOpen(talk) }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                val known = facts[talk.id]
+                if (known != null) LibraryTalkRow(talk, known, "$tag.talk.${talk.id}") { end(talk) } else Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(talk.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         if (talk.detailText.isNotBlank()) Text(talk.detailText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -502,6 +511,53 @@ internal fun LazyListScope.toolboxLibraryItems(
                     Spacer(Modifier.width(10.dp))
                     end(talk)
                 }
+            }
+        }
+    }
+}
+
+/** iOS `HSLibraryRow`: the title and purpose with "Approved" or "Draft", then the reference, the trade and [end]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, tag: String, end: @Composable () -> Unit) {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val status = @Composable {
+        if (facts.approved) HsBadge(stringResource(R.string.hsd_approved), Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg)
+        else HsBadge(stringResource(R.string.hsd_draft), Icons.Rounded.Edit, HS.Amber, HS.AmberBg)
+    }
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            IconTile(if (facts.uploaded) Icons.Rounded.UploadFile else Icons.Rounded.Description, if (facts.uploaded) HS.Violet else HS.Teal, if (facts.uploaded) HS.VioletBg else HS.GreenBg, size = 42.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(talk.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                if (facts.purpose.isNotBlank()) {
+                    Text(facts.purpose, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.purpose"))
+                }
+            }
+            if (!stacked) {
+                Spacer(Modifier.width(6.dp))
+                status()
+            }
+        }
+        val pills = @Composable { modifier: Modifier ->
+            FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (stacked) status()
+                // An uploaded talk has no reference; the iPhone shows its long id there (known issue #650).
+                if (talk.reference.isNotBlank()) SitePill(talk.reference, PPInk.Ink2, PPInk.SlateTint)
+                SitePill(facts.tradeText, HS.Blue, HS.BlueBg)
+                if (facts.uploaded) SitePill(stringResource(R.string.hsd_your_upload), HS.Violet, HS.VioletBg)
+            }
+        }
+        // [end] at the right edge; under the pills, there too, with large text.
+        if (stacked) {
+            pills(Modifier)
+            Box(Modifier.align(Alignment.End)) { end() }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                pills(Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                end()
             }
         }
     }

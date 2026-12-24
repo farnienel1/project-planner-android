@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A RAMS or H&S document's own page (parity A54): the iPhone's words (HSHealthSafetyDocuments.swift
+  HSRamsDocumentDetailView, HSOtherDocumentDetailView), and a library talk's row (HSComponents.swift HSLibraryRow).
+-->
+<resources>
+    <string name="hsd_other_page">H&amp;S document</string>
+    <string name="hsd_rams_document">RAMS document</string>
+    <string name="hsd_form_details">Form details</string>
+    <string name="hsd_trade_area">Trade / area</string>
+    <string name="hsd_trade">Trade</string>
+    <string name="hsd_version">Version</string>
+    <string name="hsd_version_number">v%1$s</string>
+    <string name="hsd_status">Status</string>
+    <string name="hsd_category">Category</string>
+    <string name="hsd_uploaded">Uploaded</string>
+    <string name="hsd_review_date">Review date</string>
+    <string name="hsd_issuable">Issuable to client</string>
+    <string name="hsd_yes">Yes</string>
+    <string name="hsd_no">No</string>
+    <string name="hsd_file">File</string>
+    <string name="hsd_no_file">No file attached</string>
+    <string name="hsd_no_file_rams">This RAMS record has details but no uploaded file to preview.</string>
+    <string name="hsd_no_file_other">This document has details but no uploaded file to preview.</string>
+    <string name="hsd_preview_document">Preview document</string>
+    <string name="hsd_share">Download / share</string>
+    <string name="hsd_more">More</string>
+
+    <string name="hsd_approved">Approved</string>
+    <string name="hsd_draft">Draft</string>
+    <string name="hsd_your_upload">Your upload</string>
+</resources>

@@ -78,6 +78,8 @@ class SecondBookingRulesTest {
             "C123 Station Rd",
             engine.secondBookingPlaceLabel(objOf("""{"locationType":"project","locationId":"job-1"}"""), objsOf("""[{"id":"JOB-1","jobNumber":"C123","siteName":"Station Rd"}]""")),
         )
+        assertEquals("C123 Station Rd", engine.clashJobPlaceLabel(objOf("""{"id":"JOB-1","jobNumber":"C123","siteName":"Station Rd"}""")))
+        assertEquals("Deleted job", engine.bookingJobLabel(null))
         assertEquals(title, engine.secondBookingTitle())
         assertEquals("Add booking", engine.secondBookingAddLabel())
         assertEquals("Cancel", engine.secondBookingCancelLabel())

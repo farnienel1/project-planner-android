@@ -48,10 +48,16 @@ class ReadRetries(
         reads -= closed
     }
 
-    /** Asks again; returns when every read asked again has answered (or failed again), so the page can show its wait. */
-    suspend fun askAndWait() {
+    /** Asks again without waiting (Warnings' Refresh, which waits for its own new scan). Each job ends when its reads have answered. */
+    fun ask(): List<Job> {
         val answers = reads.map { it.askAgain() }
         events.tryEmit(Unit)
+        return answers
+    }
+
+    /** Asks again; returns when every read asked again has answered (or failed again), so the page can show its wait. */
+    suspend fun askAndWait() {
+        val answers = ask()
         withTimeoutOrNull(waitMs) { answers.joinAll() }
     }
 }

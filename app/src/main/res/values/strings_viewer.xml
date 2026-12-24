@@ -14,6 +14,10 @@
     <string name="viewer_cannot_open">This file could not be opened. Try again.</string>
     <string name="viewer_unreachable">The file couldn’t be downloaded. Check your connection and try again.</string>
     <string name="viewer_attachment_failed">This file can\'t be opened. Check your connection and try again.</string>
+    <!-- Android's own words: iOS shows these files itself (Quick Look), Android hands them to the phone's app for them. -->
+    <string name="viewer_open">Open</string>
+    <string name="viewer_other_app">This file opens in another app on your phone.</string>
+    <string name="viewer_no_app">No app on this phone can open this file. Share it to save it or send it on.</string>
     <string name="viewer_page">Page %1$d</string>
     <!-- iOS words for each screen that opens the document viewer. -->
     <string name="viewer_certificate_title">Certificate</string>

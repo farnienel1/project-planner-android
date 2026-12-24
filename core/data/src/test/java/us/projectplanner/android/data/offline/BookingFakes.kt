@@ -201,9 +201,10 @@ internal fun deleteEntry(
     id: String = "d${nextBookingId++}",
     createdAtMs: Long = 10L,
     summary: SyncSummaryBooking? = SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = "FULL DAY"),
+    stored: JsonObject? = null,
 ) = bookingEntry(
     OutboxOperation.BOOKING_DELETE, "booking.delete",
-    bookingJson.encodeToJsonElement(BookingDeletePayload(collection, documentId, fingerprint, "Europe/London", summary)) as JsonObject,
+    bookingJson.encodeToJsonElement(BookingDeletePayload(collection, documentId, fingerprint, "Europe/London", summary, stored)) as JsonObject,
     id, createdAtMs,
 )
 

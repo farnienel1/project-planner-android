@@ -172,6 +172,15 @@ class UserDeleterTest {
         assertEquals("delete", s.jobs.single()["kind"]!!.jsonPrimitive.content)
     }
 
+    /** Known issue #462: a manager who works as an operative is not an Operatives manager's to delete, whatever role was passed. */
+    @Test
+    fun somebodyWhoseProfileIsNotTheirsToChangeIsNotDeleted() = runTest {
+        val s = setup()
+        val result = s.deleter.delete(session, loaded().copy(canEdit = false))
+        assertEquals(UserDeleteResult.Refused("With the Operatives permission you can delete operatives only."), result)
+        assertEquals("nothing is read or written", emptyList<Any>(), s.reads.asked + s.sink.batches + s.sink.committed)
+    }
+
     @Test
     fun theInputHasWhatIosPasses() = runTest {
         val inputs = mutableListOf<JsonObject>()
@@ -196,6 +205,30 @@ class UserDeleterTest {
         assertTrue((input["formerRows"] as JsonObject).containsKey("operatives/r1"))
         assertEquals(canned["formerPersonUser"], input["formerPerson"])
         assertEquals("o1", input["user"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+    }
+
+    /**
+     * Known issue #390: a booking with no stored day. It is on no day, so the plan never removes it (iOS reads it as the
+     * distant past, the same answer), and it still counts as history, so the person's name is kept for it.
+     */
+    @Test
+    fun aBookingWithNoDayIsHistoryAndIsNeverRemoved() = runTest {
+        val needed = mutableListOf<JsonObject>()
+        val inputs = mutableListOf<JsonObject>()
+        val s = setup()
+        val engine = CannedEngine(s.engine.answers + mapOf<String, (JsonArray) -> JsonElement>(
+            "formerPersonRecordNeeded" to { args -> needed += args[0].jsonObject; JsonPrimitive(true) },
+            "userDeleteWrites" to { args -> inputs += args[0].jsonObject; canned["userDeleteWrites"]!! },
+        ))
+        val reads = Reads(
+            documents = mapOf("users/o1" to JsonObject(operative - "id")),
+            rows = mapOf("organizations/org1/bookings:operativeId" to listOf(doc("b0", """{"operativeId":"o1"}"""))),
+        )
+        val deleter = UserDeleter(engine, FirestoreWriter(engine, FakeSink(), PendingWrites(), waitMillis = 1_000), reads, jobsRecorder(mutableListOf()), MutableStateFlow(true), now = { Instant.parse("2026-12-21T10:00:00Z") })
+        deleter.delete(session, loaded())
+        assertEquals("1", needed.single()["bookings"]!!.jsonPrimitive.content)
+        assertTrue(inputs.single()["bookings"]!!.jsonArray.isEmpty())
+        assertTrue((inputs.single()["formerPerson"] as JsonObject).isNotEmpty())
     }
 
     @Test

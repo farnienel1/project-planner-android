@@ -439,7 +439,7 @@ internal fun JobTasksContent(
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
     onNewTask: () -> Unit = {},
-    /** Retry when the tasks could not be read, and the pull "Project unavailable" asks for. */
+    /** Retry when the tasks could not be read. Not a pull: iOS's job page has no `.refreshable`. */
     refresh: PageRefresh? = null,
 ) {
     val ready = ui as? JobTasksUi.Ready
@@ -450,8 +450,6 @@ internal fun JobTasksContent(
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
         onBack = onBack,
-        // "Project unavailable" says "Pull to refresh and try again.", so there a pull asks again.
-        refresh = refresh.takeIf { ui == JobTasksUi.NotFound },
         // iOS `ProjectDetailView` tasks "+" (AddProjectTaskView), where `taskAccess.canCreate` (parity A42).
         actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
         header = {

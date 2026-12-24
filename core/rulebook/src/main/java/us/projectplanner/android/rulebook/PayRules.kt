@@ -171,12 +171,29 @@ suspend fun RulebookEngine.isTimesheetManagerSigned(fields: JsonObject): Boolean
 suspend fun RulebookEngine.isTimesheetExported(fields: JsonObject): Boolean? =
     call("isTimesheetExported", args(fields)).valueOrNull().boolValue()
 
-/** `parseTimesheetEntries(sheetDocId, sheet, { timeZone, organizationId })`: `{ expenseEntries, priceWorkEntries }`. */
-suspend fun RulebookEngine.parseTimesheetEntries(documentId: String, sheet: JsonObject, timeZone: String, organizationId: String): JsonObject? =
-    call(
-        "parseTimesheetEntries",
-        args(JsonPrimitive(documentId), sheet, options("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId))),
-    ).valueOrNull() as? JsonObject
+/**
+ * `parseTimesheetEntries(sheetDocId, sheet, { timeZone, organizationId, ownerUserIds })`: `{ expenseEntries,
+ * priceWorkEntries }`. [ownerUserIds]: further ids the sheet's person goes by, so evidence they uploaded under a newer id
+ * stays on a sheet filed under an older one.
+ */
+suspend fun RulebookEngine.parseTimesheetEntries(
+    documentId: String, sheet: JsonObject, timeZone: String, organizationId: String, ownerUserIds: List<String> = emptyList(),
+): JsonObject? =
+    call("parseTimesheetEntries", timesheetEntriesArgs(documentId, sheet, timeZone, organizationId, ownerUserIds)).valueOrNull() as? JsonObject
+
+private fun timesheetEntriesArgs(documentId: String, sheet: JsonObject, timeZone: String, organizationId: String, ownerUserIds: List<String>): JsonArray {
+    val given = mapOf("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId))
+    val owners = if (ownerUserIds.isEmpty()) emptyMap() else mapOf("ownerUserIds" to JsonArray(ownerUserIds.map(::JsonPrimitive)))
+    return args(JsonPrimitive(documentId), sheet, JsonObject(given + owners))
+}
+
+/** [parseTimesheetEntries] of many sheets, in batches: `{ id, entries }` each, as [timesheetClaimRows] takes them. */
+suspend fun RulebookEngine.timesheetClaimSheets(
+    sheets: List<StoredDocument>, timeZone: String, organizationId: String, ownerUserIds: List<String>,
+): List<JsonObject>? {
+    val entries = each("parseTimesheetEntries", sheets.map { timesheetEntriesArgs(it.id, it.data, timeZone, organizationId, ownerUserIds) }) ?: return null
+    return sheets.zip(entries) { sheet, read -> JsonObject(mapOf("id" to JsonPrimitive(sheet.id), "entries" to (read as? JsonObject ?: return null))) }
+}
 
 /**
  * `timesheetTotals({ sheet, payrollLines: [], extrasMode: 'decided' })`. With no payroll lines the money is right only
@@ -244,6 +261,26 @@ suspend fun RulebookEngine.overtimeLinesTotal(lines: List<JsonObject>): Double? 
 /** `parseOvertimeRequestDocument(id, data)` for every document. */
 suspend fun RulebookEngine.parseOvertimeRequests(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseOvertimeRequestDocument", documents)
+
+/**
+ * `overtimeNotificationRange({ organization, todayKey, rangeStart, rangeEnd, dayKey })`: the payrun an overtime notice
+ * opens, `{ range, start, end }`, or `Answered(null)` when it names no usable day. iOS:
+ * `CanonicalBusinessEngine.overtimeNotificationRange` (`OvertimeDeepLinkView`).
+ */
+suspend fun RulebookEngine.overtimeNotificationRange(
+    organization: JsonObject, todayKey: String, rangeStart: String?, rangeEnd: String?, dayKey: String?,
+): Answered<JsonObject>? =
+    when (val v = call("overtimeNotificationRange", args(options(
+        "organization" to organization,
+        "todayKey" to JsonPrimitive(todayKey),
+        "rangeStart" to str(rangeStart),
+        "rangeEnd" to str(rangeEnd),
+        "dayKey" to str(dayKey),
+    ))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (v as? JsonObject)?.let { Answered(it) }
+    }
 
 /** `parseOvertimeReviewDocument(id, data)` for every document. */
 suspend fun RulebookEngine.parseOvertimeReviews(documents: List<StoredDocument>): List<JsonObject>? =

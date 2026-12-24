@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.tasks
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -59,7 +62,7 @@ class TaskEditContentTest {
         opened = draft,
         jobLine = "P-104 · High Street",
         managers = listOf(PersonChoice("m1", "Max Field")),
-        operatives = listOf(PersonChoice("op1", "Olu Ade"), PersonChoice("op3", "Sam Long-Surname-Holder")),
+        operatives = listOf(PersonChoice("op1", "Olu Ade", "olu@example.com", "Electrician"), PersonChoice("op3", "Sam Long-Surname-Holder", "sam@example.com", "Plumber")),
         priorities = listOf("Low" to "Low", "Normal" to "Normal", "High" to "High", "Urgent" to "Urgent"),
         statuses = if (editing) listOf("To Do", "In Progress") else emptyList(),
         limits = mapOf("titleMax" to 120),
@@ -100,6 +103,44 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
         assertEquals(1, saves)
         assertEquals(listOf("false:op1"), toggled)
+    }
+
+    /** iOS `TaskPeoplePickerSheet`: the search box and the Trade menu narrow the people; whoever is on the task stays. */
+    @Test fun peopleAreFoundBySearchAndByTrade() {
+        rule.setContent { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.people.search"))
+        rule.onNodeWithTag("taskForm.people.search").performTextInput("max")
+        rule.onNodeWithText("Max Field").assertExists()
+        rule.onNodeWithText("Sam Long-Surname-Holder").assertDoesNotExist()
+        // Olu is on the task already: always there to be taken off.
+        rule.onNodeWithText("Olu Ade").assertExists()
+        rule.onNodeWithTag("taskForm.people.search.clear").performClick()
+        rule.onNodeWithTag("taskForm.people.search").performTextInput("nobody at all")
+        rule.onNodeWithTag("taskForm.people.none").assertTextEquals("No one matches.")
+        rule.onNodeWithTag("taskForm.people.search.clear").performClick()
+        rule.onNodeWithTag("taskForm.people.none").assertDoesNotExist()
+        rule.onNodeWithTag("taskForm.people.trade").performClick()
+        rule.onNodeWithTag("taskForm.people.trade.2").performClick()
+        rule.onNodeWithText("Sam Long-Surname-Holder").assertExists()
+        rule.onNodeWithText("Max Field").assertDoesNotExist()
+        rule.onNodeWithText("Olu Ade").assertExists()
+        rule.onNodeWithTag("taskForm.people.trade").performClick()
+        rule.onNodeWithTag("taskForm.people.trade.0").performClick()
+        rule.onNodeWithText("Max Field").assertExists()
+    }
+
+    /** iOS `managerRow` / `operativeRow`: A to Z, each ticked or not, with "trade · email" under the name. */
+    @Test fun twoPeopleWithOneNameAreToldApart() {
+        val people = listOf(
+            PersonChoice("op1", "Sam Hill", "sam.h@example.com", "Plumber"),
+            PersonChoice("op2", "olu ade", "olu@example.com"),
+            PersonChoice("op3", "Sam Hill", "sam.two@example.com", "Electrician"),
+        )
+        rule.setContent { TaskFormContent(form().copy(operatives = people), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.2"))
+        rule.onNodeWithTag("taskForm.operative.0").assertTextEquals("olu ade", "olu@example.com").assertIsOff()
+        rule.onNodeWithTag("taskForm.operative.1").assertTextEquals("Sam Hill", "Plumber · sam.h@example.com").assertIsOn()
+        rule.onNodeWithTag("taskForm.operative.2").assertTextEquals("Sam Hill", "Electrician · sam.two@example.com").assertIsOff()
     }
 
     @Test fun theRulebooksRefusalsShowUnderTheirFields() {
@@ -180,7 +221,8 @@ class TaskEditContentTest {
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
-            listOf("taskForm.error.title", "taskForm.location", "taskForm.manager.0", "taskForm.operative.1",
+            // The search box is empty, so what it draws is its hint.
+            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.search", "taskForm.people.trade", "taskForm.manager.0", "taskForm.operative.1",
                 "taskForm.due", "taskForm.priority.Urgent", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()

@@ -110,6 +110,8 @@ data class OrgEditState(
     val gates: Map<OrgSettingsSave, ActionGate> = emptyMap(),
     val company: CompanyDraft? = null,
     val companyChoices: CompanyChoices? = null,
+    /** How many times more was typed in the abbreviation than it keeps: each shows iOS's message for a moment. */
+    val abbreviationLimits: Int = 0,
     /** The logo as changed and not yet saved (iOS `selectedLogoImage` / `selectedLogoPDFData` / `logoRemoved`). */
     val logo: CompanyLogoChange? = null,
     /** True while a picked logo is copied, redrawn and checked: Save waits for it. */
@@ -268,6 +270,22 @@ class OrgSettingsEditController(
             val shown = saves.postcodeInput(text) ?: return@launch
             val now = currentCompany() ?: return@launch
             if (now.postcode == text && shown != text) company(now.copy(postcode = shown))
+        }
+    }
+
+    /**
+     * The abbreviation as typed, then as the rulebook's `normalizeDocumentAbbreviation` stores it: letters and digits,
+     * upper case, 3 at most (iOS `handleAbbreviationTyping`). Without an answer the field keeps what was typed.
+     */
+    fun companyAbbreviation(text: String) {
+        val start = currentCompany() ?: return
+        company(start.copy(abbreviation = text))
+        scope.launch {
+            val input = saves.abbreviationInput(text) ?: return@launch
+            val now = currentCompany() ?: return@launch
+            if (now.abbreviation != text || input.shown == text) return@launch
+            company(now.copy(abbreviation = input.shown))
+            if (input.cutShort) mutable.update { it.copy(abbreviationLimits = it.abbreviationLimits + 1) }
         }
     }
 
@@ -465,15 +483,32 @@ class OrgSettingsEditController(
 
     fun newItem(text: String) = mutable.update { it.copy(newItem = text) }
 
-    /** Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated). */
+    /**
+     * Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated;
+     * one already there keeps its own switch). What is changed while the rulebook answers stays: it is asked again with
+     * the page as it then is. No answer: the page says so, since the pop-up has closed.
+     */
     fun addItem() {
-        val now = currentSchedule() ?: return
+        currentSchedule() ?: return
         val text = mutable.value.newItem
         if (text.isBlank()) return
-        val added = now.copy(customItems = now.customItems + text, customItemEnabled = now.customItemEnabled + (text to true))
+        mutable.update { it.copy(newItem = "") }
+        val generation = discards
         scope.launch {
-            val cleaned = saves.cleanedScheduleOptions(added) ?: return@launch
-            mutable.update { it.copy(schedule = cleaned, newItem = "", notes = it.notes - OrgSettingsSave.Schedule) }
+            while (true) {
+                val now = currentSchedule() ?: return@launch
+                val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
+                val cleaned = saves.cleanedScheduleOptions(added)
+                // Discarded, or a save began, while the rulebook answered: the item is dropped.
+                if (generation != discards || mutable.value.saving != null) return@launch
+                if (cleaned == null) {
+                    mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.Schedule to OrgNote.RulesUnavailable)) }
+                    return@launch
+                }
+                if (currentSchedule() != now) continue
+                schedule(cleaned)
+                return@launch
+            }
         }
     }
 

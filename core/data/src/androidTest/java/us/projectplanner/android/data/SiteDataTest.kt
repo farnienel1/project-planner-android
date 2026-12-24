@@ -407,12 +407,14 @@ class SiteDataTest {
                 "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
                 "issues" to listOf(mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("a", "b"))),
                 "signatures" to listOf(mapOf("id" to "S1", "issueId" to "I1", "userId" to "a", "status" to "signed", "signedAt" to "2026-12-08T14:05:00Z", "signatureImageBase64" to "aW5r")),
-                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "trade" to "Roofing", "version" to 2, "uploadedAt" to "2026-12-01T09:00:00Z")),
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "trade" to "Roofing", "version" to 2, "uploadedAt" to "2026-12-01T09:00:00Z", "reviewDate" to "2027-12-01T09:00:00Z")),
             )),
             "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
-                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "fileURL" to "https://files.test/rams.pdf")),
+                // The copy with the file link is the one kept, whole (`mergeHealthSafetyRowCopies`), so its own days are shown.
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "fileURL" to "https://files.test/rams.pdf",
+                    "uploadedAt" to "2026-12-01T09:00:00Z", "reviewDate" to "2027-12-01T09:00:00Z")),
                 "signatures" to listOf(mapOf("id" to "S2", "issueId" to "I1", "userId" to "b", "status" to "signed")),
-                "otherDocuments" to listOf(mapOf("id" to "O1", "title" to "COSHH", "category" to "site_wide")),
+                "otherDocuments" to listOf(mapOf("id" to "O1", "title" to "COSHH", "category" to "site_wide", "issuableToClient" to true)),
             )),
         ))
         val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
@@ -429,6 +431,9 @@ class SiteDataTest {
         assertEquals("https://files.test/rams.pdf", page.rams.single().url)
         assertEquals(listOf("COSHH"), page.others.map { it.title })
         assertNull(page.others.single().url)
+        // What a document's own page says as well: the upload's time, the review day, and whether a client may have it.
+        assertEquals(listOf("1 Dec 2026, 09:00", "1 Dec 2027"), page.rams.single().let { listOf(it.uploadedTimeText, it.reviewText) })
+        assertEquals(listOf(null, true), page.others.single().let { listOf(it.uploadedTimeText, it.issuableToClient) })
     }
 
     /** RULEBOOK §39: a talk waiting for its time is not issued: not listed, and nobody is waited for. */

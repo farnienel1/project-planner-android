@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import androidx.compose.ui.res.pluralStringResource
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Groups
@@ -44,9 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,7 +71,6 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 @Composable
@@ -167,20 +164,8 @@ internal fun JobSchedulingContent(
         title = stringResource(R.string.jobgrid_title),
         tag = "jobgrid",
         onBack = onClose,
-        subtitle = ready?.let { listOf(it.jobNumber, it.siteName).filter(String::isNotBlank).joinToString(" · ") },
-        header = {
-            ready?.let { r ->
-                if (r.smallWorks) Text(stringResource(R.string.jobgrid_small_works), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 4.dp).testTag("jobgrid.smallWorks"))
-                Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.schedule_previous_week), "jobgrid.previousWeek") { onShift(-1) }
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(stringResource(R.string.jobgrid_week_of), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-                        Text(ScheduleFormat.range(r.dayKeys.first(), r.dayKeys.last()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("jobgrid.week"))
-                    }
-                    RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_week), "jobgrid.nextWeek") { onShift(1) }
-                }
-            }
-        },
+        inlineTitle = true,
+        header = { ready?.let { JobSchedulingHeader(it, onShift) } },
     ) {
         when (ui) {
             JobSchedulingUi.Locked -> item {
@@ -197,13 +182,14 @@ internal fun JobSchedulingContent(
             }
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
-                item { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
+                if (r.mayBookPeople || r.mayBookSub) item(key = "bookingActions") { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
+                if (r.bookingUnanswered) item(key = "bookingUnanswered") { EmptyCard(stringResource(R.string.engine_failed), "jobgrid.bookingRulesUnavailable") }
                 item { DayHeader(r) }
-                item { SectionTitle(stringResource(R.string.jobgrid_people), rounded = false) }
+                item { GridSection(stringResource(R.string.jobgrid_people), r.people.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.jobgrid_people_count, it, it) }) }
                 if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
                 for (row in r.people) item(key = "p-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 if (r.subcontractors.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.jobgrid_subcontractors), rounded = false) }
+                    item { GridSection(stringResource(R.string.jobgrid_subcontractors), "${r.subcontractors.size}") }
                     for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 }
                 item { Legend(r.legend) }
@@ -228,27 +214,27 @@ internal fun JobSchedulingContent(
 
 /**
  * iOS `schedulingDualActions`: "Book people" (Schedule booking, S5) where `canWriteBooking` allows a labour booking on
- * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking; each faded otherwise.
+ * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking. One that may not be
+ * used is not shown: iOS draws it faded, with no word of why (known issue #797). Without a rulebook answer the page says
+ * so in their place.
  */
 @Composable
 private fun BookingActionCards(mayBookPeople: Boolean, onBookPeople: () -> Unit, mayBookSub: Boolean, onBookSub: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BookingActionCard(
+        if (mayBookPeople) BookingActionCard(
             title = stringResource(R.string.schedule_book_people),
             detail = stringResource(R.string.schedule_book_people_detail),
             icon = Icons.Rounded.Groups,
             family = PPFamily.Plan,
-            enabled = mayBookPeople,
             tag = "projectDetail.person2Fill",
             onClick = onBookPeople,
             modifier = Modifier.weight(1f),
         )
-        BookingActionCard(
+        if (mayBookSub) BookingActionCard(
             title = stringResource(R.string.schedule_book_sub),
             detail = stringResource(R.string.schedule_book_sub_detail),
             icon = Icons.Rounded.Business,
             family = PPFamily.People,
-            enabled = mayBookSub,
             tag = "projectDetail.building2Fill",
             onClick = onBookSub,
             modifier = Modifier.weight(1f),
@@ -262,17 +248,15 @@ private fun BookingActionCard(
     detail: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     family: PPFamily,
-    enabled: Boolean,
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
     Row(
         modifier
-            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(16.dp))
             .background(PPInk.Card)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -287,27 +271,18 @@ private fun BookingActionCard(
 }
 
 @Composable
-private fun DayHeader(r: JobSchedulingUi.Ready) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (day in r.dayKeys) {
-            Column(Modifier.weight(1f).testTag("jobgrid.day.$day"), horizontalAlignment = Alignment.CenterHorizontally) {
-                val colour = if (day == r.todayKey) PPInk.Blue else PPInk.Ink2
-                Text(ScheduleFormat.weekday(day), style = MaterialTheme.typography.labelSmall, color = colour)
-                Text(ScheduleFormat.dayNumber(day), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour)
-            }
-        }
-    }
-}
-
-@Composable
 private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, String) -> Unit) {
     PPCard(tag = "jobgrid.row.${row.key}") {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                GridInitials(row)
+                Spacer(Modifier.width(8.dp))
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (row.unresolved) {
                     Spacer(Modifier.width(6.dp))
                     Text(row.chip ?: stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.AmberText, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
+                } else {
+                    row.role?.let { Spacer(Modifier.width(8.dp)); GridRolePill(it, Modifier.testTag("jobgrid.row.${row.key}.role")) }
                 }
             }
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

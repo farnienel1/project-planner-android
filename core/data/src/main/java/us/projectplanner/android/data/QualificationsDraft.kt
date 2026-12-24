@@ -1,6 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.qualificationFilterAll
+import us.projectplanner.android.rulebook.rankQualificationRecords
 import us.projectplanner.android.rulebook.text
 
 /** One qualification as the form shows it: what is stored with what the person pressed laid over it. */
@@ -81,4 +86,15 @@ data class QualificationsDraft(
         }
         return (stored + added.map { QualificationDraftRow(it.id, it.record.text("name").orEmpty(), expiry[it.id], null, pending[it.id]) }).sortedBy { it.name }
     }
+}
+
+/**
+ * The [rows] whose name the form's "Filter list" finds, still in their order (iOS `filteredSelectedQualifications`: by
+ * name only). What matches is the library's own search, `rankQualificationRecords`. Null: no answer.
+ */
+suspend fun RulebookEngine.qualificationsFiltered(rows: List<QualificationDraftRow>, query: String): List<QualificationDraftRow>? {
+    if (query.isBlank() || rows.isEmpty()) return rows
+    val all = qualificationFilterAll() ?: return null
+    val names = rows.map { JsonObject(mapOf("name" to JsonPrimitive(it.name))) }
+    return rankQualificationRecords(query, names, all)?.sorted()?.mapNotNull(rows::getOrNull)
 }

@@ -24,7 +24,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.ui.booking.BreakWarning
+import us.projectplanner.android.ui.booking.Segment
 import us.projectplanner.android.ui.booking.TimeField
+import us.projectplanner.android.ui.booking.Timeline
+import us.projectplanner.android.ui.schedule.ScheduleHoursPiece
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
@@ -80,6 +84,10 @@ class BookLabourModelTest {
         var timesErrorFor: (String, String) -> String? = { _, _ -> timesError }
         var breakWarning: String? = null
         val breakAsked = mutableListOf<JsonObject>()
+        /** The day and the working hours each `customHoursBreakWarning` was asked under. */
+        val breakAskedOn = mutableListOf<Pair<String, JsonElement>>()
+        /** The days, and the booking, `bookingHoursBreakdownDays` was last asked for. */
+        var breakdownAsked: Pair<List<String>, JsonObject>? = null
         val promptInputs = mutableListOf<JsonObject>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -112,9 +120,55 @@ class BookLabourModelTest {
             )
             "customHoursBreakWarning" -> {
                 breakAsked += args[2] as JsonObject
+                breakAskedOn += (args[1] as JsonPrimitive).content to args[0]
                 RuleAnswer.Value(breakWarning?.let(::JsonPrimitive) ?: JsonNull)
             }
-            "bookingHoursBreakdownDays" -> RuleAnswer.Value(JsonNull)
+            "bookingHoursBreakdownDays" -> {
+                breakdownAsked = (args[1] as JsonArray).map { (it as JsonPrimitive).content } to args[2] as JsonObject
+                RuleAnswer.Value(JsonNull)
+            }
+            // Book yourself in's hours page, on a 07:30–16:00 day with an unpaid 12:00–12:30 break and time and a half.
+            "slotInterval" -> when (((args[0] as JsonObject)["timeSlot"] as JsonPrimitive).content) {
+                "AM" -> RuleAnswer.Value(obj("start" to JsonPrimitive(450), "end" to JsonPrimitive(720)))
+                "PM" -> RuleAnswer.Value(obj("start" to JsonPrimitive(720), "end" to JsonPrimitive(960)))
+                else -> RuleAnswer.Value(obj("start" to JsonPrimitive(450), "end" to JsonPrimitive(960)))
+            }
+            "formatClockMinutes" -> RuleAnswer.Value(JsonPrimitive((args[0] as JsonPrimitive).content.toDouble().toInt().let { "%02d:%02d".format(it / 60, it % 60) }))
+            "formatOverviewHours" -> RuleAnswer.Value(JsonPrimitive((args[0] as JsonPrimitive).content.removeSuffix(".0")))
+            "payrollHoursResult" -> {
+                val booking = (args[0] as JsonObject)["booking"] as JsonObject
+                RuleAnswer.Value(obj(
+                    "segments" to JsonArray(listOf(obj(
+                        "kind" to JsonPrimitive("standardWindow"),
+                        "clockStart" to (booking["workStartTime"] ?: JsonPrimitive("07:30")), "clockEnd" to (booking["workEndTime"] ?: JsonPrimitive("16:00")),
+                    ))),
+                    "totalPaidHours" to JsonPrimitive(if (booking["isBreakRemoved"] == JsonPrimitive(true)) 8.5 else 8.0),
+                ))
+            }
+            "unpaidBreakAppliesOnDay" -> RuleAnswer.Value(JsonPrimitive(true))
+            "payrollBreakOnDay" -> RuleAnswer.Value(obj("start" to JsonPrimitive(720), "end" to JsonPrimitive(750), "minutes" to JsonPrimitive(30), "paid" to JsonPrimitive(false)))
+            "overtimeRateCreateControl" -> RuleAnswer.Value(obj(
+                "organizationMultiplier" to JsonPrimitive(1.5),
+                "prefill" to JsonPrimitive(1.5),
+                "options" to JsonArray(listOf(1.0 to "×1", 1.5 to "×1.5 (organisation rate)", 2.0 to "×2").map { (value, label) -> obj("value" to JsonPrimitive(value), "label" to JsonPrimitive(label)) }),
+            ))
+            "overtimeMultiplierCreateFields" -> (args[0] as JsonObject).let { asked ->
+                RuleAnswer.Value(if (asked["chosen"] == asked["organizationMultiplier"]) JsonObject(emptyMap()) else obj("otMultiplierOverride" to asked.getValue("chosen")))
+            }
+            "customHoursBookingFields" -> {
+                val asked = args[0] as JsonObject
+                val refusal = timesErrorFor((asked["startTime"] as JsonPrimitive).content, (asked["endTime"] as JsonPrimitive).content)
+                RuleAnswer.Value(
+                    if (refusal != null) obj("ok" to JsonPrimitive(false), "message" to JsonPrimitive(refusal))
+                    else obj("ok" to JsonPrimitive(true), "fields" to JsonObject(buildMap {
+                        put("timeSlot", JsonPrimitive("CUSTOM_HOURS"))
+                        put("workStartTime", asked.getValue("startTime"))
+                        put("workEndTime", asked.getValue("endTime"))
+                        put("isBreakRemoved", asked.getValue("isBreakRemoved"))
+                        asked.getValue("chosenMultiplier").takeUnless { it is JsonNull || it == asked["organizationMultiplier"] }?.let { put("otMultiplierOverride", it) }
+                    })),
+                )
+            }
             // The wheels stand where the times are (nothing between quarter hours here), but 24:00 is 23:45 and
             // `midnightFinish` (1.166.0; core:rulebook BookingWizardHoursRulesTest asks the real engine).
             "bookingWheelTimes" -> {
@@ -126,7 +180,7 @@ class BookLabourModelTest {
             }
             else -> values[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
         }
-        override suspend fun batch(calls: List<RuleCall>) = calls.map { c -> values[c.function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(c.function) }
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { c -> call(c.function, c.args, memo = false) }
     }
 
     private val session = Session("u1", "sam@x.test", "o1", "Acme", "Europe/London", "admin", obj("id" to "u1"), obj())
@@ -1075,6 +1129,14 @@ class BookLabourModelTest {
         return Harness(model, closed)
     }
 
+    /** The slot chosen on the hours page, then Save booking. */
+    private fun BookLabourModel.bookSlot(slot: String) {
+        hoursSlot(slot)
+        hoursSave()
+    }
+
+    private fun BookLabourModel.hours(): BookYourselfHoursUi = (ui.value as BookLabourUi.Ready).hours!!
+
     @Test
     fun bookYourselfOpensOnWhereWithTheViewerAsTheParty() = runTest(UnconfinedTestDispatcher()) {
         val h = backgroundScope.selfHarness(Source(selfSnapshot()), noClash())
@@ -1112,7 +1174,7 @@ class BookLabourModelTest {
         assertEquals("C1 One", step.place.title)
         assertEquals("project", step.place.locationType)
         assertEquals(BookLabourStep.Destination, step.back)
-        h.model.pickSlot("FULL DAY")
+        h.model.bookSlot("FULL DAY")
         advanceUntilIdle()
         val request = saver.saved.single().requests.single()
         assertEquals("managerSiteBookings", request.collection)
@@ -1147,6 +1209,253 @@ class BookLabourModelTest {
         assertEquals(BookLabourStep.People, h.model.ready().step)
     }
 
+    // MARK: - Book yourself in's hours page (iOS `ManagerSelfBookingEntryView`)
+
+    private suspend fun TestScope.onHoursPage(source: Source = Source(selfSnapshot()), saver: Saver = noClash(), engine: Canned = Canned()): Harness {
+        val h = backgroundScope.selfHarness(source, saver, engine)
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        return h
+    }
+
+    @Test
+    fun theHoursPageOpensOnFullDayWithItsTimes() = runTest(UnconfinedTestDispatcher()) {
+        val snapshot = selfSnapshot().copy(daySettings = mapOf(DAY to obj("payrollPolicy" to obj("standardDayStart" to "07:30", "standardDayEnd" to "16:00"))))
+        val hours = onHoursPage(Source(snapshot)).model.hours()
+        assertEquals("07:30" to "16:00", hours.standardDay)
+        assertEquals(listOf(BookYourselfPreset("FULL DAY", "07:30", "16:00"), BookYourselfPreset("AM", "07:30", "12:00"), BookYourselfPreset("PM", "12:00", "16:00")), hours.presets)
+        assertEquals("FULL DAY", hours.slot)
+        assertEquals(listOf("07:30", "16:00"), listOf(hours.start, hours.end))
+        assertEquals(listOf(ScheduleHoursPiece(450, 960, overtime = false)), hours.pieces)
+        assertEquals(ScheduleHoursPiece(720, 750, overtime = false), hours.breakPiece)
+        // As iOS: one day is not named, and the rate is custom hours' only.
+        assertNull(hours.days)
+        assertTrue(hours.rates.isEmpty())
+        assertFalse(hours.midnightFinish)
+    }
+
+    /** iOS `init`: a weekend offers custom hours only, opened on `customHoursPrefill`. */
+    @Test
+    fun aWeekendOpensOnCustomHours() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(selfSnapshot()).apply { offered = listOf("CUSTOM") }
+        val saver = noClash()
+        val h = onHoursPage(source, saver)
+        val hours = h.model.hours()
+        assertNull(hours.slot)
+        assertTrue(hours.presets.isEmpty())
+        assertEquals(listOf("07:30", "16:00"), listOf(hours.start, hours.end))
+        assertEquals("×1.5 (organisation rate)", hours.rates.single { it.selected }.label)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        assertEquals(listOf("CUSTOM HOURS", "07:30", "16:00"), listOf(request.timeSlot, request.workStartTime, request.workEndTime))
+    }
+
+    @Test
+    fun aSlotShowsItsTimesAndIsSavedWithoutThem() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = onHoursPage(saver = saver)
+        h.model.hoursField(TimeField.END)
+        h.model.hoursSlot("PM")
+        advanceUntilIdle()
+        val hours = h.model.hours()
+        assertEquals(listOf("PM", "12:00", "16:00"), listOf(hours.slot, hours.start, hours.end))
+        assertNull("the wheel closes", hours.openField)
+        assertTrue("nothing is booked by choosing a slot", saver.saved.isEmpty())
+        h.model.hoursSave()
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        assertEquals(listOf("PM", null, null), listOf(request.timeSlot, request.workStartTime, request.workEndTime))
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun changingATimeMakesItCustomHoursAndKeepsTheOtherOne() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val engine = Canned()
+        val h = onHoursPage(saver = saver, engine = engine)
+        // Two quick changes, before the page has redrawn between them: both are kept.
+        h.model.hoursSlot("AM")
+        h.model.hoursEnd(13 * 60 + 15)
+        advanceUntilIdle()
+        val hours = h.model.hours()
+        assertNull(hours.slot)
+        assertEquals(listOf("07:30", "13:15"), listOf(hours.start, hours.end))
+        assertEquals(13 * 60 + 15, hours.endMinutes)
+        assertEquals(listOf(ScheduleHoursPiece(450, 795, overtime = false)), hours.pieces)
+        assertEquals(JsonPrimitive("13:15"), engine.breakdownAsked?.second?.get("workEndTime"))
+        assertEquals(3, hours.rates.size)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        assertEquals(listOf("CUSTOM HOURS", "07:30", "13:15"), listOf(request.timeSlot, request.workStartTime, request.workEndTime))
+        assertEquals(false, request.isBreakRemoved)
+    }
+
+    @Test
+    fun timesTheRulebookRefusesSayWhyOnThePageAndSaveNothing() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned().apply { timesErrorFor = { start, end -> if (end <= start) "Choose an end time after the start time." else null } }
+        val saver = noClash()
+        val h = onHoursPage(saver = saver, engine = engine)
+        h.model.hoursEnd(7 * 60)
+        advanceUntilIdle()
+        assertNull("nothing is said before Save, as iOS", h.model.hours().error)
+        assertTrue("nothing to draw", h.model.hours().pieces.isEmpty())
+        h.model.hoursSave()
+        advanceUntilIdle()
+        assertEquals("Choose an end time after the start time.", h.model.hours().error)
+        assertTrue(saver.saved.isEmpty())
+        h.model.hoursEnd(15 * 60)
+        advanceUntilIdle()
+        assertNull(h.model.hours().error)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        assertEquals("15:00", saver.saved.single().requests.single().workEndTime)
+    }
+
+    @Test
+    fun aRateIsStoredOnlyWhenItIsNotTheOrganisationsAndNeverOnANamedSlot() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(selfSnapshot())
+        // "Another booking this day" holds each save, so the page stays open for the next.
+        val h = onHoursPage(source, engine = Canned(prompt = ASK))
+        h.model.hoursEnd(18 * 60)
+        h.model.hoursRate(2.0)
+        advanceUntilIdle()
+        assertEquals("×2", h.model.hours().rates.single { it.selected }.label)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        h.model.cancelSecondBooking()
+        h.model.hoursRate(1.5)
+        advanceUntilIdle()
+        assertEquals("×1.5 (organisation rate)", h.model.hours().rates.single { it.selected }.label)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        h.model.cancelSecondBooking()
+        h.model.hoursRate(2.0)
+        advanceUntilIdle()
+        h.model.bookSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals(listOf(2.0, null, null), source.inputs.map { it.second.rate })
+        assertEquals(listOf("CUSTOM HOURS", "CUSTOM HOURS", "FULL DAY"), source.inputs.map { it.second.timeSlot })
+    }
+
+    /** RULEBOOK §8: custom hours over the unpaid break ask first, with the three answers of the Hours sheet. */
+    @Test
+    fun theUnpaidBreakIsAskedAboutBeforeCustomHoursAreSaved() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned().apply { breakWarning = "These hours cover the unpaid lunch break." }
+        val source = Source(selfSnapshot())
+        val saver = noClash()
+        val h = onHoursPage(source, saver, engine)
+        h.model.hoursEnd(17 * 60)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        val ask = h.model.hoursAsk.value!!
+        assertEquals(BreakWarning("These hours cover the unpaid lunch break.", deductedMinutes = 30, keepHours = "8", payHours = "8.5"), ask.warning)
+        assertEquals(Timeline(listOf(Segment(450, 1020, overtime = false)), 720, 750), ask.timeline)
+        assertTrue(saver.saved.isEmpty())
+        h.model.hoursGoBack()
+        advanceUntilIdle()
+        assertNull(h.model.hoursAsk.value)
+        assertTrue(saver.saved.isEmpty())
+        // A late tap on the closed question books nothing.
+        h.model.hoursKeepBreak()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.hoursSave()
+        advanceUntilIdle()
+        h.model.hoursPayFullDay()
+        advanceUntilIdle()
+        assertEquals(true, saver.saved.single().requests.single().isBreakRemoved)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun keepTheBreakSavesTheHoursAsSet() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = onHoursPage(saver = saver, engine = Canned().apply { breakWarning = "Lunch" })
+        h.model.hoursStart(8 * 60)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        h.model.hoursKeepBreak()
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        assertEquals(false, request.isBreakRemoved)
+        assertEquals("08:00", request.workStartTime)
+    }
+
+    @Test
+    fun aSecondTapOnSaveBooksOnce() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = onHoursPage(saver = saver)
+        h.model.hoursSave()
+        h.model.hoursSave()
+        advanceUntilIdle()
+        assertEquals(1, saver.saved.size)
+    }
+
+    /** The page takes a moment to go after its message's OK: a tap on Save in that moment books nothing more. */
+    @Test
+    fun aTapOnSaveAfterItsMessageClosedThePageBooksNothingMore() = runTest(UnconfinedTestDispatcher()) {
+        val reports = listOf(
+            BookingSaveReport(outcome(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone.")),
+            BookingSaveReport(outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")),
+            BookingSaveReport(CONFIRMED, replaceWarning = "The old booking is still there."),
+        )
+        for (report in reports) {
+            val saver = Saver(plan = { plan() }, report = { report })
+            val h = onHoursPage(saver = saver)
+            h.model.hoursSave()
+            advanceUntilIdle()
+            while (h.model.alert.value != null) h.model.alertDone(closes = true)
+            assertEquals(listOf(true), h.closed)
+            h.model.hoursSave()
+            advanceUntilIdle()
+            assertEquals(report.outcome.kind, 1, saver.saved.size)
+        }
+    }
+
+    @Test
+    fun eachPlaceOpensTheHoursPageAfresh() = runTest(UnconfinedTestDispatcher()) {
+        val h = onHoursPage()
+        h.model.hoursEnd(17 * 60)
+        h.model.hoursField(TimeField.END)
+        advanceUntilIdle()
+        assertNull(h.model.hours().slot)
+        h.model.back()
+        h.model.pickManagedJob("job-1")
+        advanceUntilIdle()
+        assertEquals("FULL DAY", h.model.hours().slot)
+        assertNull(h.model.hours().openField)
+    }
+
+    /** The End wheel keeps 24:00 once the page has stood on it (as the clock page and Edit booking). */
+    @Test
+    fun aMidnightFinishStaysOffered() = runTest(UnconfinedTestDispatcher()) {
+        val source = object : BookLabourSource by Source(selfSnapshot()).apply({ offered = listOf("CUSTOM") }) {
+            override suspend fun prefill(snapshot: BookLabourSnapshot) = "18:00" to "24:00"
+        }
+        val h = Harness(BookLabourModel(Canned(), source, noClash(), session, MutableStateFlow(true), backgroundScope, selfBooking = true), mutableListOf())
+        h.model.start()
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        assertTrue(h.model.hours().midnightFinish)
+        assertEquals(24 * 60, h.model.hours().endMinutes)
+        h.model.hoursEnd(23 * 60)
+        advanceUntilIdle()
+        assertTrue(h.model.hours().midnightFinish)
+        h.model.hoursEnd(24 * 60)
+        advanceUntilIdle()
+        assertEquals("24:00", h.model.hours().end)
+    }
+
+    @Test
+    fun noAnswerForThePageSaysTheRulesCouldNotLoad() = runTest(UnconfinedTestDispatcher()) {
+        val h = onHoursPage(Source(selfSnapshot()).apply { offered = null })
+        assertEquals(BookLabourUi.RulesUnavailable, h.model.ui.value)
+    }
+
     // MARK: - Book yourself in on several days (My Schedule's "Book more than one day")
 
     private fun severalDays(settingsFor: List<String> = listOf(DAY, NEXT_DAY)) = selfSnapshot().copy(
@@ -1155,30 +1464,35 @@ class BookLabourModelTest {
     )
 
     @Test
-    fun customHoursOnSeveralDaysOpenOverEveryDayWithItsOwnWorkingHours() = runTest(UnconfinedTestDispatcher()) {
-        val h = backgroundScope.selfHarness(Source(severalDays()), noClash())
+    fun customHoursOnSeveralDaysAreAskedForEveryDayWithItsOwnWorkingHours() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned()
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(severalDays()), saver, engine)
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.openCustom()
+        assertEquals("the days are named when there are several", "Wednesday 16 Dec", h.model.hours().days)
+        h.model.hoursEnd(17 * 60)
         advanceUntilIdle()
-        val sheet = h.model.sheet.value
-        assertNotNull(sheet)
-        assertEquals(listOf(DAY, NEXT_DAY), sheet!!.input.dayKeys)
-        assertEquals(obj("day" to NEXT_DAY), sheet.input.policies[NEXT_DAY])
-        assertEquals(obj("day" to DAY), sheet.input.policies[DAY])
+        assertEquals(listOf(DAY, NEXT_DAY), engine.breakdownAsked?.first)
+        h.model.hoursSave()
+        advanceUntilIdle()
+        assertEquals(listOf(DAY to obj("day" to DAY), NEXT_DAY to obj("day" to NEXT_DAY)), engine.breakAskedOn.toList())
+        assertEquals(listOf(DAY, NEXT_DAY), saver.saved.single().requests.map { it.dayKey })
+        assertEquals(listOf("17:00", "17:00"), saver.saved.single().requests.map { it.workEndTime })
     }
 
     @Test
-    fun aDayWithNoWorkingHoursAnswerOpensNoHoursSheet() = runTest(UnconfinedTestDispatcher()) {
-        val h = backgroundScope.selfHarness(Source(severalDays(settingsFor = listOf(DAY))), noClash())
+    fun aDayWithNoWorkingHoursAnswerShowsNoHoursPage() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(severalDays(settingsFor = listOf(DAY))), saver)
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.openCustom()
+        assertEquals(BookLabourUi.RulesUnavailable, h.model.ui.value)
+        h.model.hoursSave()
         advanceUntilIdle()
-        assertNull(h.model.sheet.value)
-        assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
+        assertTrue(saver.saved.isEmpty())
     }
 
     /** Review of PR #303: days that mix weekdays and weekend days are refused with the rulebook's words at save. */
@@ -1191,7 +1505,7 @@ class BookLabourModelTest {
         h.model.pickLocation("office")
         advanceUntilIdle()
         source.mixed = true
-        h.model.pickSlot("FULL DAY")
+        h.model.bookSlot("FULL DAY")
         advanceUntilIdle()
         assertEquals(BookLabourAlert.DaysRefused(MIX), h.model.alert.value)
         assertTrue(saver.saved.isEmpty())
@@ -1209,7 +1523,7 @@ class BookLabourModelTest {
         advanceUntilIdle()
         // The page offered FULL DAY; asked again over every day, one of them offers custom hours only.
         source.offered = listOf("CUSTOM")
-        h.model.pickSlot("FULL DAY")
+        h.model.bookSlot("FULL DAY")
         advanceUntilIdle()
         assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
         assertTrue(saver.saved.isEmpty())
@@ -1224,7 +1538,7 @@ class BookLabourModelTest {
         h.model.pickLocation("office")
         advanceUntilIdle()
         source.mixed = null
-        h.model.pickSlot("FULL DAY")
+        h.model.bookSlot("FULL DAY")
         advanceUntilIdle()
         assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
         assertTrue(saver.saved.isEmpty())
@@ -1240,7 +1554,7 @@ class BookLabourModelTest {
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.pickSlot("PM")
+        h.model.bookSlot("PM")
         advanceUntilIdle()
         val input = engine.promptInputs.single()
         val request = input["request"] as JsonObject
@@ -1262,7 +1576,7 @@ class BookLabourModelTest {
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.pickSlot("PM")
+        h.model.bookSlot("PM")
         advanceUntilIdle()
         assertEquals(SecondBookingAskUi(TITLE, MESSAGE, "Add booking", "Cancel"), h.model.secondBooking.value)
         assertTrue("nothing saved before the answer", saver.saved.isEmpty())
@@ -1281,7 +1595,7 @@ class BookLabourModelTest {
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.pickSlot("AM")
+        h.model.bookSlot("AM")
         advanceUntilIdle()
         h.model.cancelSecondBooking()
         advanceUntilIdle()
@@ -1302,7 +1616,7 @@ class BookLabourModelTest {
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.pickSlot("PM")
+        h.model.bookSlot("PM")
         advanceUntilIdle()
         // Asked before the rows, as iOS asks before its leave gate.
         assertNotNull(h.model.secondBooking.value)
@@ -1320,7 +1634,7 @@ class BookLabourModelTest {
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.pickSlot("PM")
+        h.model.bookSlot("PM")
         advanceUntilIdle()
         assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
         assertNull(h.model.secondBooking.value)
@@ -1334,7 +1648,7 @@ class BookLabourModelTest {
         h.model.ready()
         h.model.pickLocation("office")
         advanceUntilIdle()
-        h.model.pickSlot("FULL DAY")
+        h.model.bookSlot("FULL DAY")
         advanceUntilIdle()
         assertTrue(several.promptInputs.isEmpty())
         assertNull(h.model.secondBooking.value)

@@ -1,5 +1,10 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import us.projectplanner.android.ui.booking.Timeline
+import us.projectplanner.android.ui.booking.Segment
+import us.projectplanner.android.ui.booking.BreakdownRow
+import us.projectplanner.android.ui.booking.Breakdown
+import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
@@ -330,7 +335,89 @@ class ScheduleBookingContentTest {
         }
     }
 
+    // MARK: - Folded steps, the whole calendar and the first day's drawing
+
+    @Test fun aStepFoldsIntoItsSummaryAndOpensAgain() {
+        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-14", "2026-12-15")), ScheduleBookingActions()) }
+        on("scheduleOperative.step1.done").assertUsable().performClick()
+        on("scheduleOperative.step1.summary").assertUsable()
+        rule.onNodeWithText("Dates · 2 days").assertExists()
+        rule.onNodeWithTag("scheduleOperative.calendar").assertDoesNotExist()
+        on("scheduleOperative.step2.done").assertUsable().performClick()
+        rule.onNodeWithText("Hours · Full day").assertExists()
+        rule.onNodeWithText("07:30 – 16:30 · 8 hours").assertExists()
+        rule.onNodeWithTag("scheduleOperative.step1.edit").assertUsable().performClick()
+        on("scheduleOperative.calendar").assertExists()
+        rule.onNodeWithTag("scheduleOperative.step1.summary").assertDoesNotExist()
+    }
+
+    /** iOS `isStepCollapsed`: with dates and people chosen every step is open, and there is no Done. */
+    @Test fun nothingFoldsOnceThereArePeople() {
+        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-14"), people = listOf(maxRow), blocked = null), ScheduleBookingActions()) }
+        on("scheduleOperative.calendar").assertExists()
+        rule.onNodeWithTag("scheduleOperative.step1.done").assertDoesNotExist()
+        rule.onNodeWithTag("scheduleOperative.step2.done").assertDoesNotExist()
+    }
+
+    @Test fun theNextMonthsDaysCanBePicked() {
+        val tapped = mutableListOf<String>()
+        val whole = december.copy(allDays = december.weeks.mapIndexed { w, week ->
+            week.mapIndexed { d, day -> day ?: (w * 7 + d - 31).takeIf { it > 0 }?.let { PickerDay("2027-01-%02d".format(it), "$it", "Day $it January 2027") } }
+        })
+        rule.setContent { ScheduleBookingContent(ready().copy(month = whole), ScheduleBookingActions(onDay = { tapped += it })) }
+        on("scheduleOperative.day.2027-01-02").assertUsable().performClick()
+        assertEquals(listOf("2027-01-02"), tapped)
+    }
+
+    @Test fun theFirstDayIsDrawnAndOvertimeIsNamed() {
+        val timeline = Timeline(listOf(Segment(450, 960, false), Segment(960, 1080, true)), 720, 750)
+        val long = ScheduleDayHours("2026-12-14", 11.0, "11 hours", "07:30", "18:00", "30m unpaid break", overtimeText = "2h × 1.5 = 3h")
+        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-14")).copy(firstDay = long, timeline = timeline), ScheduleBookingActions()) }
+        on("scheduleOperative.timeline").assertExists()
+        on("scheduleOperative.hoursLine").assertTextEquals("11 hours · 30m unpaid break · OT 2h × 1.5 = 3h")
+    }
+
+    @Test fun aWeekendShowsHowTheHoursAddUp() {
+        val card = Breakdown("Saturday 07:30–13:00", listOf(BreakdownRow("total", "Total paid hours", emptyList(), "8h")))
+        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-19")).copy(breakdowns = listOf(card)), ScheduleBookingActions()) }
+        rule.onNodeWithTag("scheduleOperative.page").performScrollToNode(hasTestTag("booking.hoursBreakdownCard"))
+        rule.onNodeWithTag("booking.hoursBreakdownCard").assertExists()
+        rule.onNodeWithTag("scheduleOperative.hoursLine").assertDoesNotExist()
+    }
+
+    @Test fun foldedStepsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { ScheduleBookingContent(ready(days = listOf("2026-12-14", "2026-12-15")), ScheduleBookingActions()) }) { condition ->
+            on("scheduleOperative.step1.done").assertUsable().performClick()
+            on("scheduleOperative.step2.done").assertUsable().performClick()
+            on("scheduleOperative.step2.edit").assertUsable()
+            rule.assertTextsNotCut("scheduleOperative.step1.summary")
+            rule.assertTextsNotCut("scheduleOperative.step2.summary")
+            if (condition.dark) {
+                on("scheduleOperative.step1.summary").assertUsable()
+                rule.textOf("scheduleOperative.step1.summary").assertStandsOutInDark()
+            }
+            on("scheduleOperative.step1.edit").performClick()
+            on("scheduleOperative.step2.edit").performClick()
+        }
+    }
+
     // MARK: - Select people
+
+    @Test fun selectPeopleByTrade() {
+        val picked = mutableListOf<String>()
+        val trades = listOf(StaffTradeType("Electrician", "Electrician"), StaffTradeType("Joiner", "Joiner"))
+        rule.setContent {
+            SelectPeopleContent(
+                picker(selectedAnn = false).copy(trades = trades, trade = "Joiner"), check, "Remove",
+                onBack = {}, onSave = {}, onSearch = {}, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> }, onTrade = { picked += it },
+            )
+        }
+        on("selectOperatives.trade").assertUsable().performClick()
+        rule.onNodeWithTag("selectOperatives.trade.Electrician").performClick()
+        on("selectOperatives.trade").performClick()
+        rule.onNodeWithTag("selectOperatives.trade.all").performClick()
+        assertEquals(listOf("Electrician", ""), picked)
+    }
 
     private fun picker(selectedAnn: Boolean, rows: Boolean = true, canSave: Boolean = !selectedAnn) = PickerUi(
         search = "",
@@ -381,11 +468,12 @@ class ScheduleBookingContentTest {
     @Test fun selectPeopleUnderEachCondition() {
         rule.showUnderEachCondition(content = {
             SelectPeopleContent(
-                picker(selectedAnn = true), check, "Remove",
+                picker(selectedAnn = true).copy(trades = listOf(StaffTradeType("Commissioning Engineer", "Commissioning Engineer")), trade = "Commissioning Engineer"), check, "Remove",
                 onBack = {}, onSave = {}, onSearch = {}, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> },
             )
         }) { condition ->
             on("selectOperatives.search").assertUsable()
+            on("selectOperatives.trade").assertUsable()
             on("selectOperatives.filter.ANNUAL_LEAVE").assertUsable()
             on("selectOperatives.row.ann@x.test.toggle").assertUsable()
             on("selectOperatives.row.max@x.test.toggle").assertUsable()

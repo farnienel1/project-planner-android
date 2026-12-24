@@ -157,12 +157,6 @@ fun HomeScreen(
                     onBell = { nav.open(Routes.NOTIFICATIONS) },
                     onAvatar = { nav.open(Routes.HOME_PROFILE) },
                 )
-                Text(
-                    session.organizationName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PPColor.OnNavyCaption,
-                    modifier = Modifier.testTag("home.organisation"),
-                )
                 // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, the ⚙ and Heads up / On track,
                 // then the three figures, 16 below the greeting row.
                 HomeOverviewTitle(
@@ -264,7 +258,8 @@ internal fun HomeGreetingRow(
             dayLabel?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it,
-                    style = MaterialTheme.typography.labelLarge,
+                    // iOS `PPGreetingLabel`: `.footnote` medium.
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = PPColor.OnNavySecondary,
                     modifier = Modifier.testTag("home.date"),

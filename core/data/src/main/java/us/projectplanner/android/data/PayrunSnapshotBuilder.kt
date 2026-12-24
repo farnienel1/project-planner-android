@@ -87,6 +87,9 @@ sealed interface PayrunSnapshotLoad {
     data class Ready(val snapshot: PayrunSnapshot, val offline: Boolean) : PayrunSnapshotLoad
 }
 
+/** A person's effective-dated employment, as [PayrunSnapshotBuilder.employment] names its fields. */
+internal val EMPLOYMENT = setOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
+
 /**
  * The Payrun Snapshot's inputs and rows, built from what is already loaded (no listener): the twin of iOS
  * `PayrunSnapshotView.load` / `recompute` and `PayrunSnapshotPeople`. Every decision is the rulebook's
@@ -181,6 +184,13 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         val expenses: List<StoredDocument>,
     )
 
+    /** [people] with each person's own pay laid over from [profiles] (null while `privatePay` is off). Null: no answer. */
+    internal suspend fun withPay(people: List<JsonObject>, profiles: Map<String, JsonObject>?): List<JsonObject>? {
+        val laid = if (profiles == null) people else engine.overlayPayProfiles(people.map { it to profileOf(it, profiles) }) ?: return null
+        // The profile's stored date is the row's already, as the rules read it ([employment]).
+        return laid.mapIndexed { i, person -> JsonObject(person + people[i].filterKeys(EMPLOYMENT::contains)) }
+    }
+
     /**
      * Every stored timesheet with what its bookings did since it was signed (`payrunSnapshotBookingChanges`; iOS
      * `PayrunSnapshotView.recompute`, web `payrunSnapshotChangeReader`): who signs for themselves, whose sheet it is and
@@ -208,10 +218,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         val sheets = (engine.parsePayrunSnapshotSheets(stored, timeZone) ?: return null).map { sheet ->
             documents[sheet.text("documentId")]?.let { JsonObject(sheet + ("sheet" to it)) } ?: sheet
         }
-        val laid = if (profiles == null) people else engine.overlayPayProfiles(people.map { it to profileOf(it, profiles) }) ?: return null
-        // The profile's stored date is the row's already, as the rules read it ([employment]).
-        val dated = setOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
-        val roster = laid.mapIndexed { i, person -> JsonObject(person + people[i].filterKeys { it in dated }) }
+        val roster = withPay(people, profiles) ?: return null
         val policyState = engine.parsePayrollTimePolicyState(organization, timeZone) ?: return null
         return engine.payrunSnapshotBookingChanges(JsonObject(mapOf(
             "sheets" to JsonArray(sheets),

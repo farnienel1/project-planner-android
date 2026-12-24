@@ -1,10 +1,14 @@
 package us.projectplanner.android.ui.booklabour
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -14,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
@@ -27,9 +32,13 @@ import us.projectplanner.android.data.BookLabourPlace
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
 import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.booking.Breakdown
+import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.booking.TimeField
+import us.projectplanner.android.ui.schedule.ScheduleHoursPiece
 import us.projectplanner.android.ui.schedulewizard.WizardBlock
 import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -211,6 +220,24 @@ class BookLabourContentTest {
         rule.setContent { BookLabourContent(clockReady(clock(openField = TimeField.END)), BookLabourActions(onClockEnd = { moved += it })) }
         on("bookingEditor.clockEnd.minute.45").assertUsable().performClick()
         assertEquals(listOf(15 * 60 + 45), moved)
+    }
+
+    /** 24:00 is on the End wheel only when the rulebook offers it (`midnightFinish`), on the hour only. */
+    @Test fun midnightIsOfferedOnlyWhenItIsTheFinish() {
+        var end by mutableStateOf(24 * 60)
+        val moved = mutableListOf<Int>()
+        rule.setContent {
+            BookLabourContent(clockReady(clock(openField = TimeField.END).copy(end = "24:00", endMinutes = end, midnightFinish = end == 24 * 60)), BookLabourActions(onClockEnd = { moved += it }))
+        }
+        on("bookingEditor.clockEnd.hour.24").assertIsSelected()
+        on("bookingEditor.clockEnd.minute.0").assertIsSelected()
+        rule.onNodeWithTag("bookingEditor.clockEnd.minute.45").assertDoesNotExist()
+        on("bookingEditor.clockEnd.hour.23").performClick()
+        assertEquals(listOf(23 * 60), moved)
+        end = 23 * 60 + 45
+        rule.waitForIdle()
+        on("bookingEditor.clockEnd.hour.23").assertIsSelected()
+        rule.onNodeWithTag("bookingEditor.clockEnd.hour.24").assertDoesNotExist()
     }
 
     @Test fun timesTheRulebookRefusesCannotBeSaved() {
@@ -409,6 +436,142 @@ class BookLabourContentTest {
                 // The checks above scroll down to Small works, which takes the day line at the top off screen: scroll back to it.
                 rule.onNodeWithTag("bookLabourFlow.page").performScrollToNode(hasTestTag("bookYourself.day"))
                 rule.textOf("bookYourself.day").assertStandsOutInDark()
+            }
+        }
+    }
+
+    // MARK: - Book yourself in's hours page (iOS `ManagerSelfBookingEntryView`)
+
+    private val fullDay = BookYourselfHoursUi(
+        standardDay = "07:30" to "16:00",
+        days = null,
+        presets = listOf(BookYourselfPreset("FULL DAY", "07:30", "16:00"), BookYourselfPreset("AM", "07:30", "11:45"), BookYourselfPreset("PM", "11:45", "16:00")),
+        slot = "FULL DAY",
+        start = "07:30",
+        end = "16:00",
+        startMinutes = 450,
+        endMinutes = 960,
+        midnightFinish = false,
+        openField = null,
+        pieces = listOf(ScheduleHoursPiece(450, 960, overtime = false)),
+        breakPiece = ScheduleHoursPiece(720, 750, overtime = false),
+        breakdowns = emptyList(),
+        rates = emptyList(),
+        error = null,
+    )
+
+    private val customHours = fullDay.copy(
+        slot = null,
+        end = "18:00",
+        endMinutes = 1080,
+        pieces = listOf(ScheduleHoursPiece(450, 960, overtime = false), ScheduleHoursPiece(960, 1080, overtime = true)),
+        breakdowns = listOf(Breakdown("Weds 16 Dec", listOf(
+            BreakdownRow("normal", "Normal hours", listOf("07:30–16:00 less 30 mins break"), "8h"),
+            BreakdownRow("overtime", "Overtime", listOf("16:00–18:00 · 2h × 1.5"), "3h"),
+            BreakdownRow("total", "Total paid hours", emptyList(), "11h"),
+        ))),
+        rates = listOf(BookYourselfRate(1.0, "×1", false), BookYourselfRate(1.5, "×1.5 (organisation rate)", true), BookYourselfRate(2.0, "×2", false)),
+    )
+
+    private fun hoursPage(hours: BookYourselfHoursUi) = ready(
+        step = BookLabourStep.Slot(BookLabourPlace("project", "C1 One Riverside Walk", JsonObject(emptyMap()), "projects"), BookLabourStep.Destination),
+    ).copy(selfBooking = true, slots = emptyList(), hours = hours)
+
+    @Test fun bookYourselfHasThePlaceTheSlotsAndTheTimesOnOnePage() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            BookLabourContent(
+                hoursPage(fullDay),
+                BookLabourActions(onHoursSlot = { tapped += it }, onHoursField = { tapped += it.name }, onHoursSave = { tapped += "save" }),
+                selfBooking = true,
+            )
+        }
+        on("bookLabourFlow.place").assertTextEquals("C1 One Riverside Walk")
+        on("bookYourself.standardDay").assertTextEquals("Standard day set: 07:30–16:00")
+        on("bookYourself.chosen").assertTextEquals("FULL DAY")
+        on("managerSelfBookingEntry.FULL_DAY").assertIsSelected()
+        on("managerSelfBookingEntry.AM").assertIsNotSelected()
+        on("managerSelfBookingEntry.PM").assertUsable().performClick()
+        on("managerSelfBookingEntry.startTime").assertUsable().performClick()
+        on("managerSelfBookingEntry.endTime").assertUsable().performClick()
+        // The rate and "How the hours add up" are custom hours' only.
+        rule.onNodeWithTag("bookYourself.rate").assertDoesNotExist()
+        rule.onNodeWithTag("booking.hoursBreakdownCard").assertDoesNotExist()
+        // None of Book labour's slot step: no name card, no Select slot, no Custom button; one day is not named.
+        rule.onNodeWithTag("bookLabourFlow.party").assertDoesNotExist()
+        rule.onNodeWithTag("bookLabourFlow.slots").assertDoesNotExist()
+        rule.onNodeWithTag("bookLabourFlow.custom").assertDoesNotExist()
+        rule.onNodeWithTag("bookYourself.days").assertDoesNotExist()
+        on("managerSelfBookingEntry.saveBooking").assertTextEquals("Save booking").assertUsable().performClick()
+        assertEquals(listOf("PM", "START", "END", "save"), tapped)
+    }
+
+    @Test fun bookYourselfsWheelChangesTheTimeOnTheSamePage() {
+        val ends = mutableListOf<Int>()
+        rule.setContent { BookLabourContent(hoursPage(fullDay.copy(openField = TimeField.END)), BookLabourActions(onHoursEnd = { ends += it }), selfBooking = true) }
+        on("bookingEditor.selfEnd.wheels").assertExists()
+        rule.onNodeWithTag("bookingEditor.selfEnd.hour.17").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.selfEnd.hour.24").assertDoesNotExist()
+        assertEquals(listOf(17 * 60), ends)
+    }
+
+    @Test fun bookYourselfsCustomHoursShowTheRateAndTheSum() {
+        val rates = mutableListOf<Double>()
+        rule.setContent {
+            BookLabourContent(hoursPage(customHours.copy(error = "Choose an end time after the start time.")), BookLabourActions(onHoursRate = { rates += it }), selfBooking = true)
+        }
+        on("bookYourself.chosen").assertTextEquals("Custom hours")
+        for (slot in listOf("FULL_DAY", "AM", "PM")) on("managerSelfBookingEntry.$slot").assertIsNotSelected()
+        on("booking.hoursBreakdownCard").assertExists()
+        on("bookingCreate.overtimeRate").assertTextEquals("×1.5 (organisation rate)").assertUsable().performClick()
+        rule.onNodeWithTag("bookingCreate.overtimeRate.2.0").performClick()
+        assertEquals(listOf(2.0), rates)
+        on("bookYourself.error").assertTextEquals("Choose an end time after the start time.")
+    }
+
+    @Test fun bookYourselfAtAWeekendHasNoSlots() {
+        rule.setContent {
+            BookLabourContent(hoursPage(customHours.copy(presets = emptyList())).copy(weekendNotes = listOf("Saturday counts as 8 hours")), BookLabourActions(), selfBooking = true)
+        }
+        rule.onNodeWithTag("bookYourself.presets").assertDoesNotExist()
+        on("bookLabourFlow.weekendNote").assertTextEquals("Saturday counts as 8 hours")
+        on("managerSelfBookingEntry.saveBooking").assertUsable()
+    }
+
+    @Test fun bookYourselfNamesTheDaysWhenThereAreSeveral() {
+        rule.setContent { BookLabourContent(hoursPage(fullDay.copy(days = "Tue 15 Dec, Wed 16 Dec")), BookLabourActions(), selfBooking = true) }
+        on("bookYourself.days").assertTextEquals("Tue 15 Dec, Wed 16 Dec")
+    }
+
+    @Test fun bookYourselfsButtonsAreOffWhileItSaves() {
+        rule.setContent { BookLabourContent(hoursPage(customHours).copy(saving = true), BookLabourActions(), selfBooking = true) }
+        on("managerSelfBookingEntry.AM").assertIsNotEnabled()
+        on("bookingCreate.overtimeRate").assertIsNotEnabled()
+        on("managerSelfBookingEntry.saveBooking").assertIsNotEnabled()
+    }
+
+    @Test fun bookYourselfsHoursPageUnderEachCondition() {
+        val hours = customHours.copy(slot = "PM", error = "Choose an end time after the start time.")
+        rule.showUnderEachCondition(content = { BookLabourContent(hoursPage(hours), BookLabourActions(), selfBooking = true) }) { condition ->
+            on("bookLabourFlow.place").assertTextNotCut()
+            on("bookYourself.standardDay").assertTextNotCut()
+            on("bookYourself.presets")
+            rule.assertTextsNotCut("bookYourself.presets")
+            for (slot in listOf("FULL_DAY", "AM", "PM")) on("managerSelfBookingEntry.$slot").assertUsable()
+            on("managerSelfBookingEntry.startTime").assertUsable()
+            on("managerSelfBookingEntry.endTime").assertUsable()
+            rule.assertTextsNotCut("bookYourself.times")
+            on("bookingCreate.overtimeRate").assertUsable()
+            rule.assertTextsNotCut("bookYourself.rate")
+            on("bookYourself.error").assertTextNotCut()
+            if (condition.dark) rule.textOf("bookYourself.error").assertStandsOutInDark()
+            on("managerSelfBookingEntry.saveBooking").assertUsable().assertTextNotCut()
+            if (condition.dark) {
+                on("bookYourself.standardDay")
+                rule.textOf("bookYourself.standardDay").assertStandsOutInDark()
+                on("managerSelfBookingEntry.AM")
+                rule.textOf("managerSelfBookingEntry.AM").assertStandsOutInDark()
+                rule.textOf("managerSelfBookingEntry.PM").assertStandsOutInDark()
             }
         }
     }

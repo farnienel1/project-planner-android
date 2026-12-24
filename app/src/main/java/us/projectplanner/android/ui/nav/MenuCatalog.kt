@@ -72,7 +72,10 @@ object Routes {
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
-    /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
+    /**
+     * Book labour from Daily Overview or a warning (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`) and, from a
+     * warning, `focus` (the ids of the people it names, comma-separated: they are listed first).
+     */
     const val BOOK_LABOUR = "bookLabour"
     /**
      * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): arg `dayKey` (`YYYY-MM-DD`, the first
@@ -85,8 +88,6 @@ object Routes {
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */
     const val JOB_LOCATION = "jobLocation"
-    /** A job's Manage section not built on Android yet: args `id`, `kind` and `section` (a `JobTile` name). */
-    const val JOB_SECTION = "jobSection"
     /** A task's page: arg `id`. */
     const val TASK = "task"
     /** One deadline of a job: args `id`, `kind` and `deadline`. */
@@ -101,7 +102,7 @@ object Routes {
     const val MY_TIMESHEETS = "myTimesheets"
     /** One timesheet, read only: args `doc` (a rulebook id), `person`, `start`, `end`. */
     const val TIMESHEET = "timesheet"
-    /** User / Operative Timesheets. */
+    /** User / Operative Timesheets. From a notice: args `list` (a `UserTimesheetsTab` name), and `person` with `week` (ms) or `dayKey`, whose sheet opens on top. */
     const val USER_TIMESHEETS = "userTimesheets"
     /** The Overtime, Expenses & Price Work hub. */
     const val OVERTIME = "overtime"
@@ -117,6 +118,8 @@ object Routes {
     const val PAYE_CUSTOM_RANGE = "payeCustomRange"
     /** Overtime lines of a range: args `person`, `start`, `end`. */
     const val OVERTIME_LINES = "overtimeLines"
+    /** Finds the payrun an overtime notice names, then opens its lines: args `person`, `request`, `dayKey`. */
+    const val NOTICE_OVERTIME = "noticeOvertime"
     /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */
     const val PAYE_CLAIMS = "payeClaims"
     /** A client's details: arg `id` (clients document id). */
@@ -201,7 +204,7 @@ sealed interface MenuTarget {
     /** "Edit main menu bar": the bar's icons jiggle and can be dragged (iOS `.mainMenuEditTabBar`). */
     data object EditTabBar : MenuTarget
 
-    /** "Reset password": Firebase Auth's reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
+    /** "Reset password": the reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
     data object ResetPassword : MenuTarget
 
     /** "Sign out": the app's sign-out question (iOS `.mainMenuSignOut`). */

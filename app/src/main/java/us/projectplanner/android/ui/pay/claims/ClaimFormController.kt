@@ -25,10 +25,12 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.payeClaimEditDraft
 import us.projectplanner.android.rulebook.payeClaimEvidenceMax
 import us.projectplanner.android.rulebook.priceWorkApproverCandidates
+import us.projectplanner.android.rulebook.priceWorkJobNumberMax
 import us.projectplanner.android.rulebook.text
 import java.io.File
 
@@ -101,6 +103,13 @@ data class ClaimFormUi(
     val offlineMessage: String? = null,
     /** The last check's words by field and what it offers ([ClaimFormCheck]); a timesheet's entry only. */
     val check: ClaimFormCheck = ClaimFormCheck(null),
+    /** The organisation's currency code and `currencySymbol`, beside the amount; "" when a timesheet's entry. */
+    val currency: String = "",
+    val currencySymbol: String = "",
+    /** `PRICE_WORK_JOB_NUMBER_MAX`: the job number stops there as it is typed. */
+    val jobNumberMax: Int? = null,
+    /** The item being edited has been approved or rejected, so saving changes sends it back (`payeClaimReviewState`). */
+    val reviewed: Boolean = false,
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (started) draftError else null
@@ -175,6 +184,9 @@ interface ClaimFormWork {
     suspend fun save(ui: ClaimFormUi, latest: () -> ClaimFormUi, onUpload: (done: Int, total: Int) -> Unit): ClaimOutcome
 }
 
+/** `payeClaimReviewState`'s state of an item nobody has decided on since it was last saved. */
+private const val NEEDS_REVIEW = "needsReview"
+
 /** Add Price Work / Add Expense and Edit of a PAYE claim (iOS `AddPayeClaimSheet`), through [PayeClaimEditor]. */
 class PayeClaimFormWork(
     private val engine: RulebookEngine,
@@ -212,7 +224,14 @@ class PayeClaimFormWork(
             )
             kept = (draft["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         }
-        return ClaimFormUi(editing, fields, kept, emptyList(), approvers, max)
+        val currency = claims.currency.orEmpty()
+        return ClaimFormUi(
+            editing, fields, kept, emptyList(), approvers, max,
+            currency = currency,
+            currencySymbol = currency.takeIf(String::isNotEmpty)?.let { engine.currencySymbol(it) }.orEmpty(),
+            jobNumberMax = engine.priceWorkJobNumberMax(),
+            reviewed = editing != null && claims.rows.any { it.id == editing.text("id") && it.reviewState != NEEDS_REVIEW },
+        )
     }
 
     override suspend fun gate(): ActionGate = editor.gate(PayeClaimActions.SAVE)

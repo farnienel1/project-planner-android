@@ -152,6 +152,8 @@ data class BookingSavePayload(
  *
  * @property fingerprint `bookingDeleteFingerprint` of the booking as last synced from the server, taken in [timeZone].
  * @property summary the booking as it was, for "Not synced".
+ * @property stored the document as the person saw it, to tell on "Not synced" that it was moved to another job or place
+ *   meanwhile (iOS keeps the whole booking); null in an older entry, which then says nothing about the place.
  */
 @Serializable
 data class BookingDeletePayload(
@@ -160,6 +162,7 @@ data class BookingDeletePayload(
     val fingerprint: String,
     val timeZone: String,
     val summary: SyncSummaryBooking? = null,
+    val stored: JsonObject? = null,
 )
 
 /**
@@ -172,6 +175,7 @@ data class BookingDeletePayload(
  *   back in the queue if the Replace is undone, discarded or refused, so nothing the person did offline is lost.
  * @property alsoTaken the booking's later queued saves the Replace took too (edits that could not join the first, for
  *   example a field inside another field); they go back with [taken].
+ * @property stored the document as the booker saw it, for "Not synced" as [BookingDeletePayload.stored].
  */
 @Serializable
 data class ReplacedBookingPayload(
@@ -182,6 +186,7 @@ data class ReplacedBookingPayload(
     val taken: OutboxEntry? = null,
     val summary: SyncSummaryBooking? = null,
     val alsoTaken: List<OutboxEntry> = emptyList(),
+    val stored: JsonObject? = null,
 ) {
     /** Every queued save this row took, oldest first. */
     fun allTaken(): List<OutboxEntry> = listOfNotNull(taken) + alsoTaken

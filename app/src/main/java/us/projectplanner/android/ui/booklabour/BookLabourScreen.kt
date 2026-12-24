@@ -73,6 +73,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BlockUi
 import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
+import us.projectplanner.android.ui.booking.BreakWarningSheet
 import us.projectplanner.android.ui.booking.CheckDaysSheet
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.HoursBreakdownCard
@@ -91,6 +92,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -128,6 +130,13 @@ data class BookLabourActions(
     val onClockBreak: (Boolean) -> Unit = {},
     val onClockSave: () -> Unit = {},
     val onClockAdvanced: () -> Unit = {},
+    /** Book yourself in's hours page. */
+    val onHoursSlot: (String) -> Unit = {},
+    val onHoursField: (TimeField) -> Unit = {},
+    val onHoursStart: (Int) -> Unit = {},
+    val onHoursEnd: (Int) -> Unit = {},
+    val onHoursRate: (Double) -> Unit = {},
+    val onHoursSave: () -> Unit = {},
 )
 
 @Composable
@@ -141,9 +150,11 @@ fun BookLabourScreen(
     selfBooking: Boolean = false,
     /** Book yourself in: every day to book ("Book more than one day"), sorted; [dayKey] is the first. */
     dayKeys: List<String> = listOf(dayKey),
+    /** The people a warning named, listed first. */
+    focusedUserIds: List<String> = emptyList(),
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys) }
+    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys, focusedUserIds) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
@@ -164,6 +175,7 @@ fun BookLabourScreen(
     val sheet by m.sheet.collectAsStateWithLifecycle()
     val second by m.secondBooking.collectAsStateWithLifecycle()
     val breakAsk by m.breakAsk.collectAsStateWithLifecycle()
+    val hoursAsk by m.hoursAsk.collectAsStateWithLifecycle()
     BackHandler(onBack = m::back)
     Box(Modifier.fillMaxSize()) {
         BookLabourContent(
@@ -190,6 +202,12 @@ fun BookLabourScreen(
                 onClockBreak = m::clockBreak,
                 onClockSave = m::clockSave,
                 onClockAdvanced = m::clockAdvanced,
+                onHoursSlot = m::hoursSlot,
+                onHoursField = m::hoursField,
+                onHoursStart = m::hoursStart,
+                onHoursEnd = m::hoursEnd,
+                onHoursRate = m::hoursRate,
+                onHoursSave = m::hoursSave,
             ),
             selfBooking,
         )
@@ -216,6 +234,7 @@ fun BookLabourScreen(
     }
     second?.let { SecondBookingDialog(it, onAdd = m::confirmSecondBooking, onCancel = m::cancelSecondBooking) }
     breakAsk?.let { BreakWarningDialog(it, onSave = m::confirmBreak, onBack = m::cancelBreak) }
+    hoursAsk?.let { BreakWarningSheet(it.warning, it.timeline, onKeepBreak = m::hoursKeepBreak, onPayFullDay = m::hoursPayFullDay, onGoBack = m::hoursGoBack) }
     BookLabourAlertHost(alert, onDone = m::alertDone)
 }
 
@@ -324,7 +343,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                             }
                         }
                         is BookLabourStep.Jobs -> jobItems(r, step.smallWorks, actions)
-                        is BookLabourStep.Slot -> {
+                        is BookLabourStep.Slot -> if (r.selfBooking) r.hours?.let { bookYourselfHoursItems(r, it, actions) } else {
                             item { PartyCard(r) }
                             item { SlotCard(r, actions) }
                         }
@@ -495,7 +514,7 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
 /** iOS `bookLabourAvatar`: blue for people booked onto jobs as operatives, purple otherwise. */
 @Composable
 private fun PersonAvatar(name: String, labour: Boolean) {
-    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet)
+    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet, initials = nameInitials(name))
 }
 
 @Composable
@@ -680,7 +699,7 @@ private fun BookToCell(column: BookToColumn, selected: BookToColumn?, enabled: B
  * (large text on a small phone) stacked full width, so a word is never split. As [TextThenControls]. Look only, no rule.
  */
 @Composable
-private fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
+internal fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
     Layout(content) { tiles, constraints ->
         val width = constraints.maxWidth
         val gapPx = gap.roundToPx()
@@ -841,7 +860,7 @@ private fun SlotCard(r: BookLabourUi.Ready, actions: BookLabourActions) {
 
 /** iOS `ManagerTimeSlot.displayName`: "FULL DAY", "AM", "PM"; anything else as the rulebook words it. */
 @Composable
-private fun slotLabel(value: String): String = when (value) {
+internal fun slotLabel(value: String): String = when (value) {
     WizardSlot.FULL_DAY -> stringResource(R.string.book_labour_slot_full_day)
     "AM" -> stringResource(R.string.book_labour_slot_am)
     "PM" -> stringResource(R.string.book_labour_slot_pm)
