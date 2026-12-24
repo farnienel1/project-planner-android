@@ -335,7 +335,7 @@ class PayrunSnapshotDataTest {
     @Test fun payProfilesThatCannotBeReadBlockThePage() = runTest(timeout = 120.seconds) {
         val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
         val load = snapshot("ada", Listener(stored, fromCache = true), privatePay).load.first { it !is PayrunSnapshotLoad.Loading }
-        assertEquals(PayrunSnapshotLoad.PayUnavailable(offline = true), load)
+        assertEquals(PayrunSnapshotLoad.Stopped("Could not load pay details, so this report cannot be built yet. Try again."), load)
     }
 
     /**

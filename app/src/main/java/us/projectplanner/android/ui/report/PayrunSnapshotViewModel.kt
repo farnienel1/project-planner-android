@@ -44,7 +44,6 @@ class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteR
                 PayrunSnapshotLoad.Loading -> PayrunSnapshotUiState.Loading
                 PayrunSnapshotLoad.RulesUnavailable -> PayrunSnapshotUiState.RulesUnavailable
                 PayrunSnapshotLoad.Locked -> PayrunSnapshotUiState.Locked
-                is PayrunSnapshotLoad.PayUnavailable -> PayrunSnapshotUiState.PayUnavailable(load.offline)
                 is PayrunSnapshotLoad.Stopped -> PayrunSnapshotUiState.Stopped(load.message)
                 is PayrunSnapshotLoad.Ready -> PayrunSnapshotPresent.present(s.engine, s.data.builder, load.snapshot, k, c)
                     ?.let { page ->

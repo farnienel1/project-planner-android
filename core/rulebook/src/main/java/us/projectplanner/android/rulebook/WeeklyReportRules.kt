@@ -228,6 +228,15 @@ suspend fun RulebookEngine.reportReadsCheck(
     return ReportReadsCheck(ready, (row["failedNames"] as? JsonArray)?.map { it.textOf() ?: return null } ?: return null, message)
 }
 
+/**
+ * `reportPayCheck({ organizationStatus: "failed", people: [] })` (1.143.0, P93): why a page built from pay shows nothing,
+ * when the organisation's pay profiles, one read for everybody, could not be had. iOS: `PrivatePayOverlayReadiness.reportGate`.
+ */
+suspend fun RulebookEngine.reportPayFailedMessage(): String? {
+    val input = JsonObject(mapOf("organizationStatus" to JsonPrimitive("failed"), "people" to JsonArray(emptyList())))
+    return (call("reportPayCheck", args(input)).valueOrNull() as? JsonObject)?.get("message").textOf()
+}
+
 /** One row of the Excel sheet (`weeklyReportSheetRows`): its cells in order, and whether it is bold. */
 data class WeeklyReportSheetRow(val cells: List<String>, val bold: Boolean)
 
