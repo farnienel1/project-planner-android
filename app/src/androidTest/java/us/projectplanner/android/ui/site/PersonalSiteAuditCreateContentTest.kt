@@ -58,6 +58,13 @@ class PersonalSiteAuditCreateContentTest {
         taken = mapOf("ph1" to "11 Dec 2026"),
     )
 
+    /** Known issue #810: photos picked before Android closed the app and gone from the phone since. */
+    @Test fun aFormWithoutItsPickedPhotosSaysSoAboveSave() {
+        show(ready.copy(photosGone = 1))
+        rule.onNodeWithTag("personalAuditCreate.page").performScrollToNode(hasTestTag("personalAuditCreate.photosGone"))
+        rule.onNodeWithTag("personalAuditCreate.photosGone").assertTextEquals("A photo or file you picked is no longer on this phone, so it is not on this form. Add it again.")
+    }
+
     private fun show(ui: PersonalAuditFormUi?, onSave: () -> Unit = {}, onTake: () -> Unit = {}, onChoose: () -> Unit = {}, onClose: () -> Unit = {}, onEdit: ((PersonalAuditDraft) -> PersonalAuditDraft) -> Unit = {}, onRemove: (String) -> Unit = {}) {
         rule.setContent {
             PersonalSiteAuditCreateContent(

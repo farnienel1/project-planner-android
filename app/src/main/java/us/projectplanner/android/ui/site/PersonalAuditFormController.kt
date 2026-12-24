@@ -73,6 +73,8 @@ data class PersonalAuditFormUi(
     val taken: Map<String, String> = emptyMap(),
     /** A photo that could not be added (the rulebook's words, or Android's for a location that could not be removed). */
     val photoError: String? = null,
+    /** Picked before Android closed the app and gone from the phone since: said above Save until each has been added again. */
+    val photosGone: Int = 0,
     val progress: PersonalAuditProgress? = null,
     val notice: PersonalAuditNotice? = null,
     /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("personal_site_audits.save")` blocks Save. */
@@ -130,16 +132,18 @@ class PersonalAuditFormController(
     private val unplaced = mutableSetOf<File>()
 
     @Serializable
-    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>)
+    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>, val gone: Int = 0)
 
     @Serializable
     private data class FilledPhoto(val id: String, val file: FilledFile, val title: String, val location: String, val comments: String, val takenAtMs: Long)
 
     /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
-    fun filled(): String? = _ui.value?.takeIf { it.canEdit }?.draft?.let { draft ->
+    fun filled(): String? = _ui.value?.takeIf { it.canEdit }?.let { ui ->
+        val draft = ui.draft
         Filled(
             draft.jobNumber, draft.jobName, draft.customTitle, draft.date, draft.type,
             draft.photos.map { FilledPhoto(it.id, FilledFile.of(it.source), it.title, it.location, it.comments, it.takenAtMs) },
+            ui.photosGone,
         ).asFilled()
     }
 
@@ -153,7 +157,8 @@ class PersonalAuditFormController(
                 photos = photos.mapNotNull { photo -> photo.file.source()?.let { PersonalAuditPhoto(photo.id, it, photo.title, photo.location, photo.comments, photo.takenAtMs) } },
             )
         }
-        _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft())
+        val gone = before?.run { gone + photos.size - draft!!.photos.size } ?: 0
+        _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft(), photosGone = gone)
         load()
     }
 
@@ -273,7 +278,7 @@ class PersonalAuditFormController(
                         _ui.update { it?.copy(photoError = locationRefused) }
                     } else {
                         val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
-                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null) }
+                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = (it.photosGone - 1).coerceAtLeast(0)) }
                         refresh()
                     }
                 }

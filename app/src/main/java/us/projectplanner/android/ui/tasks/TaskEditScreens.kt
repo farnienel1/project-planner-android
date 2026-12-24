@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -425,6 +426,7 @@ internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: (
             text = { Text(alert.message, modifier = Modifier.testTag("task.alert.message")) },
             confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("task.alert.ok")) { Text(stringResource(R.string.task_edit_ok)) } },
         )
+        is TaskAlert.FilesGone -> TaskAlertDialog(TaskAlert.Failed(pluralStringResource(R.plurals.files_picked_gone, alert.count, alert.count)), onDismiss, onRetry)
     }
 }
 

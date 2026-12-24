@@ -209,6 +209,16 @@ class TaskEditContentTest {
         }
     }
 
+    /** Known issue #810: files picked before Android closed the app and gone from the phone since. */
+    @Test fun aFormWithoutItsPickedFilesSaysSoOnEveryPhone() {
+        rule.showUnderEachCondition(content = { TaskAlertDialog(TaskAlert.FilesGone(2), {}, {}) }) { _ ->
+            rule.onNodeWithTag("task.alert.message").assertIsDisplayed()
+                .assertTextEquals("2 photos or files you picked are no longer on this phone, so they are not on this form. Add them again.")
+            rule.assertTextsNotCut("task.alert.message")
+            rule.onNodeWithTag("task.alert.ok").assertIsDisplayed()
+        }
+    }
+
     @Test fun theCompletePageNamesTheTaskAndItsJob() {
         rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }
         rule.onNodeWithTag("taskComplete.hero.title", useUnmergedTree = true).assertTextEquals("Fit lights")

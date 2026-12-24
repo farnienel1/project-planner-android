@@ -50,6 +50,8 @@
     <string name="profile_photo_updated">Profile photo updated.</string>
     <string name="profile_photo_upload_failed">Could not upload profile photo: %1$s</string>
     <string name="profile_photo_upload_failed_plain">Could not upload profile photo.</string>
+    <!-- Android's own words: the photo whose square was being chosen when Android closed the app (known issue #810). -->
+    <string name="profile_photo_gone">The photo you picked is no longer on this phone, so nothing was changed. Choose it again.</string>
     <string name="profile_photo_uploading">Uploading profile photo</string>
     <string name="profile_photo_no_camera">No app on this phone can take photos.</string>
     <!-- The square chosen from a picked photo: iOS's own picker words (`allowsEditing`). -->

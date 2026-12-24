@@ -163,7 +163,7 @@ class TaskFilesController(
 
     /**
      * The form on [task] (null: a new one, to be saved as [taskId]), or the complete step ([proof]); [before]: as it was when
-     * Android closed the app, without a picked file that is gone from the phone. False: no rulebook answer.
+     * Android closed the app, without a picked file that is gone from the phone, which is then said. False: no rulebook answer.
      */
     suspend fun open(taskId: String, jobId: String, task: JsonObject?, proof: Boolean, before: Filled? = null): Boolean {
         val sources = engine.taskAttachmentSources() ?: return false
@@ -189,6 +189,8 @@ class TaskFilesController(
         open = Open(taskId, proof, kept, now, if (proof && task != null) task.links("completionImages").size + task.links("completionFiles").size else 0, picks)
         _ui.value = words
         show()
+        val gone = before?.picks.orEmpty().size - picks.size
+        if (gone > 0) alert(TaskAlert.FilesGone(gone))
         return true
     }
 
