@@ -101,8 +101,9 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Share links for insurance and accreditations: use the iPhone or web app (33, 75).
 
 ## The phone itself
-- Reminders for the material cut-off and for deadlines: only the iPhone app sends them, and it sets a deadline's only once
-  somebody opens that job's Deadlines on an iPhone (156, 600, 630).
+- The reminder to submit your timesheet: only the iPhone app sends it (156). The material cut-off, a qualification about to run
+  out and deadlines now remind on an Android phone too, once each person has opened the app there; they may come a few minutes
+  late, and a deadline's reminder is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives: open the app (81).
 - The app's real icon is still to come from you, before testers get the build (6).
 
@@ -117,4 +118,3 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 5. A material added to a job: its managers get no notice (240).
 6. A decision on leave: the person is told, their other line managers are not (203).
 7. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-8. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
