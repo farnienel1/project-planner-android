@@ -77,6 +77,34 @@ class MyScheduleHoursContentTest {
         rule.onNodeWithTag("schedule.hours.2026-12-09").assertDoesNotExist()
     }
 
+    /** A day of two bookings with overtime: the rulebook's one [line] for the day under [total], and each booking's own pill. */
+    private fun twoWithOvertime(total: String, line: String) =
+        ready(operative = false, booked.copy(hours = hours.copy(totalText = total, overtimeText = line))).let { ui ->
+            val rows = listOf(labour.copy(overtime = "2h × 1.5 = 3h"), labour.copy(id = "b2", overtime = "2h × 2 = 4h"))
+            ui.copy(days = ui.days.map { if (it.dayKey == today) it.copy(onSite = rows) else it })
+        }
+
+    @Test fun aDayOfTwoOvertimeBookingsHasOneLineUnderItsTotal() {
+        show(twoWithOvertime("7", "incl. 4h OT"))
+        scrollTo("schedule.hours.$today")
+        rule.onNodeWithTag("schedule.hours.total", useUnmergedTree = true).assertTextEquals("7")
+        rule.onNodeWithTag("schedule.hours.overtime", useUnmergedTree = true).assertTextEquals("incl. 4h OT")
+        for ((id, words) in listOf("b1" to "OT 2h × 1.5 = 3h", "b2" to "OT 2h × 2 = 4h")) {
+            scrollTo("schedule.booking.$id")
+            rule.onNodeWithTag("schedule.booking.$id.ot", useUnmergedTree = true).assertTextEquals(words)
+        }
+    }
+
+    /** The longest line the rulebook gives: one rate, with a break worked in the overtime. */
+    @Test fun aDayOfTwoOvertimeBookingsUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(twoWithOvertime("14.5", "incl. 7.5h OT × 2 − 0.5h break = 14.5h"), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { _ ->
+            scrollTo("schedule.hours.$today")
+            rule.assertTextsNotCut("schedule.hours.$today")
+        }
+    }
+
     @Test fun aFullDayOfLeaveFillsTheBar() {
         show(ready(operative = false, booked.copy(leaveSlot = "FULL DAY"), leaveSlot = "Full day"))
         scrollTo("schedule.hours.$today")
