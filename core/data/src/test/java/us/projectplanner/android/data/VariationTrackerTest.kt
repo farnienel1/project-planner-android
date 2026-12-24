@@ -57,11 +57,13 @@ class VariationTrackerTest {
             )
         },
         // The rulebook's plan of the rows below (v3 removed: left out; v4 closed at place 3).
-        "variationRenumberPlan" to { _ ->
+        "variationRenumberPlan" to { a ->
+            // A locked order is refused even when no new one is given; the page shows the rows all the same.
+            val refused = if (a[0].jsonObject["orderLocked"] == JsonPrimitive(true)) "\"$lockedMessage\"" else "null"
             json(
                 """{"rows":[{"id":"v1","from":"VO-001","to":"VO-001","changed":false,"pinned":true,"sequence":1,"sequenceChanged":false},""" +
                     """{"id":"v2","from":"VO-002","to":"VO-002","changed":false,"pinned":false,"sequence":2,"sequenceChanged":false},""" +
-                    """{"id":"v4","from":"VO-004","to":"VO-004","changed":false,"pinned":true,"sequence":3,"sequenceChanged":true}],"changes":[],"refused":null}""",
+                    """{"id":"v4","from":"VO-004","to":"VO-004","changed":false,"pinned":true,"sequence":3,"sequenceChanged":true}],"changes":[],"refused":$refused}""",
             )
         },
         "variationPinnedMoveText" to { a ->

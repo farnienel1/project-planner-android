@@ -23,7 +23,8 @@ the second person reads "VO-004 is already used on this job. Pick another number
 3. Add a test with two adds from the same `existingRows`: the second is refused with `variationNumberTakenMessage`.
 4. Say in RULEBOOK §22 "Saving a variation" that every app checks the number inside the save's transaction, and that the log
    is written in it. No answer of any function changes.
-5. Check the iPhone's `saveVariation` for the same gap in an iOS session.
+5. The iPhone has the same gap, for an iOS session: `VariationEditorSheet.swift` (line 2040) checks only the screen's rows
+   with `newVariationNumberChoice`, and `saveVariation` never looks again.
 
 Android protects its own saves. Until web and the iPhone do this too, one of them can still save a number Android has just
 given out.

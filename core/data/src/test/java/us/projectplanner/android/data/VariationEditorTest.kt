@@ -239,8 +239,8 @@ class VariationEditorTest {
         assertTrue(told.isEmpty())
     }
 
-    @Test fun aTransactionRunAgainAsksAgain() = runTest {
-        // Firestore throws the first run away because the other person's save touched the log, and runs it again.
+    @Test fun aSecondSaveAfterAFailedOneAsksAgain() = runTest {
+        // The first Save fails, the other person's lands, then Save is pressed again.
         val sink = FakeSink().apply { transactionErrors += Refusal("aborted") }
         val editor = editor(twoPeople(), sink)
         assertTrue(editor.addTo() is VariationSave.Failed)

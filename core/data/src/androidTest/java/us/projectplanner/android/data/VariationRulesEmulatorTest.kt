@@ -1,9 +1,17 @@
 package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -16,6 +24,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationCostLineFields
@@ -29,7 +38,7 @@ import java.util.UUID
  * Firebase emulator (web's `firestore.rules` read in place, never copied): `variations/{id}`, its copy
  * `settings/variationItem_{id}` and the job's log `settings/variations_{jobId}`. Every save goes through the app's own
  * [VariationEditor] and [us.projectplanner.android.data.write.FirestoreWriter] with the real rulebook, with every kind of
- * line, as an admin and as a manager who does not manage the job.
+ * line, as an admin and as a manager who does not manage the job. The page's own reads are run as a manager with limited jobs.
  *
  * The reads count as much as the writes: `variations/{id}` is read by its own `parentId`, so the rules refuse a read of one
  * that is not there yet, inside a transaction too, and the whole save with it.
@@ -47,6 +56,7 @@ class VariationRulesEmulatorTest {
         private var rig: WriterRulesRig? = null
         private lateinit var admin: WriterRulesRig.Person
         private lateinit var manager: WriterRulesRig.Person
+        private lateinit var limited: WriterRulesRig.Person
         private lateinit var operative: WriterRulesRig.Person
 
         @BeforeClass @JvmStatic
@@ -57,6 +67,8 @@ class VariationRulesEmulatorTest {
                 r.organisation()
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager")
+                // Sees only the jobs they manage.
+                limited = r.person("lee", "manager", extra = rigObj("permissions" to rigObj("projects" to false, "smallWorks" to false)))
                 operative = r.person("ollie", "operative")
                 rig = r
             }
@@ -211,7 +223,7 @@ class VariationRulesEmulatorTest {
     /** A job in Firestore run by [who], and two open variations on it. */
     private suspend fun trackedJob(who: WriterRulesRig.Person, managesJob: Boolean = true): Triple<Tracker, String, String> {
         val site = site(who)
-        val managers = if (managesJob) listOf(manager.uid) else listOf("someone-else")
+        val managers = if (managesJob) listOf(who.uid) else listOf("someone-else")
         rig().seed("organizations/${rig().org}/projects", site.job.id, rigObj("jobNumber" to "J-1", "siteName" to "Station Road", "managerIds" to managers))
         val first = newId()
         val second = newId()
@@ -234,6 +246,60 @@ class VariationRulesEmulatorTest {
             }
             assertEquals(who.key, listOf(who.uid, "android"), listOf("updatedBy", "updatedFrom").map { tracker.site.variation(first)!!.text(it) })
             assertEquals(who.key, listOf(tracker.site.job), tracker.renumbered)
+        }
+    }
+
+    /** Every variation, its copy, the log and the tracker in one transaction, each checked by the rules against the job. */
+    @Test fun aManagerMovesTwelveVariationsAtOnce() = runBlocking {
+        rig()
+        val (tracker, first, second) = trackedJob(manager)
+        val ids = mutableListOf(first, second)
+        for (n in 3..12) {
+            val id = newId()
+            assertEquals(VariationSave.Saved(id), tracker.site.add(id, form("VO-%03d".format(java.util.Locale.ROOT, n)), ids.map { tracker.site.opened(it) }))
+            ids += id
+        }
+        val saved = tracker.saves.saveOrder(tracker.base(*ids.toTypedArray()), ids.reversed())
+        assertTrue("$saved", saved is TrackerChange.Saved)
+        val numbers = (1..12).map { "VO-%03d".format(java.util.Locale.ROOT, it) }
+        assertEquals(numbers, ids.reversed().map { tracker.site.variation(it)!!.text("voNumber") })
+        assertEquals(numbers, ids.reversed().map { tracker.site.copy(it)!!.text("voNumber") })
+        val log = tracker.site.log().associate { it.text("id") to it.text("voNumber") }
+        assertEquals(numbers, ids.reversed().map { log[it] })
+    }
+
+    /**
+     * The page as a manager who sees only the jobs they manage opens it, with private pay off and on (on, the rules
+     * refuse a manager the list of settings copies): every variation, never "Last updated", and Add works.
+     */
+    @Test fun aManagerWithLimitedJobsReadsTheListAndAddsToIt() = runBlocking {
+        rig()
+        try {
+            for (privatePay in listOf(false, true)) {
+                rig().seed("platformConfig", "app", rigObj("privatePayOrganizationIds" to if (privatePay) listOf(rig().org) else emptyList<String>()))
+                val (tracker, first, second) = trackedJob(limited)
+                val site = tracker.site
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+                try {
+                    val listener = FirestorePlannedListener(limited.db)
+                    val org = OrganizationData(engine, listener, site.session, MutableStateFlow(null), flowOf(listOf("2026-12-08")), scope)
+                    val states = VariationsData(engine, org, listener, site.session, site.job.id, "projects", scope).page
+                    var last: SiteState<VariationsPage>? = null
+                    val page = withTimeoutOrNull(30_000) {
+                        states.onEach { last = it }.first { it is SiteState.Ready && !it.offline && it.value.variations.size == 2 } as SiteState.Ready
+                    }?.value
+                    assertTrue("private pay $privatePay: $last", page != null)
+                    assertEquals(listOf(first, second), page!!.variations.map { it.id })
+                    val next = engine.nextVariationNumber(page.exportRows, page.numberPrefix, page.numberPadding)!!
+                    assertEquals("VO-003", next)
+                    val third = newId()
+                    assertEquals("private pay $privatePay", VariationSave.Saved(third), site.add(third, form(next), page.exportRows))
+                } finally {
+                    scope.cancel()
+                }
+            }
+        } finally {
+            rig().seed("platformConfig", "app", rigObj())
         }
     }
 

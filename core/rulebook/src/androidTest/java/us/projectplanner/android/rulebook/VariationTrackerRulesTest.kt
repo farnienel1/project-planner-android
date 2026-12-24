@@ -59,7 +59,7 @@ class VariationTrackerRulesTest {
     }
 
     @Test fun thePlanKeepsTheStoredOrderAndLeavesRemovedOnesOut() = runTest {
-        val plan = engine.variationRenumberPlan(rows, prefix = "VO-", padding = 3, orderLocked = true)!!
+        val plan = engine.variationRenumberPlan(rows, prefix = "VO-", padding = 3, orderLocked = false)!!
         assertEquals(
             listOf(
                 VariationPlanRow("v1", "VO-001", "VO-001", changed = false, pinned = true, sequence = 1),
@@ -68,7 +68,11 @@ class VariationTrackerRulesTest {
             ),
             plan.rows,
         )
-        assertNull("asking for no new order is never refused", plan.refused)
+        assertNull("no new order was asked for", plan.refused)
+        // A locked order always says so, asked for a new one or not. Its rows are the same: the page shows them.
+        val locked = engine.variationRenumberPlan(rows, prefix = "VO-", padding = 3, orderLocked = true)!!
+        assertEquals("The order is locked. Unlock it in the tracker to move or renumber variations.", locked.refused)
+        assertEquals(plan.rows, locked.rows)
     }
 
     @Test fun thePinnedWordsNameTheStatusAndWhoMayReopen() = runTest {

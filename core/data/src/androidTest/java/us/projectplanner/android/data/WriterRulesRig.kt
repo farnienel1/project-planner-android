@@ -119,9 +119,9 @@ internal class WriterRulesRig(private val tag: String) {
 
     /**
      * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
-     * Firebase app and Firestore (memory cache only, so every read is the server's).
+     * Firebase app and Firestore (memory cache only, so every read is the server's). [extra]: more fields of their document.
      */
-    suspend fun person(key: String, role: String, organizationId: String = org): Person {
+    suspend fun person(key: String, role: String, organizationId: String = org, extra: JsonObject = JsonObject(emptyMap())): Person {
         if (people.isEmpty()) closeEarlier()
         val uid = "$key-$run"
         val email = "$key-$run@example.test"
@@ -139,6 +139,7 @@ internal class WriterRulesRig(private val tag: String) {
                 put("operativeMode", JsonPrimitive(true))
                 put("permissions", JsonObject(mapOf("operativeMode" to JsonPrimitive(true))))
             }
+            putAll(extra)
         })
         seed("users", uid, document)
         val claims = claimsFor(uid, document, organizationId)

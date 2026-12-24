@@ -209,7 +209,9 @@ class VariationsData(
                             listener.listenOrganization(session.organizationId),
                             listener.listen(session.organizationId, listOf(PlannedQuery.Where("variations", "parentId", "in", forms))),
                             listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId")),
-                            listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem")))),
+                            // The security rules may refuse this list to a manager. The variations and the job's log have
+                            // the same rows, so, as on the iPhone and the website, the page goes on without it.
+                            listener.listenUnlessRefused(session.organizationId, PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem"))),
                             listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId)),
                             if (withTracker) org.managers else flowOf(null),
                         ),
