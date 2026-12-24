@@ -235,9 +235,12 @@ fun SiteAuditCreateScreen(
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    // The item the camera or library was opened for: another one may be open by the time the photo is ready.
+    var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val shot = cameraPath?.let(::File)
+        val itemId = photoFor
         cameraPath = null
         if (shot == null) return@rememberLauncherForActivityResult
         if (!taken) {
@@ -251,28 +254,31 @@ fun SiteAuditCreateScreen(
                 else File(viewModel.folder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
             // A camera photo is JPEG; its bytes are checked by `uploadAllowed`.
-            if (file == null) form.photoRefused() else form.itemPhoto(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true))
+            if (file == null) form.photoRefused(itemId) else form.itemPhoto(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), itemId)
         }
     }
 
-    /** Copies a picked photo out of the library; null (with the reason shown) when it could not be, or is too big. */
-    suspend fun adopt(uri: Uri): UploadSource? {
+    /** Copies a picked photo out of the library; null (with the reason given to [refused]) when it could not be, or is too big. */
+    suspend fun adopt(uri: Uri, unreadable: () -> Unit, refused: (String) -> Unit): UploadSource? {
         val picked = pickedFacts(context, uri)
         if (picked == null) {
-            form.photoRefused()
+            unreadable()
             return null
         }
         val size = picked.size
-        if (size != null && !form.mayCopy(picked.name, picked.type, size)) return null
+        if (size != null && !form.mayCopy(picked.name, picked.type, size, refused)) return null
         val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
-        if (copied == null) form.photoRefused()
+        if (copied == null) unreadable()
         return copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
     }
     val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { adopt(uri)?.let(form::itemPhoto) }
+        val itemId = photoFor
+        if (uri != null) scope.launch {
+            adopt(uri, { form.photoRefused(itemId) }, { form.photoRefused(itemId, it) })?.let { form.itemPhoto(it, itemId) }
+        }
     }
     val many = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS_AT_ONCE)) { uris ->
-        form.multiAdd(uris.map { uri -> suspend { adopt(uri) } })
+        form.multiAdd(uris.map { uri -> suspend { adopt(uri, form::addRefused, form::addRefused) } })
     }
     val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
 
@@ -289,14 +295,18 @@ fun SiteAuditCreateScreen(
                 // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
                 val file = File(File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER).apply { mkdirs() }, "audit-photo-${UUID.randomUUID()}.jpg")
                 cameraPath = file.path
+                photoFor = ui.item?.id
                 try {
                     camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
                 } catch (_: ActivityNotFoundException) {
                     cameraPath = null
-                    form.photoRefused(noCamera)
+                    form.photoRefused(photoFor, noCamera)
                 }
             },
-            library = { library.launch(images) },
+            library = {
+                photoFor = ui.item?.id
+                library.launch(images)
+            },
             many = { many.launch(images) },
         ),
         sending = draft?.let { states[it.id] },
@@ -351,7 +361,7 @@ internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: 
 
 /** What stops the page, under its content: a photo, the phone, or the rulebook. */
 private fun LazyListScope.lines(ui: SiteAuditCreateUi) {
-    ui.photoError?.let { item { AuditLine(it, "siteAuditCreate.photoError", PPInk.Red) } }
+    (if (ui.item != null) ui.photoError else ui.addError)?.let { item { AuditLine(it, "siteAuditCreate.photoError", PPInk.Red) } }
     ui.retry?.let { retry ->
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

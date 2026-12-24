@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
+import java.util.UUID
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingScreen
 import us.projectplanner.android.ui.booklabour.BookLabourScreen
@@ -218,7 +219,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onBack = nav::back,
             onBrowse = { kind -> nav.open(Routes.SITE_AUDIT_JOBS, "kind" to kind) },
             onPersonal = { nav.open(Routes.PERSONAL_SITE_AUDITS) },
-            onCreate = { draft -> if (draft == null) nav.open(Routes.SITE_AUDIT_CREATE) else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
+            onCreate = { draft -> if (draft == null) nav.openNewSiteAudit() else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
         )
         Routes.SITE_AUDIT_CREATE -> SiteAuditCreateScreen(
             hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), onClose = nav::back,
@@ -233,7 +234,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             JobSiteAuditsScreen(
                 hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back,
                 onOpen = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind) },
-                onAdd = { nav.open(Routes.SITE_AUDIT_CREATE, "job" to id, "kind" to kind) },
+                onAdd = { nav.openNewSiteAudit(id, kind) },
             )
         } ?: NotBuiltYet(page)
         Routes.SITE_AUDIT_DETAIL -> {
@@ -449,6 +450,13 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         else -> NotBuiltYet(page)
     }
 }
+
+/**
+ * "New site audit", or a job's "+ Add". Its own `new` id, because a page's view model lives as long as the session and is
+ * found again by the page's words: without it the second new audit would show the first one's form. A kept draft needs none.
+ */
+internal fun Navigator.openNewSiteAudit(jobId: String? = null, kind: String? = null) =
+    open(Routes.SITE_AUDIT_CREATE, "job" to jobId, "kind" to kind, "new" to UUID.randomUUID().toString())
 
 /** The job collections a page can read; a missing or unknown kind never falls back to one of them. */
 private val JOB_KINDS = setOf("projects", "smallWorks")

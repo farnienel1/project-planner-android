@@ -49,6 +49,8 @@ class SiteAuditRulesEmulatorTest {
             runBlocking {
                 val r = WriterRulesRig("site-audits")
                 r.organisation()
+                // The security switches on for this company, as in production.
+                r.seed("platformConfig", "app", rigObj(*listOf("enforcedReads", "privatePay", "operativeOwnLeave").map { "${it}OrganizationIds" to listOf(r.org) }.toTypedArray()))
                 manager = r.person("mia", "manager")
                 operative = r.person("ollie", "operative")
                 r.organisation("elsewhere-site-audits", "Elsewhere Ltd")

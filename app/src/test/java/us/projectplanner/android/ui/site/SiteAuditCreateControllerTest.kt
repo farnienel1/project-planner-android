@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.site
 
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,18 +94,22 @@ class SiteAuditCreateControllerTest {
     private val owner = SiteAuditDraftOwner(session)
     private val job = SiteAuditDraftJob("p1", "projects", "J-1", "High Street")
 
-    private inner class Rig(test: TestScope, strip: LocationStrip = LocationStrip.Clean) {
+    private var made = 0
+
+    private inner class Rig(test: TestScope, strip: LocationStrip = LocationStrip.Clean, kept: SiteAuditDraftStore? = null) {
         val engine = Engine()
         val sending = Sending()
-        val store = SiteAuditDraftStore({ folder }, StandardTestDispatcher(test.testScheduler))
-        private var ids = 0
+        val store = kept ?: SiteAuditDraftStore({ folder }, StandardTestDispatcher(test.testScheduler))
         var now = 1_000L
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test, stripLocation = { _, _ -> strip },
-            locationRefused = "location not removed", unreadable = "could not be read", nowMs = { now }, newId = { "id${++ids}" },
+            locationRefused = "location not removed", unreadable = "could not be read", nowMs = { now }, newId = { "id${++made}" },
         )
         val ui get() = form.ui.value
         suspend fun kept() = store.drafts(owner).first()
+
+        /** The open item's camera or library gives [source]. */
+        fun photo(source: UploadSource) = form.itemPhoto(source, ui.item?.id)
     }
 
     private fun picked(name: String = "camera.jpg"): UploadSource =
@@ -121,7 +126,7 @@ class SiteAuditCreateControllerTest {
         val r = opened()
         r.form.next()
         r.form.newItem()
-        r.form.itemPhoto(picked())
+        r.photo(picked())
         advanceUntilIdle()
         r.form.editItem { it.copy(title = title) }
         advanceUntilIdle()
@@ -169,7 +174,7 @@ class SiteAuditCreateControllerTest {
         r.form.editItem { it.copy(title = "Door") }
         advanceUntilIdle()
         assertFalse("no photo yet", r.ui.canSaveItem)
-        r.form.itemPhoto(picked())
+        r.photo(picked())
         advanceUntilIdle()
         assertTrue(r.ui.canSaveItem)
         assertEquals("text 2026-12-24", r.ui.taken[r.ui.item!!.id])
@@ -186,7 +191,7 @@ class SiteAuditCreateControllerTest {
     @Test fun cancelDropsTheItemAndItsPhoto() = runTest {
         val r = opened()
         r.form.newItem()
-        r.form.itemPhoto(picked())
+        r.photo(picked())
         advanceUntilIdle()
         val photo = r.form.photo(r.ui.item!!)!!
         assertTrue(photo.exists())
@@ -201,7 +206,7 @@ class SiteAuditCreateControllerTest {
         val r = withItem()
         val before = r.ui.draft!!.items.single()
         r.form.openItem(before.id)
-        r.form.itemPhoto(picked())
+        r.photo(picked())
         advanceUntilIdle()
         assertTrue(r.form.photo(before)!!.exists())
         r.form.saveItem()
@@ -237,15 +242,101 @@ class SiteAuditCreateControllerTest {
         val r = opened(strip = LocationStrip.Failed)
         r.form.newItem()
         val pick = picked()
-        r.form.itemPhoto(pick)
+        r.photo(pick)
         advanceUntilIdle()
         assertEquals("location not removed", r.ui.photoError)
         assertFalse(pick.file.exists())
         r.sending.photo = UploadCheckResult.Refused("This file is too large.")
-        r.form.itemPhoto(picked())
+        r.photo(picked())
         advanceUntilIdle()
         assertEquals("This file is too large.", r.ui.photoError)
         assertTrue(r.ui.item!!.photo.isEmpty())
+    }
+
+    /** "Add item" stays on while Multi-add runs: the place is given on Save, so no two photos share one Storage name. */
+    @Test fun anItemSavedAfterMultiAddGetsAPlaceOfItsOwn() = runTest {
+        val r = opened()
+        r.form.next()
+        r.form.newItem()
+        r.photo(picked("editor.jpg"))
+        r.form.multiAdd(listOf({ picked("one.jpg") }, { picked("two.jpg") }))
+        advanceUntilIdle()
+        r.form.editItem { it.copy(title = "Door") }
+        advanceUntilIdle()
+        r.form.saveItem()
+        r.form.multiAdd(listOf({ picked("three.jpg") }))
+        advanceUntilIdle()
+        val items = r.ui.draft!!.items
+        assertEquals(listOf("one.jpg", "two.jpg", "editor.jpg", "three.jpg"), items.map { it.fileName })
+        assertEquals(listOf(0, 1, 2, 3), items.map { it.place })
+    }
+
+    /** A photo Multi-add left out is said until the next pick, whatever is added or saved after it. */
+    @Test fun aLaterGoodPhotoNeverHidesOneThatWasLeftOut() = runTest {
+        val r = opened()
+        r.form.next()
+        val large = "This file is too large."
+        r.form.multiAdd(listOf({ r.sending.photo = UploadCheckResult.Refused(large); picked("large.jpg") }, { r.sending.photo = UploadCheckResult.Allowed("image/jpeg"); picked("good.jpg") }))
+        advanceUntilIdle()
+        assertEquals(listOf("good.jpg"), r.ui.draft!!.items.map { it.fileName })
+        assertEquals(large, r.ui.addError)
+        r.form.openItem(r.ui.draft!!.items.single().id)
+        assertNull("not this item's photo", r.ui.photoError)
+        r.photo(picked("again.jpg"))
+        r.form.editItem { it.copy(title = "Door") }
+        advanceUntilIdle()
+        r.form.saveItem()
+        advanceUntilIdle()
+        assertEquals(large, r.ui.addError)
+        r.form.multiAdd(listOf({ picked("smaller.jpg") }))
+        assertNull(r.ui.addError)
+        advanceUntilIdle()
+        assertNull(r.ui.addError)
+    }
+
+    /** The editor's own message goes when another photo is picked for it. */
+    @Test fun anotherPickClearsTheEditorsMessage() = runTest {
+        val r = opened()
+        r.form.newItem()
+        r.form.photoRefused(r.ui.item!!.id)
+        assertEquals("could not be read", r.ui.photoError)
+        r.photo(picked())
+        assertNull(r.ui.photoError)
+        advanceUntilIdle()
+        assertNull(r.ui.photoError)
+    }
+
+    /** A photo still being checked when its item closed is dropped, and so is its message. */
+    @Test fun aLatePhotoNeverLandsOnAnotherItem() = runTest {
+        val r = opened()
+        r.form.newItem()
+        val first = r.ui.item!!.id
+        r.photo(picked("late.jpg"))
+        r.form.closeItem()
+        r.form.newItem()
+        advanceUntilIdle()
+        assertFalse(r.ui.item!!.id == first)
+        assertEquals("", r.ui.item!!.photo)
+        assertTrue("its file is gone", folder.walk().none { it.name.endsWith(".photo") })
+        r.form.photoRefused(first)
+        assertNull(r.ui.photoError)
+    }
+
+    /** The page left while Multi-add runs, and the draft opened again: it opens with every photo, and one form writes it. */
+    @Test fun aDraftOpensAgainOnlyOnceItsPhotosAreIn() = runTest {
+        val first = opened()
+        first.form.next()
+        val slow = CompletableDeferred<Unit>()
+        first.form.multiAdd(listOf({ picked("one.jpg") }, { slow.await(); picked("two.jpg") }))
+        advanceUntilIdle()
+        val id = first.kept().single().id
+        val again = Rig(this, kept = first.store)
+        again.form.open(draftId = id)
+        advanceUntilIdle()
+        assertNull("still adding", again.ui.draft)
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("one.jpg", "two.jpg"), again.ui.draft!!.items.map { it.fileName })
     }
 
     @Test fun submitHandsTheDraftOverAndShowsWhereItIs() = runTest {

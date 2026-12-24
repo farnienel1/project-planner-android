@@ -2,6 +2,11 @@ package us.projectplanner.android.data
 
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,8 +51,11 @@ class SiteAuditSenderTest {
         val deletes = mutableListOf<String>()
         var failing: String? = null
         var hangs = false
+        /** While set, a put does not stop even when it is cancelled. */
+        var stuck: CompletableDeferred<Unit>? = null
         override suspend fun put(path: String, file: File, contentType: String) {
             puts += path
+            stuck?.let { withContext(NonCancellable) { it.await() } }
             if (hangs) awaitCancellation()
             failing?.let { if (path.endsWith(it)) throw IllegalStateException("Storage refused") }
         }
@@ -315,6 +323,23 @@ class SiteAuditSenderTest {
         assertTrue(r.objects.puts.isEmpty())
         assertTrue(r.sink.committed.isEmpty())
         assertEquals("kept for when they are back", 1, r.kept().size)
+    }
+
+    @Test fun aSendThatDoesNotStopNeverHoldsTheSignOut() = runTest {
+        val r = Rig(this)
+        val stuck = CompletableDeferred<Unit>()
+        r.objects.stuck = stuck
+        r.sender.submit(session, r.twoPhotos())
+        val start = testScheduler.currentTime
+        val signOut = launch { r.sender.clearOnSignOut() }
+        advanceTimeBy(6_000)
+        assertTrue("still waiting after ${testScheduler.currentTime - start} ms", signOut.isCompleted)
+        assertEquals(0, r.sender.draftCount())
+        r.signedIn = null
+        stuck.complete(Unit)
+        runCurrent()
+        assertTrue(r.sink.committed.isEmpty())
+        assertTrue(r.kept().isEmpty())
     }
 
     @Test fun aChosenSignOutStopsTheSendAndDeletesOnlyThatPersonsDrafts() = runTest {

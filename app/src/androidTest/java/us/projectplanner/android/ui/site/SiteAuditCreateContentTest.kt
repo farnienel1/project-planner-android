@@ -89,6 +89,17 @@ class SiteAuditCreateContentTest {
 
     private fun scroll(page: String, tag: String) = rule.onNodeWithTag("$page.page").performScrollToNode(hasTestTag(tag))
 
+    /** A photo Multi-add left out is said on the items page, never in the editor as that item's own. */
+    @Test fun aPhotoLeftOutIsSaidOnTheItemsPageOnly() {
+        val item = SiteAuditDraftItem("I1", "p.photo", "camera.jpg", takenAtMs = 0, place = 0, title = "Door")
+        val r = show(base.copy(step = SiteAuditStep.Items, draft = base.draft!!.copy(items = listOf(item)), addError = "This file is too large."))
+        scroll("siteAuditItems", "siteAuditCreate.photoError")
+        rule.onNodeWithText("This file is too large.").assertIsDisplayed()
+        r.ui = r.ui.copy(item = item)
+        rule.waitForIdle()
+        rule.onNodeWithText("This file is too large.").assertDoesNotExist()
+    }
+
     @Test fun detailsChooseATypeAndTheJobIsLocked() {
         val r = show(base.copy(jobLocked = true))
         rule.onNodeWithText("New audit").assertIsDisplayed()

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -380,16 +381,16 @@ class SiteAuditSender(
 
     /**
      * A sign-out the person chose, before Firebase signs out (RULEBOOK §29 "Sign-out and old copies"): sends stop, and every
-     * draft of theirs goes, with the photos of unsaved ones as Discard does. A forced sign-out never comes here.
+     * draft of theirs goes, with the photos of unsaved ones as Discard does, all within [SIGN_OUT_LIMIT_MS]. A forced
+     * sign-out never comes here ([us.projectplanner.android.data.offline.OfflineSyncControl.clearOnSignOut]).
      */
     suspend fun clearOnSignOut() {
         val uid = signedIn() ?: return
-        synchronized(sends) { sends.values.toList() }.forEach { it.cancelAndJoin() }
+        val stopping = synchronized(sends) { sends.values.toList() }.onEach { it.cancel() }
         val open = session?.takeIf { it.uid == uid }
-        if (open != null) {
-            withTimeoutOrNull(SIGN_OUT_LIMIT_MS) {
-                store.drafts(SiteAuditDraftOwner(open)).first().filter { it.createdAtMs != null }.forEach { discard(open, it.id) }
-            }
+        withTimeoutOrNull(SIGN_OUT_LIMIT_MS) {
+            stopping.joinAll()
+            if (open != null) store.drafts(SiteAuditDraftOwner(open)).first().filter { it.createdAtMs != null }.forEach { discard(open, it.id) }
         }
         session = null
         store.removeAll(uid)

@@ -75,8 +75,10 @@ data class SiteAuditCreateUi(
     val problem: String? = null,
     /** Picked photos still being checked. */
     val adding: Int = 0,
-    /** A photo that could not be added. */
+    /** The open item's photo could not be used. */
     val photoError: String? = null,
+    /** A photo of Multi-add that could not be added: it stays until the next Multi-add starts, or Preview. */
+    val addError: String? = null,
     val notice: SiteAuditNotice? = null,
     /** The rulebook did not answer: "Couldn't load the rules — try again". */
     val retry: (() -> Unit)? = null,
@@ -127,6 +129,9 @@ internal class SiteAuditCreateController(
     /** Photo files of the item open in the editor that are not in the list yet. */
     private val unsavedPhotos = mutableSetOf<String>()
 
+    /** The last Multi-add: the next one waits for it. */
+    private var adding: Job? = null
+
     /** Starts a new audit, on [job] when opened from one, or opens the kept draft [draftId]. Once. */
     fun open(job: SiteAuditDraftJob? = null, draftId: String? = null) {
         if (opened) return
@@ -145,7 +150,10 @@ internal class SiteAuditCreateController(
                 _ui.update { it.copy(retry = { clearRetry(); load(job, draftId) }) }
                 return@launch
             }
-            val kept = draftId?.let { store.load(owner, it) }
+            val kept = draftId?.let {
+                store.waitForAdding(it)
+                store.load(owner, it)
+            }
             onDisk = kept != null
             submitted = kept?.submitted == true
             // Opened from the hub's list and deleted meanwhile, or a new one: an empty audit.
@@ -172,7 +180,7 @@ internal class SiteAuditCreateController(
         _ui.update {
             when {
                 it.step == SiteAuditStep.Details && it.canGoToItems -> it.copy(step = SiteAuditStep.Items, notice = null)
-                it.step == SiteAuditStep.Items && it.canPreview -> it.copy(step = SiteAuditStep.Preview, notice = null)
+                it.step == SiteAuditStep.Items && it.canPreview -> it.copy(step = SiteAuditStep.Preview, notice = null, addError = null)
                 else -> it
             }
         }
@@ -228,7 +236,7 @@ internal class SiteAuditCreateController(
         refresh()
     }
 
-    /** The editor's Save: the item goes into the list. */
+    /** The editor's Save: the item goes into the list. A new one gets its place now: Multi-add may have used the first one meanwhile. */
     override fun saveItem() {
         val ui = _ui.value
         val item = ui.item?.takeIf { ui.canSaveItem } ?: return
@@ -236,7 +244,7 @@ internal class SiteAuditCreateController(
         _ui.update { now ->
             val draft = now.draft ?: return@update now
             now.copy(
-                draft = if (before == null) draft.copy(items = draft.items + item, nextPlace = item.place + 1)
+                draft = if (before == null) draft.copy(items = draft.items + item.copy(place = draft.nextPlace), nextPlace = draft.nextPlace + 1)
                 else draft.copy(items = draft.items.map { if (it.id == item.id) item else it }),
                 item = null, itemIsNew = false, photoError = null,
             )
@@ -271,22 +279,33 @@ internal class SiteAuditCreateController(
     // MARK: Photos
 
     /** False (with the rulebook's words shown) when a picked photo is already refused on its size, before it is copied. */
-    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long, refused: (String) -> Unit): Boolean =
         when (val checked = sender.checkPhotoBeforeCopy(fileName, declaredType, sizeBytes)) {
             null, is UploadCheckResult.Allowed -> true
-            is UploadCheckResult.Refused -> false.also { photoRefused(checked.message) }
+            is UploadCheckResult.Refused -> false.also { refused(checked.message) }
             UploadCheckResult.RulesUnavailable -> false.also { _ui.update { it.copy(retry = ::clearRetry) } }
         }
 
-    /** A photo that could not be read (or no camera): [message], or the "could not be read" line. */
-    fun photoRefused(message: String = unreadable) = _ui.update { it.copy(photoError = message) }
+    /**
+     * The photo picked for the item [itemId] could not be read (or there is no camera): [message], or the "could not be
+     * read" line. Nothing is said once that item is closed.
+     */
+    fun photoRefused(itemId: String?, message: String = unreadable) =
+        _ui.update { if (it.item == null || it.item.id != itemId) it else it.copy(photoError = message) }
 
-    /** The open item's photo: taken, taken again, or from the library. */
-    fun itemPhoto(source: UploadSource) {
+    /** A photo of Multi-add that could not be added, as [photoRefused]. */
+    fun addRefused(message: String = unreadable) = _ui.update { it.copy(addError = message) }
+
+    /**
+     * The photo of the item [itemId], which was open when the camera or library was: taken, taken again, or picked. Dropped
+     * when that item is no longer the open one, so it never lands on another.
+     */
+    fun itemPhoto(source: UploadSource, itemId: String?) {
+        _ui.update { if (it.item?.id == itemId) it.copy(photoError = null) else it }
         scope.launch {
-            val photo = keep(source) ?: return@launch
+            val photo = keep(source) { photoRefused(itemId, it) } ?: return@launch
             val (name, taken) = photo
-            if (_ui.value.item == null) {
+            if (itemId == null || _ui.value.item?.id != itemId) {
                 _ui.value.draft?.let { store.removePhoto(owner, it.id, name) }
                 return@launch
             }
@@ -298,15 +317,19 @@ internal class SiteAuditCreateController(
 
     /**
      * "Multi-add": each photo becomes an item with no title yet. [pick] copies the photo when its turn comes (null: it
-     * could not be read). One after another, so they stay in the order picked.
+     * could not be read). One after another, so they stay in the order picked. It goes on when the page closes; the draft
+     * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft.
      */
     fun multiAdd(picks: List<suspend () -> UploadSource?>) {
-        if (picks.isEmpty()) return
-        _ui.update { it.copy(adding = it.adding + picks.size, photoError = null) }
-        scope.launch {
+        val id = _ui.value.draft?.id
+        if (picks.isEmpty() || id == null) return
+        _ui.update { it.copy(adding = it.adding + picks.size, addError = null) }
+        val before = adding
+        val job = scope.launch {
+            before?.join()
             for (pick in picks) {
                 val source = pick()
-                val photo = source?.let { keep(it) }
+                val photo = source?.let { keep(it, ::addRefused) }
                 if (photo != null) _ui.update { ui ->
                     val draft = ui.draft ?: return@update ui
                     val item = SiteAuditDraftItem(newId(), photo.first, source.fileName, source.declaredType, photo.second, draft.nextPlace, assignee = draft.authorName)
@@ -314,13 +337,15 @@ internal class SiteAuditCreateController(
                 }
                 _ui.update { it.copy(adding = it.adding - 1) }
                 refresh()
-                persist()
+                persist().join()
             }
         }
+        adding = job
+        store.adding(id, job)
     }
 
     /** Checks a picked photo, takes its location out and keeps it with the draft: its name there and when it was added. */
-    private suspend fun keep(source: UploadSource): Pair<String, Long>? {
+    private suspend fun keep(source: UploadSource, refused: (String) -> Unit): Pair<String, Long>? {
         val taken = nowMs()
         val id = _ui.value.draft?.id ?: return null
         val refusal = when (val checked = sender.checkPhoto(source)) {
@@ -334,7 +359,7 @@ internal class SiteAuditCreateController(
         }
         if (refusal != null) {
             source.file.delete()
-            photoRefused(refusal)
+            refused(refusal)
             return null
         }
         val name = store.addPhoto(owner, id, newId(), source.file)
@@ -343,7 +368,6 @@ internal class SiteAuditCreateController(
             _ui.update { it.copy(notice = SiteAuditNotice.NotKept) }
             return null
         }
-        _ui.update { it.copy(photoError = null) }
         return name to taken
     }
 
@@ -384,7 +408,7 @@ internal class SiteAuditCreateController(
      * Keeps the draft as it is now. Nothing before the first item; from then on every change, even when all items are
      * removed (iOS `draftSnapshot`). [thenRemove]: photos the kept draft no longer names.
      */
-    private fun persist(thenRemove: List<String> = emptyList()) {
+    private fun persist(thenRemove: List<String> = emptyList()): Job =
         persistIn.launch {
             writing.withLock {
                 val draft = _ui.value.draft
@@ -399,7 +423,6 @@ internal class SiteAuditCreateController(
                 }
             }
         }
-    }
 
     /** The counters, day texts and what is missing, from the rulebook, for what is there now. */
     private fun refresh() {

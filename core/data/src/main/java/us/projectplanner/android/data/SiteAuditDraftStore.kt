@@ -3,8 +3,10 @@ package us.projectplanner.android.data
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -84,6 +86,20 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
 
     /** Bumped after each change, so the lists read the folder again. */
     private val changes = MutableStateFlow(0L)
+
+    /** Multi-adds still putting photos into a draft, by draft id. */
+    private val adding = ConcurrentHashMap<String, Job>()
+
+    /** [job] is putting photos into the draft [id]; its page may close before it is done. */
+    fun adding(id: String, job: Job) {
+        adding[id] = job
+        job.invokeOnCompletion { adding.remove(id, job) }
+    }
+
+    /** Waits until nothing puts photos into the draft [id] any more. */
+    suspend fun waitForAdding(id: String) {
+        adding[id]?.join()
+    }
 
     /** [owner]'s drafts, last worked on first. */
     fun drafts(owner: SiteAuditDraftOwner): Flow<List<SiteAuditDraft>> =
