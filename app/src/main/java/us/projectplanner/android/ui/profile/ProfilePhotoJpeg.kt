@@ -21,11 +21,11 @@ import kotlin.math.roundToInt
 internal object ProfilePhotoJpeg {
     /**
      * [source] redrawn as JPEG under [maxBytes]. [ProfilePhotoFit.Result.EncodeFailed] also when the file cannot be
-     * decoded or the phone runs out of memory.
+     * decoded or the phone runs out of memory. Only [square] of it when one was chosen ([ProfilePhotoCropDialog]).
      */
-    fun prepare(source: File, maxBytes: Long): ProfilePhotoFit.Result {
+    fun prepare(source: File, maxBytes: Long, square: PhotoSquare? = null): ProfilePhotoFit.Result {
         val base = try {
-            redraw(source)
+            redraw(source)?.let { if (square == null) it else cut(it, square) }
         } catch (e: Exception) {
             null
         } catch (e: OutOfMemoryError) {
@@ -41,17 +41,25 @@ internal object ProfilePhotoJpeg {
         }
     }
 
+    /** [square] of the upright [picture], which is let go. */
+    private fun cut(picture: Bitmap, square: PhotoSquare): Bitmap {
+        val (left, top, side) = square.pixels(picture.width, picture.height)
+        val out = Bitmap.createBitmap(picture, left, top, side, side)
+        if (out !== picture) picture.recycle()
+        return out
+    }
+
     /**
-     * [source] decoded at most [ProfilePhotoFit.MAX_PIXEL_DIMENSION] px on its long edge, turned upright and drawn into a
+     * [source] decoded at most [maxDimension] px on its long edge, turned upright and drawn into a
      * new bitmap (so no EXIF or GPS goes with it): on white when [opaque] (for a JPEG), else with its transparency kept
      * (for a PNG, the company logo). Null when it cannot be decoded. May throw [OutOfMemoryError].
      */
-    internal fun redraw(source: File, opaque: Boolean = true): Bitmap? {
+    internal fun redraw(source: File, opaque: Boolean = true, maxDimension: Int = ProfilePhotoFit.MAX_PIXEL_DIMENSION): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(source.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ProfilePhotoFit.MAX_PIXEL_DIMENSION) sample *= 2
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDimension) sample *= 2
         val decoded = BitmapFactory.decodeFile(
             source.path,
             BitmapFactory.Options().apply {
@@ -62,7 +70,7 @@ internal object ProfilePhotoJpeg {
         val exif = runCatching { ExifInterface(source.path) }.getOrNull()
         val rotation = exif?.rotationDegrees ?: 0
         val flipped = exif?.isFlipped ?: false
-        val scale = minOf(1f, ProfilePhotoFit.MAX_PIXEL_DIMENSION.toFloat() / max(decoded.width, decoded.height))
+        val scale = minOf(1f, maxDimension.toFloat() / max(decoded.width, decoded.height))
         val matrix = Matrix().apply {
             postScale(if (flipped) -scale else scale, scale)
             postRotate(rotation.toFloat())

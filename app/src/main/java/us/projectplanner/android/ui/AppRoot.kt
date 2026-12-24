@@ -99,8 +99,8 @@ import us.projectplanner.android.ui.works.WorksListScreen
  *
  * Each gate's Switch organisation opens the switcher (parity A8); a switch reopens the session, so every gate runs again.
  *
- * Not here yet (docs/HANDOVER.md): iOS's second-trial block (`rejectTrialBlockedOrganizationIfNeeded`), which is
- * Swift-only and needs a rulebook export first (proposal P13).
+ * A locked company, or the person's second trial (`trialLoginBlockMessage`, P13), comes before them all: it signs the
+ * person out and the sign-in page says why, as iOS `rejectTrialBlockedOrganizationIfNeeded`.
  */
 @Composable
 fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
@@ -187,6 +187,8 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
             is SessionGate.SubscriptionLapsed -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, delete ->
                 SubscriptionLapsedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
             }
+            // The session signs this person out and says why on the sign-in page (`SessionViewModel`); never drawn.
+            is SessionGate.TrialBlocked -> OpeningScreen()
             SessionGate.OrganizationNotFound ->
                 GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
             SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->

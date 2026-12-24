@@ -324,7 +324,7 @@ fun PPPage(
      * bar in place of the back chevron, so [onBack] must be null (passing both fails a debug build; a release build
      * shows [leading]). An [inlineTitle] is laid out as
      * UIKit does ([LeadingBar]): centred when it fits beside the button, otherwise just past it. Navy bar only (not
-     * [systemBar]); pages that pass it have no [actions].
+     * [systemBar]). With [actions] too (Home's profile: the gear and "Done"), the title is centred between them.
      */
     leading: (@Composable RowScope.() -> Unit)? = null,
     body: LazyListScope.() -> Unit,

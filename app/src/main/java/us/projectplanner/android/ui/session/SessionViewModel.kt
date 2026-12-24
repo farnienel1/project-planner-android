@@ -19,6 +19,7 @@ import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.ui.applock.AppLockService
+import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.ui.push.PushTapInbox
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ class SessionViewModel @Inject constructor(
     private val pushTaps: PushTapInbox,
     private val appLock: AppLockService,
     private val iconNumber: AppIconNumber,
+    private val signedOutNotice: SignedOutNotice,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -95,7 +97,13 @@ class SessionViewModel @Inject constructor(
                     emit(if (switching) SessionUi.Switching else SessionUi.Checking)
                     val gate = sessions.open(user, pending?.organizationId)
                     if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
-                    emit(SessionUi.SignedIn(user, gate))
+                    if (gate is SessionGate.TrialBlocked) {
+                        // iOS `rejectTrialBlockedOrganizationIfNeeded`: signed out, and the sign-in page says why.
+                        signedOutNotice.say(gate.message)
+                        signOut()
+                    } else {
+                        emit(SessionUi.SignedIn(user, gate))
+                    }
                 }
             }
         }

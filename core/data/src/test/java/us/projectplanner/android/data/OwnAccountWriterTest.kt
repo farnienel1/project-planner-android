@@ -91,6 +91,23 @@ class OwnAccountWriterTest {
         assertTrue(sink.sets.isEmpty())
     }
 
+    /** Known issue #47 (3): a number the server confirms after the wait is heard, so its Operatives row follows it. */
+    @Test fun aNumberConfirmedLateIsHeardOnce() = runTest {
+        var heard = 0
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        sink.answerAtOnce = null
+        assertEquals(OwnSave.PendingSync, writer().saveMobileNumber(session, stored, "0711") { heard++ })
+        assertEquals(0, heard)
+        sink.finish!!(null)
+        assertEquals(1, heard)
+        // Refused late, or confirmed in time: nothing more to copy here.
+        writer().saveMobileNumber(session, stored, "0712") { heard++ }
+        sink.finish!!(Refusal("permission-denied"))
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(OwnSave.Saved, writer().saveMobileNumber(session, stored, "0713") { heard++ })
+        assertEquals(1, heard)
+    }
+
     @Test fun aBlankMobileNumberRemovesTheStoredOne() = runTest {
         val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
         writer().saveMobileNumber(session, stored, "   ")

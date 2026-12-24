@@ -106,7 +106,7 @@ internal fun DataHealthContent(state: AccountLoad<DataHealth>, onBack: () -> Uni
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Checklist, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Checklist, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.data_health_check), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                             Spacer(Modifier.weight(1f))

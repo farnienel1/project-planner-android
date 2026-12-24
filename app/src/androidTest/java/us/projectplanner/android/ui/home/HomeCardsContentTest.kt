@@ -233,11 +233,17 @@ class HomeCardsContentTest {
         assertEquals("Try again asks the rulebook again", 1, retries)
     }
 
-    @Test fun theHomeProfilePageHasAGearToSettings() {
+    /** iOS `HomeProfileCardSheet`: the gear and "Done" in the bar, no back chevron. */
+    @Test fun theHomeProfilePageHasAGearToSettingsAndDone() {
         var settings = 0
-        rule.setContent { MyProfileContent(AccountLoad.Loading, onBack = {}, onSettings = { settings++ }) }
-        rule.onNodeWithTag("homeProfileCard.settings").performClick()
-        assertEquals(1, settings)
+        var closed = 0
+        rule.showUnderEachCondition(content = { MyProfileContent(AccountLoad.Loading, onBack = { closed++ }, onSettings = { settings++ }) }) {
+            rule.onNodeWithTag("settingsProfileDetail.back").assertDoesNotExist()
+            rule.onNodeWithTag("settingsProfileDetail.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("homeProfileCard.settings").assertUsable().performClick()
+            rule.onNodeWithTag("homeProfileCard.done").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, settings to closed)
     }
 
     @Test fun myProfileFromSettingsHasNoGear() {

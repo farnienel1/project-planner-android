@@ -19,6 +19,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /** My Profile's editors (A18, wave 3 slice 1) for fixed states. */
 @RunWith(AndroidJUnit4::class)
@@ -132,5 +135,18 @@ class MyProfileEditContentTest {
         }
         rule.onNodeWithText("Could not upload profile photo: Profile photo is too large. It must be 2 MB or smaller.").assertIsDisplayed()
         rule.onNodeWithTag("settingsProfileSheetsModifier.ok").assertIsDisplayed()
+    }
+
+    @Test fun changeTheNumberAndSaveStayUsableUnderEachCondition() {
+        var saves = 0
+        rule.showUnderEachCondition(content = {
+            MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(mobile = "0711"), actions = ProfileActions(onSave = { saves++ }))
+        }) {
+            rule.onNodeWithTag("settingsProfileDetail.change").assertUsable()
+            rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.mobileNumber"))
+            rule.onNodeWithTag("settingsProfileDetail.mobileNumber").assertUsable()
+            rule.onNodeWithTag("settingsProfileDetail.save").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, saves)
     }
 }

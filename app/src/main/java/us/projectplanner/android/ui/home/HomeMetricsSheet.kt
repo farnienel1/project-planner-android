@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +40,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeCustomise
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.ppNavyBackdrop
+import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -105,12 +108,12 @@ internal fun HomeMetricsSheetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("home.metrics.cancel")) {
-                Text(stringResource(R.string.home_metrics_cancel), color = Color.White)
+                Text(stringResource(R.string.home_metrics_cancel), style = SettingsText.Body, fontSize = barButtonFontSize(), color = Color.White)
             }
             Text(
                 stringResource(R.string.home_metrics_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = SettingsText.Headline,
+                fontSize = with(LocalDensity.current) { 17.dp.toSp() },
                 color = Color.White,
                 // iOS `.navigationBarTitleDisplayMode(.inline)`: one line, cut with "…".
                 maxLines = 1,
@@ -121,7 +124,8 @@ internal fun HomeMetricsSheetContent(
             TextButton(onClick = onSave, enabled = draft.isNotEmpty(), modifier = Modifier.testTag("home.metrics.save")) {
                 Text(
                     stringResource(R.string.home_metrics_save),
-                    fontWeight = FontWeight.SemiBold,
+                    style = SettingsText.Headline,
+                    fontSize = barButtonFontSize(),
                     color = if (draft.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.45f),
                 )
             }
@@ -133,13 +137,13 @@ internal fun HomeMetricsSheetContent(
             Text(
                 // iOS: `.title3` rounded bold (HomeOverviewCustomization.swift:71–73).
                 stringResource(R.string.home_metrics_shown, customise.max),
-                style = MaterialTheme.typography.titleLarge,
+                style = SettingsText.Title3,
                 fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                 color = PPInk.Ink,
                 modifier = Modifier.testTag("home.metrics.shown"),
             )
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PPColor.Navy)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).ppNavyBackdrop()
                     .padding(horizontal = 18.dp, vertical = 16.dp).height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -152,11 +156,11 @@ internal fun HomeMetricsSheetContent(
                     }
                 }
             }
-            Text(stringResource(R.string.home_metrics_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(stringResource(R.string.home_metrics_note), style = SettingsText.Footnote, color = PPInk.Ink2)
             Text(
                 // iOS: `.title3` rounded bold (HomeOverviewCustomization.swift:99–101).
                 stringResource(R.string.home_metrics_add),
-                style = MaterialTheme.typography.titleLarge,
+                style = SettingsText.Title3,
                 fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                 color = PPInk.Ink,
                 modifier = Modifier.padding(top = 4.dp),
@@ -166,10 +170,10 @@ internal fun HomeMetricsSheetContent(
                     val addLabel = stringResource(R.string.home_metrics_add_one, metric.catalogTitle)
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("home.metrics.row.${metric.id}"), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(metric.catalogTitle, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.testTag("home.metrics.row.${metric.id}.title"))
+                            Text(metric.catalogTitle, style = SettingsText.Body, color = PPInk.Ink, modifier = Modifier.testTag("home.metrics.row.${metric.id}.title"))
                             Text(
                                 stringResource(R.string.home_metrics_current, figureText(metric.value)),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = SettingsText.Footnote.copy(fontFeatureSettings = "tnum"),
                                 color = PPInk.Ink2,
                                 modifier = Modifier.testTag("home.metrics.row.${metric.id}.current"),
                             )
@@ -208,9 +212,9 @@ private fun ChosenSlot(value: String, title: String, id: String, canRemove: Bool
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // iOS: `.title3` rounded bold, monospaced digits (HomeOverviewCustomization.swift:171–174).
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
+            Text(value, style = SettingsText.Title3.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
             // iOS: `.lineLimit(2)` with `.minimumScaleFactor(0.85)`; cut with "…".
-            Text(title, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = SettingsText.Caption, color = PPColor.OnNavyCaption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (canRemove) {
             Box(

@@ -70,6 +70,9 @@ class AccountDeleterTest {
         override suspend fun checkPassword(password: String): DeletionPasswordCheck = check.also { checked += password }
         override suspend fun idToken(): String? = token
         override suspend fun post(token: String, body: String): DeletionHttpAnswer = answer.also { posted += token to body }
+        var gone = false
+        var probes = 0
+        override suspend fun loginIsGone(): Boolean = gone.also { probes++ }
     }
 
     private val backend = FakeBackend()
@@ -240,6 +243,33 @@ class AccountDeleterTest {
         assertEquals(DeletionOutcome.Refused(timeout), deleter().press())
         backend.answer = DeletionHttpAnswer.Failed
         assertEquals(DeletionOutcome.Refused(generic), deleter().press())
+    }
+
+    /** iOS `promoteIfAuthIsGone`: the server deleted the login but its answer was lost or unclear. */
+    @Test fun anUnclearAnswerIsDeletedWhenFirebaseNoLongerHasTheLogin() = runTest {
+        backend.gone = true
+        for (answer in listOf(DeletionHttpAnswer.TimedOut, DeletionHttpAnswer.Failed)) {
+            backend.answer = answer
+            assertEquals("$answer", DeletionOutcome.Deleted, deleter().press())
+        }
+        backend.answer = DeletionHttpAnswer.Response(502, "")
+        outcome = obj("kind" to s("error"), "message" to s(generic), "ambiguous" to JsonPrimitive(true))
+        assertEquals(DeletionOutcome.Deleted, deleter().press())
+        // Firebase still has it: the failure stays on the page.
+        backend.gone = false
+        assertEquals(DeletionOutcome.Refused(generic), deleter().press())
+        assertEquals(4, backend.probes)
+    }
+
+    /** A clear refusal is never turned into a deletion, whatever Firebase says; Firebase is not even asked. */
+    @Test fun aClearRefusalIsNotProbed() = runTest {
+        backend.gone = true
+        backend.answer = DeletionHttpAnswer.Response(429, "")
+        outcome = obj("kind" to s("error"), "message" to s("Try again later."), "ambiguous" to JsonPrimitive(false))
+        assertEquals(DeletionOutcome.Refused("Try again later."), deleter().press())
+        outcome = obj("kind" to s("handoverRequired"), "message" to s(handover), "organizationId" to s("o1"), "organizationName" to JsonNull)
+        assertEquals(DeletionOutcome.Handover(handover), deleter().press())
+        assertEquals(0, backend.probes)
     }
 
     @Test fun theNamesFieldIsLeftOutWithNoCompany() = runTest {
