@@ -94,6 +94,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -126,8 +127,9 @@ fun JobFormScreen(
     kind: String,
     onClose: () -> Unit,
     onManageJobTypes: () -> Unit = {},
+    page: Page? = null,
 ) {
-    LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
+    LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onClose() }

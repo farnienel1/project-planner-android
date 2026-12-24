@@ -47,6 +47,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
@@ -99,7 +100,7 @@ data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: 
 class QualificationsEditorViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val mine = MutableStateFlow<MyQualificationsData?>(null)
     private val library = MutableStateFlow<QualificationLibraryData?>(null)
     private var engine: RulebookEngine? = null
@@ -223,8 +224,23 @@ class QualificationsEditorViewModel @Inject constructor(
 
     fun cancel() = change { QualificationsDraft() }
 
+    /**
+     * iOS `OperativeQualificationsEditorView`: what was ticked and typed, `qualificationSearchText` and the picker's search
+     * are the view's own. Changes being saved stay until their answer, and are shown again if some of them did not go.
+     */
+    override fun startAgain() {
+        visit++
+        cancel()
+        listFilter.value = ""
+        search.value = "" to null
+    }
+
+    /** Counts the times the page was opened anew: a file still being made ready for the last one is not this one's. */
+    private var visit = 0
+
     /** A file picked for [id]: copied, a photo redrawn, checked with `uploadAllowed`, then offered with Save. */
     fun attach(id: String, uri: Uri) {
+        val pickedOn = visit
         viewModelScope.launch {
             val facts = pickedFacts(context, uri)
             val name = facts?.name.orEmpty()
@@ -236,7 +252,9 @@ class QualificationsEditorViewModel @Inject constructor(
             // A file that cannot be copied is checked as an empty one: the rulebook has the words.
             val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
             val picked = UploadSource(copy, name, facts?.type, photo = false)
-            when (val ready = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)) {
+            val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
+            if (visit != pickedOn) return@launch
+            when (val ready = prepared) {
                 is CertificatePick.Ready -> change { it.attach(id, ready.source) }
                 is CertificatePick.Refused -> refuse(ready.message)
                 CertificatePick.Unreadable -> refuse(context.getString(R.string.qualifications_edit_unreadable))

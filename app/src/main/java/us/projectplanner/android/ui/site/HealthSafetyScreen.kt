@@ -104,6 +104,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
@@ -139,7 +140,7 @@ class HealthSafetyViewModel @Inject constructor(
     private val recipients: ToolboxRecipientRemover,
     private val files: StoredFileFetcher,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
 
     /** The last signature's outcome the page still has to word (an alert); null when there is nothing to say. */
@@ -265,6 +266,16 @@ class HealthSafetyViewModel @Inject constructor(
     val state: StateFlow<SiteState<HealthSafetyPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    /** iOS `ProjectHealthSafetyView`: "Issue toolbox talk", an upload's form and the talks' search are the view's own. */
+    override fun startAgain() {
+        _issuing.value?.let {
+            it.close()
+            it.editBrowse { ToolboxBrowse() }
+        }
+        // Closing it while it uploads would stop the upload: that one stays until its answer has come.
+        _uploading.value?.let { if (!it.saving.value) it.close() }
+    }
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return

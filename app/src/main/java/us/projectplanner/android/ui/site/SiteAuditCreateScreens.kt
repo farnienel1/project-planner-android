@@ -12,12 +12,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,11 +27,17 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,6 +69,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -104,6 +113,7 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
@@ -115,11 +125,13 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.viewer.shareViewerFile
 
 /**
@@ -160,8 +172,14 @@ class SiteAuditCreateViewModel @Inject constructor(
         }
     }
 
-    /** The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), or the kept draft [draftId]. */
-    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?): SiteAuditCreateController {
+    /** [SiteAuditCreateController.filled] of this page's form. */
+    fun filled(): String? = form?.filled()
+
+    /**
+     * The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), or the kept draft [draftId];
+     * [filled] when Android closed the app with it open.
+     */
+    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?, filled: String?): SiteAuditCreateController {
         form?.let { return it }
         val jobs = listOf("projects", "smallWorks")
             .associateWith { SiteAuditJobsData(shared.engine, shared.organization(session), shared.listener, session, it, viewModelScope) }
@@ -189,11 +207,11 @@ class SiteAuditCreateViewModel @Inject constructor(
         )
         viewModelScope.launch {
             // A job this person may not add an audit on is left out, so they pick one of theirs instead.
-            val job = if (jobId == null || kind == null) null
+            val job = if (jobId == null || kind == null || filled != null) null
             else (withTimeoutOrNull(JOB_LIMIT_MS) { jobs[kind]?.create?.first { it !is SiteState.Loading } } as? SiteState.Ready)
                 ?.let { shared.engine.siteAuditJob(it.value, jobId) }
-            made.open(job?.let { SiteAuditDraftJob(it.id, it.kind, it.jobNumber, it.siteName) }, draftId)
-            if (draftId == null) return@launch
+            made.open(job?.let { SiteAuditDraftJob(it.id, it.kind, it.jobNumber, it.siteName) }, draftId, filled)
+            if (draftId == null && filled == null) return@launch
             // A kept draft whose job they no longer see is given another one (iOS `bootstrapFromDraft`).
             val kept = made.ui.first { it.draft != null }.draft?.takeIf { !it.submitted }?.job ?: return@launch
             val seen = jobs[kept.kind]?.create?.first { it is SiteState.Ready && !it.offline } as? SiteState.Ready ?: return@launch
@@ -267,7 +285,8 @@ fun SiteAuditCreateScreen(
     onClose: () -> Unit,
     onOpenAudit: (audit: String, job: SiteAuditDraftJob) -> Unit,
 ) {
-    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId) }
+    val filled = rememberFilledForm { viewModel.filled() }
+    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId, filled.take()) }
     val ui by form.ui.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val smallWorks by viewModel.smallWorks.collectAsStateWithLifecycle()
@@ -327,8 +346,8 @@ fun SiteAuditCreateScreen(
     val draft = ui.draft
     val maker by viewModel.report.collectAsStateWithLifecycle()
     val report by remember(maker) { maker?.ui ?: MutableStateFlow(SiteAuditReportUi()) }.collectAsStateWithLifecycle()
-    // iOS "Submit & generate PDF": made at once, from the photos on the phone, while they upload.
-    val submitted = draft?.id?.takeIf { ui.step == SiteAuditStep.Submitted }
+    // iOS "Submit & generate PDF": made at once, from the photos on the phone, while they upload; not once they have gone.
+    val submitted = draft?.id?.takeIf { ui.step == SiteAuditStep.Submitted && !ui.sent }
     LaunchedEffect(submitted, maker) {
         if (submitted != null && report == SiteAuditReportUi()) maker?.make { viewModel.forReport(session, shared, submitted) }
     }
@@ -365,7 +384,7 @@ fun SiteAuditCreateScreen(
             },
             many = { many.launch(images) },
         ),
-        sending = draft?.let { states[it.id] },
+        sending = ui.sending(states),
         send = SiteAuditSendActions(
             retry = { draft?.let { viewModel.retry(session, it.id) } },
             discard = { draft?.let { viewModel.discard(session, it.id, onClose) } },
@@ -585,10 +604,28 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
         lines(ui)
         if (draft.items.isEmpty()) {
             if (ui.adding == 0) item {
-                PPCard(tag = "siteAuditItems.empty") {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.site_audit_no_items), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                        Text(stringResource(R.string.site_audit_no_items_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                // iOS `emptyState` (SiteAuditRevampViews.swift:550–564): on the page itself, not in a card.
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp).testTag("siteAuditItems.empty"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(Modifier.testTag("siteAuditItems.empty.icon").padding(bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
+                        IconTile(Icons.Rounded.PhotoLibrary, PPFamily.Plan, size = 56.dp, lifted = true)
+                        PlusBadge()
+                    }
+                    Text(stringResource(R.string.site_audit_no_items), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.site_audit_no_items_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                    // iOS's Tip (:565–578). The PDF prints each photo's `siteAuditItemTakenMs`.
+                    Row(
+                        Modifier.fillMaxWidth().background(PPInk.Card, RoundedCornerShape(18.dp)).padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    ) {
+                        Box(Modifier.testTag("siteAuditItems.tip")) { IconTile(Icons.Rounded.Lightbulb, PPFamily.Trade, size = 31.dp) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.site_audit_tip), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            Text(stringResource(R.string.site_audit_tip_photos), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                        }
                     }
                 }
             }
@@ -715,6 +752,15 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
     }
 }
 
+/** iOS `PPPlusBadge` (PPIconTile.swift:51): a small plus on a card-coloured circle, over an icon tile's corner. */
+@Composable
+private fun PlusBadge() {
+    Box(
+        Modifier.offset(4.dp, 4.dp).size(16.dp).background(PPInk.Card, CircleShape).border(0.5.dp, PPInk.Line, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Add, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.size(11.dp)) }
+}
+
 // MARK: - Submitted (iOS SiteAuditSubmitSuccessView)
 
 /** Where a submitted audit is, in one line. Null [state]: it waits its turn. */
@@ -736,6 +782,12 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
         title = stringResource(R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
         subtitle = draft.job?.let { jobLine(it.jobNumber, it.siteName) },
     ) {
+        item {
+            // iOS's big icon over the words: a tick once it is saved, a cloud until then (SiteAuditView.swift:1657).
+            Box(Modifier.fillMaxWidth().testTag("siteAuditSubmitted.icon").padding(top = 28.dp, bottom = 14.dp), contentAlignment = Alignment.Center) {
+                IconTile(if (saved) Icons.Rounded.Check else Icons.Rounded.CloudUpload, PPFamily.Sites, size = 78.dp, lifted = true)
+            }
+        }
         item {
             PPCard(tag = "siteAuditSubmitted.status") {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

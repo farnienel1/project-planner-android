@@ -105,6 +105,9 @@
     <string name="edit_user_start_date_clear">Clear</string>
     <string name="edit_user_start_date_note">The day this person started. Their allowance for that leave year is pro rata from it. Leave blank for a full allowance.</string>
 
+    <!-- What a screen reader says for the camera on the person's photo (the iPhone shows the picture only). -->
+    <string name="edit_user_photo_change">Change profile photo</string>
+
     <!-- Name, employment type and day rate (parity A56), iOS EditUserView, ManageUserDayRateEditRow and EditUserDialogModifier. -->
     <string name="edit_user_first_name">First name</string>
     <string name="edit_user_surname">Surname</string>
@@ -126,4 +129,8 @@
     <string name="edit_user_rate_change_message">When the day rate is changed, the weekly report and invoicing use the new rate from the working day you choose. If you want the new rate to apply from tomorrow, choose Tomorrow.</string>
     <string name="edit_user_paye_rate_title">PAYE day rate</string>
     <string name="edit_user_paye_rate_message">This user is currently set as PAYE. If you add a day rate, then their rate will appear on the weekly report, as well as their timesheet.</string>
+    <!-- Android's own words: the iPhone shows "no rate" when private pay could not be read (known issue #150). -->
+    <string name="edit_user_pay_not_loaded">Their employment type and rate could not be loaded, so they can\'t be changed yet. Check your connection and tap Retry.</string>
+    <string name="edit_user_pay_already_saved_title">Already saved</string>
+    <string name="edit_user_pay_already_saved_message">Someone else has just saved the same change for this person, so there is nothing left to save.</string>
 </resources>

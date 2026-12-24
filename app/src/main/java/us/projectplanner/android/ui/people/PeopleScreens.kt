@@ -871,6 +871,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
         when (val pay = p.pay) {
             ProfilePay.Hidden -> Unit
             ProfilePay.Loading -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.loading), "pay"))
+            // Private pay that could not be read (web's words on a person's pay), never "no rate".
+            ProfilePay.NotLoaded -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.person_pay_not_loaded), "pay"))
             is ProfilePay.Shown -> {
                 // `employmentType` is the rulebook's `normalizeEmploymentType` answer ("paye" or "self_employed").
                 val employment = when (pay.employmentType) {

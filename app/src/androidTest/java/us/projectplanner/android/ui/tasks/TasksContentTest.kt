@@ -101,6 +101,38 @@ class TasksContentTest {
         rule.onNodeWithText("No overdue tasks").assertIsDisplayed()
     }
 
+    /**
+     * iOS `tasksContent` (ProjectDetailView.swift:3159–3198): the clipboard on every tab; "Create a task", the bar's "+" in
+     * the page, on Active only, for whoever may create one.
+     */
+    @Test fun anEmptyJobOffersCreateATaskOnTheActiveTab() {
+        val empty = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true)
+        val shown = mutableStateOf(empty)
+        rule.setContent { JobTasksContent(shown.value, {}, {}, {}, onNewTask = { picked += "new" }) }
+        rule.onNodeWithTag("jobTasks.empty.icon", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("No active tasks").assertIsDisplayed()
+        rule.onNodeWithText("Create a task").performClick()
+        assertEquals(listOf("new"), picked)
+        for (other in listOf("mine", "overdue", "completed").map { empty.copy(pill = it) } + empty.copy(canCreate = false)) {
+            shown.value = other
+            rule.onNodeWithTag("jobTasks.empty.icon", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithTag("jobTasks.empty.create").assertDoesNotExist()
+        }
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
+    @Test fun anEmptyJobStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true), {}, {}, {}, onNewTask = { picked += "new" })
+        }) { condition ->
+            rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.empty"))
+            rule.onNodeWithTag("jobTasks.empty.create").assertUsable().performClick()
+            rule.assertTextsNotCut("jobTasks.empty")
+            if (condition.dark) rule.textOf("jobTasks.empty").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "new" }, picked)
+    }
+
     /** Known issue #19: a job that isn't loaded shows "Project unavailable", as its own page, never "no tasks". */
     @Test fun aMissingJob() {
         rule.setContent { JobTasksContent(JobTasksUi.NotFound, {}, {}, {}) }

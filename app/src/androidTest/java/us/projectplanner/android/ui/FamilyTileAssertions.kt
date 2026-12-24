@@ -10,6 +10,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
@@ -36,9 +37,27 @@ fun SemanticsNodeInteractionsProvider.assertFamilyTile(tag: String, family: PPFa
     assertEquals("$tag's tile family", family.name, tiles.single().config.getOrNull(PPTileFamilyKey))
 }
 
+/**
+ * The row tagged [tag] has words only, as iOS `OvertimeTile`: [title] starts at the card's own padding of 14, with no icon
+ * or initials before it.
+ */
+fun SemanticsNodeInteractionsProvider.assertWordsOnlyRow(tag: String, title: String) {
+    val row = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    val words = onNode(hasText(title) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+    assertEquals("$tag's words start", 14f, (words.left - row.left).value, 0.6f)
+}
+
 /** The one icon tile inside the node tagged [tag]. */
 fun SemanticsNodeInteractionsProvider.familyTileIn(tag: String): SemanticsNodeInteraction =
     onNode(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(PPTileFamilyKey), useUnmergedTree = true)
+
+/** As [assertFamilyTile], and the tile is [size] square (iOS `PPIconTile(size:)`). */
+fun SemanticsNodeInteractionsProvider.assertFamilyTile(tag: String, family: PPFamily, size: Dp) {
+    assertFamilyTile(tag, family)
+    val tile = familyTileIn(tag).getUnclippedBoundsInRoot()
+    assertEquals("$tag's tile width", size.value, tile.width.value, 0.6f)
+    assertEquals("$tag's tile height", size.value, tile.height.value, 0.6f)
+}
 
 /**
  * The node tagged [tag], drawn [on] the page's colour (or a card's), draws iOS's big lifted tile (`PPIconTile(size:, lifted: true)`):
@@ -46,10 +65,8 @@ fun SemanticsNodeInteractionsProvider.familyTileIn(tag: String): SemanticsNodeIn
  * Light mode.
  */
 fun ComposeTestRule.assertLiftedTile(tag: String, family: PPFamily, size: Dp = 58.dp, on: Color = PPInk.Page) {
-    assertFamilyTile(tag, family)
+    assertFamilyTile(tag, family, size)
     val tile = familyTileIn(tag).getUnclippedBoundsInRoot()
-    assertEquals("$tag's tile width", size.value, tile.width.value, 0.6f)
-    assertEquals("$tag's tile height", size.value, tile.height.value, 0.6f)
     val host = onNodeWithTag(tag).getUnclippedBoundsInRoot()
     val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
     val (x, y) = with(density) { ((tile.left + tile.right) / 2 - host.left).roundToPx() to (tile.bottom - host.top + 3.dp).roundToPx() }

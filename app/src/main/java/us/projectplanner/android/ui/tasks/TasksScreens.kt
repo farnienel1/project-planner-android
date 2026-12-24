@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -75,6 +78,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.rulebook.TaskFilterSet
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
@@ -91,6 +95,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.RulesRetry
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -108,6 +113,7 @@ import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import us.projectplanner.android.ui.components.LoadingRow
 import androidx.compose.foundation.lazy.LazyListScope
 
@@ -279,6 +285,38 @@ private fun EmptyTasks(title: String, body: String, tag: String, icon: Boolean =
 }
 
 /**
+ * No tasks on a job's Tasks page, as iOS draws it (ProjectDetailView.swift:3159–3198): a clipboard on a pale tile, the
+ * words, and on the Active tab "Create a task" ([onCreate]), which opens the same form as the bar's "+". Null: another
+ * tab, or somebody who may not create tasks, who has no "+" either.
+ */
+@Composable
+private fun EmptyJobTasks(title: String, body: String, onCreate: (() -> Unit)?) {
+    PPCard(tag = "jobTasks.empty", radius = 18.dp) {
+        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(RevampColors.BlueTint).testTag("jobTasks.empty.icon"),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Rounded.Assignment, contentDescription = null, tint = RevampColors.Blue, modifier = Modifier.size(28.dp)) }
+            Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, textAlign = TextAlign.Center)
+            Text(body, fontSize = 12.sp, lineHeight = 16.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+            onCreate?.let {
+                Button(
+                    onClick = it,
+                    // White words need iOS's own `blueFill`: on its lighter dark mode blue they are too faint.
+                    colors = ButtonDefaults.buttonColors(containerColor = RevampColors.BlueFill, contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("jobTasks.empty.create"),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.job_tasks_create), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+/**
  * iOS `TasksDetailView.errorState` (and `ProjectDetailView`'s): the tasks could not be read, so never "no tasks". Retry
  * asks for them again ([refresh]); the page's loading row shows meanwhile, as iOS's store is loading then.
  */
@@ -418,6 +456,9 @@ fun JobTasksScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    // Android closed the app with New task open (behind the camera, say): it opens again as it was.
+    val filled = rememberFilledForm(jobId) { viewModel.filled() }
+    LaunchedEffect(ui is JobTasksUi.Ready) { if (ui is JobTasksUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     if (c != null && form != null) {
@@ -501,7 +542,7 @@ internal fun JobTasksContent(
                         else -> R.string.job_tasks_empty_active to R.string.job_tasks_empty_active_body
                     }
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(stringResource(title), stringResource(body), "jobTasks.empty")
+                    EmptyJobTasks(stringResource(title), stringResource(body), onNewTask.takeIf { job.canCreate && job.pill == "active" })
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -525,6 +566,9 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val actions by viewModel.actions.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    // As [JobTasksScreen]: the form or the complete step that was open when Android closed the app.
+    val filled = rememberFilledForm(taskId) { viewModel.filled() }
+    LaunchedEffect(ui is TaskDetailUi.Ready) { if (ui is TaskDetailUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value

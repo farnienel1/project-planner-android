@@ -210,6 +210,31 @@ class DeadlineEditControllerTest {
         assertEquals(listOf(up("one")), uploads.back)
     }
 
+    /** Known issue #815: the page closed with its form open. What was typed goes; a save on its way, its file included, does not. */
+    @Test fun oncePageClosesItsFormGoesUnlessItIsBeingSaved() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pageClosed()
+        assertNull(c.form.value)
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.hold = CompletableDeferred()
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        editing.answers += DeadlineSave.Saved("D-1")
+        c.saveForm()
+        runCurrent()
+        c.pageClosed()
+        assertTrue("the upload goes on", c.form.value!!.uploading)
+        uploads.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals("saved once", 1, editing.asked.size)
+        assertNull("and its form closed", c.form.value)
+        assertTrue(uploads.back.isEmpty())
+    }
+
     @Test fun aFileTheRulebookRefusesIsNotPicked() = runTest {
         val c = attaching()
         c.openEdit("D-1")

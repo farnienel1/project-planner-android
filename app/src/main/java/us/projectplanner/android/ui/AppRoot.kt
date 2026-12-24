@@ -9,6 +9,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
+import us.projectplanner.android.ui.leave.AnnualLeaveViewModel
+import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
+import us.projectplanner.android.ui.materials.WholesalersViewModel
+import us.projectplanner.android.ui.nav.startsAgainOnTab
 import us.projectplanner.android.ui.shell.BookingToastHost
 import us.projectplanner.android.ui.dates.LocalOrganizationCalendar
 import us.projectplanner.android.ui.dates.organizationCalendar
@@ -46,6 +50,7 @@ import us.projectplanner.android.ui.gates.AccountUnreadableScreen
 import us.projectplanner.android.ui.gates.NoOrganisationGate
 import us.projectplanner.android.ui.gates.OrganizationDeletedGate
 import us.projectplanner.android.ui.gates.SubscriptionLapsedGate
+import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
 import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
@@ -57,7 +62,7 @@ import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.session.ClearSessionViewModels
-import us.projectplanner.android.ui.session.ReopenPages
+import us.projectplanner.android.ui.session.ReturnToPlace
 import us.projectplanner.android.ui.session.rememberOpenPlace
 import us.projectplanner.android.ui.session.SessionViewModelScope
 import us.projectplanner.android.ui.session.sessionScopeKey
@@ -314,8 +319,8 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
     // Every day picker under here draws the organisation's calendar in its zone (known issue #135), never the phone's.
     val context = LocalContext.current
     val orgCalendar = remember(session.timeZone) { organizationCalendar(context, session.timeZone) }
-    // The tab and the open pages outlive a change of access (iOS `ContentView.selectedTab`, `isValidTabTag`).
-    val place = rememberOpenPlace(session)
+    // The tab and the open pages come back after a change of access that took nothing away (iOS `ContentView.selectedTab`).
+    val place = rememberOpenPlace(session, access)
     CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
@@ -356,16 +361,23 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
                     // iOS keeps the bar under a page pushed inside the open tab (Settings' pages); any other page covers it.
                     insideTab = { pages -> pages.all(tab::pushes) },
-                    onPages = { place.at(session, it) },
+                    onPages = { place.at(session, access, it); sessionData.openPages.now(it) },
                     tabs = { insidePage ->
                         val nav = LocalNavigator.current
                         val home = { tab = MainTab.Home }
                         val visit = tabVisits(tab)
                         var menuPicks by rememberSaveable { mutableIntStateOf(0) }
+                        // Annual leave, Wholesalers and Sub contractors are built anew when chosen again while open too (iOS
+                        // `tabRebuildsAtRootWhenReselected`); Operatives and Managers only close their pages.
+                        var barPicks by rememberSaveable { mutableIntStateOf(0) }
+                        val rebuilt = "$visit.$menuPicks.$barPicks"
                         MainTabs(
                             selected = tab,
                             // iOS `selectTab`: closes the tab's open pages, asking first when one has an unsaved draft.
-                            onSelect = { nav.showTab(it.name) },
+                            onSelect = { chosen ->
+                                if (chosen == tab) barPicks++
+                                nav.showTab(chosen.name)
+                            },
                             onMenuSelect = { chosen ->
                                 if (chosen == tab) menuPicks++
                                 nav.showTab(chosen.name)
@@ -393,17 +405,20 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                 MainTab.Operatives, MainTab.Managers -> {
                                     val kind = if (shown == MainTab.Managers) "managers" else "operatives"
                                     RosterScreen(
-                                        session, hiltViewModel(), hiltViewModel<RosterViewModel>(key = "tab.$kind"), kind, onBack = home,
+                                        session, hiltViewModel(), hiltViewModel<RosterViewModel>(key = "tab.$kind").startsAgainOnTab(sessionData.openPages, "$visit"), kind, onBack = home,
                                         onPerson = { nav.open(Routes.PERSON, "id" to it) },
                                     )
                                 }
-                                MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+                                MainTab.AnnualLeave -> AnnualLeaveScreen(
+                                    session, hiltViewModel(), hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt),
+                                    decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt),
+                                )
                                 MainTab.Wholesalers -> WholesalersScreen(
-                                    session, hiltViewModel(), hiltViewModel(key = "tab.wholesalers"), onBack = home,
+                                    session, hiltViewModel(), hiltViewModel<WholesalersViewModel>(key = "tab.wholesalers").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,
                                     onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
                                 )
                                 MainTab.SubContractors -> SubcontractorsScreen(
-                                    session, hiltViewModel(), hiltViewModel(key = "tab.subcontractors"), onBack = home,
+                                    session, hiltViewModel(), hiltViewModel<SubcontractorsViewModel>(key = "tab.subcontractors").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,
                                     onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) },
                                 )
                                 MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
@@ -413,7 +428,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     },
                     page = { page -> PageRegistry(page, session, onSignOut) },
                     always = {
-                        ReopenPages(place, session, sessionData.engine)
+                        ReturnToPlace(place, session, sessionData.engine)
                         DataCheckHost(session)
                         PushTapRouting(session)
                         AppIconNumberHost(session)

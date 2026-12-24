@@ -232,6 +232,34 @@ class ComplianceControllerTest {
         assertFalse(form.saving)
     }
 
+    /** Known issue #815: the page closed with its form open. What was typed goes; a save on its way does not. */
+    @Test
+    fun oncePageClosesItsFormGoesUnlessItIsBeingSaved() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        advanceUntilIdle()
+        val left = pick()
+        r.controller.pick(left)
+        advanceUntilIdle()
+        r.controller.pageClosed()
+        advanceUntilIdle()
+        assertNull(r.controller.ui.value.form)
+        assertFalse("the app's copy is gone", left.source.file.exists())
+        r.store.gate = kotlinx.coroutines.CompletableDeferred()
+        r.controller.openAdd(insurance, "2026-12-11")
+        r.controller.pick(pick())
+        advanceUntilIdle()
+        r.controller.save()
+        advanceUntilIdle()
+        r.controller.pageClosed()
+        assertTrue("the upload goes on", r.controller.ui.value.form!!.saving)
+        r.store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(true), r.store.present)
+        assertEquals("saved once", listOf("organizations/org1/compliance/u1_1.pdf"), r.store.puts)
+        assertNull("and its form closed", r.controller.ui.value.form)
+    }
+
     @Test
     fun editOpensWithTheStoredValues() = runTest {
         val r = rig()

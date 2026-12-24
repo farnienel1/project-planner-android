@@ -1,0 +1,154 @@
+package us.projectplanner.android.ui.nav
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Known issues #815 and #817: a form listens while its page is open and no longer, and a list opened again starts as new
+ * (search, filters, tab and sheets), as the iPhone's views do. The pages are the real [Navigator]'s.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OpenPagesTest {
+    private val stack = mutableListOf<Page>()
+    private val nav = Navigator(stack, selectTab = {}, forget = {})
+    private val pages = OpenPages()
+
+    private class Kept : StartsAgain {
+        var starts = 0
+        override fun startAgain() { starts++ }
+    }
+
+    /** What [PageHost] tells after each step. */
+    private fun TestScope.step(change: () -> Unit) {
+        change()
+        pages.now(stack.toList())
+        runCurrent()
+    }
+
+    private fun TestScope.watched(its: (Page) -> Boolean = { it == Page(Routes.WHOLESALERS) }): Kept =
+        Kept().also { pages.startAgainAfter(it, backgroundScope, its); runCurrent() }
+
+    @Test fun aPageIsOpenUntilItClosesAlsoUnderAnother() = runTest {
+        step { nav.open(Routes.EDIT_USER, "id" to "o1") }
+        val seen = mutableListOf<Boolean>()
+        pages.isOpen(nav.top).onEach { seen += it }.launchIn(backgroundScope)
+        runCurrent()
+        step { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to "o1") }
+        step { nav.back() }
+        assertEquals(listOf(true), seen)
+        step { nav.back() }
+        assertEquals(listOf(true, false), seen)
+        step { nav.open(Routes.EDIT_USER, "id" to "o1") }
+        assertEquals("the next visit is not this page", listOf(true, false), seen)
+        assertTrue("a screen that is no page reads for as long as it lives", pages.isOpen(null).first())
+    }
+
+    @Test fun whileOpenSharesUntilThePageClosesAndKeepsTheLastAnswer() = runTest {
+        val open = MutableStateFlow(true)
+        val source = MutableStateFlow(1)
+        val shared = source.stateIn(backgroundScope, whileOpen(open), 0)
+        runCurrent()
+        assertEquals("nobody has to be looking", 1, shared.value)
+        assertEquals(1, source.subscriptionCount.value)
+        open.value = false
+        runCurrent()
+        assertEquals(0, source.subscriptionCount.value)
+        source.value = 2
+        runCurrent()
+        assertEquals("a save that is running still reads what the page last had", 1, shared.value)
+        val always = source.stateIn(backgroundScope, whileOpen(flowOf(true)), 0)
+        runCurrent()
+        assertEquals(2, always.value)
+    }
+
+    @Test fun aListStartsAgainOnceItsPageHasClosed() = runTest {
+        val list = watched()
+        step { nav.open(Routes.WHOLESALERS) }
+        step { nav.open(Routes.WHOLESALER, "id" to "w1") }
+        step { nav.back() }
+        assertEquals("a page above it keeps the search", 0, list.starts)
+        step { nav.back() }
+        assertEquals(1, list.starts)
+        step { nav.open(Routes.WHOLESALERS) }
+        assertEquals("once per visit", 1, list.starts)
+        step { nav.back() }
+        assertEquals(2, list.starts)
+    }
+
+    /** A notification tap closes every page, covered or not, and may open the same one in the same step. */
+    @Test fun aNotificationTapThatClosesItOrOpensItAgainStartsItAgain() = runTest {
+        val list = watched()
+        step { nav.open(Routes.WHOLESALERS); nav.open(Routes.WHOLESALER, "id" to "w1") }
+        step { nav.openPush(Page(Routes.WARNINGS)) }
+        assertEquals("closed while covered", 1, list.starts)
+        step { nav.openPush(Page(Routes.WHOLESALERS)) }
+        step { nav.openPush(Page(Routes.WHOLESALERS)) }
+        assertEquals("closed and opened in one step", 2, list.starts)
+    }
+
+    @Test fun theSamePageOpenedOverItselfIsNoNewStart() = runTest {
+        val list = watched()
+        step { nav.open(Routes.WHOLESALERS) }
+        step { nav.open(Routes.WARNINGS) }
+        step { stack.add(Page(Routes.WHOLESALERS).opened()) }
+        step { nav.back() }
+        assertEquals(0, list.starts)
+        step { nav.back() }
+        step { nav.back() }
+        assertEquals(1, list.starts)
+    }
+
+    /** A job's Tasks: the list chosen belongs to the job's page (iOS `ProjectDetailView`). */
+    @Test fun aListThatBelongsToTwoPagesWaitsForBoth() = runTest {
+        val list = watched { it.route == Routes.JOB || it.route == Routes.JOB_TASKS }
+        step { nav.open(Routes.JOB, "id" to "j1") }
+        step { nav.open(Routes.JOB_TASKS, "id" to "j1") }
+        step { nav.back() }
+        assertEquals(0, list.starts)
+        step { nav.back() }
+        assertEquals(1, list.starts)
+    }
+
+    @Test fun aModelIsWatchedOnce() = runTest {
+        val list = watched()
+        pages.startAgainAfter(list, backgroundScope) { it == Page(Routes.WHOLESALERS) }
+        step { nav.open(Routes.WHOLESALERS) }
+        step { nav.back() }
+        assertEquals(1, list.starts)
+    }
+
+    @Test fun aTabsListStartsAgainOnEachNewVisitOfTheTab() {
+        val list = Kept()
+        pages.tabVisit(list, "1")
+        pages.tabVisit(list, "1")
+        assertEquals("the first visit, and a turn of the phone", 0, list.starts)
+        pages.tabVisit(list, "2")
+        assertEquals(1, list.starts)
+    }
+
+    @Test fun eachVisitHasItsOwnScreenStateAndASavedStackKeepsIt() {
+        nav.openPush(Page(Routes.WHOLESALERS))
+        val first = nav.top!!
+        val again = Page.restored(first.saved())
+        assertEquals(first, again)
+        assertEquals("a turn of the phone keeps it", key(1, first), key(1, again))
+        nav.openPush(Page(Routes.WHOLESALERS))
+        assertEquals("the same list, so the same view model", first.encode(), nav.top!!.encode())
+        assertNotEquals("opened again in one step: nothing scrolled or typed", key(1, first), key(1, nav.top!!))
+        val form = Page(Routes.TASK, mapOf("id" to "t|1=2")).opened()
+        assertEquals(form, Page.restored(form.saved()))
+        assertEquals(form.visit, form.arg(VISIT))
+    }
+}

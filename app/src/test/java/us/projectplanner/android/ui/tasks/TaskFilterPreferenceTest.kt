@@ -76,6 +76,15 @@ class TaskFilterPreferenceTest {
         assertEquals("pp.tasks.sort.location.org1", TaskFilterPreference.sortKey(TaskFilterPreference.LOCATION, "org1"))
     }
 
+    /** iOS `TasksDetailView.scopeDefaultsKey`: My tasks / Everyone is one choice for the phone, whichever organisation is open. */
+    @Test fun myTasksOrEveryoneIsKeptOnThePhone() {
+        val store = MemoryStore()
+        assertNull(TaskFilterPreference(Parser(), store).shownTo())
+        TaskFilterPreference(Parser(), store).saveShownTo("mine")
+        assertEquals("mine", store.values["pp.tasks.scope"])
+        assertEquals("mine", TaskFilterPreference(Parser(), store).shownTo())
+    }
+
     @Test fun nothingStoredReadsThroughTheRulebook() = runTest {
         val engine = Parser()
         val preference = TaskFilterPreference(engine, MemoryStore())

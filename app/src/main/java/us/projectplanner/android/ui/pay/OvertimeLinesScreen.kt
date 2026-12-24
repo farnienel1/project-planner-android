@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -84,6 +83,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -208,20 +208,16 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
         item { GroupTitle(page.reportsTitle) }
         items(page.reports.size) { i ->
             val report = page.reports[i]
-            PPCard(tag = "overtime.report.${report.id}", onClick = { c.share(report.rows) }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Blue)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(
-                            listOf(report.generated, stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PPInk.Ink2,
-                        )
-                        if (report.outOfDate) StatusPill(labels.outOfDate, PPInk.Amber, PPInk.AmberTint, Modifier.testTag("overtime.report.outOfDate"))
-                    }
-                }
+            Column {
+                OvertimeTile(
+                    stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), "overtime.report.${report.id}", { c.share(report.rows) },
+                    subtitle = listOf(report.generated, stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
+                )
+                // iOS `savedReports`: under the tile, from where its words start.
+                if (report.outOfDate) StatusPill(
+                    labels.outOfDate, PPInk.Amber, PPInk.AmberTint,
+                    Modifier.padding(start = 30.dp, end = 16.dp, bottom = 6.dp).testTag("overtime.report.outOfDate"),
+                )
             }
         }
     }
@@ -345,7 +341,7 @@ private const val FILLED = "filled"
 private const val GREY = "grey"
 
 /**
- * One circle, 34 across in a 48 dp touch area: filled with a white symbol when it is the choice, outlined in its colour
+ * One circle, 34 across on a 44 dp button: filled with a white symbol when it is the choice, outlined in its colour
  * while nothing is chosen, grey when another one is (still to be tapped). The whole circle fades while it cannot be used.
  */
 @Composable
@@ -356,7 +352,7 @@ private fun Mark(icon: ImageVector, look: String, colour: Color, label: String, 
         GREY -> PPInk.Ink2.copy(alpha = 0.35f) to PPInk.Ink2.copy(alpha = 0.55f)
         else -> colour.copy(alpha = 0.85f) to colour
     }
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).semantics { contentDescription = label; if (filled) selected = true }) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp).testTag(tag).semantics { contentDescription = label; if (filled) selected = true }) {
         Box(
             Modifier.size(34.dp).alpha(if (enabled) 1f else 0.4f).clip(CircleShape).background(if (filled) colour else Color.Transparent).border(1.5.dp, line, CircleShape),
             contentAlignment = Alignment.Center,

@@ -305,6 +305,14 @@ class CatalogueCsvController(
         start(upload, mode)
     }
 
+    /** The page has closed: a question nobody answered goes with it. What a finished step said stays until it is read. */
+    fun dropQuestion() {
+        when (_alert.value) {
+            is CsvAlert.DownloadWarning, CsvAlert.ReplaceConfirm, is CsvAlert.RowErrors -> dismissAlert()
+            else -> Unit
+        }
+    }
+
     fun dismissAlert() {
         if (_alert.value is CsvAlert.RowErrors) pendingRows = null
         _alert.value = null

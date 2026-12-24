@@ -244,7 +244,7 @@ class OperativeSheetReadsTest {
             }
             val waits = queries.any { it.collection in unanswered }
             val rows = queries.filter { allows(it) && it.collection !in unanswered }.flatMap { q ->
-                data[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || ((d.data[q.field] as? JsonPrimitive)?.content in q.values && (q.op != "in" || d.id.endsWith("-row"))) }
+                data[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || (q.op == PlannedQuery.ID_STARTS_WITH && q.values.any(d.id::startsWith)) || ((d.data[q.field] as? JsonPrimitive)?.content in q.values && (q.op != "in" || d.id.endsWith("-row"))) }
             }
             val failed = queries.count { !allows(it) }
             return fromPhone.map { kept -> PlannedRows(rows.distinctBy { it.id }, fromCache = waits || failed > 0 || queries.any { it.collection in kept }, failedSources = failed) }
@@ -304,10 +304,11 @@ class OperativeSheetReadsTest {
 
     private fun TestScope.pages(
         uid: String, reads: PlannedListener, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules, privatePay: Boolean = false,
+        level: String = "operative",
     ): Pages {
         val engine = CannedEngine(rules)
         val raw = users.firstOrNull { it.id == uid }?.data ?: json("""{"email":"$uid@example.test","formerUserIds":[]}""")
-        val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", "operative", JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
+        val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", level, JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
         val config = obj("enforcedReads" to JsonPrimitive(enforced), "privatePay" to JsonPrimitive(privatePay))
         val now = { 1796724000000L }
         val org = OrganizationData(engine, reads, session, MutableStateFlow(config), flowOf(emptyList()), backgroundScope, nowMs = now)
@@ -638,6 +639,36 @@ class OperativeSheetReadsTest {
         assertFalse(settled(pages("sam", reads, on).pay.myTimesheets).offline)
         assertEquals("a manager's older sheets are still asked for", listOf("sam", "sam-old"), reads.askedFor("settings"))
         assertTrue("their own refused is said", settled(pages("sam", Rules("sam", on, refused = setOf("settings")), on).pay.myTimesheets).offline)
+    }
+
+    /**
+     * An old build's sheet has no `userId`: only its document id says whose it is, and the rules answer that question to an
+     * admin only (web `listPersonTimesheetStates`, iOS the same). Nobody else's is ever listed. Fails without the fix.
+     */
+    @Test fun anAdminsOldSheetStoredWithoutTheirIdIsListed() = runTest(UnconfinedTestDispatcher()) {
+        val sheets = listOf(
+            StoredDocument("timesheet_mia_1", json("""{"userId":"mia","weekStartKey":"2026-12-07"}""")),
+            StoredDocument("timesheet_mia_2", json("""{"weekStartKey":"2026-11-30"}""")),
+            StoredDocument("timesheet_mia-old_3", json("""{"weekStartKey":"2026-11-23"}""")),
+            // The id starts as hers does, but it names somebody else; and one filed under somebody else.
+            StoredDocument("timesheet_mia_b_4", json("""{"weekStartKey":"2026-11-16"}""")),
+            StoredDocument("timesheet_mia_5", json("""{"userId":"sam","weekStartKey":"2026-11-09"}""")),
+        )
+        val listed = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "TIMESHEET_DOCUMENT_PREFIX" to { JsonPrimitive("timesheet_") },
+            "timesheetDocumentSubjectId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.removePrefix("timesheet_").substringBeforeLast('_')) },
+            "timesheetVersionsForPeriod" to { a -> JsonArray(a[0].jsonArray.map { JsonObject(it.jsonObject + ("baseDocumentId" to it.jsonObject.getValue("documentId"))) }) },
+            "timesheetLatestVersion" to { a -> a[0] },
+            "timesheetStoredStartDayKey" to { JsonPrimitive("") },
+            "resolveTimesheetPeriod" to { a -> a[0].jsonObject.getValue("storedStartDayKey").let { obj("startDayKey" to it, "endDayKey" to it) } },
+        )
+        for ((level, theirs) in listOf("admin" to listOf("timesheet_mia_1", "timesheet_mia_2", "timesheet_mia-old_3"), "manager" to listOf("timesheet_mia_1"))) {
+            val reads = Rules("mia", enforced = true, data = stored + ("settings" to sheets))
+            val mine = settled(pages("mia", reads, true, listed, level = level).pay.myTimesheets)
+            assertEquals(level, theirs, (mine.value.pending + mine.value.past).map { it.documentId })
+            assertEquals(level, level == "admin", reads.asked.any { PlannedQuery.DOCUMENT_ID in it })
+            assertFalse(level, mine.offline)
+        }
     }
 
     // MARK: - Overtime

@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Filter
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -383,6 +384,9 @@ internal sealed interface PlannedSource {
 internal fun usersSource(db: FirebaseFirestore, organizationId: String): PlannedSource.Q =
     PlannedSource.Q(db.collection("users").whereEqualTo("organizationId", organizationId), null)
 
+/** The end of a range of document ids that start the same: U+F8FF, above every character used in an id (web `DOCUMENT_ID_PREFIX_END`, iOS `documentIdPrefixEnd`). */
+private const val ID_RANGE_END = "\uF8FF"
+
 /**
  * The Firestore reads of a rulebook plan, exactly as [FirestorePlannedListener] listens to them. The data check
  * ([FirestoreDataParityServer]) counts these same queries, so a count is always of the listener's own query.
@@ -404,6 +408,10 @@ internal fun plannedSources(collection: (String) -> CollectionReference, queries
                 when {
                     plan.op == "!=" -> listOf(PlannedSource.Q(base.whereNotEqualTo(plan.field, null), null, skipAs = plan.field.takeIf { plan.skipRefused }))
                     plan.values.isEmpty() -> emptyList()
+                    plan.op == PlannedQuery.ID_STARTS_WITH -> plan.values.map { start ->
+                        val named = base.whereGreaterThanOrEqualTo(FieldPath.documentId(), start).whereLessThan(FieldPath.documentId(), start + ID_RANGE_END)
+                        PlannedSource.Q(named, null, skipAs = start.takeIf { plan.skipRefused })
+                    }
                     newest != null -> {
                         val scoped = if (plan.op == "==") base.whereEqualTo(plan.field, plan.values[0]) else base.whereIn(plan.field, plan.values)
                         listOf(PlannedSource.Q(scoped.orderBy(newest.field, Query.Direction.DESCENDING).limit(newest.limit.toLong()), scoped))

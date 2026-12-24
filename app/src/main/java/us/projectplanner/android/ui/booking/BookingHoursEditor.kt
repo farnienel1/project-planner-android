@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.booklabour.TilesOrStack
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -942,6 +943,8 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
 @Composable
 internal fun BreakWarningChoices(warning: BreakWarning, timeline: Timeline?, onKeepBreak: () -> Unit, onPayFullDay: () -> Unit, onGoBack: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // iOS `UnpaidBreakWarningSheet` (BookingHoursEditSheet.swift:2120).
+        Box(Modifier.testTag("bookingEditor.breakWarning.icon")) { IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp, lifted = true) }
         Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)
         Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
         Text(warning.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.breakWarning.message"))

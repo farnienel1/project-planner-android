@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -15,17 +17,22 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.OvertimeHub
+import us.projectplanner.android.data.OvertimeReportItem
 import us.projectplanner.android.data.OvertimeWaiting
 import us.projectplanner.android.data.PayRange
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PersonRow
+import us.projectplanner.android.data.SavedReports
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -47,9 +54,9 @@ class OvertimePagesContentTest {
         rule.setContent { OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = { opened += it }) }
         rule.onNodeWithTag("overtime.users.filter.0").assertIsSelected()
         assertListed("ann", "bob", "cat")
-        rule.onNodeWithTag("pay.overtimePeople.row.ann.pay", useUnmergedTree = true).assertTextEquals("PAYE")
-        rule.onNodeWithTag("pay.overtimePeople.row.bob.pay", useUnmergedTree = true).assertTextEquals("Self-employed")
-        rule.onNodeWithTag("pay.overtimePeople.row.cat.pay", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("pay.overtimePeople.row.ann.subtitle", useUnmergedTree = true).assertTextEquals("PAYE")
+        rule.onNodeWithTag("pay.overtimePeople.row.bob.subtitle", useUnmergedTree = true).assertTextEquals("Self-employed")
+        rule.onNodeWithTag("pay.overtimePeople.row.cat.subtitle", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("overtime.users.filter.1").performClick()
         assertListed("ann")
         rule.onNodeWithTag("overtime.users.filter.2").performClick()
@@ -85,6 +92,46 @@ class OvertimePagesContentTest {
         assertEquals(listOf("2026-11-01..2026-12-03"), opened)
         shown = ranges.copy(paye = false)
         rule.onNodeWithTag("overtime.waiting.r1").assertDoesNotExist()
+    }
+
+    /** iOS `OvertimeTile` (OvertimeViews.swift:113–147) has no icon and no initials: every row of the pages is words only. */
+    @Test fun theRowsAreWordsOnly() {
+        val past = ranges.copy(past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidText = "Paid 25 Nov")))
+        val report = OvertimeReportItem("rep1", "26 Sep – 25 Oct", JsonObject(emptyMap()), generated = "saving…")
+        var page by mutableStateOf(0)
+        rule.setContent {
+            when (page) {
+                0 -> OvertimeHubContent(PageState.Ready(OvertimeHub(true, true, null, "Overtime", "My overtime", "Users' overtime")), {}, {}, {})
+                1 -> OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = {})
+                2 -> OvertimePersonContent(PageState.Ready(ranges), null, onBack = {}, onKind = {})
+                3 -> PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }, waiting = waiting)
+                else -> PastPayrunsContent(PageState.Ready(past), "overtime", onBack = {}, onRange = { _, _ -> }, reports = { words ->
+                    overtimeReportItems(PageState.Ready(SavedReports(listOf(report))), words, busy = false, shareFailed = false) {}
+                })
+            }
+        }
+        val rows = listOf(
+            mapOf("pay.overtime.mine" to "My overtime", "pay.overtime.users" to "Users' overtime"),
+            mapOf("pay.overtimePeople.row.ann" to "Ann Paye", "pay.overtimePeople.row.cat" to "Cat Unknown"),
+            mapOf("overtime.person.overtime" to "Overtime", "overtime.person.expenses" to "Expenses", "overtime.person.priceWork" to "Price work"),
+            mapOf(
+                "overtime.range.current" to "Current PAYE payrun", "overtime.range.past" to "Past PAYE payruns", "overtime.range.custom" to "Custom date range",
+                "overtime.waiting.r1" to "Overtime request · 1 Nov – 3 Dec",
+            ),
+            mapOf("overtime.range.past.2026-10-26" to "26 Oct – 25 Nov", "pay.past.reports.rep1" to "26 Sep – 25 Oct"),
+        )
+        rows.forEachIndexed { i, titles ->
+            page = i
+            rule.waitForIdle()
+            titles.forEach { (tag, title) -> rule.assertWordsOnlyRow(tag, title) }
+        }
+    }
+
+    /** With no payday set, Current PAYE payrun is no button, as on the iPhone (OvertimeViews.swift:433); Past payruns still is. */
+    @Test fun currentPayrunIsNoButtonWithoutAPayday() {
+        rule.setContent { PayRangesContent(PageState.Ready(ranges.copy(current = null)), "overtime", onBack = {}, onRange = { _, _ -> }) }
+        rule.onNodeWithTag("overtime.range.current").assertHasNoClickAction()
+        rule.onNodeWithTag("overtime.range.past").assertHasClickAction()
     }
 
     /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */

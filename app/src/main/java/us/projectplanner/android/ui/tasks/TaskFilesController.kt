@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -47,6 +48,7 @@ import us.projectplanner.android.rulebook.taskUploadProgressText
 import us.projectplanner.android.rulebook.taskUploadRules
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
 import javax.inject.Inject
@@ -120,6 +122,16 @@ class TaskFilesController(
 
     private data class Open(val taskId: String, val proof: Boolean, val opened: Kept, val kept: Kept, val storedProof: Int, val picks: List<Pick> = emptyList())
 
+    /** What was picked and taken off, as the page keeps it for when Android closes the app. A file that was up goes up again. */
+    @Serializable
+    data class Filled(
+        val taskId: String, val picks: List<FilledPick>, val removedImages: List<String>, val documentRemoved: Boolean,
+        val auditChanged: Boolean, val audit: DeadlineAudit?,
+    )
+
+    @Serializable
+    data class FilledPick(val file: FilledFile, val contentType: String)
+
     private var open: Open? = null
     private var made = 0
     private var retrying: Job? = null
@@ -139,8 +151,21 @@ class TaskFilesController(
     /** Something was picked or taken off. */
     val changed: Boolean get() = open.let { it != null && (it.picks.isNotEmpty() || it.kept != it.opened) }
 
-    /** The form on [task] (null: a new one, to be saved as [taskId]), or the complete step ([proof]). False: no rulebook answer. */
-    suspend fun open(taskId: String, jobId: String, task: JsonObject?, proof: Boolean): Boolean {
+    /** [Filled] of the page that is open; null: none is. */
+    fun filled(): Filled? = open?.let { o ->
+        Filled(
+            o.taskId, o.picks.map { FilledPick(FilledFile.of(it.file.source), it.file.contentType) },
+            removedImages = o.opened.images.map { it.second } - o.kept.images.map { it.second }.toSet(),
+            documentRemoved = o.opened.document != null && o.kept.document == null,
+            auditChanged = o.kept.audit != o.opened.audit, audit = o.kept.audit,
+        )
+    }
+
+    /**
+     * The form on [task] (null: a new one, to be saved as [taskId]), or the complete step ([proof]); [before]: as it was when
+     * Android closed the app, without a picked file that is gone from the phone. False: no rulebook answer.
+     */
+    suspend fun open(taskId: String, jobId: String, task: JsonObject?, proof: Boolean, before: Filled? = null): Boolean {
         val sources = engine.taskAttachmentSources() ?: return false
         val words = TaskFilesUi(
             title = (if (proof) engine.taskCopy("complete", "proofOfWork") else engine.taskCopy("form", "attachmentsLabel")) ?: return false,
@@ -155,7 +180,13 @@ class TaskFilesController(
             audit = task.text("attachedSiteAuditId")?.takeIf { it.isNotBlank() }?.let { DeadlineAudit(it, task.text("attachedSiteAuditTitle").orEmpty()) },
         )
         job.value = jobId.takeIf { it.isNotBlank() }
-        open = Open(taskId, proof, kept, kept, if (proof && task != null) task.links("completionImages").size + task.links("completionFiles").size else 0)
+        val now = if (before == null) kept else Kept(
+            images = kept.images.filterNot { it.second in before.removedImages },
+            document = kept.document?.takeUnless { before.documentRemoved },
+            audit = if (before.auditChanged) before.audit else kept.audit,
+        )
+        val picks = before?.picks.orEmpty().mapNotNull { pick -> pick.file.source()?.let { Pick("pick-${++made}", PickedFile(it, pick.contentType)) } }
+        open = Open(taskId, proof, kept, now, if (proof && task != null) task.links("completionImages").size + task.links("completionFiles").size else 0, picks)
         _ui.value = words
         show()
         return true

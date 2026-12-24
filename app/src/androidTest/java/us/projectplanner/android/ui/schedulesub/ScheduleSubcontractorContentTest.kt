@@ -23,6 +23,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -130,6 +133,15 @@ class ScheduleSubcontractorContentTest {
         // No day yet: the chip names no slot.
         rule.onNodeWithTag("scheduleSubcontractor.summary").assertTextEquals("No sub contractor selected")
         assertEquals(listOf("F1"), tapped)
+    }
+
+    /** iOS `PPJobHeaderBlock` (PPBookingComponents.swift:651–658): a green building, or an amber hammer for small works. */
+    @Test fun theJobAtTheTopHasItsIcon() {
+        var job by mutableStateOf(ready())
+        rule.setContent { ScheduleSubcontractorContent(job, ScheduleSubcontractorActions()) }
+        rule.assertFamilyTile("scheduleSubcontractor.jobHeader", PPFamily.Sites, 44.dp)
+        rule.runOnIdle { job = ready().copy(smallWorks = true) }
+        rule.assertFamilyTile("scheduleSubcontractor.jobHeader", PPFamily.Trade, 44.dp)
     }
 
     @Test fun noFirmsSaysAddOneFirst() {

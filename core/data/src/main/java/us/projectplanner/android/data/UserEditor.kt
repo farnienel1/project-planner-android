@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +21,7 @@ import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SensitiveProfileWrite
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
@@ -145,7 +147,8 @@ interface UserEditing {
  *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
  *    A changed employment type or rate goes in the same batch ([payFields], [payWrites]: the users document, the pay
- *    profile and the new history rows), and so does a changed name ([nameWrites]).
+ *    profile, the new history rows and, for a rate, the pay copy `operativeProfiles/{uid}`), and so does a changed name
+ *    ([nameWrites]).
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
  *    update by admins only, as web); the jobs the person stops managing (`jobManagerRemovalWrites`) come after 4b.
  * 4b. After every save that wrote the profile or Active (and on [UserEdit.retryRow]), the person's own roster row
@@ -239,6 +242,11 @@ class UserEditor(
             if (block.blocked) return UserEditSave.Refused(blockMessage(block.message, block.reports))
         }
 
+        // The person's pay copy is written with a changed rate: read before anything is written, never taken as missing.
+        val payCopy = if (payWrite?.changesRate == true) {
+            readPayCopy(session, loaded.stored.text("id").orEmpty()) ?: return UserEditSave.Failed(PAY_COPY_UNREAD)
+        } else null
+
         var partly = false
         // A failure before the roster row copy: when this save already wrote something (or retries the copy), the row
         // was not updated either, so the page keeps saying so and the next Save copies it.
@@ -255,7 +263,7 @@ class UserEditor(
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite) ?: return stopped(failedRules(partly))
+        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite, payCopy) ?: return stopped(failedRules(partly))
         when (profile) {
             is ProfileOps.Refused -> return stopped(if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message))
             is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
@@ -400,11 +408,19 @@ class UserEditor(
         }
     }
 
+    /** The document at [path] as the server has it (none: an empty list); null when it could not be read in time. */
+    private suspend fun readDocument(path: String): List<StoredDocument>? =
+        withTimeoutOrNull(readWaitMillis) {
+            listener.listenDocument(path).firstOrNull { !it.fromCache || it.failedSources > 0 }
+        }?.takeIf { it.failedSources == 0 }?.documents
+
     /** `users/{id}` as the server has it (with its `id`), or null when it is missing or could not be read in time. */
     private suspend fun readUser(id: String): JsonObject? =
-        withTimeoutOrNull(readWaitMillis) {
-            listener.listenDocument("$USERS/$id").first { !it.fromCache || it.failedSources > 0 }
-        }?.takeIf { it.failedSources == 0 }?.documents?.firstOrNull()?.let { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        readDocument("$USERS/$id")?.firstOrNull()?.let { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+
+    /** The person's pay copy (`operativeProfiles/{uid}`) as the server has it; null when it could not be read in time. */
+    private suspend fun readPayCopy(session: Session, personId: String): PayCopy? =
+        readDocument(payCopyPath(session, personId))?.let { PayCopy(it.firstOrNull()?.data) }
 
     private sealed interface ProfileOps {
         data class Ops(val ops: List<BatchWrite>) : ProfileOps
@@ -413,7 +429,7 @@ class UserEditor(
 
     /** The profile batch's writes (null: no rulebook answer). */
     private suspend fun profileOps(
-        session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?, leave: Map<String, JsonElement>, pay: PayFields.Fields?,
+        session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?, leave: Map<String, JsonElement>, pay: PayFields.Fields?, payCopy: PayCopy?,
     ): ProfileOps? {
         val id = loaded.stored.text("id").orEmpty()
         val next = LinkedHashMap<String, JsonElement>()
@@ -457,7 +473,7 @@ class UserEditor(
             val answer = engine.userProfileWriteFields(before, JsonObject(next)) ?: return null
             var write = RulebookWrite.fromAnswer(answer) ?: return null
             if (pay != null) {
-                val split = payWrites(engine, writer, session, id, loaded.pay?.privatePay ?: return null, write, pay, newId) ?: return null
+                val split = payWrites(engine, writer, session, id, loaded.pay?.privatePay ?: return null, write, pay, payCopy, newId) ?: return null
                 write = split.onUser
                 ops += split.ops
             }
@@ -509,7 +525,7 @@ class UserEditor(
         val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return failedRules(true)
         if (!removes) return UserEditSave.NothingToSave
         val org = session.organizationId
-        suspend fun read(collection: String): List<us.projectplanner.android.rulebook.StoredDocument>? =
+        suspend fun read(collection: String): List<StoredDocument>? =
             withTimeoutOrNull(readWaitMillis) {
                 listener.listen(org, listOf(PlannedQuery.All(collection))).first { !it.fromCache || it.failedSources > 0 }
             }?.takeIf { it.failedSources == 0 }?.documents
@@ -529,7 +545,7 @@ class UserEditor(
         return out
     }
 
-    private fun job(doc: us.projectplanner.android.rulebook.StoredDocument, collection: String) = JsonObject(buildMap {
+    private fun job(doc: StoredDocument, collection: String) = JsonObject(buildMap {
         put("id", JsonPrimitive(doc.id))
         put("collection", JsonPrimitive(collection))
         JOB_MANAGER_FIELDS.forEach { key -> doc.data[key]?.let { put(key, it) } }
@@ -570,6 +586,7 @@ class UserEditor(
         private const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
         private const val NOT_ALLOWED = "This change can't be saved."
         const val NOT_CONFIRMED = "The server did not confirm the save. Check your connection and try again."
+        internal const val PAY_COPY_UNREAD = "Their pay could not be read, so nothing was saved. Check your connection and save again."
         private const val JOBS_UNREAD = "Saved, but the jobs this person managed could not be read, so they are still named on them. Try again online."
 
         /** `LINE_MANAGER_WRITE_GROUP`'s keys, the shape `memberLineManagerWriteFields` gives. */

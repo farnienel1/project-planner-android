@@ -56,7 +56,15 @@ class TaskFilterPreference(private val engine: RulebookEngine, private val store
         return parsed
     }
 
+    /** "My tasks" / "Everyone" as last chosen on this phone (iOS `TasksDetailView.scopeChoice`); who may use it is `taskScopeFor`'s. */
+    fun shownTo(): String? = store.get(SCOPE)
+
+    fun saveShownTo(scope: String) = store.set(SCOPE, scope)
+
     companion object {
+        /** iOS `TasksDetailView.scopeDefaultsKey`: one for the phone, not one per organisation. */
+        const val SCOPE = "pp.tasks.scope"
+
         /** iOS `TasksDetailView.filterScope`. */
         const val MAIN = "main"
 

@@ -37,6 +37,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.nav.SessionModels
+import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.SensitiveDraft
 
 /**
@@ -162,6 +163,30 @@ class EditUserControllerTest {
         assertEquals("it was sent once", 1, editing.saves.size)
         assertTrue("and it ended", first.controller.closed.value)
         assertFalse(again.controller.closed.value)
+    }
+
+    /** Known issue #817: each visit went on listening, and asked about 24 rulebook questions per roster change, until sign-out. */
+    @Test
+    fun oncePageClosesItListensToNothingAndASaveStillRunningEnds() = runTest {
+        val pageOpen = MutableStateFlow(true)
+        val editing = FakeEditing().apply { running = CompletableDeferred() }
+        val states = MutableStateFlow<EditUserState>(ready())
+        val controller = EditUserController(backgroundScope, session, editing, FakeRules(), states, sharing = whileOpen(pageOpen))
+        runCurrent()
+        assertEquals("it listens with nobody looking: another page may be over it", 1, states.subscriptionCount.value)
+        controller.setToggle("siteAudit", true)
+        runCurrent()
+        assertTrue((controller.ui.value as PageState.Ready).value.canSave)
+        controller.save()
+        runCurrent()
+        pageOpen.value = false
+        runCurrent()
+        assertEquals("closed: nothing is read or asked", 0, states.subscriptionCount.value)
+        assertFalse(controller.closed.value)
+        editing.running!!.complete(Unit)
+        runCurrent()
+        assertEquals(1, editing.saves.size)
+        assertTrue("the save went on to its answer", controller.closed.value)
     }
 
     @Test

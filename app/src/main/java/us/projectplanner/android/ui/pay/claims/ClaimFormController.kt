@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,12 +33,16 @@ import us.projectplanner.android.rulebook.payeClaimEvidenceMax
 import us.projectplanner.android.rulebook.priceWorkApproverCandidates
 import us.projectplanner.android.rulebook.priceWorkJobNumberMax
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import java.io.File
 
 /** One approver the form offers (`priceWorkApproverCandidates`): id, name and level (`admin` / `manager`). */
 data class Approver(val id: String, val name: String, val level: String)
 
 /** What is typed into the Add / Edit form (iOS `AddPayeClaimSheet`'s fields). Days are `YYYY-MM-DD`. */
+@Serializable
 data class ClaimFields(
     val title: String = "",
     val details: String = "",
@@ -284,7 +289,7 @@ class PayeClaimFormWork(
  * Every picked photo (camera, library or Files) is redrawn as the rulebook says by [prepare] once its type has been read,
  * and named [photoName] as iOS names it; a PDF is kept as picked. A site audit copy, which Android draws itself, is not
  * touched. Kept in the view model by page, so the form and a save in progress outlive a rotation or the camera recreating
- * the activity.
+ * the activity; the page itself keeps what is typed and picked for when Android closes the app ([filled]).
  */
 class ClaimFormController(
     private val work: ClaimFormWork,
@@ -315,12 +320,40 @@ class ClaimFormController(
      */
     private val removedWhileSaving = mutableListOf<PendingClaimEvidence>()
 
+    @Serializable
+    private data class Filled(val editing: JsonObject?, val fields: ClaimFields, val kept: List<JsonObject>, val pending: List<FilledPick>)
+
+    @Serializable
+    private data class FilledPick(val file: FilledFile, val label: String, val kind: String, val audit: JsonObject?)
+
+    /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
+    fun filled(): String? = _ui.value?.takeIf { it.saving == null && !it.waitingForServer && !it.done }?.let { ui ->
+        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }).asFilled()
+    }
+
+    /**
+     * Opens the form again as [filled] left it, a picked file that is gone from the phone left out. False when it can't be
+     * read; a form already open stays as it is (the phone was only turned).
+     */
+    fun reopen(filled: String): Boolean {
+        if (_ui.value != null) return true
+        val before = readFilled<Filled>(filled) ?: return false
+        openAs(before.editing, before)
+        return true
+    }
+
     /** Opens the form: empty for Add, or [editing]'s values ([ClaimFormWork.start]). */
-    fun open(editing: JsonObject?) {
+    fun open(editing: JsonObject?) = openAs(editing, before = null)
+
+    private fun openAs(editing: JsonObject?, before: Filled?) {
         // A new form: anything still running for an earlier one (a pick, a count, a server answer) is not this one's.
         opened++
         scope.launch {
-            _ui.value = work.start(editing)
+            val start = work.start(editing)
+            _ui.value = if (before == null) start else start.copy(
+                fields = before.fields, kept = before.kept,
+                pending = before.pending.mapNotNull { pick -> pick.file.source()?.let { PendingClaimEvidence(it, pick.label, pick.kind, pick.audit) } },
+            )
             recheck()
             refreshGate()
         }

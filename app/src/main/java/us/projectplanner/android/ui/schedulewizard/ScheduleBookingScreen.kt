@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.JobHeaderTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -321,9 +322,7 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
 @Composable
 private fun Header(r: ScheduleBookingUi.Ready) {
     Column(Modifier.padding(top = 8.dp)) {
-        Text(r.jobNumber, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("scheduleOperative.jobNumber"))
-        // iOS `PPJobHeaderBlock`: the name in `.title3` rounded bold (PPBookingComponents.swift:662–664).
-        Text(r.siteName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
+        JobHeaderTitle(r.jobNumber, r.siteName, r.smallWorks, "scheduleOperative")
         r.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
         if (r.smallWorks) Text(stringResource(R.string.schedule_booking_small_works), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
         Spacer(Modifier.padding(top = 14.dp))

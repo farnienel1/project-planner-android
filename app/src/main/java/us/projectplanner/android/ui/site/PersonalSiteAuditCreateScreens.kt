@@ -73,6 +73,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import java.io.File
@@ -129,11 +130,19 @@ class PersonalSiteAuditCreateViewModel @Inject constructor(
     }
 }
 
+/** The form, open: empty, or as it was when Android closed the app behind the camera or the photo library. */
+@Composable
+private fun openForm(viewModel: PersonalSiteAuditCreateViewModel, session: Session, engine: RulebookEngine): PersonalAuditFormController {
+    val form = remember(session) { viewModel.form(session, engine) }
+    val filled = rememberFilledForm { form.filled() }
+    LaunchedEffect(form) { form.open(filled.take()) }
+    return form
+}
+
 /** The Create Personal Site Audit page (Site audits › Personal › Create Personal Site Audit). */
 @Composable
 fun PersonalSiteAuditCreateScreen(viewModel: PersonalSiteAuditCreateViewModel, session: Session, engine: RulebookEngine, onBack: () -> Unit) {
-    val form = remember(session) { viewModel.form(session, engine) }
-    LaunchedEffect(form) { form.open() }
+    val form = openForm(viewModel, session, engine)
     PersonalAuditForm(viewModel, form, onClose = {
         form.close()
         onBack()
@@ -147,8 +156,7 @@ fun PersonalSiteAuditCreateScreen(viewModel: PersonalSiteAuditCreateViewModel, s
 @Composable
 fun PersonalSiteAuditCreateDialog(session: Session, engine: RulebookEngine, onClose: () -> Unit) {
     val viewModel: PersonalSiteAuditCreateViewModel = hiltViewModel(key = "personalAuditCreate.claim")
-    val form = remember(session) { viewModel.form(session, engine) }
-    LaunchedEffect(form) { form.open() }
+    val form = openForm(viewModel, session, engine)
     val close = {
         form.close()
         onClose()

@@ -44,6 +44,7 @@
     <string name="job_tasks_pill_count">%1$s · %2$d</string>
     <string name="job_tasks_empty_active">No active tasks</string>
     <string name="job_tasks_empty_active_body">Create your first task to get started. Break it into checklist items, assign it to your team, and set a deadline.</string>
+    <string name="job_tasks_create">Create a task</string>
     <string name="job_tasks_empty_completed">No completed tasks</string>
     <string name="job_tasks_empty_completed_body">Completed tasks for this project will appear here.</string>
     <string name="job_tasks_empty_mine">Nothing assigned to you</string>

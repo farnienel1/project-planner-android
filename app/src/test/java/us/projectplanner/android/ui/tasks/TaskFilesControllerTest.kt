@@ -249,4 +249,23 @@ class TaskFilesControllerTest {
         runCurrent()
         assertEquals(listOf("1.jpg" to TaskFileUi.State.WAITING), states(c))
     }
+
+    /** Android closed the app with the form open: what was taken off stays off, what was added stays added. */
+    @Test fun whatWasTakenOffAndPickedComesBack() = runTest {
+        val first = files()
+        first.open("T1", "J1", task, proof = false)
+        first.remove("https://files.test/a.jpg")
+        first.remove(TaskFilesController.DOCUMENT)
+        first.pickAudit(offered)
+        val (here, gone) = pick(first, "1.jpg", "2.jpg")
+        val filled = first.filled()!!
+        assertTrue(here.file.exists() && gone.file.delete())
+
+        val again = files()
+        assertTrue(again.open("T1", "J1", task, proof = false, before = filled))
+        assertEquals(listOf("", "1.jpg"), again.ui.value!!.files.map { it.name })
+        assertEquals("https://files.test/b.jpg", again.ui.value!!.files.first().key)
+        assertEquals(DeadlineAudit("A-7", "Riser cupboard"), again.ui.value!!.audit)
+        assertTrue(again.changed)
+    }
 }

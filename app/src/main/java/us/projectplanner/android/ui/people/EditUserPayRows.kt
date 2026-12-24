@@ -46,6 +46,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.PreviousRate
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
@@ -96,6 +97,27 @@ internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserA
     }
     RowDivider(start = 60.dp)
     StaticRow(Icons.Rounded.CalendarMonth, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_employment_date), pay.employmentDate, "$tag.detail.employmentDate")
+}
+
+/**
+ * The person's private pay could not be read: said in place of the employment type and the rate, which can then not be
+ * changed (a blank would read as "no rate"). Retry asks again; the page fills in by itself once the pay is in.
+ */
+@Composable
+internal fun PayNotLoaded(refresh: PageRefresh?, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp).testTag("$tag.payNotLoaded"), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(R.string.edit_user_pay_not_loaded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.weight(1f).testTag("$tag.payNotLoaded.text"),
+        )
+        refresh?.let {
+            TextButton(onClick = it.onRefresh, enabled = !it.refreshing, modifier = Modifier.testTag("$tag.payNotLoaded.retry")) {
+                Text(stringResource(if (it.refreshing) R.string.loading else R.string.pay_retry))
+            }
+        }
+    }
 }
 
 @Composable
@@ -187,6 +209,12 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
             title = { Text(stringResource(R.string.edit_user_paye_rate_title)) },
             text = { Text(stringResource(R.string.edit_user_paye_rate_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payeRate")) },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payeRate.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
+        PayQuestion.AlreadySaved -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_pay_already_saved_title)) },
+            text = { Text(stringResource(R.string.edit_user_pay_already_saved_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payAlreadySaved")) },
+            confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payAlreadySaved.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
         is PayQuestion.ConfirmEmployment -> AlertDialog(
             onDismissRequest = actions::closeQuestion,

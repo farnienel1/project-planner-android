@@ -87,12 +87,14 @@ import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import java.text.DateFormatSymbols
@@ -107,8 +109,9 @@ fun AddUserScreen(
     operativeOnly: Boolean,
     startAsGhost: Boolean,
     onClose: () -> Unit,
+    page: Page? = null,
 ) {
-    LaunchedEffect(session) { viewModel.open(session, shared, operativeOnly, startAsGhost) }
+    LaunchedEffect(session) { viewModel.open(session, shared, operativeOnly, startAsGhost, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     AddUserContent(ui, viewModel.actions, onClose)
 }
@@ -328,10 +331,10 @@ private fun TypeStep(ui: AddUserUi, actions: AddUserActions) {
         if ("accountType" in ui.visible) {
             Intro(stringResource(if (ui.operativeOnly) R.string.add_user_type_intro_operative else R.string.add_user_type_intro))
             if (!ui.operativeOnly) {
-                TypeCard(ui, AddUserData.ADMIN, Icons.Rounded.Shield, PPInk.Violet, PPInk.VioletTint, R.string.add_user_admin_help, actions)
-                TypeCard(ui, AddUserData.MANAGER, Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, R.string.add_user_manager_help, actions)
+                TypeCard(ui, AddUserData.ADMIN, Icons.Rounded.Shield, PPFamily.Plan, R.string.add_user_admin_help, actions)
+                TypeCard(ui, AddUserData.MANAGER, Icons.Rounded.Work, PPFamily.People, R.string.add_user_manager_help, actions)
             }
-            TypeCard(ui, AddUserData.OPERATIVE, Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, R.string.add_user_operative_help, actions)
+            TypeCard(ui, AddUserData.OPERATIVE, Icons.Rounded.Construction, PPFamily.Trade, R.string.add_user_operative_help, actions)
         } else {
             Intro(stringResource(R.string.add_user_ghost_type_text))
         }
@@ -358,7 +361,7 @@ private fun GhostToggleCard(ui: AddUserUi, actions: AddUserActions) {
 }
 
 @Composable
-private fun TypeCard(ui: AddUserUi, level: String, icon: ImageVector, tint: Color, background: Color, help: Int, actions: AddUserActions) {
+private fun TypeCard(ui: AddUserUi, level: String, icon: ImageVector, family: PPFamily, help: Int, actions: AddUserActions) {
     val selected = ui.form.level == level
     val shape = RoundedCornerShape(18.dp)
     Row(
@@ -368,9 +371,8 @@ private fun TypeCard(ui: AddUserUi, level: String, icon: ImageVector, tint: Colo
             .padding(14.dp).testTag("$TAG.accountType.$level"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(background), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint)
-        }
+        // iOS `accountTypeCard` (AddUserView.swift:636): the family's icon, lifted on the chosen type.
+        IconTile(icon, family, size = 44.dp, lifted = selected)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(levelTitle(level), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = PPInk.Ink)

@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.hasText
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
@@ -152,6 +156,31 @@ class ScheduleContentTest {
     @Test fun nobodyElseSeesALockedTile() {
         show(MyScheduleUi.Locked)
         rule.onNodeWithTag("schedule.locked").assertIsDisplayed()
+        // iOS `MyScheduleView.swift:769`: the big grey lock over the words.
+        rule.assertLiftedTile("schedule.locked", PPFamily.System, on = PPInk.Card)
+    }
+
+    @Test fun theLockedPageUnderEachCondition() {
+        rule.showUnderEachCondition(content = { MyScheduleContent(MyScheduleUi.Locked, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }) {
+            rule.assertTextsNotCut("schedule.locked")
+        }
+    }
+
+    /** iOS `MyScheduleClashMarkerViews.swift:62–67`: the window's tile is red, and grey once the clash is approved. */
+    @Test fun theClashWindowsTileIsRedAndGreyOnceApproved() {
+        var approved by mutableStateOf(false)
+        val clash = { ScheduleBookingUi("b1", "project", "C1 One", "07:30", "16:00", "8h", null, marker.copy(approved = approved)) }
+        rule.setContent {
+            val page = ready(operative = false)
+            MyScheduleContent(page.copy(days = page.days.map { d -> if (d.isToday) d.copy(onSite = listOf(clash())) else d }), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }
+        listOf(PPFamily.Alert, PPFamily.System).forEach { family ->
+            rule.runOnIdle { approved = family == PPFamily.System }
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            rule.onNodeWithTag("schedule.booking.b1.marker").performClick()
+            rule.assertFamilyTile("schedule.marker.icon", family, 44.dp)
+            rule.onNodeWithTag("schedule.marker.close").performClick()
+        }
     }
 
     @Test fun noRulesSaysSo() {
@@ -244,6 +273,7 @@ class ScheduleContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("projectDetail.person2Fill").assertIsDisplayed().performClick()
         rule.onNodeWithTag("projectDetail.building2Fill").assertDoesNotExist()
+        rule.assertLiftedTile("projectDetail.person2Fill", PPFamily.Plan, 38.dp, on = PPInk.Card)
         ui = grid().copy(mayBookSub = true)
         rule.waitForIdle()
         rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()

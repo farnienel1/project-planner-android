@@ -5,6 +5,7 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -254,18 +256,21 @@ private fun BookingActionCard(
 ) {
     Row(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = 72.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(PPInk.Card)
+            .border(0.5.dp, PPInk.Line, RoundedCornerShape(18.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, family)
+        // iOS `PPBookingActionCardLabel` (PPBookingComponents.swift:126–149): the icon 38 and lifted, the title subheadline bold.
+        IconTile(icon, family, size = 38.dp, lifted = true)
         Spacer(Modifier.width(10.dp))
         Column {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            Text(detail, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = PPInk.Ink2)
         }
     }
 }

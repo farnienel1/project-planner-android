@@ -112,6 +112,9 @@ sealed interface PayQuestion {
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
     data object PayeRate : PayQuestion
+
+    /** Nothing left to save: the same pay was stored by somebody else while the question was open. */
+    data object AlreadySaved : PayQuestion
 }
 
 /** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
@@ -269,8 +272,9 @@ data class EditUserUi(
     /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
     val rowNotice: String? = null,
     /**
-     * Whether [blockingMessage] turns Save off: always for `lineManagerRequiredError`; a refused save's message only
-     * while no roster row copy is left to retry ([rowNotice]), so Save can always copy it again.
+     * Whether [blockingMessage] turns Save off: always for `lineManagerRequiredError`, and for a missing rate
+     * (`payRateRequiredError`) until something is changed, unless a roster row copy is left to retry ([rowNotice]). Any
+     * other refused or failed save can be sent again as it is (iOS turns its Save off for no message).
      */
     val saveBlocked: Boolean = blockingMessage != null,
     /** A grey line under Account actions ("User reactivated." / the type change's note). */
@@ -392,6 +396,8 @@ class EditUserController(
     private val deleting: UserDeleting? = null,
     /** Where a delete's notice goes: Manage users shows it once Edit user has closed (iOS `userStore.deleteNotice`). */
     private val deleteNotices: UserDeleteNotices? = null,
+    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
+    sharing: SharingStarted = SharingStarted.Eagerly,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -428,7 +434,7 @@ class EditUserController(
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
-        .stateIn(scope, SharingStarted.Eagerly, PageState.Loading)
+        .stateIn(scope, sharing, PageState.Loading)
 
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
 
@@ -458,7 +464,7 @@ class EditUserController(
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
             rowNotice = d.rowLeft,
-            saveBlocked = required.value != null || (c.refusal != null && d.rowLeft == null),
+            saveBlocked = required.value != null || (c.pay.rateError != null && d.rowLeft == null),
             note = c.note,
             typeSheet = c.sheet,
             confirmDeactivate = c.confirm,
@@ -673,10 +679,17 @@ class EditUserController(
         val loaded = latest.value as? EditUserState.Ready ?: return
         if (saving.value || (question !is PayQuestion.EmploymentStart && question !is PayQuestion.RateStart)) return
         closeQuestion()
-        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
+        // Their pay could not be read meanwhile: the page says so, and what was typed is kept for when it can.
+        if (loaded.pay?.canChange != true) return
         val edit = edit(loaded, draft.value)
-        val pay = edit.pay ?: return
-        val started = if (question is PayQuestion.EmploymentStart) pay.copy(employmentStartDay = dayKey) else pay.copy(rateStartDay = dayKey)
+        val pay = edit.pay
+        if (pay == null) {
+            // Somebody else stored the same pay while the question was open: said, or the rest of the page is saved.
+            draft.update { it.copy(employmentType = null, rateText = null) }
+            if (!edit.hasChanges) return asking.update { it.copy(question = PayQuestion.AlreadySaved) }
+        }
+        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
+        val started = if (question is PayQuestion.EmploymentStart) pay?.copy(employmentStartDay = dayKey) else pay?.copy(rateStartDay = dayKey)
         run(edit.copy(pay = started), closeOnSave = true)
     }
 
@@ -718,9 +731,12 @@ class EditUserController(
                     .let { if (wrote && edit.pay != null) it.copy(employmentType = null, rateText = null) else it }
                     .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }
             }
+            // Pay typed before it could no longer be read was not in this save: the page stays, and says why beside the rate.
+            val payWaits = loaded.pay == null && draft.value.run { rateText != null || employmentType != null }
+            val closes = closeOnSave && !payWaits
             when (result) {
-                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
-                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
+                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closes) _closed.value = true
+                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closes) _closed.value = true }
                 // Saved, but the page stays: it says the Operatives entry was not updated, and Save tries it again.
                 is UserEditSave.SavedRowNotUpdated -> Unit
                 is UserEditSave.Refused -> if (result.rateField) refuseRate(result.message) else refusal.value = message(result, loaded)

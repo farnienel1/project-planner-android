@@ -111,10 +111,16 @@ sealed interface PeopleState {
     ) : PeopleState
 }
 
-/** The pay part of a profile: hidden (the viewer may not see it), loading, or shown. */
+/** The pay part of a profile: hidden (the viewer may not see it), loading, not read, or shown. */
 sealed interface ProfilePay {
     data object Hidden : ProfilePay
     data object Loading : ProfilePay
+
+    /**
+     * Their pay is private and could not be read: refused, failed, or no answer from the server within the wait. Never
+     * shown as "no rate": Edit user would then save an hourly person's new amount as a day rate.
+     */
+    data object NotLoaded : ProfilePay
 
     /** [employmentType] `normalizeEmploymentType` of the stored value (`paye`, `self_employed`); [basis] `day` or `hourly`; [rate] `formatMoney` of the rulebook's `rate`, null when none is set. */
     data class Shown(val employmentType: String?, val basis: String, val rate: String?) : ProfilePay
@@ -428,38 +434,36 @@ class PeopleData(
         data object Loading : PayProfileRead
         data object RulesUnavailable : PayProfileRead
 
-        /**
-         * [profile] the parsed pay profile, null when none (or refused): the stored document then shows. [offline]: an
-         * id had only the phone's cache when the wait ran out.
-         */
-        data class Read(val profile: JsonObject?, val offline: Boolean = false) : PayProfileRead
+        /** The server refused it or could not be reached; [offline]: it had not answered when the wait ran out. */
+        data class NotLoaded(val offline: Boolean) : PayProfileRead
+
+        /** [profile] the parsed pay profile, null when the server has none: the stored document then shows. */
+        data class Read(val profile: JsonObject?) : PayProfileRead
     }
 
     /**
-     * `payProfiles/{id}`, else of a `formerUserIds` id (iOS `payEditorRecord`), live; read only when the viewer may see
-     * the pay, so a refused read is never asked for. In order, the first document found. An id with only the phone's
-     * cache and no document waits up to [waitMs] for the server; after that it counts as missing (offline) and the next
-     * id is looked at, so a cached former-id profile still shows.
+     * `payProfiles/{id}`, else of a `formerUserIds` id (iOS `payEditorRecord`), live ([listenPayProfiles]: a refusal
+     * under an old login means none is stored there); read only when the viewer may see the pay. In order, the first
+     * document found, the phone's copy of it included. An id with no document that failed, or that the server has not
+     * answered for within [waitMs], is [PayProfileRead.NotLoaded]: an older profile never stands in for it (as
+     * [payProfileAnswer]). The listener stays open, so the pay shows once the server answers.
      */
     private fun payProfile(ids: List<String>): Flow<PayProfileRead> = flow {
-        val paths = ids.map { pid -> pid to (engine.payProfilePath(session.organizationId, pid) ?: run { emit(PayProfileRead.RulesUnavailable); return@flow }) }
+        val paths = ids.map { pid -> engine.payProfilePath(session.organizationId, pid) ?: run { emit(PayProfileRead.RulesUnavailable); return@flow } }
         if (paths.isEmpty()) { emit(PayProfileRead.Read(null)); return@flow }
         emit(PayProfileRead.Loading)
-        val reads = combine(paths.map { (pid, path) -> listener.listenDocument(path).map { pid to it } }) { it.toList() }
-        combine(reads, waited()) { answers, waited -> answers to waited }.collect { (answers, waited) ->
-            var offline = false
-            for ((pid, rows) in answers) {
+        combine(listener.listenPayProfiles(paths), waited()) { answers, waited -> answers to waited }.collect { (answers, waited) ->
+            for ((index, rows) in answers.withIndex()) {
                 val doc = rows.documents.firstOrNull()
                 if (doc != null) {
-                    emit(engine.parsePayProfileDocument(pid, doc.data)?.let { PayProfileRead.Read(it, offline) } ?: PayProfileRead.RulesUnavailable)
+                    emit(engine.parsePayProfileDocument(ids[index], doc.data)?.let { PayProfileRead.Read(it) } ?: PayProfileRead.RulesUnavailable)
                     return@collect
                 }
-                if (rows.fromCache && rows.failedSources == 0) {
-                    if (!waited) { emit(PayProfileRead.Loading); return@collect }
-                    offline = true
-                }
+                // A failure is asked first: the listener reports it as "from the phone's copy" too.
+                if (rows.failedSources > 0) { emit(PayProfileRead.NotLoaded(offline = false)); return@collect }
+                if (rows.fromCache) { emit(if (waited) PayProfileRead.NotLoaded(offline = true) else PayProfileRead.Loading); return@collect }
             }
-            emit(PayProfileRead.Read(null, offline))
+            emit(PayProfileRead.Read(null))
         }
     }
 
@@ -485,6 +489,9 @@ class PeopleData(
             engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> when {
                 privatePay == null -> return unavailable
                 privatePay == Waiting || profileRead is PayProfileRead.Loading -> ProfilePay.Loading
+                privatePay == true && profileRead is PayProfileRead.NotLoaded -> ProfilePay.NotLoaded
+                // The switch has just come on and the profile is not asked for yet: never the shared document's blank.
+                privatePay == true && profileRead is PayProfileRead.NotRead -> ProfilePay.Loading
                 else -> {
                     val profile = (profileRead as? PayProfileRead.Read)?.profile
                     paySource = PaySource(profile, privatePay == true)
@@ -518,7 +525,7 @@ class PeopleData(
             failedSources = lists.sumOf { (it as Live.Rows).failedSources },
             offline = lists.any { (it as Live.Rows).failedSources > 0 } ||
                 (waited && lists.any { (it as Live.Rows).fromCache }) ||
-                (profileRead as? PayProfileRead.Read)?.offline == true,
+                (profileRead as? PayProfileRead.NotLoaded)?.offline == true,
             photoUrl = engine.safeExternalUrl(person.text("profilePhotoURL"))?.value,
             paySource = paySource,
         )

@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -130,7 +131,7 @@ class VariationTrackerViewModel @Inject constructor(
     private val reads: UserDeleteReads,
     private val notices: VariationNotices,
     private val editor: VariationEditor,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val actions = MutableStateFlow<VariationTrackerActions?>(null)
 
@@ -157,6 +158,11 @@ class VariationTrackerViewModel @Inject constructor(
         val controller = VariationTrackerController(viewModelScope, jobId, changes)
         _controller.value = controller
         viewModelScope.launch { state.collect { controller.setTracker((it as? SiteState.Ready)?.value?.tracker) } }
+    }
+
+    /** iOS `VariationTrackerView`: "Change number" is the view's own. */
+    override fun startAgain() {
+        _controller.value?.closeNumber()
     }
 }
 
