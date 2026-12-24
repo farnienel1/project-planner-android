@@ -134,6 +134,14 @@ class DeadlinesContentTest {
         assertEquals(listOf("a1"), audits)
     }
 
+    /** In operative mode the audit's page could only fail (known issue #25): its name shows and it opens nothing. */
+    @Test fun aLinkedAuditThatMayNotOpenIsOnlyNamed() {
+        rule.setContent { DeadlineDetailContent(detail(attached), "d1", onBack = {}, onOpenFile = {}, onOpenAudit = null) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.attached"))
+        rule.onNodeWithTag("deadline.siteAudit.value", useUnmergedTree = true).assertTextEquals("Pre-start walk")
+        rule.onNodeWithTag("deadline.siteAudit").assertHasNoClickAction()
+    }
+
     @Test fun aFileTheRulebookRefusesShowsNoLink() {
         val opened = mutableListOf<FileViewerRequest>()
         val refused = attached.copy(fileRef = "javascript:alert(1)", fileLink = null, siteAuditId = null, siteAuditTitle = null)

@@ -195,6 +195,8 @@ class TasksDataTest {
         assertTrue(JobTile.Scheduling !in state.tiles)
         assertTrue(JobTile.ActiveUsers !in state.tiles)
         assertTrue(JobTile.Deadlines in state.tiles)
+        // Which site audits an operative may see has no rulebook function yet (known issue #25): no tile that could only fail.
+        assertTrue(JobTile.SiteAudit !in state.tiles)
     }
 
     /** P32: the tile's page from the stored documents, over the whole booking history (`bookingLoadStart` with `fullHistory`). */

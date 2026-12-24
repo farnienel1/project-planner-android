@@ -231,12 +231,15 @@ class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
 
 // MARK: - Hub (iOS SiteAuditHubView, read only)
 
-/** The Site audit hub: browse by Projects or Small works, and the person's own audits. New audits and drafts come later. */
+/**
+ * The Site audit hub: browse by Projects or Small works, and the person's own audits. New audits and drafts come later.
+ * [browse] is false in operative mode: which audits an operative may see has no rulebook function yet (known issue #25).
+ */
 @Composable
-fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit) {
+fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit, browse: Boolean = true) {
     PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, roundedTitle = true, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
-        item { GroupTitle(stringResource(R.string.site_audit_browse)) }
-        item {
+        if (browse) item { GroupTitle(stringResource(R.string.site_audit_browse)) }
+        if (browse) item {
             PPCard {
                 MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), family = PPFamily.Sites, titleWeight = FontWeight.Normal)
                 RowDivider()

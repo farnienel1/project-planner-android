@@ -19,8 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -328,13 +326,6 @@ internal fun LazyListScope.reviewSignOff(sheet: SheetDetail) {
     item {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (pending) Text(stringResource(R.string.pay_review_pending_lines), color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.review.pending"))
-            Button(
-                onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().testTag("pay.review.signOff"),
-                colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green, contentColor = Color.White),
-            ) {
-                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.pay_review_sign_off), modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
-            }
             Text(stringResource(R.string.pay_review_sign_off_not_ready), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signOffNotReady"))
         }
     }

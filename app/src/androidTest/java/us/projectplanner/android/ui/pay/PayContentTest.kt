@@ -214,9 +214,11 @@ class PayContentTest {
         rule.onNodeWithText("Agreed with: Mia · 4 Dec 2026 · J-2").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.priceWork.p1.decline").performClick()
         assertEquals(listOf("e1" to "approved", "p1" to "declined"), decided)
-        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOffNotReady"))
         rule.onNodeWithTag("pay.review.pending").assertIsDisplayed()
-        rule.onNodeWithTag("pay.review.signOff").assertIsNotEnabled()
+        // Signing off is not on Android yet: no button, only where to do it.
+        rule.onNodeWithTag("pay.review.signOff").assertDoesNotExist()
+        rule.onNodeWithTag("pay.review.signOffNotReady").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSignatureBox"))
         rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
     }
@@ -506,8 +508,6 @@ class PayContentTest {
             rule.onNodeWithTag("pay.review.priceWork.p1").assertUsable()
             rule.assertTextsNotCut("pay.review.priceWork.p1")
             if (condition.dark) rule.onNodeWithTag("pay.review.priceWork.p1.amount").assertStandsOutInDark()
-            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
-            rule.onNodeWithTag("pay.review.signOff").assertUsable()
             rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOffNotReady"))
             rule.onNodeWithTag("pay.review.signOffNotReady").assertUsable().assertTextNotCut()
         }
