@@ -92,19 +92,6 @@ class PeopleContentTest {
         assertEquals(listOf("ollie"), opened)
     }
 
-    /** Known issue #734: Edit user does not open for somebody at home in another company, so a notice opens their own page. */
-    @Test fun aNoticeOpensAVisitingMembersOwnPage() {
-        val edited = mutableListOf<String>()
-        val both = listOf(NoticePerson("vi", "Vi Visitor"), NoticePerson("mia", "Mia Manager"))
-        val ui = manage().copy(missingLineManager = both, payRate = PayRateUi.Shown("Set a rate", listOf(NoticePerson("vi", "Vi Rate"))), visitingIds = setOf("vi"))
-        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, { opened += it }, onEditPerson = { edited += it }) }
-        rule.onNodeWithText("Vi Visitor").performClick()
-        rule.onNodeWithText("Vi Rate").performClick()
-        rule.onNodeWithText("Mia Manager").performClick()
-        assertEquals(listOf("vi", "vi"), opened)
-        assertEquals(listOf("mia"), edited)
-    }
-
     // Parity A57: the ways into Add user (iOS `manageUsers.add`, disabled offline; `operatives.add`).
     @Test fun manageUsersAddOpensAddUserAndIsGreyedOutOffline() {
         var added = 0
@@ -219,7 +206,8 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
     }
 
-    // Parity A55: each name on an admin notice opens Edit user for that person (iOS `directEditUser`).
+    // Parity A55: each name on an admin notice opens Edit user for that person (iOS `directEditUser`), a member from
+    // another company included (known issue #734): nothing here tells them apart.
     @Test fun aNoticesNameOpensEditUser() {
         val edited = mutableListOf<String>()
         val ui = manage().copy(

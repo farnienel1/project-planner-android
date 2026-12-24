@@ -129,8 +129,8 @@ data class UserEdit(
 /**
  * The company the account of [stored], a row of the company's roster, names. The signed-in person's row in a second
  * company is the session's copy (`organizationSessionUser`): its `organizationId` is the open company, and their own is
- * in `homeOrganizationId` (null: the account names none). Nobody else's row has that key. Web `prepareSaveUser` reads
- * the same field first.
+ * in `homeOrganizationId` (null: the account names none). Nobody else's row has that key. Web `prepareSaveUser` reads the
+ * stored account's `organizationId` first, and the copy's `homeOrganizationId` only when that gives nothing.
  */
 internal fun homeOrganizationOf(stored: JsonObject): JsonElement? = stored["homeOrganizationId"] ?: stored["organizationId"]
 
@@ -406,8 +406,8 @@ class UserEditor(
                 }
                 MEMBERSHIP -> {
                     if (w.path != "$USERS/$planId/$MEMBERSHIPS/$org") return UserEditSave.Failed(NOT_ALLOWED)
-                    // Admins may not read another person's membership: a merge-set of its role and nested permissions
-                    // (created when missing), as web and iOS write it. Both come from the plan; none is filled in here.
+                    // Not read first: a merge-set of its role and nested permissions (created when missing), as web and
+                    // iOS write it. Both come from the plan; none is filled in here.
                     val role = w.role ?: return UserEditSave.RulesUnavailable
                     val permissions = w.permissions ?: return UserEditSave.RulesUnavailable
                     val fields = JsonObject(mapOf(
