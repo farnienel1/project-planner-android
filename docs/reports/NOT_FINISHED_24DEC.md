@@ -28,10 +28,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Changing the company's leave defaults: use the iPhone or web app (73).
 
 ## Timesheets and pay
-- Changing the hours of a day on somebody else's timesheet, and correcting a timesheet after it is signed off: use the iPhone or web app (152).
+- The days of leave on somebody else's timesheet, beside their bookings: see them on the iPhone or web app (152).
 - Telling the person's other line managers that a timesheet was signed off: the iPhone and web app do this (152).
 - Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
-- Changing an amount after sign-off (a late extra can be changed): use the iPhone or web app (409).
+- The "Line manager adjustments" list on your own timesheet: each changed line shows its old and new amount instead (401).
 - Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
