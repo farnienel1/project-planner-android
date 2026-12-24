@@ -57,6 +57,7 @@ class JobActiveUsersRulesTest {
                 subcontractors = rows(roster, "subcontractors"),
                 policyState = input.getValue("policyState"),
                 timeZone = input.word("timeZone"),
+                formerPeople = (roster["formerPeople"] as? JsonArray)?.map { it.jsonObject },
             )
             val expected = c.getValue("expected").jsonObject
             assertEquals(c.word("name"), JobActiveUsers(rows(expected, "people").map(::user)), answer)

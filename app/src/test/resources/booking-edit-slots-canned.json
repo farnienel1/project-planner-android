@@ -4,13 +4,15 @@
     "fullDay": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"FULL DAY"},
     "fullDayTimes": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"FULL DAY","workStartTime":"07:00","workEndTime":"15:00"},
     "evening": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"Evening","workStartTime":"18:00","workEndTime":"22:00"},
-    "overtime": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"Overtime"}
+    "overtime": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"Overtime"},
+    "overnight": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"CUSTOM_HOURS","workStartTime":"22:00","workEndTime":"06:00"}
   },
   "parse": {
     "fullDay": {"ok":true,"booking":{"id":"b-fullDay","operativeId":"op1","projectId":"job-1","dateMs":1796774400000,"timeSlot":"FULL DAY","status":"Confirmed","bookedBy":"","notes":"","isBreakRemoved":false,"operativeIdIsUuid":false,"projectIdIsUuid":false},"repairs":["date_not_timestamp","status_alias","booked_by_missing"]},
     "fullDayTimes": {"ok":true,"booking":{"id":"b-fullDayTimes","operativeId":"op1","projectId":"job-1","dateMs":1796774400000,"timeSlot":"FULL DAY","status":"Confirmed","bookedBy":"","notes":"","isBreakRemoved":false,"operativeIdIsUuid":false,"projectIdIsUuid":false,"workStartTime":"07:00","workEndTime":"15:00"},"repairs":["date_not_timestamp","status_alias","booked_by_missing"]},
     "evening": {"ok":true,"booking":{"id":"b-evening","operativeId":"op1","projectId":"job-1","dateMs":1796774400000,"timeSlot":"Evening","status":"Confirmed","bookedBy":"","notes":"","isBreakRemoved":false,"operativeIdIsUuid":false,"projectIdIsUuid":false,"workStartTime":"18:00","workEndTime":"22:00"},"repairs":["date_not_timestamp","status_alias","booked_by_missing"]},
-    "overtime": {"ok":true,"booking":{"id":"b-overtime","operativeId":"op1","projectId":"job-1","dateMs":1796774400000,"timeSlot":"Overtime","status":"Confirmed","bookedBy":"","notes":"","isBreakRemoved":false,"operativeIdIsUuid":false,"projectIdIsUuid":false},"repairs":["date_not_timestamp","status_alias","booked_by_missing"]}
+    "overtime": {"ok":true,"booking":{"id":"b-overtime","operativeId":"op1","projectId":"job-1","dateMs":1796774400000,"timeSlot":"Overtime","status":"Confirmed","bookedBy":"","notes":"","isBreakRemoved":false,"operativeIdIsUuid":false,"projectIdIsUuid":false},"repairs":["date_not_timestamp","status_alias","booked_by_missing"]},
+    "overnight": {"ok":true,"booking":{"id":"b-overnight","operativeId":"op1","projectId":"job-1","dateMs":1796774400000,"timeSlot":"CUSTOM_HOURS","status":"Confirmed","bookedBy":"","notes":"","isBreakRemoved":false,"operativeIdIsUuid":false,"projectIdIsUuid":false,"workStartTime":"22:00","workEndTime":"06:00"},"repairs":["date_not_timestamp","status_alias","booked_by_missing"]}
   },
   "choices": {
     "CUSTOM_HOURS|09:10|17:20|2026-12-09": {"chips":[{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"CUSTOM","storedSlotKnown":true,"openedTimes":{"start":"09:10","end":"17:20"}},
@@ -28,7 +30,8 @@
     "Overtime|-|-|2026-12-09": {"chips":[{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"FULL DAY","storedSlotKnown":false,"openedTimes":{"start":"07:30","end":"16:00"}},
     "Overtime|-|-|2026-12-12": {"chips":[{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"FULL DAY","storedSlotKnown":false,"openedTimes":{"start":"07:30","end":"13:00"}},
     "PM|-|-|2026-12-09": {"chips":[{"value":"PM","label":"Afternoon (PM)"},{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"PM","storedSlotKnown":true,"openedTimes":{"start":"12:30","end":"16:00"}},
-    "PM|-|-|2026-12-12": {"chips":[{"value":"PM","label":"Afternoon (PM)"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"PM","storedSlotKnown":true,"openedTimes":{"start":"10:15","end":"13:00"}}
+    "PM|-|-|2026-12-12": {"chips":[{"value":"PM","label":"Afternoon (PM)"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"PM","storedSlotKnown":true,"openedTimes":{"start":"10:15","end":"13:00"}},
+    "CUSTOM_HOURS|22:00|06:00|2026-12-09": {"chips":[{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"CUSTOM","storedSlotKnown":true,"openedTimes":{"start":"22:00","end":"06:00"}}
   },
   "save": {
     "bookings|CUSTOM_HOURS|09:10|17:20|false|FULL DAY|09:10|17:20|false|false|09:10|17:20": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
@@ -134,7 +137,9 @@
     "bookings|Overtime|-|-|false|CUSTOM|07:30|16:00|false|false|07:30|16:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":false,"hoursChanged":true},
     "bookings|Overtime|-|-|false|CUSTOM|07:30|16:00|false|false|07:30|13:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":false,"hoursChanged":true},
     "bookings|Overtime|-|-|false|CUSTOM|07:30|16:00|true|true|07:30|16:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":true,"hoursChanged":true},
-    "bookings|Overtime|-|-|false|CUSTOM|07:30|16:00|true|true|07:30|13:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":true,"hoursChanged":true}
+    "bookings|Overtime|-|-|false|CUSTOM|07:30|16:00|true|true|07:30|13:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":true,"hoursChanged":true},
+    "bookings|CUSTOM_HOURS|22:00|06:00|false|CUSTOM|22:00|06:00|false|false|22:00|06:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"22:00","workEndTime":"06:00","isBreakRemoved":false,"hoursChanged":false},
+    "bookings|CUSTOM_HOURS|22:00|06:00|false|CUSTOM|22:00|06:00|true|true|22:00|06:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"22:00","workEndTime":"06:00","isBreakRemoved":true,"hoursChanged":true}
   },
   "wheel": {
     "18:00|22:00": {"start":"18:00","end":"22:00","startMoved":false,"endMoved":false},
@@ -143,7 +148,8 @@
     "07:30|12:00": {"start":"07:30","end":"12:00","startMoved":false,"endMoved":false},
     "07:30|13:00": {"start":"07:30","end":"13:00","startMoved":false,"endMoved":false},
     "07:30|16:00": {"start":"07:30","end":"16:00","startMoved":false,"endMoved":false},
-    "07:30|17:00": {"start":"07:30","end":"17:00","startMoved":false,"endMoved":false}
+    "07:30|17:00": {"start":"07:30","end":"17:00","startMoved":false,"endMoved":false},
+    "22:00|06:00": {"start":"22:00","end":"06:00","startMoved":false,"endMoved":false}
   },
   "onSite": {
     "18:00|22:00": {"hours":4,"text":"4h on site"},
@@ -152,7 +158,8 @@
     "07:30|12:00": {"hours":4.5,"text":"4.5h on site"},
     "07:30|13:00": {"hours":5.5,"text":"5.5h on site"},
     "07:30|16:00": {"hours":8.5,"text":"8.5h on site"},
-    "07:30|17:00": {"hours":9.5,"text":"9.5h on site"}
+    "07:30|17:00": {"hours":9.5,"text":"9.5h on site"},
+    "22:00|06:00": null
   },
   "customFields": {
     "18:00-22:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":false}},
@@ -168,7 +175,9 @@
     "07:30-16:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":false}},
     "07:30-16:00-true": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":true}},
     "07:30-17:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":false}},
-    "07:30-17:00-true": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true}}
+    "07:30-17:00-true": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true}},
+    "22:00-06:00-false": {"ok":false,"message":"Choose an end time after the start time."},
+    "22:00-06:00-true": {"ok":false,"message":"Choose an end time after the start time."}
   },
   "warn": {
     "18:00-22:00-false": null,
@@ -184,7 +193,9 @@
     "07:30-16:00-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
     "07:30-16:00-true": null,
     "07:30-17:00-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
-    "07:30-17:00-true": null
+    "07:30-17:00-true": null,
+    "22:00-06:00-false": null,
+    "22:00-06:00-true": null
   },
   "hoursOnly": {
     "FULL DAY|-|-|false|07:30|16:00|07:30|16:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":false},

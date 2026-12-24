@@ -47,6 +47,7 @@ class OvertimeReopenNoticeRulesTest {
             actorUserId = input.str("actorUserId"),
             reviews = if (readable) input.rows("reviews") else null,
             requests = if (readable) input.rows("requests") else null,
+            changeId = input["changeId"]?.jsonPrimitive?.content,
         )
 
     @Test fun everyContractReopenNoticeReadsThroughTheWrapper() = runTest {

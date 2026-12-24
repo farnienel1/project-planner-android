@@ -228,6 +228,41 @@ class BookingEditorSlotsTest {
         assertEquals(fields(), saved(c))
     }
 
+    /** RULEBOOK §4.3 (1.160.0): "picking a chip must never alter the times … kept behind it": a look at Full day changes nothing. */
+    @Test fun customHoursLeftForFullDayAndPickedAgainWriteNothing() = runTest {
+        for (doc in listOf("custom", "evening")) {
+            requests.clear()
+            val c = editor(doc)
+            val opened = c.ui.value.times
+            c.selectSlot("FULL DAY")
+            advanceUntilIdle()
+            assertEquals(doc, "07:30" to "16:00", c.ui.value.times)
+            c.selectSlot("CUSTOM")
+            advanceUntilIdle()
+            assertEquals(doc, "CUSTOM" to opened, c.ui.value.selectedSlot to c.ui.value.times)
+            assertEquals(doc, fields(), saved(c))
+        }
+    }
+
+    @Test fun timesTypedUnderCustomAreStillThereAfterAnotherChip() = runTest {
+        val c = editor("evening")
+        c.setEnd(23 * 60)
+        c.selectSlot("FULL DAY")
+        c.selectSlot("CUSTOM")
+        advanceUntilIdle()
+        assertEquals("CUSTOM" to ("18:00" to "23:00"), c.ui.value.selectedSlot to c.ui.value.times)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workEndTime" to "23:00"), saved(c))
+    }
+
+    /** Custom picked on a booking with no custom times yet starts from the slot's times on the wheels, as on the iPhone. */
+    @Test fun customPickedOnAFullDayStartsFromItsTimes() = runTest {
+        val c = editor("fullDay")
+        c.selectSlot("CUSTOM")
+        advanceUntilIdle()
+        assertEquals("CUSTOM" to ("07:30" to "16:00"), c.ui.value.selectedSlot to c.ui.value.times)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00"), saved(c))
+    }
+
     @Test fun aMorningChangedToFullDayWritesTheSlotOnly() = runTest {
         val c = editor("am")
         c.selectSlot("FULL DAY")
@@ -298,6 +333,30 @@ class BookingEditorSlotsTest {
         assertEquals("07:30" to "16:00", c.ui.value.times)
         c.setEnd(17 * 60)
         assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00"), saved(c))
+    }
+
+    /** No chip says "Custom" there, so a wheel moved and put back is hours nobody changed: the morning stays 4 hours, not 4.5. */
+    @Test fun withoutTheChipRowAWheelPutBackWritesNothing() = runTest {
+        for ((doc, end) in listOf("am" to 12 * 60, "fullDay" to 16 * 60, "fullDayTimes" to 15 * 60, "overtime" to 16 * 60)) {
+            requests.clear()
+            val c = editor(doc, options = BookingEditOptions(showsSlotChips = false, showsRate = false))
+            c.setEnd(17 * 60)
+            advanceUntilIdle()
+            assertEquals(doc, "CUSTOM", c.ui.value.selectedSlot)
+            c.setEnd(end)
+            assertEquals(doc, fields(), saved(c))
+        }
+    }
+
+    // MARK: - An overnight booking
+
+    /** RULEBOOK §37: "A stored overnight booking whose times are not changed still saves"; new times are checked as ever. */
+    @Test fun anOvernightBookingWhoseTimesStayStillSaves() = runTest {
+        assertEquals(fields(), saved(editor("overnight")))
+        requests.clear()
+        val c = editor("overnight")
+        c.setBreak(false)
+        assertEquals(fields("isBreakRemoved" to true), saved(c))
     }
 
     // MARK: - No rulebook answer
