@@ -112,7 +112,12 @@ interface FileViewerEntryPoint {
  * rulebook's link rules ([StoredFileFetcher]); its temporary copy is deleted when the viewer closes. Read only.
  */
 @Composable
-fun FileViewerDialog(request: FileViewerRequest, onClose: () -> Unit) {
+fun FileViewerDialog(
+    request: FileViewerRequest,
+    onClose: () -> Unit,
+    /** The page's own "Download / share": the share sheet opens as soon as the file is here, and the viewer closes. */
+    shareAtOnce: Boolean = false,
+) {
     val context = LocalContext.current
     val fetcher = remember {
         EntryPointAccessors.fromApplication(context.applicationContext, FileViewerEntryPoint::class.java).storedFileFetcher()
@@ -120,24 +125,41 @@ fun FileViewerDialog(request: FileViewerRequest, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val controller = remember(request) { FileViewerController(request, scope, fetcher::fetch, AndroidFileInspector) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FileViewerScreen(controller, onClose)
+        FileViewerScreen(controller, onClose, shareAtOnce)
     }
 }
 
 /** One viewer over [controller]: loads on first show, deletes its file when it leaves the screen. Tests drive this. */
 @Composable
-fun FileViewerScreen(controller: FileViewerController, onClose: () -> Unit) {
+fun FileViewerScreen(
+    controller: FileViewerController,
+    onClose: () -> Unit,
+    shareAtOnce: Boolean = false,
+    /** Hands a file to the share sheet (a test looks on). */
+    share: (Context, File, String) -> Unit = ::shareViewerFile,
+) {
     DisposableEffect(controller) {
         controller.load()
         onDispose { controller.close() }
     }
     val phase by controller.phase.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    FileViewerContent(controller.request, phase, onClose, onRetry = controller::load, onShare = { file, type ->
+    val give = { file: File, type: String ->
         // A shared file is kept on close (the other app may still be reading it); the one-hour sweep removes it.
         controller.shared()
-        shareViewerFile(context, file, type)
-    })
+        share(context, file, type)
+    }
+    // Until the file is here, and when it can't be opened, the viewer shows what it always does.
+    if (shareAtOnce) LaunchedEffect(phase) {
+        val (file, type) = when (val shown = phase) {
+            is ViewerPhase.Pdf -> shown.file to PDF_TYPE
+            is ViewerPhase.Image -> shown.file to shown.mimeType
+            else -> return@LaunchedEffect
+        }
+        give(file, type)
+        onClose()
+    }
+    FileViewerContent(controller.request, phase, onClose, onRetry = controller::load, onShare = give)
 }
 
 /**
@@ -171,7 +193,7 @@ fun FileViewerContent(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 96.dp).testTag("fileViewer.title"),
                 )
                 val shown = when (phase) {
-                    is ViewerPhase.Pdf -> phase.file to "application/pdf"
+                    is ViewerPhase.Pdf -> phase.file to PDF_TYPE
                     is ViewerPhase.Image -> phase.file to phase.mimeType
                     else -> null
                 }
@@ -479,6 +501,7 @@ fun shareViewerFile(context: Context, file: File, mimeType: String) {
     }
 }
 
+private const val PDF_TYPE = "application/pdf"
 private const val MAX_PDF_PAGE_PX = 2160
 private const val MAX_VIEWER_ZOOM = 5f
 private const val MAX_IMAGE_EDGE_PX = 2048

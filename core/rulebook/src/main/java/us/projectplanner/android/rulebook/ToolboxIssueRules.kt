@@ -159,6 +159,10 @@ suspend fun RulebookEngine.toolboxTalkPicker(platformTalks: JsonArray, storedTal
     )
 }
 
+/** `toolboxTalksForJob({ platformTalks, storedTalks })`: every talk [toolboxTalkPicker] lists, whole, for what its rows leave out. */
+suspend fun RulebookEngine.toolboxTalksForJob(platformTalks: JsonArray, storedTalks: JsonArray): List<JsonObject>? =
+    (call("toolboxTalksForJob", args(libraryInput(platformTalks, storedTalks))).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+
 /** `toolboxTalkById({ platformTalks, storedTalks, talkId })`: the whole talk to issue; [Maybe] of null when there is none. */
 suspend fun RulebookEngine.toolboxTalkById(platformTalks: JsonArray, storedTalks: JsonArray, talkId: String): Maybe<JsonObject>? =
     when (val answer = call("toolboxTalkById", args(libraryInput(platformTalks, storedTalks, "talkId" to JsonPrimitive(talkId)))).valueOrNull()) {

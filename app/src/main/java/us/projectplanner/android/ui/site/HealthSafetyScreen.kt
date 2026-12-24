@@ -380,8 +380,12 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     // iOS `HSRowFileButton` → `InAppRemoteDocumentViewer` (parity A24): the file opens inside the app.
     var viewing by rememberFileViewerRequest()
-    // "Report a problem with this file" (A24 / D1): iOS offers it on the RAMS and document pages (a long press on
-    // "Preview" and the "…" menu); Android has no such page, so a long press on the row's View offers it (known issue #66).
+    // iOS "Download / share" on a document's own page, and the document whose page is open (`selectedRamsDocument`,
+    // `selectedOtherDocument`), by [ramsKey] / [otherKey].
+    var sharing by rememberFileViewerRequest()
+    var documentKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Report a problem with this file" (A24 / D1): on the document pages as on iOS (a long press on "Preview" and the
+    // "…" menu), and on a long press of the row's View.
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
     // The issue whose sign page (iOS `selectedIssueToSign`) or signed page (`selectedIssueToView`) is open, by id, so
@@ -408,6 +412,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             onSign = { signingId = it.id },
             onViewSigned = { viewingSignedId = it.id },
             onTrack = { trackingId = it.id },
+            onDocument = { documentKey = it },
             onIssueTalk = {
                 // iOS `managerTab = .library` with the form over it.
                 tab = "library"
@@ -452,6 +457,10 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             val previewTitle = stringResource(R.string.hsp_signatures_of, issue.title)
             CustomSignedTalkDialog(issue, onClose = { signaturesId = null }, onPreview = { pdfs?.make(document, previewTitle) }, onShare = { pdfs?.make(document) })
         }
+        val shownKey = documentKey
+        if (page != null && shownKey != null) {
+            HsDocumentDialog(page, shownKey, HsDocumentActions(onClose = { documentKey = null }, onOpen = { viewing = it }, onShare = { sharing = it }, onReport = { reporting = it }))
+        }
         uploading?.let { HealthSafetyUploading(it, onPicked = viewModel::uploadPicked) }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
@@ -473,6 +482,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+    sharing?.let { FileViewerDialog(it, onClose = { sharing = null }, shareAtOnce = true) }
     pdfs?.let { ToolboxTalkPdfOutcome(it) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
@@ -532,6 +542,8 @@ internal fun HealthSafetyContent(
     onSign: (HsIssueView) -> Unit = {},
     onViewSigned: (HsIssueView) -> Unit = {},
     onTrack: (HsIssueView) -> Unit = {},
+    /** A tap on a RAMS or other document's row, by [ramsKey] / [otherKey]: its own page. */
+    onDocument: (String) -> Unit = {},
     onIssueTalk: () -> Unit = {},
     onScheduled: () -> Unit = {},
     onUpload: (HsUploadKind) -> Unit = {},
@@ -650,7 +662,7 @@ internal fun HealthSafetyContent(
                 "library" -> stateItems(library.page, "healthSafety.library") { list ->
                     // iOS `managerLibrary`.
                     toolboxLibraryItems(
-                        list.picker, list.incomplete, library.browse.search, library.browse.trade, "healthSafety.library",
+                        list.picker, list.incomplete, library.browse.search, library.browse.trade, "healthSafety.library", facts = list.facts,
                         onSearch = { text -> library.onBrowse { it.copy(search = text) } },
                         onTrade = { trade -> library.onBrowse { it.copy(trade = trade) } },
                         onOpen = { talk -> library.onBrowse { it.copy(openTalkId = talk.id) } },
@@ -724,13 +736,14 @@ internal fun HealthSafetyContent(
                     else itemsIndexed(ready.rams, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
                         DocumentRow(
                             tag = "healthSafety.rams.${doc.id}",
+                            onDetails = { onDocument(ramsKey(doc)) },
                             icon = Icons.Rounded.Description,
                             tint = HS.Blue,
                             tile = HS.BlueBg,
                             title = doc.title,
                             meta = stringResource(R.string.hs_rams_meta, doc.trade, doc.version),
                             uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
-                            badge = doc.status.replaceFirstChar { it.titlecase(Locale.UK) },
+                            badge = statusText(doc.status),
                             url = doc.url,
                             noun = stringResource(R.string.viewer_noun_rams),
                             onOpenFile = onOpenFile,
@@ -753,6 +766,7 @@ internal fun HealthSafetyContent(
                     else itemsIndexed(ready.others, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
                         DocumentRow(
                             tag = "healthSafety.other.${doc.id}",
+                            onDetails = { onDocument(otherKey(doc)) },
                             icon = Icons.Rounded.Folder,
                             tint = HS.NavyIcon,
                             tile = PPInk.SlateTint,
@@ -786,6 +800,9 @@ internal fun assignedShown(mine: List<HsIssueView>, showAll: Boolean): List<HsIs
 /** iOS: the category with "_" as spaces, each word capitalised ("site_wide" → "Site Wide"). Display only. */
 internal fun categoryText(category: String): String =
     category.replace('_', ' ').split(' ').joinToString(" ") { word -> word.lowercase(Locale.UK).replaceFirstChar { it.titlecase(Locale.UK) } }
+
+/** iOS `status.capitalized` ("live" → "Live"). Display only. */
+internal fun statusText(status: String): String = status.replaceFirstChar { it.titlecase(Locale.UK) }
 
 @Composable
 private fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
@@ -857,6 +874,7 @@ private fun IssueCard(issue: HsIssueView, onOpen: () -> Unit) {
 @Composable
 private fun DocumentRow(
     tag: String,
+    onDetails: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color,
     tile: Color,
@@ -871,7 +889,7 @@ private fun DocumentRow(
     onReportFile: (FileReportTarget) -> Unit,
 ) {
     val menu = rememberFileReportMenu(report)
-    PPCard(tag = tag) {
+    PPCard(tag = tag, onClick = onDetails) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint, tile, size = 42.dp)
             Spacer(Modifier.width(12.dp))
