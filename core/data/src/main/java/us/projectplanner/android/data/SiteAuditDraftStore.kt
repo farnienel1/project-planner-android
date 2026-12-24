@@ -90,6 +90,12 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
     /** Multi-adds still putting photos into a draft, by draft id. */
     private val adding = ConcurrentHashMap<String, Job>()
 
+    /**
+     * Folders of the drafts removed since the app started. A save or a photo still on its way never brings one back: a
+     * draft's id is never used again. Read and changed under [lock].
+     */
+    private val removed = mutableSetOf<File>()
+
     /** [job] is putting photos into the draft [id]; its page may close before it is done. */
     fun adding(id: String, job: Job) {
         adding[id] = job
@@ -121,7 +127,9 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
      * [photoId] is new for every photo, so one taken again never replaces the first until it is saved.
      */
     suspend fun addPhoto(owner: SiteAuditDraftOwner, id: String, photoId: String, file: File): String? = on {
-        val folder = folder(owner, id).apply { mkdirs() }
+        val folder = folder(owner, id)
+        if (folder in removed) return@on null
+        folder.mkdirs()
         val name = "${safe(photoId)}.photo"
         val target = File(folder, name)
         if (!file.renameTo(target)) {
@@ -146,9 +154,14 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
         }
     }
 
-    /** Removes the draft with its photos. */
+    /** Removes the draft with its photos, and stops a Multi-add still putting photos into it. */
     suspend fun remove(owner: SiteAuditDraftOwner, id: String) {
-        on { folder(owner, id).deleteRecursively() }
+        adding[id]?.cancel()
+        on {
+            val folder = folder(owner, id)
+            removed += folder
+            folder.deleteRecursively()
+        }
         changes.update { it + 1 }
     }
 
@@ -157,7 +170,11 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
 
     /** Deletes every draft of [uid] (a sign-out they chose). A forced sign-out leaves them for when that person is back. */
     suspend fun removeAll(uid: String) {
-        on { folder(uid).deleteRecursively() }
+        adding.values.forEach { it.cancel() }
+        on {
+            folder(uid).listFiles().orEmpty().forEach { organisation -> removed += organisation.listFiles().orEmpty() }
+            folder(uid).deleteRecursively()
+        }
         changes.update { it + 1 }
     }
 
@@ -181,15 +198,13 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
         json.decodeFromString(SiteAuditDraft.serializer(), File(folder, DRAFT_FILE).readText())
     }.getOrNull()
 
+    /** The new copy takes the old one's place in one step; when it cannot, the old one stays. */
     private fun write(folder: File, draft: SiteAuditDraft): Boolean {
+        if (folder in removed) return false
         folder.mkdirs()
         val next = File(folder, "$DRAFT_FILE.tmp")
         next.writeText(json.encodeToString(SiteAuditDraft.serializer(), draft))
-        val file = File(folder, DRAFT_FILE)
-        if (!next.renameTo(file)) {
-            file.delete()
-            if (!next.renameTo(file)) return false
-        }
+        if (!next.renameTo(File(folder, DRAFT_FILE))) return false
         changes.update { it + 1 }
         return true
     }

@@ -155,6 +155,7 @@ class SiteAuditCreateViewModel @Inject constructor(
             stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
             locationRefused = context.getString(R.string.pay_claims_location_not_removed),
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
+            photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
         )
         form = made
         viewModelScope.launch {
