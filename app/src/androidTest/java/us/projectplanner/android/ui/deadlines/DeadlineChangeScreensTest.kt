@@ -1,0 +1,340 @@
+package us.projectplanner.android.ui.deadlines
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.DeadlineSave
+import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/** Changing deadlines on screen (parity A43): the list's tools, the page's buttons, the form, Reschedule and the alert. */
+@RunWith(AndroidJUnit4::class)
+class DeadlineChangeScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val open = DeadlineCardUi(
+        id = "d1", title = "1st fix", statusLabel = "Behind pace", tone = "amber", group = "thisWeek", dueText = "Due in 2 days", pill = "2d", progressPercent = 25, paceText = "25% · expected 95%",
+        dueDay = "Thu 10 Dec 2026", startDay = "", movedNote = "", critical = true, location = null, trade = "Electrical", responsible = listOf("Al Op"), company = null, reminderDays = null, scope = null, expectedPercent = 95,
+    )
+    private val events = mutableListOf<String>()
+
+    private fun actions(gate: DeadlineGate? = DeadlineGate(null), busy: Boolean = false) = DeadlineDetailActions(
+        gate, busy, onEdit = { events += "edit" }, onReschedule = { events += "reschedule" }, onProgress = { events += "progress $it" }, onComplete = { events += "complete" }, onReopen = { events += "reopen" },
+    )
+
+    private fun page(card: DeadlineCardUi = open, canManage: Boolean = true) = DeadlineSample.ready(DeadlineSample.list(emptyList()), all = listOf(card), canManage = canManage)
+    private val oneGroup = listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card))
+
+    // MARK: - The list
+
+    @Test fun onlyWhoMayChangeDeadlinesIsOfferedTo() {
+        var manages by mutableStateOf(false)
+        rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(oneGroup), canManage = manages), {}, {}, { events += "open $it" }, onAdd = { events += "add" }) }
+        rule.onNodeWithTag("deadlines.row.d1").assertExists()
+        rule.onNodeWithTag("deadlines.add").assertDoesNotExist()
+        rule.onNodeWithTag("deadlines.row.d1.update", useUnmergedTree = true).assertDoesNotExist()
+        manages = true
+        rule.onNodeWithTag("deadlines.add").performClick()
+        rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d1"))
+        rule.onNodeWithTag("deadlines.row.d1.update", useUnmergedTree = true).performClick()
+        assertEquals(listOf("add", "open d1"), events)
+    }
+
+    @Test fun completedHidesAndShows() {
+        val groups = oneGroup + DeadlineSample.group("completed", "Completed", DeadlineSample.finished, canCollapse = true)
+        rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(groups)), {}, {}, {}) }
+        rule.onNodeWithTag("deadlines.group.thisWeek.toggle").assertDoesNotExist()
+        rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d4"))
+        rule.onNodeWithTag("deadlines.row.d4.due", useUnmergedTree = true).assertTextEquals("Met on time · Wed 9 Dec")
+        rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.group.completed"))
+        rule.onNodeWithText("Hide").performClick()
+        rule.onNodeWithTag("deadlines.row.d4").assertDoesNotExist()
+        rule.onNodeWithText("Show").performClick()
+        rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d4"))
+        rule.onNodeWithTag("deadlines.row.d4").assertExists()
+    }
+
+    @Test fun searchGroupingAndTabsAskTheRulebookAgain() {
+        val asked = mutableListOf<DeadlineListChoices>()
+        rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(oneGroup)), {}, { asked += it }, {}) }
+        rule.onNodeWithTag("deadlines.search").performTextReplacement("roof")
+        rule.onNodeWithTag("deadlines.tab.overdue").performClick()
+        rule.onNodeWithTag("deadlines.grouping").performClick()
+        rule.onNodeWithTag("deadlines.grouping.trade").performClick()
+        assertEquals("roof", asked[0].search)
+        assertEquals("what is typed goes with the tab", "roof" to "overdue", asked[1].search to asked[1].tab)
+        assertEquals("trade", asked[2].grouping)
+    }
+
+    @Test fun theEmptyCardsButtonIsTheRulebooks() {
+        var empty by mutableStateOf(DeadlineEmptyUi("No deadlines yet", "Add the key dates.", "add", "Add deadline"))
+        val asked = mutableListOf<DeadlineListChoices>()
+        val chosen = DeadlineSample.none.copy(tab = "overdue", trade = "Joinery")
+        rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(emptyList(), empty, chosen, active = true), canManage = true), {}, { asked += it }, {}, onAdd = { events += "add" }) }
+        rule.onNodeWithTag("deadlines.empty.action").performScrollTo().performClick()
+        assertEquals(listOf("add"), events)
+        empty = DeadlineEmptyUi("No deadlines match these filters", "Change or clear the filters to see more.", "clearFilters", "Clear filters")
+        rule.onNodeWithText("Clear filters").performScrollTo().performClick()
+        assertEquals(listOf(DeadlineSample.none.copy(tab = "overdue")), asked)
+    }
+
+    @Test fun theFilterSheetOffersWhatTheAnswerDoes() {
+        val asked = mutableListOf<DeadlineListChoices>()
+        var filters by mutableStateOf(DeadlineSample.list(oneGroup, active = true, choices = DeadlineSample.none.copy(trade = "Gone trade")).filters)
+        rule.setContent { DeadlineFilterContent(filters, DeadlineSample.words, { asked += it }) { events += "done" } }
+        // A choice no deadline has any more is still shown as chosen.
+        rule.onNodeWithTag("deadlineFilter.trade.value", useUnmergedTree = true).assertTextEquals("Gone trade")
+        rule.onNodeWithTag("deadlineFilter.trade").performClick()
+        rule.onNodeWithTag("deadlineFilter.trade.option.Joinery").performClick()
+        rule.onNodeWithTag("deadlineFilter.responsible").performScrollTo().performClick()
+        rule.onNodeWithText("Al Op").performClick()
+        rule.onNodeWithTag("deadlineFilter.criticalOnly").performScrollTo().performClick()
+        rule.onNodeWithTag("deadlineFilter.sort.critical").performScrollTo().performClick()
+        rule.onNodeWithTag("deadlineFilter.clear").performScrollTo().performClick()
+        rule.onNodeWithTag("deadlineFilter.done").performClick()
+        assertEquals("Joinery", asked[0].trade)
+        assertEquals("u-al", asked[1].responsible)
+        assertTrue(asked[2].criticalOnly)
+        assertEquals("critical", asked[3].sort)
+        assertEquals(DeadlineSample.none, asked[4])
+        assertEquals(listOf("done"), events)
+        filters = DeadlineSample.list(oneGroup).filters
+        rule.onNodeWithTag("deadlineFilter.clear").assertDoesNotExist()
+    }
+
+    @Test fun theSixWeekViewListsOneOutsideItWithNoBar() {
+        rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(oneGroup)), {}, {}, { events += "open $it" }) }
+        rule.onNodeWithTag("deadlines.mode").performClick()
+        rule.onNodeWithTag("deadlines.row.d1").assertDoesNotExist()
+        rule.onNodeWithTag("deadlines.timeline.row.d1.bar", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("deadlines.timeline.row.d5.bar", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("deadlines.timeline.row.d5.when", useUnmergedTree = true).assertTextEquals("Tue 1 Jun")
+        rule.onNodeWithTag("deadlines.timeline.row.d5").performScrollTo().performClick()
+        assertEquals(listOf("open d5"), events)
+        rule.onNodeWithTag("deadlines.mode").performClick()
+        rule.onNodeWithTag("deadlines.row.d1").assertExists()
+    }
+
+    // MARK: - One deadline's buttons
+
+    @Test fun aManagerCanMoveProgressFinishAndEditIt() {
+        rule.setContent { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions()) }
+        rule.onNodeWithTag("deadline.saveProgress").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+        rule.onNodeWithTag("deadline.progress.25").assertIsOn()
+        rule.onNodeWithTag("deadline.progress.75").performClick()
+        rule.onNodeWithTag("deadline.saveProgress").performScrollTo().performClick()
+        rule.onNodeWithTag("deadline.reschedule").performClick()
+        rule.onNodeWithTag("deadline.complete").performClick()
+        rule.onNodeWithTag("deadline.edit").performClick()
+        assertEquals(listOf("progress 75", "reschedule", "complete", "edit"), events)
+    }
+
+    @Test fun aFinishedOneCanBeReopenedOrMoved() {
+        rule.setContent { DeadlineDetailContent(page(open.copy(done = true, group = "completed", progressPercent = 100, paceText = null)), "d1", onBack = {}, actions = actions()) }
+        rule.onNodeWithTag("deadline.progress.picker").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.complete").assertDoesNotExist()
+        rule.onNodeWithText("Reopen").performClick()
+        rule.onNodeWithTag("deadline.reschedule").performClick()
+        assertEquals(listOf("reopen", "reschedule"), events)
+    }
+
+    @Test fun somebodyWhoMayNotChangeItSeesNoButtons() {
+        rule.setContent { DeadlineDetailContent(page(canManage = false), "d1", onBack = {}, actions = null) }
+        rule.onNodeWithTag("deadline.progress").assertExists()
+        listOf("deadline.edit", "deadline.actions", "deadline.progress.picker").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
+    }
+
+    @Test fun offlineTheButtonsAreGreyedOutWithTheReason() {
+        var gate by mutableStateOf<DeadlineGate?>(DeadlineGate(DeadlineSave.OnlineOnly("You need to be online to do this.")))
+        rule.setContent { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions(gate)) }
+        rule.onNodeWithTag("deadline.actions.blocked").assertTextEquals("You need to be online to do this.")
+        rule.onNodeWithTag("deadline.reschedule").assertIsNotEnabled()
+        rule.onNodeWithTag("deadline.complete").assertIsNotEnabled()
+        rule.onNodeWithTag("deadline.edit").performClick()
+        gate = DeadlineGate(DeadlineSave.RulesUnavailable)
+        rule.onNodeWithTag("deadline.actions.blocked").assertTextEquals("Couldn't load the rules — try again")
+        gate = null
+        rule.onNodeWithTag("deadline.complete").assertIsNotEnabled()
+        gate = DeadlineGate(null)
+        rule.onNodeWithTag("deadline.complete").assertIsEnabled()
+        assertEquals(emptyList<String>(), events)
+    }
+
+    // MARK: - The form, Reschedule and the alert
+
+    @Test fun theFormSaysWhatItWaitsForAndSaves() {
+        var ui by mutableStateOf(DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date.")))
+        rule.setContent { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = { events += "start $it" }, onSave = { events += "save" }) }
+        rule.onNodeWithTag("deadlineForm.title").assertTextEquals("New deadline")
+        rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals("Choose a due date.")
+        rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("deadlineForm.name").performTextReplacement("2nd fix")
+        val body = rule.onNodeWithTag("deadlineForm.page")
+        body.performScrollToNode(hasTestTag("deadlineForm.floor.Roof"))
+        rule.onNodeWithTag("deadlineForm.floor.Roof").performClick()
+        rule.onNodeWithTag("deadlineForm.floor.Ground Floor").performClick()
+        body.performScrollToNode(hasTestTag("deadlineForm.hasStart"))
+        rule.onNodeWithTag("deadlineForm.hasStart").performClick()
+        body.performScrollToNode(hasTestTag("deadlineForm.people"))
+        rule.onNodeWithTag("deadlineForm.person.u-bo").performScrollTo().performClick()
+        body.performScrollToNode(hasTestTag("deadlineForm.critical"))
+        rule.onNodeWithTag("deadlineForm.critical").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals("2nd fix" to listOf("Roof"), ui.fields.title to ui.fields.floors)
+        assertEquals(listOf("u-al", "u-bo") to true, ui.fields.people to ui.fields.critical)
+        ui = ui.copy(hold = null)
+        rule.onNodeWithTag("deadlineForm.save.hold").assertDoesNotExist()
+        rule.onNodeWithText("Add deadline").performClick()
+        ui = ui.copy(busy = true)
+        rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
+        body.performScrollToNode(hasTestTag("deadlineForm.close"))
+        rule.onNodeWithTag("deadlineForm.close").performClick()
+        assertEquals("nothing closes the page while it saves", listOf("start false", "save"), events)
+    }
+
+    @Test fun anEditSaysSoAndADayNotThereIsLeftUnchosen() {
+        val form = DeadlineSample.form(edit = true).let { it.copy(fields = it.fields.copy(dueDayKey = null), dueText = "") }
+        rule.setContent { DeadlineFormContent(form, {}, {}, {}, {}) }
+        rule.onNodeWithTag("deadlineForm.title").assertTextEquals("Edit deadline")
+        rule.onNodeWithText("Save changes").assertIsDisplayed()
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.due"))
+        rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Choose a day")
+    }
+
+    @Test fun rescheduleShowsThePreviewAndWaitsForAReason() {
+        var ui by mutableStateOf(DeadlineSample.move(hold = DeadlineSave.Refused("Choose a reason for the new date.")))
+        rule.setContent { DeadlineRescheduleContent(ui, { events += "close" }, { events += "day $it" }, { events += it }, { events += it }, { events += "confirm" }) }
+        rule.onNodeWithTag("deadlineMove.from", useUnmergedTree = true).assertTextEquals("Thu 10 Dec")
+        rule.onNodeWithTag("deadlineMove.to", useUnmergedTree = true).assertTextEquals("Mon 14 Dec")
+        rule.onNodeWithTag("deadlineMove.note").assertTextEquals("Moved 4 days from 10 Dec")
+        rule.onNodeWithTag("deadlineMove.confirm.hold").assertTextEquals("Choose a reason for the new date.")
+        rule.onNodeWithTag("deadlineMove.confirm").assertIsNotEnabled()
+        rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.reason.Access"))
+        rule.onNodeWithTag("deadlineMove.reason.Weather").assertIsOn()
+        rule.onNodeWithTag("deadlineMove.reason.Access").performClick()
+        ui = ui.copy(hold = null)
+        rule.onNodeWithTag("deadlineMove.confirm").performClick()
+        assertEquals(listOf("Access", "confirm"), events)
+    }
+
+    @Test fun theAlertSaysWhyAndTriesAgain() {
+        var alert by mutableStateOf<DeadlineAlert>(DeadlineAlert.Words("Not saved — changed or deleted on another device: 1st fix. Check it and try again."))
+        rule.setContent { DeadlineAlertDialog(alert, { events += "ok" }, { events += "retry" }) }
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Not saved — changed or deleted on another device: 1st fix. Check it and try again.")
+        rule.onNodeWithTag("deadline.alert.ok").performClick()
+        alert = DeadlineAlert.RulesUnavailable {}
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("deadline.alert.retry").performClick()
+        assertEquals(listOf("ok", "retry"), events)
+        // Not known is never worded as not saved.
+        alert = DeadlineAlert.NotConfirmed
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won't be saved twice.")
+    }
+
+    // MARK: - Launch checklist 6.7 (`PhoneConditions.kt`)
+
+    @Test fun theListsToolsStayUsableOnEveryPhone() {
+        val groups = oneGroup + DeadlineSample.group("completed", "Completed", DeadlineSample.finished, canCollapse = true)
+        rule.showUnderEachCondition(content = { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(groups, choices = DeadlineSample.none.copy(trade = "Joinery"), active = true), canManage = true), {}, {}, {}) }) { condition ->
+            rule.onNodeWithTag("deadlines.add").assertUsable()
+            rule.onNodeWithTag("deadlines.mode").assertUsable()
+            val body = rule.onNodeWithTag("deadlines.page")
+            listOf("deadlines.filter", "deadlines.grouping", "deadlines.group.thisWeek", "deadlines.row.d1", "deadlines.group.completed", "deadlines.row.d4").forEach { tag ->
+                body.performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.textOf("deadlines.group.completed").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theSixWeekViewStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineTimeline(DeadlineSample.timeline, DeadlineSample.words) {} }) {
+            rule.onNodeWithTag("deadlines.timeline.row.d1").assertUsable()
+            rule.onNodeWithTag("deadlines.timeline.row.d5").assertUsable()
+            rule.assertTextsNotCut("deadlines.timeline")
+            rule.onNodeWithTag("deadlines.timeline.note").assertTextNotCut()
+        }
+    }
+
+    @Test fun theDetailsButtonsStayUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions(DeadlineGate(DeadlineSave.OnlineOnly("You need to be online to do this.")))) }) { condition ->
+            rule.onNodeWithTag("deadline.edit").assertUsable()
+            rule.onNodeWithTag("deadline.critical").assertTextEquals("CRITICAL PATH").assertTextNotCut()
+            rule.onNodeWithTag("deadline.reschedule").assertIsDisplayed()
+            rule.onNodeWithTag("deadline.complete").assertIsDisplayed()
+            rule.assertTextsNotCut("deadline.actions")
+            rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+            rule.assertTextsNotCut("deadline.progress")
+            if (condition.dark) rule.onNodeWithTag("deadline.actions.blocked").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theFormStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(hold = DeadlineSave.Refused("The due date is before the start date.")), {}, {}, {}, {}) }) { condition ->
+            rule.onNodeWithTag("deadlineForm.close").assertUsable()
+            rule.onNodeWithTag("deadlineForm.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadlineForm.save").assertIsDisplayed()
+            rule.onNodeWithTag("deadlineForm.save.hold").assertUsable().assertTextNotCut()
+            val body = rule.onNodeWithTag("deadlineForm.page")
+            listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
+                body.performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.textOf("deadlineForm.reminder").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun rescheduleStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineRescheduleContent(DeadlineSample.move(hold = DeadlineSave.Refused("Add a note to say why.")), {}, {}, {}, {}, {}) }) { condition ->
+            rule.onNodeWithTag("deadlineMove.close").assertUsable()
+            rule.onNodeWithTag("deadlineMove.confirm.hold").assertUsable().assertTextNotCut()
+            val body = rule.onNodeWithTag("deadlineMove.page")
+            body.performScrollToNode(hasTestTag("deadlineMove.day"))
+            rule.assertTextsNotCut("deadlineMove.day")
+            body.performScrollToNode(hasTestTag("deadlineMove.note"))
+            rule.onNodeWithTag("deadlineMove.note").assertUsable().assertTextNotCut()
+            body.performScrollToNode(hasTestTag("deadlineMove.reason.Other"))
+            rule.assertTextsNotCut("deadlineMove.reason.Preceding trade")
+            if (condition.dark) rule.onNodeWithTag("deadlineMove.note").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theFilterSheetStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineFilterContent(DeadlineSample.list(oneGroup, active = true).filters, DeadlineSample.words, {}) {} }) { condition ->
+            rule.onNodeWithTag("deadlineFilter.done").assertUsable()
+            listOf("deadlineFilter.trade", "deadlineFilter.location", "deadlineFilter.responsible", "deadlineFilter.criticalOnly", "deadlineFilter.sort.critical", "deadlineFilter.clear").forEach { tag ->
+                rule.onNodeWithTag(tag).performScrollTo().assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.textOf("deadlineFilter.sort.critical").assertStandsOutInDark()
+        }
+    }
+}

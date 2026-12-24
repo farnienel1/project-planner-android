@@ -2,8 +2,14 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +20,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.parseDeadlineItems
@@ -39,6 +46,9 @@ class DeadlineRulesEmulatorTest {
         private lateinit var manager: WriterRulesRig.Person
         private lateinit var operative: WriterRulesRig.Person
 
+        /** An admin of another company. */
+        private lateinit var outsider: WriterRulesRig.Person
+
         @BeforeClass @JvmStatic
         fun setUp() {
             if (!WriterRulesRig.emulatorsUp) return
@@ -48,6 +58,8 @@ class DeadlineRulesEmulatorTest {
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager")
                 operative = r.person("ollie", "operative")
+                r.organisation("elsewhere-deadlines", "Elsewhere Ltd")
+                outsider = r.person("olga", "admin", "elsewhere-deadlines")
                 rig = r
             }
         }
@@ -60,10 +72,27 @@ class DeadlineRulesEmulatorTest {
 
     private val engine get() = TestEngine.engine
 
+    private object NoQueue : OutboxFile {
+        override fun read(): String? = null
+        override fun write(text: String) = Unit
+        override fun keepAside(text: String) = Unit
+    }
+
     /** One person on one new job. */
     private inner class Site(val who: WriterRulesRig.Person, val session: Session, val job: DeadlineJob) {
         val told = mutableListOf<List<String>>()
-        val editor = DeadlineEditor(engine, rig().writer(who.db), MutableStateFlow(true), notices = { _, _, _, before -> told += before })
+        val editor = DeadlineEditor(engine, rig().writer(who.db), MutableStateFlow(true), CoroutineScope(Dispatchers.Default + SupervisorJob()), notices = { _, _, _, before -> told += before })
+
+        /** [work] with the app's own notifier; its notices have been sent (or refused) by the time this returns. */
+        suspend fun withNotices(work: suspend (DeadlineEditor) -> DeadlineSave): DeadlineSave {
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            val rosters = NoticeRosterSource { rig().roster() }
+            val writer = rig().writer(who.db)
+            val rows = BookingLeaveNotices(engine, writer, FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
+            val result = work(DeadlineEditor(engine, writer, MutableStateFlow(true), scope, DeadlineNotifier(engine, rosters, rows, scope)))
+            scope.coroutineContext.job.children.toList().joinAll()
+            return result
+        }
 
         /** The job's deadlines as another phone would read them now. */
         suspend fun read(): List<DeadlineCopy> {
@@ -79,7 +108,7 @@ class DeadlineRulesEmulatorTest {
     }
 
     private suspend fun site(who: WriterRulesRig.Person, smallWorks: Boolean = false) =
-        Site(who, rig().session(who), DeadlineJob("job-" + UUID.randomUUID().toString().take(8), smallWorks, "Station Road · J-1"))
+        Site(who, rig().session(who), UUID.randomUUID().toString().take(8).let { DeadlineJob("job-$it", smallWorks, "Station Road · $it") })
 
     private fun eachWriter(work: suspend (Site) -> Unit) = runBlocking {
         rig()
@@ -155,12 +184,67 @@ class DeadlineRulesEmulatorTest {
         assertEquals(JsonNull, site.read().single().item["dueMs"])
     }
 
-    /** The app offers an operative no change; the security rules refuse one too, whatever the app says. */
-    @Test fun anOperativeIsRefused() = runBlocking {
+    /**
+     * The app's own notifier, as the website's (`deadlineAssignedNotices`): whoever the form put on the deadline is told once,
+     * in a row the rules accept (`actorUserId` is the sender) and they can read; whoever put them on it is not, nor somebody
+     * already on it.
+     */
+    @Test fun whoeverIsPutOnADeadlineIsTold() = runBlocking<Unit> {
         rig()
-        val theirs = site(operative)
-        assertEquals(DeadlineSave.NotAllowed, theirs.editor.create(theirs.session, theirs.job, newId(), draft()))
-        val forced = theirs.editor.create(theirs.session.copy(permissionLevel = "manager"), theirs.job, newId(), draft())
-        assertEquals(DeadlineSave.Failed("permission-denied"), forced)
+        val site = site(manager)
+        val id = newId()
+        assertEquals(DeadlineSave.Saved(id), site.withNotices { it.create(site.session, site.job, id, draft()) })
+        val told = noticesOn(site.job).single()
+        assertEquals(
+            listOf("deadline_assigned", operative.uid, manager.uid, rig().org),
+            listOf("type", "userId", "actorUserId", "organizationId").map { told.second.text(it) },
+        )
+        assertTrue("the words name the deadline: ${told.second}", "First fix" in told.second.text("message").orEmpty())
+        val inbox = rig().stored(operative.db, "organizations/${rig().org}/notifications/${told.first}")
+        assertEquals("it is in their own inbox", told.second.text("message"), inbox?.text("message"))
+
+        // An edit that adds the manager themselves: they are not told, and Ollie is not told again.
+        val both = draft("First fix, level 1").let { it.copy(people = it.people + DeadlinePerson(manager.uid, "Mia Manager")) }
+        assertEquals(DeadlineSave.Saved(id), site.withNotices { it.edit(site.session, site.job, site.read().single(), both) })
+        assertEquals(listOf(operative.uid), noticesOn(site.job).map { it.second.text("userId") })
+        assertEquals(setOf(operative.uid, manager.uid), site.peopleOnTheJob().toSet())
+    }
+
+    /** The deadline notices naming [job], by id, read as the admin, who may read them all. */
+    private suspend fun noticesOn(job: DeadlineJob): List<Pair<String, JsonObject>> =
+        admin.db.collection("organizations/${rig().org}/notifications").whereEqualTo("type", "deadline_assigned").get().await().documents
+            .map { it.id to FirestoreJson.document(it.data) }.filter { job.name in it.second.text("message").orEmpty() }
+
+    /**
+     * The app gives an operative no change to make and writes nothing for them. The security rules would accept one: web's own
+     * rules test lets any member of the company write `deadlines_…` and `deadlineAssignments` (known issue #605, proposal P635),
+     * so this is the app's check alone.
+     */
+    @Test fun anOperativeChangesNothing() = runBlocking<Unit> {
+        rig()
+        val mine = site(manager)
+        val id = newId()
+        assertEquals(DeadlineSave.Saved(id), mine.editor.create(mine.session, mine.job, id, draft()))
+        val stored = mine.read().single()
+        val theirs = Site(operative, rig().session(operative), mine.job)
+        val answers = listOf(
+            theirs.withNotices { it.create(theirs.session, mine.job, newId(), draft()) },
+            theirs.withNotices { it.edit(theirs.session, mine.job, stored, draft("Mine now")) },
+            theirs.withNotices { it.reschedule(theirs.session, mine.job, stored, "2027-01-15", "Weather", "") },
+            theirs.withNotices { it.progress(theirs.session, mine.job, stored, 75) },
+            theirs.withNotices { it.complete(theirs.session, mine.job, stored) },
+            theirs.withNotices { it.reopen(theirs.session, mine.job, stored) },
+        )
+        assertEquals(List(6) { DeadlineSave.NotAllowed }, answers)
+        assertEquals("the deadline stands as it was", stored, mine.read().single())
+    }
+
+    /** Somebody from another company is refused by the server, whatever their app says, and nothing is stored. */
+    @Test fun somebodyOutsideTheCompanyIsRefused() = runBlocking<Unit> {
+        rig()
+        val mine = site(manager)
+        val theirs = Site(outsider, rig().session(outsider).copy(organizationId = rig().org), mine.job)
+        assertEquals(DeadlineSave.Failed("permission-denied"), theirs.editor.create(theirs.session, mine.job, newId(), draft()))
+        assertEquals(emptyList<DeadlineCopy>(), mine.read())
     }
 }

@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -24,6 +25,8 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -53,8 +56,8 @@ class DeadlineEditorTest {
     private var made = 0
     private val told = mutableListOf<Pair<String?, List<String>>>()
     private fun engine(changes: Map<String, (JsonArray) -> JsonElement> = emptyMap(), without: Set<String> = emptySet()) = CannedEngine(answers + changes - without)
-    private fun editor(engine: CannedEngine = engine()) = DeadlineEditor(
-        engine, FirestoreWriter(engine, sink, PendingWrites()), online,
+    private fun TestScope.editor(engine: CannedEngine = engine(), over: WriteSink = sink) = DeadlineEditor(
+        engine, FirestoreWriter(engine, over, PendingWrites()), online, scope = this,
         notices = { _, _, deadline, before ->
             assertTrue("told only after the server has the save", sink.committedMerges.isNotEmpty())
             told += deadline.text("id") to before
@@ -304,6 +307,91 @@ class DeadlineEditorTest {
         assertTrue("nobody is told of a save that never was", told.isEmpty())
     }
 
+    // MARK: - An answer that never comes
+
+    /** [sink] behind a poor connection. Each transaction takes the next of [then]; what it saves is then stored as [after]. */
+    private inner class Lossy(private val after: String, vararg then: String) : WriteSink by sink {
+        private val then = ArrayDeque(then.toList())
+        private val gone = Refusal("unavailable")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+            val saves = { next: () -> Unit -> sink.runTransaction(body) { error -> check(error == null) { "$error" }; store(after); next() } }
+            when (val now = then.removeFirstOrNull()) {
+                "saved, runs again" -> saves { sink.runTransaction(body, onComplete) }
+                "saved, runs again, no answer" -> saves { sink.runTransaction(body) { onComplete(gone) } }
+                "saved, no answer" -> saves { onComplete(gone) }
+                "not saved, no answer" -> { sink.transactionErrors += gone; sink.runTransaction(body, onComplete) }
+                "never sent" -> onComplete(gone)
+                null -> sink.runTransaction(body, onComplete)
+                else -> error(now)
+            }
+        }
+    }
+
+    private fun listWrites() = sink.committedMerges.count { it.first == path }
+
+    /** Firestore runs the transaction again after a commit whose answer was lost: that is our own change, saved, and its people are told. */
+    @Test fun aChangeFoundStoredByASecondRunIsSaved() = runTest {
+        for (then in listOf("saved, runs again", "saved, runs again, no answer")) {
+            store("two"); made = 0; told.clear(); sink.committedMerges.clear()
+            assertEquals(then, DeadlineSave.Saved("NEW-1"), editor(over = Lossy("afterCreate", then)).create(session(), job, "NEW-1", draft))
+            assertEquals(then, listOf("NEW-1" to emptyList<String>()), told)
+            assertEquals("$then: written once", 1, listWrites())
+
+            store("two"); made = 0; told.clear(); sink.committedMerges.clear()
+            assertEquals(then, DeadlineSave.Saved("D-1"), editor(over = Lossy("afterEdit", then)).edit(session(), job, opened(), edit))
+            // Who is new is worked out from the deadline as it was opened, not from what the second run read.
+            assertEquals(then, listOf("D-1" to listOf("u-olly")), told)
+            assertEquals("$then: written once", 1, listWrites())
+        }
+    }
+
+    /** No answer at all: said to be unconfirmed, never "not saved"; the same press again finds it stored, and the people are told once. */
+    @Test fun theSamePressAgainAfterNoAnswerIsTheSameChange() = runTest {
+        store("two")
+        val editor = editor(over = Lossy("afterCreate", "saved, no answer", "never sent"))
+        assertEquals(DeadlineSave.Unconfirmed, editor.create(session(), job, "NEW-1", draft))
+        assertEquals("still not known", DeadlineSave.Unconfirmed, editor.create(session(), job, "NEW-1", draft))
+        assertTrue("nobody is told until it is known to be saved", told.isEmpty())
+        assertEquals(DeadlineSave.Saved("NEW-1"), editor.create(session(), job, "NEW-1", draft))
+        assertEquals(listOf("NEW-1" to emptyList<String>()), told)
+        assertEquals("one deadline, written once", 1, listWrites())
+
+        // It had not arrived: the same press sends the very same change, so it is saved once whichever of the two arrives.
+        store("two"); made = 0; told.clear(); sink.committedMerges.clear()
+        val again = editor(over = Lossy("afterEdit", "not saved, no answer", "saved, runs again"))
+        assertEquals(DeadlineSave.Unconfirmed, again.edit(session(), job, opened(), edit))
+        assertEquals(0, listWrites())
+        assertEquals(DeadlineSave.Saved("D-1"), again.edit(session(), job, opened(), edit))
+        assertEquals(listOf("D-1" to listOf("u-olly")), told)
+        assertEquals(1 to 3, listWrites() to made)
+    }
+
+    /** The form is changed before it is saved again: made on the deadline the first press had saved, never a second one or a clash. */
+    @Test fun anotherChangeAfterNoAnswerIsMadeOnWhatWasSaved() = runTest {
+        store("two")
+        val editor = editor(over = Lossy("afterCreate", "saved, no answer"))
+        assertEquals(DeadlineSave.Unconfirmed, editor.create(session(), job, "NEW-1", draft))
+        assertEquals(DeadlineSave.Saved("NEW-1"), editor.create(session(), job, "NEW-1", draft.copy(title = "Second fix, level 1")))
+        assertEquals(listOf("D-1", "D-2", "NEW-1"), writtenItems().map { it["id"] })
+        assertEquals("Second fix, level 1", writtenItems()[2]["title"])
+        assertEquals("the first press's notice, then the second's, which is for nobody new", listOf("NEW-1" to emptyList(), "NEW-1" to listOf("u-olly")), told)
+
+        // The first never arrived: the next change is made on the deadline as it was.
+        store("two"); made = 0; told.clear(); sink.committedMerges.clear()
+        val other = editor(over = Lossy("two", "not saved, no answer"))
+        assertEquals(DeadlineSave.Unconfirmed, other.edit(session(), job, opened(), edit))
+        assertEquals(DeadlineSave.Saved("D-1"), other.complete(session(), job, opened()))
+        assertEquals("complete" to "First fix", writtenItems()[0].let { it["status"] to it["title"] })
+        assertTrue(told.isEmpty())
+    }
+
+    /** "Not saved" only when that is certain: turned down, or never sent. */
+    @Test fun aChangeNeverSentIsNotSaved() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Failed("unavailable"), editor(over = Lossy("two", "never sent")).edit(session(), job, opened(), edit))
+        assertTrue(nothingWritten() && told.isEmpty())
+    }
+
     // MARK: - The notice
 
     @Test fun thePeopleAddedAreToldInTheRulebooksWords() = runTest {
@@ -331,5 +419,29 @@ class DeadlineEditorTest {
         val noAnswer = DeadlineNotifier(engine(without = setOf("deadlineAssignedNotices")), { emptyList() }, { _, _, inputs, _ -> NoticeReport(written = inputs.size) }, CoroutineScope(backgroundScope.coroutineContext))
         assertEquals(NoticeReport(rulesUnavailable = true), noAnswer.sendAssigned(session(), job, deadline, emptyList()))
         assertTrue(written.isEmpty())
+    }
+
+    // MARK: - What Save would say, before it is pressed
+
+    @Test fun theFormIsHeldInTheRulebooksWordsAndNothingIsWritten() = runTest {
+        store("two")
+        val editor = editor()
+        assertNull(editor.formRefusal(session(), job, null, "NEW-1", draft))
+        assertEquals(DeadlineSave.Refused(said("held title")), editor.formRefusal(session(), job, null, "NEW-1", draft.copy(title = " ")))
+        // A day not chosen is asked for, never filled in.
+        assertEquals(DeadlineSave.Refused(said("held due")), editor.formRefusal(session(), job, null, "NEW-1", draft.copy(dueDayKey = null)))
+        assertNull(editor.formRefusal(session(), job, opened(), "D-1", edit))
+        assertEquals(DeadlineSave.RulesUnavailable, editor(engine(without = setOf("deadlineFormSave"))).formRefusal(session(), job, null, "NEW-1", draft))
+        assertTrue(nothingWritten())
+    }
+
+    @Test fun theRescheduleIsHeldInTheRulebooksWordsAndNothingIsWritten() = runTest {
+        store("two")
+        val editor = editor()
+        assertNull(editor.rescheduleRefusal(session(), opened(), "2027-01-15", "Weather", "Road closed"))
+        assertEquals(DeadlineSave.Refused(said("held day")), editor.rescheduleRefusal(session(), opened(), "2027-01-08", "Weather", ""))
+        assertEquals(DeadlineSave.Refused(said("held note")), editor.rescheduleRefusal(session(), opened(), "2027-01-15", "Other", ""))
+        assertEquals(DeadlineSave.RulesUnavailable, editor(engine(without = setOf("deadlineRescheduled"))).rescheduleRefusal(session(), opened(), "2027-01-15", "Weather", ""))
+        assertTrue(nothingWritten())
     }
 }

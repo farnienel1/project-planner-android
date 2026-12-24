@@ -34,6 +34,8 @@ import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
+import us.projectplanner.android.data.DeadlineEditor
+import us.projectplanner.android.data.DeadlineNotifier
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LastSeenHeartbeat
@@ -384,6 +386,30 @@ object DataModule {
             context = replayContext,
             rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
             reader = reader,
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ),
+    )
+
+    /**
+     * Changing a job's deadlines (parity A43, RULEBOOK §23; iOS `ProjectDeadlinesView.persistDeadlines`): one transaction
+     * on the job's stored list, online only, then the notice to the people added ([DeadlineNotifier]) through the notice
+     * writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideDeadlineEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): DeadlineEditor = DeadlineEditor(
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        DeadlineNotifier(
+            engine = engine,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
             rows = notices,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ),

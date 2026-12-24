@@ -4,6 +4,7 @@ import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.data.ComplianceOutcome
+import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
@@ -140,6 +141,13 @@ object FeedbackOutcomes {
         TaskSave.PendingSync -> offline
         TaskSave.NothingToSave -> null
         else -> refused
+    }
+
+    /** The deadline writes (parity A43): iOS `ProjectDeadlinesView.persistDeadlines` plays `Feedback.saved(true / false)`. */
+    fun deadline(result: DeadlineSave): SaveFeedback? = when (result) {
+        is DeadlineSave.Saved -> saved
+        DeadlineSave.NothingToSave -> null
+        is DeadlineSave.OnlineOnly, DeadlineSave.NotAllowed, DeadlineSave.RulesUnavailable, is DeadlineSave.Refused, is DeadlineSave.Failed, DeadlineSave.Unconfirmed -> refused
     }
 
     /** iOS `DeleteMyAccountView`: `Feedback.saved(refusal: result.failureMessage)`. */
