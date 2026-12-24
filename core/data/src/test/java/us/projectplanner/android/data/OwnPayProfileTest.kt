@@ -83,8 +83,9 @@ class OwnPayProfileTest {
 
     /** Their own id refused, or any id only the phone answered for: pay may be there, so it is not loaded. */
     @Test fun anOwnIdRefusedOrACachedReadIsNotLoaded() = runTest {
-        assertEquals(listOf(waiting), pay(Profiles(refused = setOf("U-1")), read()))
-        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-1" to rate200), refused = setOf("U-1")), read()))
+        val refused = OwnPay(null, loaded = false, refused = true)
+        assertEquals(listOf(waiting, refused), pay(Profiles(refused = setOf("U-1")), read()))
+        assertEquals(listOf(waiting, refused), pay(Profiles(mapOf("INVITE-1" to rate200), refused = setOf("U-1")), read()))
         assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-1" to rate200), cached = setOf("INVITE-1")), read()))
         assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-2" to rate200), cached = setOf("INVITE-1")), read()))
         assertEquals(listOf(waiting), pay(Profiles(cached = setOf("INVITE-1", "INVITE-2")), read()))
@@ -98,6 +99,7 @@ class OwnPayProfileTest {
         val listener = Profiles(mapOf("U-1" to rate200))
         assertEquals("private pay is off: the pay is on the person", listOf(OwnPay(null, loaded = true)), pay(listener, RosterPayProfiles.Off))
         assertEquals(listOf(waiting), pay(listener, RosterPayProfiles.Loading))
+        assertEquals(listOf(waiting), pay(listener, RosterPayProfiles.SwitchLoading))
         assertEquals(listOf(waiting), pay(listener, RosterPayProfiles.Unavailable(offline = true)))
         assertEquals(listOf(null), pay(listener, RosterPayProfiles.RulesUnavailable))
         assertTrue(listener.read.isEmpty())

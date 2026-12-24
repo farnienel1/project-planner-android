@@ -25,19 +25,20 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## Annual leave
 - Searching the team, sorting it, and filtering by trade: use the iPhone or web app (482).
 - "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
-- Changing a person's allowance from the leave report: use the iPhone or web app (28).
+- Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
 - Changing the company's leave defaults: use the iPhone or web app (73).
 - Taking back a request made without a signal, before it is sent: wait until it is sent (382).
 
 ## Timesheets and pay
 - The line manager's sign-off: use the iPhone or web app (152).
-- Approving, declining or changing the labour lines of somebody's timesheet: use the iPhone or web app (152).
+- Seeing, approving, declining or changing the hours on somebody else's timesheet: use the iPhone or web app; the total shows once it is signed
+  off (152).
 - Adding price work, expenses or late extras to your own timesheet: use the iPhone or web app, before you sign (400).
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
-- Seeing on your own timesheet which lines your line manager changed: use the iPhone or web app; the total is right (403).
+- Seeing on your own timesheet which lines your line manager declined, or whose amount they changed: use the iPhone or web app; the total is
+  right, and changed bookings do show when you sign (403).
 - The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
-- Signing a timesheet kept under a login you had before: use the iPhone or web app; the page says so (575).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
@@ -54,7 +55,8 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Site audits and the map
 - Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
-- Creating a site audit on a job, and drafts: use the iPhone or web app. Your own audits can be created on Android (25, 78).
+- Creating a site audit on a job, and drafts: use the iPhone or web app. Your own audits can be created on
+  Android, but always of the type "General", and their photos get no date stamp (25, 78).
 - Site audits on jobs, for operatives: use the iPhone or web app (25, 630).
 - The map itself, with a pin for each job: use the iPhone or web app; Android shows a list (25).
 - The small map on a job's Location page: use the Maps button there (171).

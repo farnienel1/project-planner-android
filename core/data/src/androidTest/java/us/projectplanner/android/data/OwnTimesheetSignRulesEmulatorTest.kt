@@ -222,6 +222,24 @@ class OwnTimesheetSignRulesEmulatorTest {
         }
     }
 
+    /** Known issue #575: a sheet kept under a login the person had before is theirs to sign, and stays that login's sheet. */
+    @Test fun aSheetUnderAnOlderLoginIsSignedToo() = runBlocking<Unit> {
+        rig()
+        val old = "old-${sam.uid}"
+        val person = user(sam, mapOf(
+            "assignedManagerUserId" to JsonPrimitive(pat.uid), "assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive(pat.uid))),
+            "formerUserIds" to JsonArray(listOf(JsonPrimitive(old))),
+        ))
+        val id = engine.timesheetDocumentId(old, "2026-09-01", WriterRulesRig.ZONE)!!
+        rig().seed("organizations/${rig().org}/settings", id, rigObj("userId" to old, "weekStartKey" to "2026-09-01", "weekEndKey" to "2026-09-15"))
+        val own = request(sam, person, "2026-09-01", "2026-09-15", listOf(booking(person, "2026-09-02")))
+        assertEquals(SignOutcome.Signed, sign(sam, own.copy(documentId = id, ownerUserIds = listOf(sam.uid, old))))
+
+        val saved = fields(sam, id)
+        assertEquals(listOf(old, "Sam Tester", "bmV3", sam.uid), listOf("userId", "operativeSignedByName", "operativeSignatureImageBase64", "updatedBy").map(saved::get))
+        assertNull(rig().stored(sam.db, path(own.documentId)))
+    }
+
     /** Saved, but the answer was lost and the transaction ran again: signed once, and the notice is one the rules accept. */
     @Test fun aSignatureWhoseReplyWasLostIsSignedAndTold() = runBlocking<Unit> {
         rig()

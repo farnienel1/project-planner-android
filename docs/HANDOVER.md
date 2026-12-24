@@ -11,8 +11,7 @@ still in force; everything below that is history.
 **Where it stands.** The seven core flows the owner asked for on 24 Dec are written, reviewed and covered by automatic tests: Dismiss on
 Warnings, signing your own timesheet, issuing toolbox talks, the Weekly report's PDF and Excel, timesheet export by email with Download
 PDF, changing deadlines, and My Schedule in the phone's calendar. **The owner has tried none of them on a phone yet.** Launch stays 1 January.
-**10 of the 82 checklist rows are ✅** (12%): A3, A5, A7, A8, A16, A17, A20, A21, A23, A80. A9, A31, A37 and A38 are ready by their own
-reviewed branch (#371): confirm them and it is 14.
+**14 of the 82 checklist rows are ✅** (17%): A3, A5, A7, A8, A9, A16, A17, A20, A21, A23, A31, A37, A38, A80.
 
 ### What went in on 24 Dec
 
@@ -21,9 +20,9 @@ reviewed branch (#371): confirm them and it is 14.
 | #394, #396 (merged) | Warnings: the rulebook's cards and words, and Dismiss, double bookings included |
 | #395, #397 (merged) | Rulebook 1.161.0, then 1.163.0 |
 | #398 (merged) | My Schedule: "Add this week to Calendar" |
-| #405 (**to confirm merged**) | Signing your own timesheet (#399), issuing toolbox talks (#400), Weekly report files (#401), rulebook 1.164.0 (#404) |
-| #406 (**to confirm merged**; built on #405) | Timesheet export (#402), changing deadlines (#403), and two branches with no PR of their own: `own-pay-type` (PAYE people no longer offered My Timesheets when private pay is on, known issue #625) and `hide-unfinished` (known issue #630) |
-| this docs batch (**to confirm merged**) | Every row file is in the two tables; `ANDROID_PARITY.md`; the owner's list `docs/reports/NOT_FINISHED_24DEC.md` |
+| #405 (merged) | Signing your own timesheet (#399), issuing toolbox talks (#400), Weekly report files (#401), rulebook 1.164.0 (#404) |
+| #406 (built on #405) | Timesheet export (#402), changing deadlines (#403), and two branches with no PR of their own: `own-pay-type` (PAYE people no longer offered My Timesheets when private pay is on, known issue #625) and `hide-unfinished` (known issue #630) |
+| the closing pull request, this one | Every row file is in the two tables; `ANDROID_PARITY.md`; the owner's list `docs/reports/NOT_FINISHED_24DEC.md`; three dead ends that now say where to go (#37, #148, #575); two small faults (#631, #632) |
 
 ### What waits
 

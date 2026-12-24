@@ -9,12 +9,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -191,6 +193,20 @@ class PayDataTest {
         assertEquals(listOf("Fuel"), sheet.expenses.map { it.title })
         assertEquals("£20.00", sheet.expenses.single().amount)
         assertNull(sheet.total)
+    }
+
+    /** Known issue #575: My Timesheets opens a sheet kept under an older login as the person's own, so it can be signed. */
+    @Test fun anOlderLoginsSheetOpensFromMyTimesheetsToBeSigned() = runBlocking<Unit> {
+        val id = engine.timesheetDocumentId("old-ollie", "2026-11-30", zone)!!
+        val sheet = doc(id, "userId" to "old-ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06")
+        val people = users.map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("old-ollie")))))) else it }
+        val pay = data("ollie", change = mapOf("users" to people, "settings" to listOf(sheet)))
+        val mine = ready(pay.myTimesheets)
+        val row = (mine.pending + mine.past).single()
+        assertEquals(listOf(id, "ollie"), listOf(row.documentId, row.personId))
+        val opened = ready(pay.sheet(row.documentId, row.personId, row.startDayKey, row.endDayKey))
+        assertNotNull(opened.signing)
+        assertEquals(false, opened.signElsewhere)
     }
 
     @Test fun payeClaimsAreTheRulebooksRowsAndTotal() = runTest(timeout = 120.seconds) {

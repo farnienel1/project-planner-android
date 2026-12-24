@@ -184,9 +184,7 @@ fun NotificationsInboxScreen(
         // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a
         // tapped push (`openNotificationDeepLink` → `ContentView.routeNotificationTap`: Home first, then the page).
         viewModel.markRead(row)
-        val target = inboxTarget(row.destination)
-        if (target == InboxTarget.ClientsElsewhere) clientsElsewhere = true
-        nav.openFromInbox(target)
+        nav.openFromInbox(inboxTarget(row.destination)) { clientsElsewhere = true }
     }
     if (clientsElsewhere) ClientsElsewhereDialog { clientsElsewhere = false }
 }
@@ -210,11 +208,12 @@ internal fun ClientsElsewhereDialog(onClose: () -> Unit) {
  * Home first, then its page ([Navigator.openPush]), or its tab ([Navigator.showTab]). With no Android page for its kind
  * ([target] null) the inbox stays, as iOS shows the inbox again (`NotificationDeepLink.open`'s default). Navigation only.
  */
-internal fun Navigator.openFromInbox(target: InboxTarget?) {
+internal fun Navigator.openFromInbox(target: InboxTarget?, onClients: () -> Unit) {
     when (target) {
         is InboxTarget.Open -> openPush(Page(target.route, target.args))
         is InboxTarget.Tab -> showTab(target.name)
-        InboxTarget.ClientsElsewhere, null -> Unit
+        InboxTarget.ClientsElsewhere -> onClients()
+        null -> Unit
     }
 }
 

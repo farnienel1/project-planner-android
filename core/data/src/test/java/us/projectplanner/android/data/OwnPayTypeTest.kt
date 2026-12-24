@@ -1,14 +1,21 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,6 +28,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -129,27 +137,38 @@ class OwnPayTypeTest {
         "overtimeEditableUntil" to { JsonPrimitive("2026-12-31") },
     )
 
-    /** The organisation's documents. [refused] and [cached] pay profiles: the server says no, or only the phone answers. */
-    private inner class Store(val privatePay: Boolean, val refused: Set<String> = emptySet(), val cached: Set<String> = emptySet()) : PlannedListener {
+    /**
+     * The organisation's documents, answered as [FirestorePlannedListener] answers. [refused]: the server says no, which a
+     * plan's document read reports as answered and not listed, and a single document's read as failed. [cached]: only the
+     * phone answers, with its copy unless it is [gone]. [silent]: nothing answers yet. [organization] and the people can change.
+     */
+    private inner class Store(
+        val privatePay: Boolean, var refused: Set<String> = emptySet(), var cached: Set<String> = emptySet(), var silent: Set<String> = emptySet(),
+        var gone: Set<String> = emptySet(),
+    ) : PlannedListener {
         val asked = mutableListOf<String>()
-        private fun profile(ids: List<String>): PlannedRows {
+        val organization = MutableStateFlow(json("{}"))
+        private fun profile(ids: List<String>, single: Boolean): Flow<PlannedRows> {
             asked += ids
-            return PlannedRows(
-                ids.filterNot(refused::contains).mapNotNull { id -> profiles[id]?.let { StoredDocument(id, it) } },
-                fromCache = ids.any { it in cached || it in refused }, failedSources = ids.count(refused::contains),
-            )
+            if (ids.any(silent::contains)) return flow { awaitCancellation() }
+            return flowOf(PlannedRows(
+                ids.filterNot { it in refused || it in gone }.mapNotNull { id -> profiles[id]?.let { StoredDocument(id, it) } },
+                fromCache = ids.any { it in cached || (single && it in refused) }, failedSources = if (single) ids.count(refused::contains) else 0,
+            ))
         }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             val ids = queries.filterIsInstance<PlannedQuery.Documents>().filter { it.collection == "payProfiles" }.flatMap { it.ids }
-            if (ids.isNotEmpty()) return flowOf(profile(ids))
+            if (ids.isNotEmpty()) return profile(ids, single = false)
             val reports = if (queries.any { it.collection in setOf("payeClaimReports", "overtimeReports") }) listOf(StoredDocument("r1", json("{}"))) else emptyList()
             return flowOf(PlannedRows(reports, false, 0))
         }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(users(privatePay), false, 0))
-        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("orgA", json("{}"))), false, 0))
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = organization.map { PlannedRows(listOf(StoredDocument("orgA", it)), false, 0) }
         override fun listenDocument(path: String): Flow<PlannedRows> =
-            flowOf(if ("/payProfiles/" in path) profile(listOf(path.substringAfterLast('/'))) else PlannedRows(emptyList(), false, 0))
+            if ("/payProfiles/" in path) profile(listOf(path.substringAfterLast('/')), single = true) else flowOf(PlannedRows(emptyList(), false, 0))
     }
+
+    private fun switch(on: Boolean) = PlatformConfigSnapshot(obj("privatePay" to JsonPrimitive(on)), fromCache = false, failed = false)
 
     private class Pages(val pay: PayData, val work: OvertimeWork)
 
@@ -157,7 +176,8 @@ class OwnPayTypeTest {
         uid: String,
         privatePay: Boolean = true,
         store: Store = Store(privatePay),
-        config: PlatformConfigSnapshot = PlatformConfigSnapshot(obj("privatePay" to JsonPrimitive(privatePay)), fromCache = false, failed = false),
+        config: PlatformConfigSnapshot = switch(privatePay),
+        configs: Flow<PlatformConfigSnapshot> = flowOf(config),
         rules: Map<String, (JsonArray) -> JsonElement> = this@OwnPayTypeTest.rules,
     ): Pages {
         val engine = CannedEngine(rules)
@@ -166,7 +186,7 @@ class OwnPayTypeTest {
         val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", "operative", user, raw)
         val now = { 1796724000000L }
         val org = OrganizationData(engine, store, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = now)
-        val pay = PayData(engine, org, store, session, backgroundScope, nowMs = now, platformConfig = flowOf(config))
+        val pay = PayData(engine, org, store, session, backgroundScope, nowMs = now, platformConfig = configs)
         return Pages(pay, OvertimeWork(engine, pay, org, store, session, now))
     }
 
@@ -271,7 +291,7 @@ class OwnPayTypeTest {
 
     /** `platformConfig/app` never answered: private pay may be on, so the bare row decides nothing (web: `failed`). */
     @Test fun aSwitchNobodyCouldReadIsNotOff() = runTest(UnconfinedTestDispatcher()) {
-        for (config in listOf(PlatformConfigSnapshot(null, fromCache = true, failed = false), PlatformConfigSnapshot(null, fromCache = false, failed = true))) {
+        for (config in listOf(PlatformConfigSnapshot(null, fromCache = true, failed = false), PlatformConfigSnapshot(null, fromCache = true, failed = true))) {
             val p = pages("pia", config = config)
             assertEquals(true, p.landing().ownPay?.failed)
             assertEquals(PayFailed.OWN, ready(p.pay.ranges("pia")).payFailed)
@@ -292,7 +312,82 @@ class OwnPayTypeTest {
         assertEquals(listOf(true, true, null, true), listOf(load.value.visible, load.value.paye, load.value.payFailed, load.offline))
         assertEquals(listOf(false, true, null), pia.landing().let { listOf(it.showsMine, it.overtimeMine, it.ownPay) })
         val nothing = pages("ghost", store = Store(true, cached = setOf("ghost")))
-        assertEquals(true, nothing.landing().ownPay?.failed)
+        assertEquals(OwnPayWait(failed = true, "Loading pay details…", offline = true), nothing.landing().ownPay)
+    }
+
+    // MARK: - Read again (known issue #632)
+
+    /** Every state [flow] gives while [change] happens, and the waits after it. */
+    private fun <T> TestScope.during(flow: Flow<PayLoad<T>>, change: () -> Unit): List<PayLoad<T>> {
+        val seen = mutableListOf<PayLoad<T>>()
+        backgroundScope.launch { flow.collect { seen += it } }
+        advanceTimeBy(60_000)
+        assertTrue("got ${seen.lastOrNull()}", seen.last() is PayLoad.Ready)
+        val before = seen.size
+        change()
+        advanceTimeBy(60_000)
+        return seen.drop(before)
+    }
+
+    private fun Store.changeOrganization(note: String = "changed") { organization.value = json("""{"note":"$note"}""") }
+
+    /** An open claim form stays on the screen when the organisation changes (web `useOwnPayUser`, iOS `OwnPayOverlay`). */
+    @Test fun whileTheirPayIsReadAgainTheLastAnswerStands() = bothWays { on ->
+        val mine = Store(on)
+        val seen = during(claims(pages("pia", on, mine), "pia")) { mine.changeOrganization() }
+        assertFalse("$seen", seen.any { it is PayLoad.Loading || (it as? PayLoad.Ready)?.value?.paye != true })
+        val theirs = Store(on)
+        val reads = theirs.asked
+        val shown = during(pages("mia", on, theirs).pay.ranges("pia")) { reads.clear(); theirs.silent = setOf("pia"); theirs.changeOrganization() }
+        assertFalse("$shown", shown.any { it is PayLoad.Loading })
+        if (on) assertTrue("it was read again: $reads", "pia" in reads)
+    }
+
+    /** A refusal drops the last answer: it says the pay could not be loaded, and nothing kept comes back. */
+    @Test fun aRefusalDropsTheLastAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val store = Store(privatePay = true)
+        val pia = pages("pia", store = store)
+        val seen = during(pia.pay.ranges("pia")) { store.refused = setOf("pia"); store.changeOrganization() }
+        assertEquals(PayFailed.OWN, (seen.last() as PayLoad.Ready).value.payFailed)
+        val again = during(pia.pay.ranges("pia")) { store.changeOrganization("again") }
+        assertFalse("$again", again.any { (it as? PayLoad.Ready)?.value?.paye == true })
+    }
+
+    /** The server not reached keeps the last answer, shown as offline, even with no copy on the phone. */
+    @Test fun offlineTheLastAnswerStandsMarkedOffline() = runTest(UnconfinedTestDispatcher()) {
+        val store = Store(privatePay = true)
+        val pia = pages("pia", store = store)
+        val seen = during(pia.pay.ranges("pia")) { store.cached = setOf("pia"); store.gone = setOf("pia"); store.changeOrganization() }
+        val last = seen.last() as PayLoad.Ready
+        assertEquals(listOf(true, null, true), listOf(last.value.paye, last.value.payFailed, last.offline))
+    }
+
+    /** What is known of one person is never used for another, or by another session's pages. */
+    @Test fun anAnswerIsOnePersonsOnly() = runTest(UnconfinedTestDispatcher()) {
+        val store = Store(privatePay = true)
+        val mia = pages("mia", store = store)
+        assertTrue(ready(mia.pay.ranges("pia")).paye)
+        store.silent = setOf("mia")
+        assertTrue("Pia's stands", ready(mia.pay.ranges("pia")).paye)
+        assertNull("Sam's is not known", withTimeoutOrNull(60_000) { mia.pay.ranges("sam").first { it !is PayLoad.Loading } })
+        assertNull("another session starts with nothing", withTimeoutOrNull(60_000) { pages("mia", store = store).pay.ranges("pia").first { it !is PayLoad.Loading } })
+    }
+
+    /** "Private pay is off" is no answer about anybody's pay once it is on. */
+    @Test fun privatePayTurnedOnForgetsThatItWasOff() = runTest(UnconfinedTestDispatcher()) {
+        val config = MutableStateFlow(switch(false))
+        val store = Store(privatePay = true, silent = setOf("pia"))
+        val seen = during(pages("pia", store = store, configs = config).pay.landing) { config.value = switch(true) }
+        assertEquals(OwnPayWait(failed = false, "Loading pay details…"), (seen.last() as PayLoad.Ready).value.ownPay)
+        assertFalse(seen.any { (it as? PayLoad.Ready)?.value?.showsMine == true })
+    }
+
+    /** The iPhone's two sentences: offline with no copy asks for the internet; a refusal does not. */
+    @Test fun offlineAndRefusedAreToldApart() = runTest(UnconfinedTestDispatcher()) {
+        val unread = PlatformConfigSnapshot(null, fromCache = true, failed = false)
+        assertEquals("the switch itself never came", true, pages("pia", config = unread).landing().ownPay?.offline)
+        assertEquals(false, pages("pia", config = PlatformConfigSnapshot(null, fromCache = true, failed = true)).landing().ownPay?.offline)
+        assertEquals(false, pages("pia", store = Store(true, refused = setOf("pia"))).landing().ownPay?.offline)
     }
 
     @Test fun noRulebookAnswerIsNotAPayType() = runTest(UnconfinedTestDispatcher()) {

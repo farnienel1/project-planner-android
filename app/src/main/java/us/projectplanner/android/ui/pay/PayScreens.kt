@@ -490,7 +490,7 @@ private fun OwnPayWaitCard(wait: OwnPayWait) {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(stringResource(R.string.pay_details_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                Text(stringResource(R.string.pay_own_details_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                Text(stringResource(if (wait.offline) R.string.pay_own_details_offline else R.string.pay_own_details_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         }
     }
@@ -773,7 +773,7 @@ internal fun SheetContent(
                             )
                         } else {
                             Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.AmberText, modifier = Modifier.testTag("pay.sheet.notSigned"))
-                            // Kept under a login they had before: no button here (known issue #575), so the page says where to sign.
+                            // Their own older login's sheet, opened from User timesheets: no button here (known issue #575), so the page says where.
                             if (sheet.signElsewhere) Text(stringResource(R.string.pay_sign_elsewhere), color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.signElsewhere"))
                         }
                         if (sheet.managerSigned) {

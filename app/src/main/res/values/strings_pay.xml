@@ -10,6 +10,7 @@
     <!-- The person's private pay type could not be read (iPhone `PrivatePayOverlayReadiness`). -->
     <string name="pay_details_unavailable_title">Pay details unavailable</string>
     <string name="pay_own_details_failed">Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.</string>
+    <string name="pay_own_details_offline">Connect to the internet to load your pay details.</string>
     <string name="pay_person_details_failed">Pay details for %1$s could not be loaded, so their pay cannot be worked out. Check your connection and try again.</string>
     <string name="pay_disabled_title">Timesheets follow employment type</string>
     <string name="pay_disabled_body">My Timesheets is for self-employed pay. PAYE accounts keep the current pay run until it is paid, then schedule hours no longer fill the next timesheet. Switch the person back to self-employed if they need timesheets again.</string>
@@ -82,7 +83,7 @@
     <string name="pay_signatures">Signatures</string>
     <string name="pay_signed_by">Signed by %1$s on %2$s</string>
     <string name="pay_operative_not_signed">Operative has not signed this week yet.</string>
-    <string name="pay_sign_elsewhere">This timesheet is kept under a login you had before. To sign it, use the iPhone or web app.</string>
+    <string name="pay_sign_elsewhere">This timesheet is kept under a login you had before. To sign it, open it from My Timesheets.</string>
     <string name="pay_manager_signed">Manager: %1$s · %2$s</string>
     <string name="pay_operative_fallback">Operative</string>
     <string name="pay_line_manager_fallback">Line manager</string>

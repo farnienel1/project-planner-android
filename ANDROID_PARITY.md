@@ -18,7 +18,7 @@ phone by the owner. Nothing from 24 Dec has been tried on a real phone yet.
 | N/A | 6 |
 | **Total** | **109** |
 
-The checklist (`docs/ANDROID_PARITY_CHECKLIST.md`) judges a whole screen at a time and is stricter: **10 of its 82 rows are ✅**.
+The checklist (`docs/ANDROID_PARITY_CHECKLIST.md`) judges a whole screen at a time and is stricter: **14 of its 82 rows are ✅**.
 
 ## The seven core flows of 24 Dec
 
@@ -80,7 +80,7 @@ Columns: iOS / Web = the platform has it (Y), does not (—), or partly (part). 
 |---|---|---|---|---|---|---|
 | Role-based pages (`navigationPages`) | Y | Y | Done | P0 | `ui/nav/MenuCatalog.kt:282` `sectionsFor(pages)`; `MenuRules.kt` | — |
 | Switch organisation | Y | Y | Done | P0 | `ui/switchorg/SwitchOrganisationScreen.kt` | — (A8 ✅) |
-| Main shell: bottom bar, role tabs, edit bar | Y | part | Partial | P0 | `ui/tabs/MainTabs.kt`, `TabBarViewModel.kt` | Compared line by line in #371; the ✅ is for the coordinator to confirm (A9) |
+| Main shell: bottom bar, role tabs, edit bar | Y | part | Partial | P0 | `ui/tabs/MainTabs.kt`, `TabBarViewModel.kt` | — (A9 ✅) |
 | More sheet (NAVIGATE/TOOLS/TEAM/APP) | Y | Y | Partial | P1 | `ui/nav/MenuCatalog.kt:253-280` | Clients and Job types rows are left out until their pages are built (#560) |
 | Organisation settings hub | Y | Y | Partial | P1 | `ui/orgsettings/OrgSettingsHubScreen.kt` | Hub read only; sub-pages edit (below) |
 | Company details, currency | Y | Y | Partial | P1 | `ui/orgsettings/` | Saves (A71) |
