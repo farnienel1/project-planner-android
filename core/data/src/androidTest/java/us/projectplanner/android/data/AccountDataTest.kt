@@ -170,6 +170,14 @@ class AccountDataTest {
         assertEquals("numberOfDays", modeFor("days"))
     }
 
+    /** #20: an organisation whose warning settings are only in the older place shows them, and may change them. */
+    @Test fun warningSettingsInTheOlderPlaceAreShown() = runTest(timeout = 120.seconds) {
+        val (data, session) = account("ada", withOrganisation("settings" to mapOf("warningDetection" to mapOf("clashLookaheadMode" to "week"))))
+        val settings = ready(settingsOf(data, session))
+        assertEquals("endOfWorkingWeek", settings.warnings.mode)
+        assertTrue("the page can save", settings.edit?.warnings != null)
+    }
+
     /** No organisation document, read from the cache or a failed source: "Couldn't load the rules", never a spinner. */
     @Test fun organisationSettingsWithoutTheDocumentSayRulesUnavailable() = runTest(timeout = 120.seconds) {
         for ((fromCache, failed) in listOf(true to 0, false to 1, false to 0)) {
