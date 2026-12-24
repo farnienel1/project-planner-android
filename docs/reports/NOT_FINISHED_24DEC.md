@@ -77,7 +77,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Reminders come on an Android phone once each person has opened the app there; they may be a few minutes late, and a deadline's
   reminder is not listed in Notifications (665, 666, 667, 668).
 - The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
-- The app's real icon is still to come from you, before testers get the build (6).
+- The app has the iPhone's icon; say if you want another one before testers get the build (6).
 
 ## Still visible but not working
 **Works, but somebody is not told, and the screen doesn't say so**
