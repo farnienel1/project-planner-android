@@ -104,6 +104,12 @@ class PersonLeavePresentTest {
         assertEquals("23.5", shown.hero.headline)
         assertEquals("0.5", shown.hero.pending)
         assertEquals("+2 days", shown.hero.adjusted)
+        // The ring: 3.5 used or waiting of the whole 27 (25 and the 2 added), as iOS.
+        assertEquals(3.5f / 27f, shown.hero.ring, 0.0001f)
+        fun ring(vararg change: Pair<String, JsonPrimitive>) =
+            (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(JsonObject(answer + change), obj(), null))).balance as BalanceUi.Shown).hero.ring
+        assertEquals("more than the whole pot is a full ring", 1f, ring("remaining" to JsonPrimitive(-2), "shownTaken" to JsonPrimitive(28)), 0f)
+        assertEquals("no allowance, an empty ring", 0f, ring("hasAllowance" to JsonPrimitive(false)), 0f)
         // Adjusted: no Allowance tile (as My leave).
         assertEquals(null, shown.hero.allowance)
         // A figure missing from the answer is never filled in.

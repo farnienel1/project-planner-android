@@ -225,6 +225,8 @@ data class BalanceHero(
     val carried: String?,
     val adjusted: String?,
     val notes: List<String>,
+    /** How full the ring is drawn, 0 to 1 (iOS `ringFraction`): taken and waiting out of all three of the rulebook's figures. */
+    val ring: Float = 0f,
 )
 
 /**
@@ -670,7 +672,14 @@ class AnnualLeaveViewModel @Inject constructor(
                 carried = if (hasAllowance && carried > 0.001) days(carried) else null,
                 adjusted = if (hasAllowance) balance.adjustmentLabel else null,
                 notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
+                ring = if (hasAllowance) ringShare(used = taken + pending, left = headline) else 0f,
             ), card)
+        }
+
+        /** Drawing only: [used] as a share of [used] and [left] (the whole pot, adjustments with it), full once nothing is left. */
+        private fun ringShare(used: Double, left: Double): Float = when {
+            used + left > 0 -> (used / (used + left)).coerceIn(0.0, 1.0).toFloat()
+            else -> 0f
         }
 
         internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""

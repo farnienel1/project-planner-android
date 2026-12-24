@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -537,12 +538,15 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
             hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
             modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("$tag.balance.year"),
         )
-        Column {
-            Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
-            Text(
-                stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
+                Text(
+                    stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+                )
+            }
+            BalanceRing(hero, "$tag.balance.ring")
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -553,6 +557,26 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
         hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White) }
         hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("$tag.balance.adjusted")) }
         hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White) }
+    }
+}
+
+/** iOS `AnnualLeaveBalanceHero`'s ring: 86 points, an 8-point track, the arc from the top, the days taken in the middle. */
+@Composable
+private fun BalanceRing(hero: BalanceHero, tag: String) {
+    val spoken = stringResource(R.string.leave_balance_ring, hero.taken)
+    Box(Modifier.size(86.dp).testTag(tag).clearAndSetSemantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 8.dp.toPx()
+            val topLeft = Offset(stroke / 2, stroke / 2)
+            val arc = Size(size.width - stroke, size.height - stroke)
+            drawArc(Color.White.copy(alpha = 0.28f), 0f, 360f, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke))
+            if (hero.ring > 0f) drawArc(Color.White, -90f, 360f * hero.ring, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        // iOS keeps the number inside the ring at large text (`dynamicTypeSize(… .accessibility1)`).
+        Text(
+            hero.taken, Modifier.padding(horizontal = 14.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium, autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f, lines = 1),
+        )
     }
 }
 
@@ -871,7 +895,8 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
     // its column is drawn smaller, never split. iOS's `muted` ink is under 4.5:1 at this size (known issue #23): Ink2.
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
-    Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
+    // iOS draws the month on a card; the days keep the width they had.
+    Column(Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(horizontal = 4.dp, vertical = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
             weekdays.forEach {
                 Text(

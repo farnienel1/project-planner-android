@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -279,6 +280,7 @@ class AnnualLeaveContentTest {
         rule.onNodeWithText("days left").assertIsDisplayed()
         rule.onNodeWithText("Jan 2026 – Dec 2026").assertIsDisplayed()
         rule.onNodeWithTag("leave.balance.allowance").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance.ring").assertIsDisplayed().assertContentDescriptionEquals("5 days taken")
     }
 
     @Test fun anAdjustedBalanceHasNoAllowanceTile() {
@@ -351,9 +353,11 @@ class AnnualLeaveContentTest {
      */
     @Test fun myLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            AnnualLeaveContent(ready(), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
+            AnnualLeaveContent(ready().copy(balance = BalanceUi.Shown(hero.copy(ring = 0.22f))), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
         }) { condition ->
             rule.onNodeWithTag("leave.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leave.balance.headline").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leave.balance.ring").assertIsDisplayed()
             rule.onNodeWithTag("leave.page.mine").assertUsable()
             rule.textOf("leave.page.mine").assertTextNotCut()
             rule.onNodeWithTag("leave.page.team").assertUsable().performClick()
