@@ -33,7 +33,7 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 - **The site map** (A44, and parts of A1, A11, A39 and A40) is built on branch `site-map` and not joined: it waits for the owner's yes to the
   app sending its name to OpenStreetMap and postcodes.io (known issue #692). When it goes in, take the map lines out of
   `NOT_FINISHED_24DEC.md` (#25, #148, #171, #630).
-- **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0): "Generate Timesheet" on the person's own sheet
+- **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0) and P765: "Generate Timesheet" on the person's own sheet
   (known issue #699) and a line manager's decisions in its figures before they sign it off (#777). Do not build either again. What needed no
   missing rule went in with branch `ready-1167`.
 - **P785 (known issue #840):** an expense or price work declined during "Make changes" stays at £0 after "Cancel changes", on all three
