@@ -320,7 +320,8 @@ class SiteAuditCreateContentTest {
                 rule.runOnIdle { page = shown }
                 rule.waitForIdle()
                 val (_, name, last) = shown
-                bar[name]?.let { rule.onNodeWithTag(it).assertIsDisplayed() }
+                // The bar is the top of the list, and two of the pages are one list: the one before may have left it scrolled.
+                bar[name]?.let { scroll(name, it); rule.onNodeWithTag(it).assertIsDisplayed() }
                 scroll(name, last)
                 rule.onNodeWithTag(last).assertIsDisplayed()
                 if (last == "siteAuditItems.empty") rule.assertTextsNotCut(last)
