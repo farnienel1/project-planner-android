@@ -365,7 +365,7 @@ private fun LabourLineRow(line: ManagerLabourLine, ui: SheetReviewUi, actions: M
                 if (line.canApprove) ActionButton(
                     Icons.Rounded.Check, PPInk.Green, selected = !declined, inactive = declined, enabled = ui.busy == null,
                     label = stringResource(R.string.pay_review_approve, "$day ${line.title}"), tag = "$tag.approve",
-                ) { actions.onSave(managed.request, lineKey(line), ManagerAction.ApproveLine(line.id)) {} }
+                ) { actions.onSave(managed.request, lineKey(line), ManagerAction.ApproveLine(line.id)) }
                 if (open && line.canRemoveBooking) ActionButton(
                     Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = line.canApprove && !declined, enabled = ui.busy == null,
                     label = stringResource(R.string.pay_manager_remove_booking, "$day ${line.title}"), tag = "$tag.remove",
@@ -432,7 +432,7 @@ private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerShe
         if (late.reviewable) {
             val free = ui.busy == null
             fun decide(decision: String) =
-                actions.onSave(managed.request, lateKey(entry), ManagerAction.Decide(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, decision)) {}
+                actions.onSave(managed.request, lateKey(entry), ManagerAction.Decide(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, decision))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionButton(
                     Icons.Rounded.Check, PPInk.Green, selected = approved, inactive = declined, enabled = free,
