@@ -40,6 +40,7 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -52,6 +53,7 @@ import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
 import us.projectplanner.android.rulebook.bookingUpdateWriteFields
 import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
 import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.valueOrNull
 import java.util.UUID
 
@@ -67,7 +69,8 @@ import java.util.UUID
  * `writeMetadataFields(uid, 'android')` (`WriteMetadata.stamped`), `canWriteBooking` / `canDeleteBooking` (same),
  * `bookingTombstonePath` / `bookingTombstoneWriteFields` (same, `FirebaseBackend.deleteBookingWithTombstone`),
  * `bookingDeleteFingerprint` and `offlineDeleteReplayDecision` with `mayDelete` (same, `FirebaseBackend.offlineDeleteAllowed`),
- * `bookingReplaceWrites` and `offlineReplaceReplayDecision` (same, `FirebaseBackend+OfflineReplace.swift`).
+ * `bookingReplaceWrites` and `offlineReplaceReplayDecision` (same, `FirebaseBackend+OfflineReplace.swift`), and
+ * `onlineReplaceDecision` for a Replace chosen online (no wrapper yet; `FirebaseBackend.runReplaceTransaction`).
  * The iOS rules suite (`app-tests/rules/firestore.rules.test.mjs`, `ORG_COLLECTIONS` row `bookings`: write "staff",
  * delete "admin") checks roles with a placeholder `{ name }` body against iOS's own rules copy; it has no tombstone,
  * Replace or write-shape case, so these cases go further than their iOS twin.
@@ -469,6 +472,60 @@ class BookingWriteRulesEmulatorTest {
             listOf(path(old), tombstone(old), path(newId), tombstone(newId)).map { read(it) != null }
         }
         assertEquals(TransactionResult.Committed(listOf(false, true, false, false)), read)
+    }
+
+    /** [old] as Book people shows it on the orange row, before anything else happens to it. */
+    private suspend fun shown(old: String): BookingSaveExisting =
+        bookingSaver("").existing(BookingCollection.LABOUR, old, rig().stored(manager.db, path(old))!!, mayDelete = true, zone)!!.value!!
+
+    private fun bookingSaver(newId: String) =
+        BookingSaver(engine, rig().writer(manager.db), store(), BookingCreatedNotices { NoticeReport() }, MutableStateFlow(true), scope, newId = { newId })
+
+    /** The job's manager books [operative] 07:30–15:30 as [newId] in place of [shown], online: the app's own save. */
+    private suspend fun replaceOnline(shown: BookingSaveExisting, newId: String): BookingRequestResult {
+        val session = rig().session(manager)
+        val request = BookingSaveRequest(
+            requestId = "r1", collection = BookingCollection.LABOUR, personId = operative.uid, dayKey = "2027-01-11",
+            timeSlot = "CUSTOM_HOURS", workStartTime = "07:30", workEndTime = "15:30", locationId = job, jobCollection = "projects",
+        )
+        val report = bookingSaver(newId).save(session, BookingSaveInput(
+            listOf(request), listOf(shown), mapOf("r1" to BookingConflictDecision.REPLACE), booker = session.user,
+        ))
+        return checkNotNull(report.results["r1"]) { "${report.outcome}" }
+    }
+
+    /** Somebody else removed the booking after it was shown: nothing is saved, in the rulebook's words. */
+    @Test fun aReplaceOfABookingAlreadyGoneWritesNothing() = runBlocking<Unit> {
+        val r = rig()
+        val old = booking()
+        val shown = shown(old)
+        assertEquals(BookingEditResult.Confirmed, editor(admin).delete(r.session(admin), access(admin), editable(admin, old)))
+        val newId = UUID.randomUUID().toString().uppercase()
+        assertEquals(BookingRequestResult.NotSaved(engine.textConstant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE")!!), replaceOnline(shown, newId))
+        assertFalse(admin.db.document(path(newId)).get().await().exists())
+        assertEquals(admin.uid, admin.db.document(tombstone(old)).get().await().getString("deletedBy"))
+    }
+
+    /**
+     * The Replace goes through in one commit. The same save again, as Firestore runs it when the first answer was lost,
+     * reads as saved and writes nothing.
+     */
+    @Test fun aReplaceChosenOnlineIsSavedOnce() = runBlocking<Unit> {
+        rig()
+        val old = booking()
+        val shown = shown(old)
+        val newId = UUID.randomUUID().toString().uppercase()
+        assertEquals(BookingRequestResult.Saved, replaceOnline(shown, newId))
+        val created = admin.db.document(path(newId)).get().await()
+        assertEquals("07:30", created.getString("workStartTime"))
+        assertEquals(manager.uid, created.getString("updatedBy"))
+        assertFalse(admin.db.document(path(old)).get().await().exists())
+        val stone = admin.db.document(tombstone(old)).get().await()
+        assertEquals(manager.uid, stone.getString("deletedBy"))
+
+        assertEquals(BookingRequestResult.Saved, replaceOnline(shown, newId))
+        assertEquals(created.getTimestamp("updatedAt"), admin.db.document(path(newId)).get().await().getTimestamp("updatedAt"))
+        assertEquals(stone.getTimestamp("deletedAt"), admin.db.document(tombstone(old)).get().await().getTimestamp("deletedAt"))
     }
 
     /**

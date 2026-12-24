@@ -169,6 +169,48 @@ class BookingOfflineRulesTest {
         assertEquals(OfflineReplaceDecision.DROP_LOCAL, decide(null, deleted = true).decision)
     }
 
+    /** `onlineReplaceDecision` (1.168.0, P712): the cases of web `onlineReplace.test.ts` for a new booking. */
+    @Test fun eachOnlineReplaceDecision() = runTest {
+        val changed = JsonObject(booking + ("timeSlot" to JsonPrimitive("AM")))
+        fun target(id: String = "old1", live: JsonObject? = booking, tombstoned: Boolean = false, shown: String? = fingerprint, mayDelete: Boolean? = null) =
+            OnlineReplaceTarget("bookings", id, shown, live, tombstoned, mayDelete)
+        suspend fun decide(vararg replaced: OnlineReplaceTarget, exists: Boolean = false, tombstoned: Boolean = false) =
+            engine.onlineReplaceDecision(BookingRef("bookings", "new1"), exists, tombstoned, replaced.toList(), zone)!!
+        suspend fun refused(decision: String, words: String, answer: OnlineReplaceResult) =
+            assertEquals(OnlineReplaceResult(decision, emptyList(), engine.textConstant(words)!!), answer)
+
+        // Every replaced booking is deleted, each once.
+        assertEquals(
+            OnlineReplaceResult(OnlineReplaceDecision.APPLY, listOf(BookingRef("bookings", "old1"), BookingRef("bookings", "old2")), null),
+            decide(target(), target("OLD1"), target("old2")),
+        )
+        // One already removed or changed stops them all, and the first in order gives the words.
+        val gone = OnlineReplaceDecision.REFUSE_ALREADY_GONE
+        refused(gone, "BOOKING_REPLACE_ALREADY_GONE_MESSAGE", decide(target(live = null)))
+        refused(gone, "BOOKING_REPLACE_ALREADY_GONE_MESSAGE", decide(target(tombstoned = true)))
+        refused(gone, "BOOKING_REPLACE_ALREADY_GONE_MESSAGE", decide(target(), target("old2", live = null)))
+        refused(OnlineReplaceDecision.REFUSE_CHANGED, "BOOKING_REPLACE_CHANGED_MESSAGE", decide(target(live = changed), target("old2", live = null)))
+        // The answer was lost: this very booking is there (or was removed since) and the replaced ones are gone.
+        val saved = OnlineReplaceResult(OnlineReplaceDecision.ALREADY_SAVED, emptyList(), null)
+        assertEquals(saved, decide(target(live = null, tombstoned = true), exists = true))
+        assertEquals(saved, decide(target(live = null, tombstoned = true), tombstoned = true))
+        val unusable = OnlineReplaceDecision.REFUSE_UNUSABLE
+        refused(unusable, "BOOKING_REPLACE_NOT_SAVED_MESSAGE", decide(target(), exists = true))
+        refused(unusable, "BOOKING_REPLACE_NOT_SAVED_MESSAGE", decide())
+        refused(unusable, "BOOKING_REPLACE_NOT_SAVED_MESSAGE", decide(target("NEW1")))
+        for (shown in listOf(null, " ")) {
+            refused(OnlineReplaceDecision.REFUSE_NOT_SHOWN, "BOOKING_REPLACE_NOT_SHOWN_MESSAGE", decide(target(shown = shown)))
+        }
+        refused(OnlineReplaceDecision.REFUSE_PERMISSION, "BOOKING_REPLACE_REFUSED_MESSAGE", decide(target(mayDelete = false)))
+        refused(gone, "BOOKING_REPLACE_ALREADY_GONE_MESSAGE", decide(target(live = null, mayDelete = false)))
+        assertEquals(
+            with(OnlineReplaceDecision) {
+                listOf(APPLY, ALREADY_SAVED, REFUSE_UNUSABLE, REFUSE_NOT_SHOWN, REFUSE_BOOKING_GONE, REFUSE_ALREADY_GONE, REFUSE_CHANGED, REFUSE_PERMISSION)
+            },
+            engine.constantStrings("ONLINE_REPLACE_DECISIONS"),
+        )
+    }
+
     /**
      * A queued create sent again (the first reply was lost) asks the same rule with nothing to replace: the booking or its
      * tombstone is there, so it was applied already; neither is, so it is made.

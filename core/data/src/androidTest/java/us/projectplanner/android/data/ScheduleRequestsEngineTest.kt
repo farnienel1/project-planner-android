@@ -34,7 +34,7 @@ class ScheduleRequestsEngineTest {
     )
     private val operatives = listOf(doc("OP-ANN", """{"email":"ann@example.test","firstName":"Ann","lastName":"Test","isActive":true}"""))
 
-    private suspend fun people(schedule: List<JsonObject> = emptyList()) =
+    private suspend fun people(schedule: List<StoredDocument> = emptyList()) =
         ScheduleBookingData.schedulablePeopleOf(engine, users, operatives, emptyList(), schedule, "job-1")!!.associateBy { it.name.substringBefore(' ') }
 
     @Test fun operativesAreLabourAndManagersAndAdminsAreManagerBookings() = runTest {
@@ -55,10 +55,13 @@ class ScheduleRequestsEngineTest {
     }
 
     @Test fun aManagersBookingOnTheJobPutsThemOnThisJob() = runTest {
-        fun booking(place: String) = Json.parseToJsonElement("""{"id":"M-1","userId":"mia-uid",$place,"timeSlot":"FULL DAY"}""").jsonObject
+        // As stored: which bookings are on the job is `schedulablePeople`'s own answer (1.168.0, P713).
+        fun booking(place: String) = doc("M-1", """{"userId":"mia-uid",$place,"timeSlot":"FULL DAY"}""")
         assertEquals(false, people().getValue("Mia").onJob)
         assertEquals(true, people(listOf(booking(""""locationType":"project","locationId":"job-1""""))).getValue("Mia").onJob)
         assertEquals(false, people(listOf(booking(""""locationType":"project","locationId":"job-2""""))).getValue("Mia").onJob)
         assertEquals(false, people(listOf(booking(""""locationType":"office","locationId":null"""))).getValue("Mia").onJob)
+        assertEquals(true, people(listOf(booking(""""locationType":"small_work","locationId":"job-1""""))).getValue("Mia").onJob)
+        assertEquals(false, people(listOf(booking(""""locationType":"project","locationId":"job-1","status":"Cancelled""""))).getValue("Mia").onJob)
     }
 }
