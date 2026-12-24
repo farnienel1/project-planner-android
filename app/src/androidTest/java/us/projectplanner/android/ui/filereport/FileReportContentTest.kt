@@ -51,8 +51,12 @@ import us.projectplanner.android.data.VariationFile
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.deadlines.DeadlineCardUi
+import us.projectplanner.android.ui.deadlines.DeadlineFiltersUi
+import us.projectplanner.android.ui.deadlines.DeadlineListUi
+import us.projectplanner.android.ui.deadlines.DeadlineTimelineUi
 import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
 import us.projectplanner.android.ui.deadlines.DeadlinesUi
 import us.projectplanner.android.ui.site.HealthSafetyContent
@@ -380,7 +384,11 @@ class FileReportContentTest {
             fileRef = "organizations/org1/deadlines/drawings.pdf", fileLink = "organizations/org1/deadlines/drawings.pdf", fileName = "drawings.pdf",
         )
         val ui = DeadlinesUi.Ready(
-            smallWorks = false, subtitle = "", summary = "", tabs = emptyList(), tab = "all", groups = emptyList(), all = listOf(card), offline = false,
+            subtitle = "", words = emptyMap(), all = listOf(card), reopenLabel = "", canManage = false, offline = false,
+            list = DeadlineListUi(
+                summary = "", tabs = emptyList(), groups = emptyList(), empty = null, timeline = DeadlineTimelineUi(42, 0f, emptyList(), emptyList(), null),
+                filters = DeadlineFiltersUi(DeadlineListChoices(), DeadlineListChoices(), emptyList(), emptyList(), emptyList(), "", emptyList(), emptyList(), active = false),
+            ),
         )
         rule.setContent {
             CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {

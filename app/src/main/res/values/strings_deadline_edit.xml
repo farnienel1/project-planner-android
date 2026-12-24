@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Deadlines list's tools (iOS DLScreens / DLComponents). The other words are the rulebook's DEADLINE_LIST_COPY. -->
+    <string name="deadlines_show_timeline">Show the timeline</string>
+    <string name="deadlines_show_list">Show the list</string>
+    <string name="deadlines_filter">Filter</string>
+    <string name="deadlines_filter_on">Filter, %1$d on</string>
+    <string name="deadlines_filter_trade">Trade</string>
+    <string name="deadlines_filter_location">Location</string>
+    <string name="deadlines_filter_responsible">Responsible</string>
+    <string name="deadlines_filter_sort">Sort</string>
+    <string name="deadlines_filter_done">Done</string>
+    <string name="deadlines_group_by">Group by %1$s</string>
+    <string name="deadlines_percent_complete">%1$d%% complete</string>
+    <string name="deadlines_more_people">+%1$d</string>
+    <string name="deadlines_update">Update</string>
+    <string name="deadlines_six_weeks">Six week view</string>
+    <string name="deadlines_timeline_complete">Complete</string>
+
+    <!-- One deadline (DLDeadlineDetailSheet) -->
+    <string name="deadline_edit">Edit deadline</string>
+    <string name="deadline_reschedule">Reschedule</string>
+    <string name="deadline_mark_complete">Mark complete</string>
+    <string name="deadline_save_progress">Save progress</string>
+
+    <!-- New / Edit deadline (DLEditDeadlineScreen) -->
+    <string name="deadline_form_new">New deadline</string>
+    <string name="deadline_form_edit">Edit deadline</string>
+    <string name="deadline_form_close">Close</string>
+    <string name="deadline_form_what">What is due</string>
+    <string name="deadline_form_title_hint">e.g. 3rd Floor WC 1st Fix</string>
+    <string name="deadline_form_detail_hint">Scope detail (optional)</string>
+    <string name="deadline_form_where">Where</string>
+    <string name="deadline_form_custom">Custom</string>
+    <string name="deadline_form_custom_hint">Type floor or area (comma for several)</string>
+    <string name="deadline_form_when">When</string>
+    <string name="deadline_form_has_start">Has a start date</string>
+    <string name="deadline_form_has_start_why">Needed for pace tracking and the timeline</string>
+    <string name="deadline_form_starts">Starts</string>
+    <string name="deadline_form_due">Due</string>
+    <string name="deadline_form_choose_day">Choose a day</string>
+    <string name="deadline_form_who">Who</string>
+    <string name="deadline_form_search_people">Search people</string>
+    <string name="deadline_form_no_people">No people available to assign yet.</string>
+    <string name="deadline_form_trade">Trade</string>
+    <string name="deadline_form_flags">Priority and reminders</string>
+    <string name="deadline_form_critical">On the critical path</string>
+    <string name="deadline_form_critical_why">Slipping this pushes the whole programme</string>
+    <string name="deadline_form_remind">Remind me</string>
+    <string name="deadline_form_remind_why">2 days before, and on the day</string>
+    <string name="deadline_form_add">Add deadline</string>
+    <string name="deadline_form_save">Save changes</string>
+    <string name="deadline_form_saving">Saving…</string>
+    <string name="deadline_form_cancel">Cancel</string>
+    <string name="deadline_form_ok">OK</string>
+
+    <!-- Reschedule (DLRescheduleSheet) -->
+    <string name="deadline_move_currently">CURRENTLY</string>
+    <string name="deadline_move_to">MOVING TO</string>
+    <string name="deadline_move_pick">Pick a new date</string>
+    <string name="deadline_move_reason">Reason — required</string>
+    <string name="deadline_move_detail">Add detail (optional)</string>
+    <string name="deadline_move_note">Add a note (required)</string>
+    <string name="deadline_move_confirm">Confirm new date</string>
+
+    <!-- A change that did not go through (iOS alert "Deadlines") -->
+    <string name="deadline_alert_title">Deadlines</string>
+    <string name="deadline_not_allowed">Only admins and managers can change deadlines.</string>
+    <string name="deadline_not_saved">This change couldn\'t be saved. Check the connection and try again.</string>
+    <string name="deadline_not_confirmed">The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won\'t be saved twice.</string>
+
+    <!-- The week a day is in: "W/C Mon 7 Dec" (iOS `DLFormat.weekCommencing`). -->
+    <string name="deadline_move_week">W/C %1$s</string>
+</resources>

@@ -1,13 +1,13 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,9 +19,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
-import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -40,16 +40,16 @@ class DeadlinesContentTest {
         location = "Ground Floor", trade = "Electrical", responsible = listOf("Al Op"), company = null, reminderDays = 3, scope = "Sockets and lighting",
     )
     private val handover = firstFix.copy(id = "d2", title = "Handover", movedNote = "")
-    private val tabs = listOf(Triple("all", "All", 1), Triple("overdue", "Overdue", 0), Triple("thisWeek", "This week", 1), Triple("behindPace", "Behind pace", 1), Triple("completed", "Completed", 0))
+    private val tabs = DeadlineSample.tabs
 
-    private fun ready(tab: String = "all", groups: List<Pair<String, List<DeadlineCardUi>>> = listOf("This week" to listOf(firstFix))) = DeadlinesUi.Ready(
-        smallWorks = false, subtitle = "High Street · P-104", summary = "0 of 1 complete · 0 on time · Next: 1st fix, Thu 10 Dec",
-        tabs = tabs, tab = tab, groups = groups, all = listOf(firstFix), offline = false,
-    )
+    private fun ready(groups: List<DeadlineGroupUi> = listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card)), empty: DeadlineEmptyUi? = null, choices: DeadlineListChoices = DeadlineSample.none) =
+        DeadlineSample.ready(DeadlineSample.list(groups, empty, choices), all = listOf(firstFix))
+
+    private fun inDetail(card: DeadlineCardUi) = DeadlineSample.ready(DeadlineSample.list(listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card))), all = listOf(card))
 
     @Test fun theListGroupsTheTabsDeadlines() {
         val events = mutableListOf<String>()
-        rule.setContent { DeadlinesContent(ready(), onBack = {}, onTab = { events += "tab:$it" }, onOpen = { events += "open:$it" }) }
+        rule.setContent { DeadlinesContent(ready(), onBack = {}, onChoose = { events += "tab:${it.tab}" }, onOpen = { events += "open:$it" }) }
         rule.onNodeWithTag("deadlines.summary").assertTextEquals("0 of 1 complete · 0 on time · Next: 1st fix, Thu 10 Dec")
         rule.onNodeWithText("THIS WEEK").assertIsDisplayed()
         rule.onNodeWithTag("deadlines.row.d1.due", useUnmergedTree = true).assertTextEquals("Due in 2 days · Thu 10 Dec 2026")
@@ -60,7 +60,7 @@ class DeadlinesContentTest {
     }
 
     @Test fun aMovedDeadlineShowsTheRulebooksNoteOnItsCardAndDetail() {
-        rule.setContent { DeadlinesContent(ready(groups = listOf("This week" to listOf(firstFix, handover))), {}, {}, {}) }
+        rule.setContent { DeadlinesContent(ready(listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card, DeadlineSample.card.copy(id = "d2", movedText = null)))), {}, {}, {}) }
         rule.onNodeWithTag("deadlines.row.d1.moved", useUnmergedTree = true).assertTextEquals("Moved 3 days from 7 Dec")
         rule.onNodeWithTag("deadlines.row.d2.moved", useUnmergedTree = true).assertDoesNotExist()
     }
@@ -71,14 +71,25 @@ class DeadlinesContentTest {
     }
 
     @Test fun aDeadlineThatNeverMovedHasNoNoteInTheDetail() {
-        rule.setContent { DeadlineDetailContent(ready(groups = listOf("This week" to listOf(handover))).copy(all = listOf(handover)), "d2", onBack = {}) }
+        rule.setContent { DeadlineDetailContent(inDetail(handover), "d2", onBack = {}) }
         rule.onNodeWithTag("deadline.moved").assertDoesNotExist()
     }
 
+    /** iOS `DLDetailHero`: the flag is on the header only of a deadline on the critical path. */
+    @Test fun theDetailFlagsOnlyACriticalDeadline() {
+        var card by mutableStateOf(firstFix)
+        rule.setContent { DeadlineDetailContent(inDetail(card), card.id, onBack = {}) }
+        rule.onNodeWithTag("deadline.critical").assertTextEquals("CRITICAL PATH")
+        card = firstFix.copy(critical = false)
+        rule.onNodeWithTag("deadline.critical").assertDoesNotExist()
+    }
+
     @Test fun emptyTabsSayWhy() {
-        rule.setContent { DeadlinesContent(ready(tab = "overdue", groups = emptyList()), {}, {}, {}) }
+        val nothing = DeadlineEmptyUi("Nothing overdue", "Nothing matches this filter right now. Switch back to All to see the full programme.", null, null)
+        rule.setContent { DeadlinesContent(ready(emptyList(), nothing), {}, {}, {}) }
         rule.onNodeWithText("Nothing overdue").assertIsDisplayed()
         rule.onNodeWithText("Nothing matches this filter right now. Switch back to All to see the full programme.").assertIsDisplayed()
+        rule.onNodeWithTag("deadlines.empty.action").assertDoesNotExist()
     }
 
     @Test fun theDetail() {
@@ -106,7 +117,7 @@ class DeadlinesContentTest {
         siteAuditId = "a1", siteAuditTitle = "Pre-start walk",
     )
 
-    private fun detail(card: DeadlineCardUi) = ready(groups = listOf("This week" to listOf(card))).copy(all = listOf(card))
+    private fun detail(card: DeadlineCardUi) = inDetail(card)
 
     @Test fun theAttachedFileOpensTheDocumentViewer() {
         val opened = mutableListOf<FileViewerRequest>()
@@ -166,7 +177,7 @@ class DeadlinesContentTest {
     @Test fun theDeadlinesListStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val events = mutableListOf<String>()
         rule.showUnderEachCondition(content = {
-            DeadlinesContent(ready(), onBack = {}, onTab = { events += "tab:$it" }, onOpen = { events += "open:$it" })
+            DeadlinesContent(ready(), onBack = {}, onChoose = { events += "tab:${it.tab}" }, onOpen = { events += "open:$it" })
         }) { condition ->
             rule.onNodeWithTag("deadlines.back").assertUsable()
             rule.onNodeWithTag("deadlines.title").assertUsable().assertTextNotCut()
@@ -175,13 +186,8 @@ class DeadlinesContentTest {
             rule.onNodeWithTag("deadlines.tab.overdue").assertUsable().performClick()
             rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d1"))
             rule.onNodeWithTag("deadlines.row.d1").assertUsable().performClick()
-            // The place line is one line with "…" at most, as iOS `DLMetaChip` `lineLimit(1)` (DLComponents.swift:83).
-            rule.onNodeWithTag("deadlines.row.d1.place", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
-            val others = rule.onAllNodes(
-                hasAnyAncestor(hasTestTag("deadlines.row.d1")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and !hasTestTag("deadlines.row.d1.place"),
-                useUnmergedTree = true,
-            )
-            repeat(others.fetchSemanticsNodes().size) { others[it].assertTextNotCut() }
+            // Every word of the card, the floors and the trade with it (iOS cuts those to a line; here they wrap).
+            rule.assertTextsNotCut("deadlines.row.d1")
             if (condition.dark) rule.textOf("deadlines.row.d1.status").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("tab:overdue", "open:d1") }.flatten(), events)

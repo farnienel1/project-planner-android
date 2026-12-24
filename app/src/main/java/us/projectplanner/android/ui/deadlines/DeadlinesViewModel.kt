@@ -10,21 +10,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.DeadlineEditor
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.mayManageDeadlines
+import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
-/** One deadline card, copied from `parseDeadlineItem` and `deadlineDisplay`. Display only. */
+/** One deadline as its own page shows it, copied from `parseDeadlineItem` and `deadlineDisplay`. Display only. */
 data class DeadlineCardUi(
     val id: String,
     val title: String,
@@ -48,6 +53,9 @@ data class DeadlineCardUi(
     val company: String?,
     val reminderDays: Int?,
     val scope: String?,
+    /** `deadlineDisplay.expectedPercent`: where the bar's "should be here" mark goes. */
+    val expectedPercent: Int? = null,
+    val done: Boolean = false,
     /**
      * The attached file (iOS `attachmentCard`), from `parseDeadlineDocument`: [fileRef] is the stored `fileURL` as written
      * (for "Report a problem with this file"), [fileLink] what the viewer may open (`openableStoredFileRefs`; null: no
@@ -91,6 +99,8 @@ data class DeadlineCardUi(
                 company = item.text("company")?.takeIf { it.isNotBlank() },
                 reminderDays = item.int("reminderDaysBefore"),
                 scope = item.text("detail")?.takeIf { it.isNotBlank() },
+                expectedPercent = view.int("expectedPercent"),
+                done = view.text("group") == "completed",
                 fileRef = item.text("fileURL")?.takeIf { it.isNotEmpty() },
                 fileLink = row.fileLink,
                 fileName = item.text("fileName")?.takeIf { it.isNotEmpty() },
@@ -101,67 +111,85 @@ data class DeadlineCardUi(
     }
 }
 
-/** A job's Deadlines (iOS `DLDeadlinesScreen`), read only. */
+/** A job's Deadlines (iOS `DLDeadlinesScreen`). */
 sealed interface DeadlinesUi {
     data object Loading : DeadlinesUi
     data object RulesUnavailable : DeadlinesUi
     data object NotFound : DeadlinesUi
     data class Ready(
-        val smallWorks: Boolean,
         /** "name · ref" under the title. */
         val subtitle: String,
-        val summary: String,
-        /** `DEADLINE_TABS` with `deadlineTabCounts`. */
-        val tabs: List<Triple<String, String, Int>>,
-        val tab: String,
-        /** The tab's deadlines under their `DEADLINE_GROUPS` heading, in the groups' order. */
-        val groups: List<Pair<String, List<DeadlineCardUi>>>,
+        /** `deadlineList`: the tabs, filters, sections, order, timeline and empty words. */
+        val list: DeadlineListUi,
+        /** `DEADLINE_LIST_COPY`. */
+        val words: Map<String, String>,
+        /** Every deadline this person sees, for the detail page. */
         val all: List<DeadlineCardUi>,
+        /** `DEADLINE_REOPEN_LABEL`. */
+        val reopenLabel: String,
+        /** This person may add and change deadlines. */
+        val canManage: Boolean,
         val offline: Boolean,
     ) : DeadlinesUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class DeadlinesViewModel @Inject constructor() : ViewModel() {
+class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor) : ViewModel() {
     private val data = MutableStateFlow<DeadlinesData?>(null)
-    /** Null: the first of `DEADLINE_TABS` (All). */
-    private val tab = MutableStateFlow<String?>(null)
+    private var latest: DeadlinesState.Ready? = null
+    private var manages = false
+
+    /** Null: as the list opens (`DEADLINE_NO_FILTERS`, the first tab, grouping and sort). */
+    private val choices = MutableStateFlow<DeadlineListChoices?>(null)
+
+    private val _controller = MutableStateFlow<DeadlineEditController?>(null)
+    val controller: StateFlow<DeadlineEditController?> = _controller
 
     val ui: StateFlow<DeadlinesUi> = data
-        .flatMapLatest { it?.state ?: flowOf(DeadlinesState.Loading) }
-        .let { state -> combine(state, tab) { s, t -> present(s, t) } }
+        .flatMapLatest { source ->
+            if (source == null) flowOf(DeadlinesUi.Loading)
+            else combine(source.state.onEach { latest = it as? DeadlinesState.Ready }, choices) { state, chosen -> state to chosen }
+                .mapLatest { (state, chosen) -> present(state, chosen, manages, source::list) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeadlinesUi.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
-        data.value = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        val source = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        manages = mayManageDeadlines(session)
+        if (manages) _controller.value = DeadlineEditController(shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices)
+        data.value = source
     }
 
-    fun choose(next: String) {
-        tab.value = next
+    /** What the person chose: a tab, a filter, the search, the grouping or the order. */
+    fun choose(next: DeadlineListChoices) {
+        choices.value = next
     }
+
+    /** The page was left, perhaps with its form open: a change whose answer never came is looked up, as nobody will press again. */
+    override fun onCleared() = editor.settleUnconfirmed()
 
     companion object {
-        internal fun present(state: DeadlinesState, chosen: String?): DeadlinesUi = when (state) {
+        internal suspend fun present(
+            state: DeadlinesState,
+            chosen: DeadlineListChoices?,
+            canManage: Boolean,
+            ask: suspend (DeadlinesState.Ready, DeadlineListChoices) -> JsonObject?,
+        ): DeadlinesUi = when (state) {
             DeadlinesState.Loading -> DeadlinesUi.Loading
             DeadlinesState.RulesUnavailable -> DeadlinesUi.RulesUnavailable
             DeadlinesState.NotFound -> DeadlinesUi.NotFound
             is DeadlinesState.Ready -> {
-                val tab = chosen?.takeIf { key -> state.tabs.any { it.first == key } } ?: state.tabs.firstOrNull()?.first.orEmpty()
-                val cards = state.rows.map { DeadlineCardUi.from(it) }
-                // The tab's members are `deadlineDisplay.tabs`; nothing is decided here.
-                val inTab = state.rows.zip(cards).filter { (row, _) ->
-                    (row.display["tabs"] as? JsonArray)?.any { (it as? JsonPrimitive)?.content == tab } == true
-                }.map { it.second }
-                DeadlinesUi.Ready(
-                    smallWorks = state.job.text("collection") == "smallWorks",
-                    subtitle = listOfNotNull(state.job.text("siteName"), state.job.text("jobNumber")).filter(String::isNotBlank).joinToString(" · "),
-                    summary = state.summary,
-                    tabs = state.tabs.map { (key, label) -> Triple(key, label, state.counts[key] ?: 0) },
-                    tab = tab,
-                    groups = state.groups.mapNotNull { (key, label) -> inTab.filter { it.group == key }.takeIf { it.isNotEmpty() }?.let { label to it } },
-                    all = cards,
+                val choices = chosen ?: state.words.noFilters
+                val list = ask(state, choices)?.let { DeadlineListUi.from(it, choices, state.words) }
+                if (list == null) DeadlinesUi.RulesUnavailable else DeadlinesUi.Ready(
+                    subtitle = jobLine(state.job),
+                    list = list,
+                    words = state.words.copy,
+                    all = state.rows.map(DeadlineCardUi::from),
+                    reopenLabel = state.reopenLabel,
+                    canManage = canManage,
                     offline = state.failedSources > 0,
                 )
             }
