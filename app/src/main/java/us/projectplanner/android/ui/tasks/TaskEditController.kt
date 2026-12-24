@@ -101,6 +101,8 @@ data class TaskFormUi(
     val errors: Map<String, String> = emptyMap(),
     val busy: Boolean = false,
     val confirmDiscard: Boolean = false,
+    /** Edit only: the task as this page opened it. The save writes only what differs from it (`taskEditFields`). */
+    val task: JsonObject? = null,
 ) {
     val changed: Boolean get() = draft != opened
 }
@@ -118,6 +120,8 @@ data class TaskCompleteUi(
     /** `TASK_FIELD_LIMITS.completionNotesMax`; null when the rulebook names none. */
     val notesMax: Int?,
     val busy: Boolean = false,
+    /** The task as this step opened it. The save writes only what differs from it (`taskEditFields`). */
+    val task: JsonObject? = null,
 )
 
 /** The task page's buttons (iOS `CompletedTaskDetailView` toolbar and action bar). */
@@ -222,15 +226,15 @@ class TaskEditController(
     private data class Filled(val form: FilledTask?, val step: FilledStep?, val files: TaskFilesController.Filled?)
 
     @Serializable
-    private data class FilledTask(val editingId: String?, val draft: TaskDraft, val opened: TaskDraft)
+    private data class FilledTask(val editingId: String?, val draft: TaskDraft, val opened: TaskDraft, val task: JsonObject? = null)
 
     @Serializable
-    private data class FilledStep(val ticks: List<String>, val notes: String, val taskId: String? = null)
+    private data class FilledStep(val ticks: List<String>, val notes: String, val taskId: String? = null, val task: JsonObject? = null)
 
     /** What the page keeps for when Android closes the app; null while neither is open, or it is being saved. */
     fun filled(): String? {
-        val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened) }
-        val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes, it.taskId) }
+        val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened, it.task) }
+        val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes, it.taskId, it.task) }
         return if (form == null && step == null) null else Filled(form, step, files?.filled()).asFilled()
     }
 
@@ -291,7 +295,9 @@ class TaskEditController(
         val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry)
         val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry)
         val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry) }
-        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, task, proof = false, before = before?.files) == false) return rulesUnavailable(retry)
+        // Android closed the app: what this person changed is still judged against the task as the page first opened it.
+        val openedTask = before?.form?.task ?: task
+        if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(retry)
         _form.value = TaskFormUi(
             editingId = id,
             draft = draft,
@@ -304,6 +310,7 @@ class TaskEditController(
             limits = limits,
             copy = copy,
             dueText = dueText,
+            task = openedTask,
         )
     }
 
@@ -418,13 +425,14 @@ class TaskEditController(
                 _form.update { it?.copy(busy = false) }
                 return@launch
             }
-            val result = if (ui.editingId == null) editing.create(session, draft) else editing.update(session, ui.editingId, draft)
+            val result = if (ui.task == null) editing.create(session, draft) else editing.update(session, ui.task, draft)
+            if (result is TaskSave.Failed && result.maybeSaved) files?.keepSent()
             _form.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
-                TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
+                TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> {
                     closeForm(saved = true)
-                    if (result != TaskSave.NothingToSave) toast(if (ui.editingId == null) "created" else "saved")
+                    toast(result, if (ui.editingId == null) "created" else "saved")
                 }
                 is TaskSave.Invalid -> _form.update { it?.copy(errors = result.errors) }
                 else -> show(result, ::saveForm)
@@ -449,18 +457,17 @@ class TaskEditController(
 
     // MARK: - Start / Reopen
 
-    /** Start or Reopen (`TASK_ACTION_LABELS`): one tap, one write. Complete opens [openComplete]. */
-    fun act(taskId: String, action: String, isAssignee: Boolean) {
+    /** Start or Reopen (`TASK_ACTION_LABELS`) of [task], as its page shows it: one tap, one write. Complete opens [openComplete]. */
+    fun act(task: JsonObject, action: String, isAssignee: Boolean) {
         if (_busy.value) return
         _busy.value = true
         scope.launch {
-            val result = editing.act(session, taskId, action, isAssignee)
+            val result = editing.act(session, task, action, isAssignee)
             _busy.value = false
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
-                TaskSave.Saved, TaskSave.PendingSync -> toast(if (action == "reopen") "reopened" else "started")
-                TaskSave.NothingToSave -> Unit
-                else -> show(result) { act(taskId, action, isAssignee) }
+                TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> toast(result, if (action == "reopen") "reopened" else "started")
+                else -> show(result) { act(task, action, isAssignee) }
             }
         }
     }
@@ -477,12 +484,11 @@ class TaskEditController(
         if (taskId in _cardWrites.value.saving) return
         _cardWrites.update { TaskCardWrites(it.saving + taskId, it.refused - taskId) }
         scope.launch {
-            val result = editing.act(session, taskId, action, isAssignee)
+            val result = editing.act(session, task, action, isAssignee)
             _cardWrites.update { it.copy(saving = it.saving - taskId) }
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
-                TaskSave.Saved, TaskSave.PendingSync -> toast(if (action == "reopen") "reopened" else "started")
-                TaskSave.NothingToSave -> Unit
+                TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> toast(result, if (action == "reopen") "reopened" else "started")
                 else -> when (val said = alertFor(result) { actOnCard(task, offered) }) {
                     is TaskAlert.Failed -> _cardWrites.update { it.copy(refused = it.refused + (taskId to said.message)) }
                     else -> _alert.value = said
@@ -496,18 +502,19 @@ class TaskEditController(
     /** "Complete": the complete step with the checklist as ticked so far and the notes as stored. */
     fun openComplete(task: JsonObject, isAssignee: Boolean) = openStep(task, isAssignee, before = null)
 
-    private fun openStep(task: JsonObject, isAssignee: Boolean, before: Filled?) {
-        val id = task.text("id") ?: return
+    private fun openStep(current: JsonObject, isAssignee: Boolean, before: Filled?) {
+        val id = current.text("id") ?: return
+        val task = before?.step?.task ?: current // As [open]: the task as the step first opened it.
         val items = itemsOf(task)
         val ticks = before?.step?.ticks ?: strings(task, "completedItemIds")
         scope.launch {
-            val retry = { openStep(task, isAssignee, before) }
+            val retry = { openStep(current, isAssignee, before) }
             val copy = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry)
             if (COMPLETE_KEYS.any { it !in copy }) return@launch rulesUnavailable(retry)
             val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
             if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(retry)
-            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"])
+            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"], task = task)
         }
     }
 
@@ -538,6 +545,7 @@ class TaskEditController(
 
     private fun finish(completing: Boolean) {
         val ui = _complete.value ?: return
+        val opened = ui.task ?: return
         if (ui.busy || files?.uploading == true) return
         _complete.value = ui.copy(busy = true)
         saving = scope.launch {
@@ -551,15 +559,16 @@ class TaskEditController(
                 }
             }
             val proof = files?.proof() ?: TaskProof()
-            val result = if (completing) editing.complete(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee, proof)
-            else editing.saveProgress(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee, proof)
+            val result = if (completing) editing.complete(session, opened, ui.ticks, ui.notes, ui.isAssignee, proof)
+            else editing.saveProgress(session, opened, ui.ticks, ui.notes, ui.isAssignee, proof)
+            if (result is TaskSave.Failed && result.maybeSaved) files?.keepSent()
             _complete.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
-                TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
+                TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> {
                     _complete.value = null
                     files?.close(saved = true)
-                    if (result != TaskSave.NothingToSave) toast(if (completing) "completed" else "progressSaved")
+                    toast(result, if (completing) "completed" else "progressSaved")
                 }
                 is TaskSave.NotReady -> _alert.value = result.hint?.let { TaskAlert.Failed(it) } ?: return@launch rulesUnavailable { finish(completing) }
                 else -> show(result) { finish(completing) }
@@ -618,6 +627,13 @@ class TaskEditController(
         _toast.value = null
     }
 
+    /** What [result] says once the page has closed: the rulebook's own message in place of "Changes saved", else `TASK_COPY.toasts` [key]. */
+    private suspend fun toast(result: TaskSave, key: String) = when (result) {
+        TaskSave.NothingToSave -> Unit
+        is TaskSave.SavedWith -> _toast.value = result.message
+        else -> toast(key)
+    }
+
     private suspend fun toast(key: String) {
         _toast.value = engine.taskCopy("toasts", key)
     }
@@ -634,7 +650,7 @@ class TaskEditController(
         TaskSave.NotAllowed -> engine.taskCopy("errors", "noAccess")?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
         TaskSave.RulesUnavailable -> TaskAlert.RulesUnavailable(retry)
         is TaskSave.Invalid -> TaskAlert.Failed(result.errors.values.joinToString("\n"))
-        TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> null
+        TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> null
     }
 
     private fun rulesUnavailable(retry: () -> Unit) {

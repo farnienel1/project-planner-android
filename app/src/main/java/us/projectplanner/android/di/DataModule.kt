@@ -967,7 +967,7 @@ object DataModule {
 
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
-     * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     * the rulebook's `taskAccess`, `taskFields`, `taskEditFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
      * "New Task Assigned" and "Task Completed" go out once the task is saved ([TaskNotifier]).
      */
     @Provides @Singleton
@@ -980,7 +980,7 @@ object DataModule {
         auth: AuthRepository,
         notices: BookingLeaveNotices,
     ): TaskEditor = TaskEditor(
-        engine, writer, reader, connectivity.isOnline,
+        engine, writer, connectivity.isOnline,
         TaskNotifier(
             engine = engine,
             context = replayContext,

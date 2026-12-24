@@ -26,6 +26,8 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parseTasks
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -192,20 +194,21 @@ class AttachmentRulesEmulatorTest {
     @Test fun aTaskIsSavedWithItsFilesAndItsProof() = runBlocking {
         rig()
         val id = UUID.randomUUID().toString().uppercase()
-        fun editor(who: WriterRulesRig.Person) = TaskEditor(engine, rig().writer(who.db), FirestoreDocumentReader(who.db), MutableStateFlow(true))
+        fun editor(who: WriterRulesRig.Person) = TaskEditor(engine, rig().writer(who.db), MutableStateFlow(true))
         val draft = TaskDraft(
             title = "Fix gate", locationId = "JOB-1", operativeIds = listOf(operative.uid), dueDayKey = "2027-01-08", items = listOf(TaskDraftItem("I1", "Isolate")), id = id,
             attachments = TaskAttachments(siteAudit = DeadlineAudit("SA-1", "Riser cupboard"), newImages = listOf("https://files.test/1.jpg"), newDocument = TaskDocument("https://files.test/spec.pdf", "spec.pdf")),
         )
         assertEquals(TaskSave.Saved, editor(manager).create(rig().session(manager), draft))
         suspend fun read(): JsonObject = rig().stored(manager.db, "organizations/${rig().org}/tasks/$id")!!
+        suspend fun onScreen(): JsonObject = engine.parseTasks(listOf(StoredDocument(id, read())), WriterRulesRig.ZONE)!!.single()
         fun JsonObject.list(name: String) = (this[name] as? JsonArray).orEmpty().map { (it as JsonPrimitive).content }
         assertEquals(listOf("https://files.test/1.jpg"), read().list("attachedImageURLs"))
         assertEquals(listOf("https://files.test/spec.pdf", "spec.pdf", "SA-1", "Riser cupboard"), listOf("attachedFileURL", "attachedFileName", "attachedSiteAuditId", "attachedSiteAuditTitle").map { read().text(it) })
 
         val onIt = rig().session(operative)
-        assertEquals(TaskSave.Saved, editor(operative).saveProgress(onIt, id, emptyList(), "", isAssignee = true, proof = TaskProof(images = listOf("https://files.test/a.jpg"))))
-        assertEquals(TaskSave.Saved, editor(operative).complete(onIt, id, listOf("I1"), "Done", isAssignee = true, proof = TaskProof(listOf("https://files.test/b.jpg"), listOf("https://files.test/cert.pdf"))))
+        assertEquals(TaskSave.Saved, editor(operative).saveProgress(onIt, onScreen(), emptyList(), "", isAssignee = true, proof = TaskProof(images = listOf("https://files.test/a.jpg"))))
+        assertEquals(TaskSave.Saved, editor(operative).complete(onIt, onScreen(), listOf("I1"), "Done", isAssignee = true, proof = TaskProof(listOf("https://files.test/b.jpg"), listOf("https://files.test/cert.pdf"))))
         val last = read()
         assertEquals("the first photo stays", listOf("https://files.test/a.jpg", "https://files.test/b.jpg"), last.list("completionImages"))
         assertEquals(listOf("https://files.test/cert.pdf"), last.list("completionFiles"))
@@ -213,7 +216,7 @@ class AttachmentRulesEmulatorTest {
 
         // An edit takes the photo off and leaves the document.
         val kept = draft.copy(id = null, status = "Completed", attachments = TaskAttachments(document = TaskDocument("https://files.test/spec.pdf", "spec.pdf"), siteAudit = null))
-        assertEquals(TaskSave.Saved, editor(manager).update(rig().session(manager), id, kept))
+        assertEquals(TaskSave.Saved, editor(manager).update(rig().session(manager), onScreen(), kept))
         assertEquals(emptyList<String>(), read().list("attachedImageURLs"))
         assertEquals("spec.pdf" to null, read().let { it.text("attachedFileName") to it.text("attachedSiteAuditId") })
         assertEquals("Completed", read().text("status"))

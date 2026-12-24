@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -172,6 +174,26 @@ class TaskEditContentTest {
     }
 
     /** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): the task and its job over the checklist. */
+    private val replaced = "Changes saved. Your PDF replaced one somebody else put on this task while you had it open."
+
+    /** What a save says stays to be read. Before, it was cleared as it came up, so it went again at once. */
+    @Test fun whatASaveSaysStaysOnTheScreen() {
+        val said = mutableStateOf<String?>(null)
+        var shown = 0
+        rule.setContent { TaskToast(said.value, { shown++; said.value = null }) {} }
+        said.value = replaced
+        rule.waitForIdle()
+        rule.onNodeWithText(replaced).assertIsDisplayed()
+        assertEquals("not cleared while it is being read", 0, shown)
+    }
+
+    @Test fun theMessageAboutAReplacedPdfCanBeReadAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { TaskToast(replaced, {}) {} }) { _ ->
+            rule.onNodeWithText(replaced).assertIsDisplayed()
+            rule.assertTextsNotCut("task.toast")
+        }
+    }
+
     @Test fun theCompletePageNamesTheTaskAndItsJob() {
         rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }
         rule.onNodeWithTag("taskComplete.hero.title", useUnmergedTree = true).assertTextEquals("Fit lights")

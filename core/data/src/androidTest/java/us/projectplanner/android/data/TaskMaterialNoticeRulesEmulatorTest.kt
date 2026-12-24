@@ -10,7 +10,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -23,6 +25,8 @@ import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.parseTasks
+import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -111,7 +115,7 @@ class TaskMaterialNoticeRulesEmulatorTest {
     private suspend fun tasks(who: WriterRulesRig.Person, id: String, work: suspend (TaskEditor) -> TaskSave): TaskSave =
         withNotices(who) { rosters, rows, context, scope ->
             work(TaskEditor(
-                engine, rig().writer(who.db), FirestoreDocumentReader(who.db), MutableStateFlow(true),
+                engine, rig().writer(who.db), MutableStateFlow(true),
                 TaskNotifier(engine, context, rosters, rows, scope) { log += it }, newId = { id },
             ))
         }
@@ -120,6 +124,10 @@ class TaskMaterialNoticeRulesEmulatorTest {
     private suspend fun inbox(who: WriterRulesRig.Person, relatedId: String): List<JsonObject> =
         who.db.collection("organizations/${rig().org}/notifications").whereEqualTo("userId", who.uid).get().await().documents
             .map { FirestoreJson.document(it.data) }.filter { it.text("relatedId") == relatedId }
+
+    /** The task as [who]'s screen shows it now. */
+    private suspend fun onScreen(who: WriterRulesRig.Person, id: String): JsonObject =
+        engine.parseTasks(listOf(StoredDocument(id, rig().stored(who.db, "organizations/${rig().org}/tasks/$id")!!)), WriterRulesRig.ZONE)!!.single()
 
     private fun JsonObject.said() = listOf("type", "title", "message", "actorUserId", "organizationId").map { text(it) }
 
@@ -134,19 +142,58 @@ class TaskMaterialNoticeRulesEmulatorTest {
         assertTrue("whoever made the task is not told of it", inbox(manager, id).isEmpty())
 
         val ollie = r.session(operative)
-        assertEquals(TaskSave.Saved, tasks(operative, id) { it.complete(ollie, id, listOf("i1"), "Done", isAssignee = true) })
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.complete(ollie, onScreen(operative, id), listOf("i1"), "Done", isAssignee = true) })
         val by = r.stored(manager.db, "organizations/${r.org}/tasks/$id")!!.text("completedBy")
         assertEquals(listOf("task_completed", "Task Completed", "$by completed the task: Fit sockets", operative.uid, r.org), inbox(manager, id).single().said())
 
         assertEquals("every row was written", emptyList<String>(), log)
 
         // Reopened and completed again: the creator has that notice already, so there is still one.
-        assertEquals(TaskSave.Saved, tasks(operative, id) { it.act(ollie, id, "reopen", isAssignee = true) })
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.act(ollie, onScreen(operative, id), "reopen", isAssignee = true) })
         assertEquals(TaskSave.Saved, withNotices(operative) { rosters, rows, context, scope ->
-            TaskEditor(engine, r.writer(operative.db), FirestoreDocumentReader(operative.db), MutableStateFlow(true), TaskNotifier(engine, context, rosters, rows, scope))
-                .complete(ollie, id, listOf("i1"), "Done", isAssignee = true)
+            TaskEditor(engine, r.writer(operative.db), MutableStateFlow(true), TaskNotifier(engine, context, rosters, rows, scope))
+                .complete(ollie, onScreen(operative, id), listOf("i1"), "Done", isAssignee = true)
         })
         assertEquals(1, inbox(manager, id).size)
+    }
+
+    /**
+     * Two people on one task (RULEBOOK §34, 1.174.0), with the real rulebook and the real security rules: both open it,
+     * and what each changed stays. Before, the second save put the first person's title, details and photos back.
+     */
+    @Test fun twoPeopleOnOneTaskKeepWhatEachChanged() = runBlocking<Unit> {
+        val r = rig()
+        val id = "TWO-${r.run.uppercase()}"
+        fun link(name: String) = "https://files.test/$name"
+        val first = TaskDraft(
+            title = "Fit sockets", locationId = "JOB-1", operativeIds = listOf("row-ollie"), dueDayKey = "2027-01-08", items = listOf(TaskDraftItem("i1", "First fix")),
+            attachments = TaskAttachments(newImages = listOf(link("one.jpg")), newDocument = TaskDocument(link("old.pdf"), "old.pdf")),
+        )
+        val mia = r.session(manager)
+        val ollie = r.session(operative)
+        assertEquals(TaskSave.Saved, tasks(manager, id) { it.create(mia, first) })
+        val opened = onScreen(manager, id)
+        val onHisPhone = onScreen(operative, id)
+
+        // Mia's first save: a title, the day, a photo and another PDF. The page she opened before it is still open elsewhere.
+        val meanwhile = first.copy(title = "Fit all sockets", dueDayKey = "2027-01-12", status = "To Do", attachments = TaskAttachments(listOf(link("one.jpg")), null, null, listOf(link("mia.jpg")), TaskDocument(link("mia.pdf"), "mia.pdf")))
+        assertEquals("she took the old PDF's place herself", TaskSave.Saved, tasks(manager, id) { it.update(mia, opened, meanwhile) })
+        // Ollie completes it from the task as his phone opened it.
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.complete(ollie, onHisPhone, listOf("i1"), "Done", isAssignee = true, proof = TaskProof(listOf(link("done.jpg")))) })
+        // The older page is saved: details, a photo and a PDF of its own.
+        val older = first.copy(details = "Rear wall", status = "In Progress", attachments = TaskAttachments(listOf(link("one.jpg")), null, null, listOf(link("max.jpg")), TaskDocument(link("max.pdf"), "max.pdf")))
+        assertEquals(TaskSave.SavedWith(engine.taskCopy("toasts", "pdfReplaced")!!), tasks(manager, id) { it.update(mia, opened, older) })
+
+        val now = onScreen(manager, id)
+        assertEquals(listOf("Fit all sockets", "Rear wall", "2027-01-12", "Completed", "max.pdf"), listOf("title", "details", "dueDayKey", "status", "attachedFileName").map { now.text(it) })
+        fun links(name: String) = (now[name] as JsonArray).map { (it as JsonPrimitive).content }
+        assertEquals(listOf("one.jpg", "mia.jpg", "max.jpg").map(::link), links("attachedImageURLs"))
+        assertEquals(listOf(link("done.jpg")), links("completionImages"))
+        val stored = r.stored(manager.db, "organizations/${r.org}/tasks/$id")!!
+        assertTrue("the times are Timestamps", listOf("dueDate", "completedAt").all { (stored[it] as? JsonObject)?.keys == setOf("seconds", "nanoseconds") })
+        // His phone still shows Start: the task stays completed, by him.
+        assertEquals(TaskSave.NothingToSave, tasks(operative, id) { it.act(ollie, onHisPhone, "start", isAssignee = true) })
+        assertEquals("Completed", onScreen(manager, id).text("status"))
     }
 
     @Test fun theJobsManagerIsToldOfAMaterialSomebodyElseAdds() = runBlocking<Unit> {

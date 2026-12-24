@@ -356,10 +356,19 @@ class TaskFilesController(
         drop(now.picks, takeBack = !saved)
     }
 
+    /** Files of a save nobody can say was stored ([keepSent]): the task may name them, so they are never taken back. */
+    private val maybeOnTask = mutableSetOf<StoredUpload>()
+
+    /** The save was sent and its answer never came ([us.projectplanner.android.data.TaskSave.Failed.maybeSaved]): what went up stays up. */
+    fun keepSent() {
+        maybeOnTask += open?.picks.orEmpty().mapNotNull { it.stored }
+    }
+
     private fun drop(picks: List<Pick>, takeBack: Boolean) {
         if (picks.isEmpty()) return
         scope.launch { picks.forEach { attaching.intake.drop(it.file.source) } }
-        if (takeBack) attaching.uploads.takeBack(session, picks.mapNotNull { it.stored })
+        val back = picks.mapNotNull { it.stored }.filter { it !in maybeOnTask }
+        if (takeBack && back.isNotEmpty()) attaching.uploads.takeBack(session, back)
     }
 
     private fun JsonObject.links(name: String) = (this[name] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(String::isNotBlank) }

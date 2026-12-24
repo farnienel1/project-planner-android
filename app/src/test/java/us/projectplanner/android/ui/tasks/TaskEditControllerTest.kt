@@ -77,7 +77,9 @@ class TaskEditControllerTest {
         override val connection: StateFlow<Boolean> = MutableStateFlow(true)
         val answers = ArrayDeque<TaskSave>()
         val created = mutableListOf<TaskDraft>()
-        val updated = mutableListOf<Pair<String, TaskDraft>>()
+        val updated = mutableListOf<Pair<JsonObject, TaskDraft>>()
+        /** The task each Start, Reopen, Complete and Save progress was given: as the screen opened it. */
+        val opened = mutableListOf<JsonObject>()
         val acted = mutableListOf<String>()
         val completed = mutableListOf<Pair<List<String>, String>>()
         val proofs = mutableListOf<TaskProof>()
@@ -86,14 +88,16 @@ class TaskEditControllerTest {
         val deleted = mutableListOf<String>()
         override suspend fun blocked(): TaskSave? = null
         override suspend fun create(session: Session, draft: TaskDraft): TaskSave { created += draft; return answers.removeFirst() }
-        override suspend fun update(session: Session, taskId: String, draft: TaskDraft): TaskSave { updated += taskId to draft; return answers.removeFirst() }
-        override suspend fun act(session: Session, taskId: String, action: String, isAssignee: Boolean): TaskSave { acted += action; return answers.removeFirst() }
-        override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+        override suspend fun update(session: Session, opened: JsonObject, draft: TaskDraft): TaskSave { updated += opened to draft; return answers.removeFirst() }
+        override suspend fun act(session: Session, opened: JsonObject, action: String, isAssignee: Boolean): TaskSave { this.opened += opened; acted += action; return answers.removeFirst() }
+        override suspend fun complete(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+            this.opened += opened
             completed += ticks to notes
             proofs += proof
             return answers.removeFirst()
         }
-        override suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+        override suspend fun saveProgress(session: Session, opened: JsonObject, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
+            this.opened += opened
             completed += ticks to notes
             proofs += proof
             return answers.removeFirst()
@@ -308,6 +312,26 @@ class TaskEditControllerTest {
         assertTrue(uploads.back.isEmpty())
     }
 
+    /** The save's answer never came: the task may name the file, so leaving the form does not take it out of Storage. */
+    @Test fun aFileOfASaveThatMayBeStoredIsNotTakenBack() = runTest {
+        for ((maybeSaved, back) in listOf(false to 1, true to 0)) {
+            val editing = FakeEditing()
+            val c = withFiles(editing)
+            c.openEdit(board(), task)
+            runCurrent()
+            pick(c, "one.jpg")
+            editing.answers += TaskSave.Failed("Not saved.", maybeSaved = maybeSaved)
+            c.saveForm()
+            runCurrent()
+            assertEquals(TaskAlert.Failed("Not saved."), c.alert.value)
+            uploads.back.clear()
+            c.discard()
+            runCurrent()
+            assertNull(c.form.value)
+            assertEquals("maybe saved: $maybeSaved", back, uploads.back.size)
+        }
+    }
+
     @Test fun leavingWhileAFileGoesUpStopsIt() = runTest {
         val editing = FakeEditing()
         val c = withFiles(editing)
@@ -411,6 +435,46 @@ class TaskEditControllerTest {
         assertEquals(2, ui.draft.items.size)
     }
 
+    /**
+     * Two people on one task (RULEBOOK §34, 1.174.0): the save is given the task as the form opened it, whatever a
+     * colleague saved since, and the rulebook's own message is shown in place of "Changes saved".
+     */
+    @Test fun anEditIsSavedWithTheTaskAsTheFormOpenedItAndSaysWhatTheRulebookSays() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        val replaced = "Changes saved. Your PDF replaced one somebody else put on this task while you had it open."
+        for ((answer, said) in listOf(TaskSave.Saved to "Changes saved", TaskSave.SavedWith(replaced) to replaced, TaskSave.NothingToSave to null)) {
+            c.consumeToast()
+            c.openEdit(board(), task)
+            advanceUntilIdle()
+            c.change(c.form.value!!.draft.copy(title = "Fix front gate"))
+            editing.answers += answer
+            c.saveForm()
+            advanceUntilIdle()
+            assertNull("the page closes", c.form.value)
+            assertEquals(said, c.toast.value)
+            assertNull(c.alert.value)
+            assertEquals(task to "Fix front gate", editing.updated.last().let { (opened, draft) -> opened to draft.title })
+        }
+    }
+
+    @Test fun anEditWithNoRulebookAnswerStaysOpenAndOffersTryAgain() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        c.change(c.form.value!!.draft.copy(title = "Fix front gate"))
+        editing.answers += listOf(TaskSave.RulesUnavailable, TaskSave.Saved)
+        c.saveForm()
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertEquals("Fix front gate", c.form.value!!.draft.title)
+        c.retryAlert()
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertEquals(listOf(task, task), editing.updated.map { it.first })
+    }
+
     @Test fun theCompleteStepFollowsTheRulebook() = runTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
@@ -429,6 +493,7 @@ class TaskEditControllerTest {
         advanceUntilIdle()
         assertNull(c.complete.value)
         assertEquals(listOf("i1", "i2") to "All done", editing.completed.single())
+        assertEquals("the task as the step opened it", task, editing.opened.single())
         assertEquals("Task completed", c.toast.value)
     }
 
@@ -472,12 +537,13 @@ class TaskEditControllerTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
         editing.answers += TaskSave.Saved
-        c.act("T1", "start", isAssignee = false)
+        c.act(task, "start", isAssignee = false)
         advanceUntilIdle()
         assertEquals(listOf("start"), editing.acted)
+        assertEquals("the task as the page shows it", listOf(task), editing.opened)
         assertEquals("Task started", c.toast.value)
         editing.answers += TaskSave.RulesUnavailable
-        c.act("T1", "reopen", isAssignee = false)
+        c.act(task, "reopen", isAssignee = false)
         advanceUntilIdle()
         assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
     }
@@ -665,14 +731,21 @@ class TaskEditControllerTest {
         runCurrent()
         editing.change(editing.form.value!!.draft.copy(title = "Fix front gate"))
         val typed = editing.filled()!!
-        val edited = withFiles(FakeEditing())
+        val saves = FakeEditing()
+        val edited = withFiles(saves)
         // Not New task's.
         edited.reopen(board(), null, typed)
         runCurrent()
         assertNull(edited.form.value)
-        edited.reopen(board(), task, typed)
+        // A colleague saved the task while the app was closed: this person's change is still judged against what they opened.
+        val since = JsonObject(task + ("details" to JsonPrimitive("Use the grey paint")))
+        edited.reopen(board(), since, typed)
         runCurrent()
         assertEquals("T1" to "Fix front gate", edited.form.value!!.let { it.editingId to it.draft.title })
+        saves.answers += TaskSave.Saved
+        edited.saveForm()
+        runCurrent()
+        assertEquals(task, saves.updated.single().first)
 
         val completing = withFiles(FakeEditing())
         completing.openComplete(task, isAssignee = true)
@@ -682,10 +755,11 @@ class TaskEditControllerTest {
         completing.changeNotes("Lock fitted")
         pick(completing, "done.jpg")
         val again = withFiles(FakeEditing())
-        again.reopen(board(mine = setOf("T1")), task, completing.filled()!!)
+        again.reopen(board(mine = setOf("T1")), since, completing.filled()!!)
         runCurrent()
         val step = again.complete.value!!
         assertEquals(listOf("i1") to "Lock fitted", step.ticks to step.notes)
+        assertEquals("the task as the step first opened it", task, step.task)
         assertTrue(step.isAssignee)
         assertEquals(listOf("done.jpg"), again.files!!.ui.value!!.files.map { it.name })
     }

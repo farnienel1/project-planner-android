@@ -102,6 +102,37 @@ class TaskWriteRulesTest {
         assertEquals("Only an admin can delete a task.", engine.taskCopy("errors", "deleteRefused"))
     }
 
+    /** Every contract case of two people saving one task (1.174.0, P682, P246; web `twoPeopleSave.samples.ts`). */
+    @Test fun whatEachPersonChangedStaysAsTheContractSays() = runTest {
+        val cases = ruleCalls("taskEditFields")
+        assertTrue("${cases.size}", cases.size >= 15)
+        for (c in cases) {
+            val (stored, opened, next) = listOf("stored", "opened", "next").map { c.getValue("input").jsonObject.getValue(it).jsonObject }
+            val expected = c.getValue("expected").jsonObject
+            val answer = engine.taskEditFields(stored, opened, next)!!
+            assertEquals(c.getValue("name").jsonPrimitive.content, expected["fields"] to expected["message"], answer.fields to JsonPrimitive(answer.message))
+        }
+        assertEquals("the message is TASK_COPY's", engine.taskCopy("toasts", "pdfReplaced"), cases.firstNotNullOf { it.getValue("expected").jsonObject.text("message") })
+    }
+
+    /** What the app sends: instants as stored Timestamps read. An unchanged due day is no change; a changed one and a completion come back as given. */
+    @Test fun theInstantsAreComparedAndGivenBackAsStoredTimestampsRead() = runTest {
+        fun at(seconds: Long) = obj("""{"seconds":$seconds,"nanoseconds":0}""")
+        val task = obj("""{"id":"T1","title":"Fix gate","status":"To Do","priority":"High","assignedOperativeId":"op1","assignedOperativeIds":["op1"]}""")
+        val opened = engine.taskFields(JsonObject(task + ("dueDate" to at(1_797_033_600))))!!
+        val next = JsonObject(task + mapOf("dueDate" to at(1_797_033_600), "status" to JsonPrimitive("Completed"), "completedBy" to JsonPrimitive("Bo Lee"), "completedAt" to at(1_797_100_000)))
+        val stored = JsonObject(opened + mapOf("dueDate" to at(1_797_724_800), "title" to JsonPrimitive("Fix rear gate")))
+        val done = engine.taskEditFields(stored, opened, engine.taskFields(next)!!)!!
+        assertEquals(obj("""{"status":"Completed","completedBy":"Bo Lee","completedAt":{"seconds":1797100000,"nanoseconds":0}}"""), done.fields)
+        val write = engine.taskWriteFields(stored, done.fields) as JsonObject
+        assertEquals(done.fields, write["set"])
+        // Run again on what was just stored: nothing is left to write, which is how the app knows the first try landed.
+        val again = engine.taskWriteFields(JsonObject(stored + done.fields), done.fields) as JsonObject
+        assertEquals(obj("{}") to JsonArray(emptyList()), again["set"] to again["remove"])
+        val moved = engine.taskEditFields(stored, opened, engine.taskFields(JsonObject(task + ("dueDate" to at(1_798_000_000))))!!)!!
+        assertEquals(JsonObject(mapOf("dueDate" to at(1_798_000_000))), moved.fields)
+    }
+
     private fun ruleCalls(function: String): List<JsonObject> =
         TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
             .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }

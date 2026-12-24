@@ -622,15 +622,20 @@ internal fun TaskAlertHost(c: TaskEditController) {
     alert?.let { TaskAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
-/** [content] with [c]'s `TASK_COPY.toasts` word shown at the bottom once a write went through (iOS toast). */
+/** [content] with what [c]'s last write says shown at the bottom ([TaskEditController.toast]; iOS toast). */
 @Composable
-internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) {
+internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) =
+    TaskToast(c?.toast?.collectAsStateWithLifecycle()?.value, { c?.consumeToast() }, content)
+
+/** [content] with [toast] at the bottom: `TASK_COPY.toasts`, or the rulebook's own message about the save. */
+@Composable
+internal fun TaskToast(toast: String?, onShown: () -> Unit, content: @Composable () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
-    val toast = c?.toast?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(toast) {
         if (toast != null) {
-            c?.consumeToast()
+            // Shown first, then cleared: clearing it first would change this effect's key and take the message off at once.
             snackbar.showSnackbar(toast)
+            onShown()
         }
     }
     Box(Modifier.fillMaxSize()) {

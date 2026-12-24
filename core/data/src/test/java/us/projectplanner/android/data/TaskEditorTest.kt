@@ -27,15 +27,18 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.text
 
 /**
  * The task writes (parity A42) against canned rulebook answers. `tasks-writes-canned.json` was produced by running the
  * packed `canonical-business.js` 1.125.0 with node: each entry of `calls` is a function, the exact arguments Android
  * must pass and the rulebook's answer (constants have no arguments). The fake engine answers only a call whose
  * arguments match exactly, so these tests also prove the inputs Android builds for `taskFormErrors`, `taskFields`,
- * `taskWriteFields`, `taskStatusChangeFields` and `taskCompleteStep`. Nothing here decides who may act or what is
- * stored: the tests check the editor writes what the answers say, where they say, and nothing when they refuse. The
- * real engine is tested on the emulator (`TaskWriteRulesTest`).
+ * `taskWriteFields`, `taskStatusChangeFields` and `taskCompleteStep`. The save of a stored task ([EditRules], 1.174.0):
+ * the test gives the rulebook's answer and checks what was asked, with the task as the screen opened it. Nothing here
+ * decides who may act or what is stored: the tests check the editor writes what the answers say, where they say, and
+ * nothing when they refuse. The real engine is tested on the emulator (`TaskWriteRulesTest`, and two people on one task
+ * against the security rules in `TaskMaterialNoticeRulesEmulatorTest`).
  */
 class TaskEditorTest {
     private val canned: JsonObject = Json.parseToJsonElement(javaClass.getResource("/tasks-writes-canned.json")!!.readText()).jsonObject
@@ -60,11 +63,51 @@ class TaskEditorTest {
         }
     }
 
-    private class FakeReader(var answer: DocumentRead) : DocumentReader {
-        val asked = mutableListOf<String>()
-        override suspend fun serverThenCache(path: String): DocumentRead = answer
-        override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
+    /**
+     * The rulebook on one save of a stored task: `taskFields` gives its input back (no details as "", as the rule),
+     * `taskEditFields` answers [fields] and [message] (null fields: no answer), `taskWriteFields` answers [writes] in turn
+     * (none left: no answer), and the reader gives the stored task's status. The rest is [canned].
+     */
+    private class EditRules(val canned: Canned, val fields: JsonObject?, val message: String?, writes: List<JsonObject>) : RulebookEngine by canned {
+        val edits = mutableListOf<JsonObject>()
+        val writesAsked = mutableListOf<Pair<JsonElement, JsonElement>>()
+        private val writesLeft = ArrayDeque(writes)
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+            "taskFields" -> RuleAnswer.Value(JsonObject(args[0].jsonObject + ("details" to JsonPrimitive(args[0].jsonObject.text("details").orEmpty()))))
+            "parseTaskDocument" -> RuleAnswer.Value(JsonObject(mapOf("id" to args[0], "status" to args[1].jsonObject.getValue("status"))))
+            "taskEditFields" -> {
+                edits += args.single().jsonObject
+                fields?.let { RuleAnswer.Value(JsonObject(mapOf("fields" to it, "message" to JsonPrimitive(message)))) } ?: RuleAnswer.NoAnswer("no answer")
+            }
+            "taskWriteFields" -> {
+                writesAsked += args[0] to args[1]
+                writesLeft.removeFirstOrNull()?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no answer")
+            }
+            else -> canned.call(function, args, memo)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, memo = false) }
+
+        /** The one `taskEditFields` asked: the stored task, the opened one, and the fields of `next` that differ from it. */
+        val edit: Triple<JsonObject, JsonObject, Map<String, JsonElement>> get() {
+            val (stored, opened, next) = listOf("stored", "opened", "next").map { edits.single().getValue(it).jsonObject }
+            return Triple(stored, opened, next.filter { (key, value) -> opened[key] != value })
+        }
     }
+
+    private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+
+    /** The rulebook answers [fields] for the edit, and that all of them ([set], less [remove]) are to be written. */
+    private fun rules(fields: String?, set: String? = fields, remove: List<String> = emptyList(), message: String? = null) = EditRules(
+        engine(), fields?.let { json(it) }, message, listOfNotNull(set?.let { write(it, remove) }),
+    )
+    private fun write(set: String, remove: List<String> = emptyList()) = JsonObject(mapOf("set" to json(set), "remove" to JsonArray(remove.map(::JsonPrimitive))))
+
+    /** [doc] as the rulebook's reader gave it to the screen (`parseTaskDocument`). */
+    private fun opened(doc: JsonObject = stored): JsonObject = canned["calls"]!!.jsonArray.map { it.jsonObject }
+        .first { it["function"]!!.jsonPrimitive.content == "parseTaskDocument" && it["args"]!!.jsonArray[1] == doc }["answer"]!!.jsonObject
+
+    /** The server with [doc] as the task is stored now (null: it is gone). */
+    private fun server(doc: JsonObject? = stored) = FakeSink().apply { doc?.let { docs[path] = it } }
 
     /** Who hears what: the notice and the task it was given. */
     private val told = mutableListOf<Pair<String, JsonObject>>()
@@ -97,11 +140,6 @@ class TaskEditorTest {
     private val nowMs = 1_797_100_000_123L
     private val now = Timestamp(1_797_100_000L, 123_000_000)
 
-    /** The stored task as Firestore hands it over: its instants as Timestamps. */
-    private fun storedData(doc: JsonObject = stored): Map<String, Any?> = (plain(doc) as Map<String, Any?>).mapValues { (_, v) ->
-        if (v is Map<*, *> && v.keys == setOf("seconds", "nanoseconds")) Timestamp((v["seconds"] as Long), (v["nanoseconds"] as Long).toInt()) else v
-    }
-
     private fun plain(value: JsonElement): Any? = when (value) {
         JsonNull -> null
         is JsonPrimitive -> if (value.isString) value.content else value.booleanOrNull ?: value.longOrNull ?: value.content.toDouble()
@@ -110,20 +148,18 @@ class TaskEditorTest {
     }
 
     private fun editor(
-        engine: Canned,
+        engine: RulebookEngine,
         sink: FakeSink = FakeSink(),
-        reader: FakeReader = FakeReader(DocumentRead.Found(storedData(), fromCache = false)),
         online: Boolean = true,
     ) = TaskEditor(
         engine,
         FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
-        reader,
         MutableStateFlow(online),
         notices = object : TaskNotices {
             override fun created(session: Session, task: JsonObject) = tell("created", task)
             override fun completed(session: Session, task: JsonObject) = tell("completed", task)
             private fun tell(what: String, task: JsonObject) {
-                assertTrue("told only once the write was handed over", sink.written.isNotEmpty())
+                assertTrue("told only once the write was handed over", sink.written.isNotEmpty() || sink.committedUpdates.isNotEmpty())
                 told += what to task
             }
         },
@@ -206,87 +242,154 @@ class TaskEditorTest {
 
     @Test fun offlineNothingIsWrittenAndTheRulebookSaysWhy() = runTest {
         val sink = FakeSink()
-        val reader = FakeReader(DocumentRead.Found(storedData(), fromCache = false))
-        val e = editor(engine(), sink, reader, online = false)
+        val e = editor(engine(), sink, online = false)
         val expected = TaskSave.OnlineOnly(constantText("OFFLINE_ONLINE_ONLY_MESSAGE"))
         assertEquals(expected, e.blocked())
         assertEquals(expected, e.create(session(), newTask))
+        assertEquals(expected, e.update(session(), opened(), storedDraft))
         assertEquals(expected, e.delete(session(), "T1"))
         assertTrue(sink.written.isEmpty())
         assertTrue(sink.committed.isEmpty())
-        assertTrue(reader.asked.isEmpty())
+        assertEquals("not even read", 0, sink.transactionRuns)
     }
 
-    @Test fun anEditWritesOnlyWhatChangedFromTheServerCopy() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val reader = FakeReader(DocumentRead.Found(storedData(), fromCache = false))
-        val result = editor(engine, sink, reader).update(session(), "T1", storedDraft)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        assertEquals(listOf(path), reader.asked)
-        assertTrue("a partial update, never a set", sink.sets.isEmpty())
-        val (writtenPath, fields) = sink.written.single()
-        assertEquals(path, writtenPath)
-        assertEquals(expectedUpdate("edited"), fields)
-        assertFalse("the due day did not change, so it is not asked again", "organizationDayStartMs" in engine.asked)
+    // MARK: - Two people on one task (RULEBOOK §34, 1.174.0; web `taskStore.saveTask`)
+
+    /**
+     * A colleague changed the details and the priority while this form was open. The rulebook is asked with the task as the
+     * form opened it, not as it is stored now, so what they changed is no change of this person's and is not put back.
+     */
+    @Test fun anEditIsJudgedAgainstTheTaskAsTheScreenOpenedIt() = runTest {
+        val now = JsonObject(stored + mapOf("details" to JsonPrimitive("Use the grey paint"), "priority" to JsonPrimitive("Urgent")))
+        val rules = rules("""{"title":"Fix gate now","status":"In Progress","completedBy":null,"completedAt":null}""", set = """{"title":"Fix gate now","status":"In Progress"}""")
+        val sink = server(now)
+        val result = editor(rules, sink).update(session(), opened(), storedDraft)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        val (asked, open, changed) = rules.edit
+        assertEquals("the task as it is stored now", now, asked)
+        assertEquals("High" to "Fix gate", open.text("priority") to open.text("title"))
+        assertEquals(instantOf(1_797_033_600L), open["dueDate"])
+        assertEquals("only what this person changed differs", mapOf("title" to JsonPrimitive("Fix gate now"), "status" to JsonPrimitive("In Progress")), changed)
+        assertEquals("the rulebook's fields go to taskWriteFields as they are", now to rules.fields, rules.writesAsked.single())
+        assertTrue("a partial update, never a set", sink.sets.isEmpty() && sink.committed.single().isEmpty())
+        assertEquals(path to mapOf("title" to "Fix gate now", "status" to "In Progress") + metadata, sink.committedUpdates.single())
+        assertFalse("the due day did not change, so it is not asked again", "organizationDayStartMs" in rules.canned.asked)
+        assertTrue("only a completed task is told", told.isEmpty())
     }
 
-    @Test fun startWritesTheRulebooksStatusChange() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val result = editor(engine, sink).act(session(), "T1", "start", isAssignee = false)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        assertEquals(expectedUpdate("started"), sink.written.single().second)
+    @Test fun startAsksForTheStatusOnly() = runTest {
+        val rules = rules("""{"status":"In Progress"}""")
+        val sink = server()
+        assertEquals(TaskSave.Saved, editor(rules, sink).act(session(), opened(), "start", isAssignee = false))
+        assertEquals(mapOf<String, JsonElement>("status" to JsonPrimitive("In Progress")), rules.edit.third)
+        assertEquals(mapOf("status" to "In Progress") + metadata, sink.committedUpdates.single().second)
     }
 
-    @Test fun completeIsRefusedUntilTheChecklistIsTicked() = runTest {
-        val sink = FakeSink()
-        val hint = refs["notReady"]!!.jsonObject["hint"]!!.jsonPrimitive.content
-        val result = editor(engine(), sink).complete(session(), "T1", listOf("i1"), "", isAssignee = false)
-        assertEquals(TaskSave.NotReady(hint), result)
-        assertTrue(sink.written.isEmpty())
+    /** The page showed Start; a colleague completed the task meanwhile. The rulebook leaves that alone, so nothing is written. */
+    @Test fun aStaleStartOnATaskCompletedMeanwhileWritesNothing() = runTest {
+        val rules = rules("{}")
+        val sink = server(completedDoc)
+        assertEquals(TaskSave.NothingToSave, editor(rules, sink).act(session(), opened(), "start", isAssignee = false))
+        assertEquals("To Do", rules.edit.second.text("status"))
+        assertTrue(sink.committedUpdates.isEmpty())
         assertTrue(told.isEmpty())
     }
 
-    @Test fun completeWritesTheTicksNotesAndCompletion() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val result = editor(engine, sink).complete(session(), "T1", listOf("i1", "i2"), " Done ", isAssignee = false)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        val fields = sink.written.single().second
-        assertEquals(expectedUpdate("completed"), fields)
-        assertEquals(now, fields["completedAt"])
-        assertEquals("Site Lead", fields["completedBy"])
+    @Test fun reopenClearsTheCompletionTheScreenShowed() = runTest {
+        val rules = rules("""{"status":"In Progress","completedBy":null,"completedAt":null}""", set = """{"status":"In Progress"}""", remove = listOf("completedBy", "completedAt"))
+        val sink = server(completedDoc)
+        val result = editor(rules, sink).act(session(), opened(completedDoc), "reopen", isAssignee = false)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        val (_, open, changed) = rules.edit
+        assertEquals("Completed" to instantOf(1_797_050_000L), open.text("status") to open["completedAt"])
+        assertEquals(mapOf("status" to JsonPrimitive("In Progress"), "completedBy" to JsonNull, "completedAt" to JsonNull), changed)
+        assertEquals(mapOf("status" to "In Progress", "completedBy" to "DELETE", "completedAt" to "DELETE") + metadata, sink.committedUpdates.single().second)
+    }
+
+    @Test fun completeIsRefusedUntilTheChecklistIsTicked() = runTest {
+        val sink = server()
+        val hint = refs["notReady"]!!.jsonObject["hint"]!!.jsonPrimitive.content
+        val result = editor(engine(), sink).complete(session(), opened(), listOf("i1"), "", isAssignee = false)
+        assertEquals(TaskSave.NotReady(hint), result)
+        assertEquals(0, sink.transactionRuns)
+        assertTrue(told.isEmpty())
+    }
+
+    private val completion = """"status":"Completed","completedBy":"Site Lead","completedAt":{"seconds":1797100000,"nanoseconds":123000000}"""
+
+    @Test fun completeWritesTheTicksNotesAndCompletionAndTellsOfTheTaskAsStored() = runTest {
+        val rules = rules("""{"completionNotes":"Done",$completion}""")
+        // A colleague renamed it while the step was open.
+        val sink = server(JsonObject(stored + ("title" to JsonPrimitive("Fix rear gate"))))
+        val result = editor(rules, sink).complete(session(), opened(), listOf("i1", "i2"), " Done ", isAssignee = false)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        val changed = rules.edit.third
+        assertEquals(setOf("status", "completedBy", "completedAt", "completionNotes", "completedItemIds"), changed.keys)
+        assertEquals(JsonArray(listOf("i1", "i2").map(::JsonPrimitive)), changed["completedItemIds"])
+        val fields = sink.committedUpdates.single().second
+        assertEquals("a Timestamp, as iOS and web store it", now, fields["completedAt"])
+        assertEquals(mapOf("status" to "Completed", "completedBy" to "Site Lead", "completedAt" to now, "completionNotes" to "Done") + metadata, fields)
         val (what, task) = told.single()
         assertEquals("completed", what)
         assertEquals(
-            listOf("T1", "Fix gate", "Site Lead", "u1", "Site Lead"),
+            listOf("T1", "Fix rear gate", "Site Lead", "u1", "Site Lead"),
             listOf("id", "title", "createdBy", "createdByUserId", "completedBy").map { task[it]!!.jsonPrimitive.content },
         )
     }
 
     /** Somebody else completed it since the page opened: the ticks and notes are saved, and its creator is not told twice. */
     @Test fun aTaskAlreadyCompletedTellsNobodyAgain() = runTest {
-        val canned = engine()
-        val engine = object : RulebookEngine by canned {
-            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
-                "taskFields" -> RuleAnswer.Value(args[0])
-                "taskWriteFields" -> RuleAnswer.Value(Json.parseToJsonElement("""{"set":{"completionNotes":"Again"},"remove":[]}"""))
-                "taskProofFields" -> RuleAnswer.Value(Json.parseToJsonElement("""{"completedItemIds":["i1","i2"],"completionNotes":"Again"}"""))
-                else -> canned.call(function, args, memo)
-            }
+        val rules = rules("""{"completionNotes":"Done"}""")
+        val sink = server(completedDoc)
+        assertEquals(TaskSave.Saved, editor(rules, sink).complete(session(), opened(), listOf("i1", "i2"), " Done ", isAssignee = false))
+        assertEquals("their completion is the stored one", completedDoc, rules.edit.first)
+        assertEquals(mapOf("completionNotes" to "Done") + metadata, sink.committedUpdates.single().second)
+        assertTrue(told.isEmpty())
+    }
+
+    private val replaced = "Changes saved. Your PDF replaced one somebody else put on this task while you had it open."
+
+    @Test fun theRulebooksMessageComesBackWithTheSave() = runTest {
+        val rules = rules("""{"attachedFileURL":"https://files.test/max.pdf","attachedFileName":"max.pdf"}""", message = replaced)
+        val sink = server()
+        assertEquals(TaskSave.SavedWith(replaced), editor(rules, sink).update(session(), opened(), storedDraft))
+        assertEquals("max.pdf", sink.committedUpdates.single().second["attachedFileName"])
+    }
+
+    /** The server stored the save and its answer was lost, so Firestore runs it again: nothing twice, and its notice and message stand. */
+    @Test fun aSaveWhoseAnswerWasLostKeepsWhatTheFirstTryDid() = runTest {
+        val fields = """{$completion}"""
+        val rules = EditRules(engine(), json(fields), replaced, listOf(write(fields), write("{}")))
+        val sink = server().apply { lostReplies.addLast(null) }
+        val result = editor(rules, sink).complete(session(), opened(), listOf("i1", "i2"), " Done ", isAssignee = false)
+        assertEquals(TaskSave.SavedWith(replaced), result)
+        assertEquals(2, sink.transactionRuns)
+        assertEquals("written once", 1, sink.committedUpdates.size)
+        assertEquals("the second run asks whether the first one's fields are what is stored", rules.fields, rules.writesAsked[1].second)
+        assertEquals("Completed", rules.writesAsked[1].first.jsonObject.text("status"))
+        assertEquals("the edit is not asked again", 1, rules.edits.size)
+        assertEquals("told once", listOf("completed"), told.map { it.first })
+    }
+
+    /** Run again because another device changed the task in between: the rulebook is asked again with what is stored now. */
+    @Test fun aSaveRunAgainAfterAnotherChangeAsksAgain() = runTest {
+        val set = write("""{"title":"Fix gate now"}""")
+        val rules = EditRules(engine(), json("""{"title":"Fix gate now"}"""), null, listOf(set, set, set))
+        val sink = server()
+        sink.lostReplies.addLast(null)
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs[path] = JsonObject(stored + ("details" to JsonPrimitive("Changed meanwhile"))) }
+        assertEquals(TaskSave.Saved, editor(rules, sink).update(session(), opened(), storedDraft))
+        assertEquals(listOf(null, "Changed meanwhile"), rules.edits.map { it.getValue("stored").jsonObject.text("details")?.ifEmpty { null } })
+        assertEquals("the opened task stays the screen's", rules.edits[0]["opened"], rules.edits[1]["opened"])
+    }
+
+    @Test fun withNoRulebookAnswerNothingIsWritten() = runTest {
+        for (rules in listOf(rules(null), rules("""{"title":"Fix gate now"}""", set = null))) {
+            val sink = server()
+            assertEquals(TaskSave.RulesUnavailable, editor(rules, sink).update(session(), opened(), storedDraft))
+            assertEquals("asked", 1, rules.edits.size)
+            assertTrue(sink.committedUpdates.isEmpty())
         }
-        val sink = FakeSink()
-        val editor = TaskEditor(
-            engine, FirestoreWriter(canned, sink, PendingWrites(), waitMillis = 1_000), readerOf(completedDoc), MutableStateFlow(true),
-            notices = object : TaskNotices {
-                override fun created(session: Session, task: JsonObject) = error("not a new task")
-                override fun completed(session: Session, task: JsonObject) = error("told already")
-            },
-            newId = { "T1" }, nowMs = { nowMs },
-        )
-        assertEquals(canned.missed.toString(), TaskSave.Saved, editor.complete(session(), "T1", listOf("i1", "i2"), "Again", isAssignee = false))
-        assertEquals("Again", sink.written.single().second["completionNotes"])
     }
 
     @Test fun anAdminDeletesTheTaskInATransaction() = runTest {
@@ -312,45 +415,30 @@ class TaskEditorTest {
     }
 
     @Test fun anEditOfATaskDeletedElsewhereIsRefused() = runTest {
-        val sink = FakeSink()
-        val result = editor(engine(), sink, FakeReader(DocumentRead.Missing)).update(session(), "T1", storedDraft)
-        assertEquals(TaskSave.Failed(constantText("EDIT_OF_MISSING_DOCUMENT_MESSAGE")), result)
-        assertTrue(sink.written.isEmpty())
+        val sink = server(null)
+        val rules = rules("{}")
+        assertEquals(TaskSave.Failed(constantText("EDIT_OF_MISSING_DOCUMENT_MESSAGE")), editor(rules, sink).update(session(), opened(), storedDraft))
+        assertTrue("never made again", rules.edits.isEmpty() && sink.committedUpdates.isEmpty())
     }
 
-    @Test fun anEditIsNeverBuiltOnThePhonesCopy() = runTest {
-        val sink = FakeSink()
-        val cached = FakeReader(DocumentRead.Found(storedData(), fromCache = true))
-        val result = editor(engine(), sink, cached).update(session(), "T1", storedDraft)
-        assertEquals(TaskSave.Failed(taskCopy("errors", "saveFailed")), result)
-        assertTrue(sink.written.isEmpty())
+    @Test fun aSaveTheServerDoesNotTakeSaysWhy() = runTest {
+        for ((code, words) in listOf("permission-denied" to "noAccess", "unavailable" to "saveFailed")) {
+            val sink = server().apply { transactionErrors.add(Refusal(code)) }
+            assertEquals(TaskSave.Failed(taskCopy("errors", words), maybeSaved = code == "unavailable"), editor(rules("""{"status":"In Progress"}"""), sink).act(session(), opened(), "start", isAssignee = false))
+            assertTrue(sink.committedUpdates.isEmpty())
+        }
+    }
+
+    /** The commit went off and its answer never came: it may be stored, so the page must leave the files it sent where they are. */
+    @Test fun aSaveNobodyCanSayWasStoredSaysSo() = runTest {
+        val sink = server().apply { lostReplies.addLast(Refusal("unavailable")) }
+        val result = editor(rules("""{"status":"In Progress"}"""), sink).act(session(), opened(), "start", isAssignee = false)
+        assertEquals(TaskSave.Failed(taskCopy("errors", "saveFailed"), maybeSaved = true), result)
+        val refused = server().apply { transactionErrors.add(Refusal("aborted")) }
+        assertEquals(TaskSave.Failed(taskCopy("errors", "saveFailed")), editor(rules("""{"status":"In Progress"}"""), refused).act(session(), opened(), "start", isAssignee = false))
     }
 
     private val completedDoc: JsonObject get() = refs["completedDoc"]!!.jsonObject
-
-    private fun readerOf(doc: JsonObject) = FakeReader(DocumentRead.Found(storedData(doc), fromCache = false))
-
-    @Test fun reopenClearsTheCompletion() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val result = editor(engine, sink, readerOf(completedDoc)).act(session(), "T1", "reopen", isAssignee = false)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        val fields = sink.written.single().second
-        assertEquals(expectedUpdate("reopened"), fields)
-        assertEquals("DELETE", fields["completedAt"])
-        assertEquals("DELETE", fields["completedBy"])
-    }
-
-    @Test fun aStaleStartOnATaskCompletedMeanwhileWritesNothing() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        // The page showed Start; the server copy is Completed, where `taskActions` offers only Reopen.
-        assertFalse(refs["offeredWhenCompleted"]!!.jsonObject["available"]!!.jsonArray.any { it.jsonPrimitive.content == "start" })
-        val result = editor(engine, sink, readerOf(completedDoc)).act(session(), "T1", "start", isAssignee = false)
-        assertEquals(engine.missed.toString(), TaskSave.NothingToSave, result)
-        assertTrue(sink.written.isEmpty())
-        assertTrue(sink.sets.isEmpty())
-    }
 
     /** The files are up already: the task is written once with their links, on the id they were uploaded under. */
     @Test fun aNewTasksFilesAreSavedWithIt() = runTest {
@@ -367,21 +455,31 @@ class TaskEditorTest {
         assertEquals("SA-1" to "spec.pdf", fields["attachedSiteAuditId"] to fields["attachedFileName"])
     }
 
-    @Test fun anEditKeepsThePhotosLeftAndAddsTheNewOnes() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val reader = FakeReader(DocumentRead.Found(storedData(refs["storedWithPhotos"]!!.jsonObject), fromCache = false))
+    private fun links(vararg names: String) = JsonArray(names.map { JsonPrimitive("https://files.test/$it") })
+
+    @Test fun anEditSendsThePhotosLeftWithTheNewOnes() = runTest {
+        val doc = refs["storedWithPhotos"]!!.jsonObject
+        val rules = rules("""{"attachedImageURLs":["https://files.test/b.jpg","https://files.test/mia.jpg","https://files.test/c.jpg"]}""")
+        val sink = server(doc)
         val files = TaskAttachments(imageUrls = listOf("https://files.test/b.jpg"), newImages = listOf("https://files.test/c.jpg"))
-        assertEquals(engine.missed.toString(), TaskSave.Saved, editor(engine, sink, reader).update(session(), "T1", storedDraft.copy(attachments = files)))
-        assertEquals(expectedUpdate("editedPhotos"), sink.written.single().second)
+        val result = editor(rules, sink).update(session(), opened(doc), storedDraft.copy(attachments = files))
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        val (_, open, changed) = rules.edit
+        assertEquals("both photos the form opened with", links("a.jpg", "b.jpg"), open["attachedImageURLs"])
+        assertEquals(links("b.jpg", "c.jpg"), changed["attachedImageURLs"])
+        assertEquals("the rulebook keeps a colleague's", listOf("b", "mia", "c").map { "https://files.test/$it.jpg" }, sink.committedUpdates.single().second["attachedImageURLs"])
     }
 
-    @Test fun proofOfWorkIsSavedWithTheProgress() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
+    @Test fun proofOfWorkIsSavedWithTheProgressAndKeepsTheStatus() = runTest {
+        val rules = rules("""{"completionNotes":"Half way","completionImages":["https://files.test/proof.jpg"]}""")
+        val sink = server()
         val proof = TaskProof(listOf("https://files.test/proof.jpg"), listOf("https://files.test/cert.pdf"))
-        assertEquals(engine.missed.toString(), TaskSave.Saved, editor(engine, sink).saveProgress(session(), "T1", listOf("i1", "i2"), " Half way ", isAssignee = false, proof = proof))
-        assertEquals(expectedUpdate("proofSaved"), sink.written.single().second)
+        val result = editor(rules, sink).saveProgress(session(), opened(), listOf("i1", "i2"), " Half way ", isAssignee = false, proof = proof)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        val changed = rules.edit.third
+        assertEquals("never the status", setOf("completionNotes", "completionImages", "completionFiles", "completedItemIds"), changed.keys)
+        assertEquals(links("proof.jpg") to links("cert.pdf"), changed["completionImages"] to changed["completionFiles"])
+        assertTrue("only a completed task is told", told.isEmpty())
     }
 
     @Test fun theFormIsCheckedBeforeItsFilesGoUp() = runTest {
@@ -390,39 +488,26 @@ class TaskEditorTest {
         assertEquals(TaskSave.OnlineOnly(constantText("OFFLINE_ONLINE_ONLY_MESSAGE")), editor(engine(), online = false).formRefusal(session(), newTask, creating = true))
     }
 
-    @Test fun saveProgressKeepsTheStatus() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val result = editor(engine, sink).saveProgress(session(), "T1", listOf("i1", "i2"), " Half way ", isAssignee = false)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        assertTrue("only a completed task is told", told.isEmpty())
-        val fields = sink.written.single().second
-        assertEquals(expectedUpdate("progress"), fields)
-        assertFalse("the status is never written by Save progress", "status" in fields)
-        assertFalse("completedAt" in fields || "completedBy" in fields)
-    }
-
     @Test fun anEditOfACompletedTaskKeepsItsCompletion() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
+        val rules = rules("""{"title":"Fix gate (done)"}""")
+        val sink = server(completedDoc)
         val draft = storedDraft.copy(title = "Fix gate (done)", status = "Completed")
-        val result = editor(engine, sink, readerOf(completedDoc)).update(session(), "T1", draft)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        val fields = sink.written.single().second
-        assertEquals(expectedUpdate("editedCompleted"), fields)
-        assertFalse("completedAt" in fields || "completedBy" in fields || "status" in fields)
+        val result = editor(rules, sink).update(session(), opened(completedDoc), draft)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        assertEquals(setOf("title"), rules.edit.third.keys)
+        assertEquals(mapOf("title" to "Fix gate (done)") + metadata, sink.committedUpdates.single().second)
+        assertTrue("its completion was told when it was completed", told.isEmpty())
     }
 
     @Test fun anEditThatMovesTheDueDayWritesTheNewDayStart() = runTest {
-        val engine = engine()
-        val sink = FakeSink()
-        val draft = storedDraft.copy(title = "Fix gate", status = "To Do", dueDayKey = "2026-12-20")
-        val result = editor(engine, sink).update(session(), "T1", draft)
-        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
-        val fields = sink.written.single().second
         val dueMs = refs["newDueMs"]!!.jsonPrimitive.longOrNull!!
-        assertEquals(expectedUpdate("rescheduled") + ("dueDate" to Timestamp(dueMs / 1000, 0)), fields)
-        assertEquals("20 Dec 2026 00:00 in London (GMT)", Timestamp(1_797_724_800L, 0), fields["dueDate"])
+        val rules = rules("""{"dueDate":{"seconds":${dueMs / 1000},"nanoseconds":0}}""")
+        val sink = server()
+        val draft = storedDraft.copy(title = "Fix gate", status = "To Do", dueDayKey = "2026-12-20")
+        val result = editor(rules, sink).update(session(), opened(), draft)
+        assertEquals(rules.canned.missed.toString(), TaskSave.Saved, result)
+        assertEquals(mapOf<String, JsonElement>("dueDate" to instantOf(dueMs / 1000)), rules.edit.third)
+        assertEquals("20 Dec 2026 00:00 in London (GMT)", mapOf("dueDate" to Timestamp(1_797_724_800L, 0)) + metadata, sink.committedUpdates.single().second)
     }
 
     @Test fun aDueDayInNewYorkInSummerIsTheOrganisationsMidnight() = runTest {
@@ -448,12 +533,6 @@ class TaskEditorTest {
         assertTrue(sink.written.isEmpty())
     }
 
-    /** The rulebook's `{ set, remove }` for [ref] as the writer sends it: tokens as Timestamps, removals as deletes. */
-    private fun expectedUpdate(ref: String): Map<String, Any?> {
-        val answer = refs[ref]!!.jsonObject
-        val set = (plain(answer["set"]!!) as Map<String, Any?>).filterValues { it != TaskEditor.DUE_TOKEN }
-            .mapValues { (_, v) -> if (v == TaskEditor.NOW_TOKEN) now else v }
-        val removed = answer["remove"]!!.jsonArray.associate { it.jsonPrimitive.content to "DELETE" }
-        return set + removed + metadata
-    }
+    /** A stored Timestamp at whole [seconds], as rulebook JSON. */
+    private fun instantOf(seconds: Long): JsonElement = JsonObject(mapOf("seconds" to JsonPrimitive(seconds), "nanoseconds" to JsonPrimitive(0)))
 }
