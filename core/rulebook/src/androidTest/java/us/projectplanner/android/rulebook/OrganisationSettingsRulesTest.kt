@@ -49,6 +49,13 @@ class OrganisationSettingsRulesTest {
         )
     }
 
+    /** The abbreviation while typing: letters and digits, upper case, 3 at most. */
+    @Test fun theAbbreviationAsItIsStored() = runTest {
+        assertEquals("RAC", engine.normalizeDocumentAbbreviation("r.a c x"))
+        assertEquals("A1", engine.normalizeDocumentAbbreviation("a1"))
+        assertEquals("", engine.normalizeDocumentAbbreviation(" - "))
+    }
+
     @Test fun countryAndRegionTitles() = runTest {
         assertEquals("United Kingdom", engine.bankHolidayCountryTitle("GB"))
         assertEquals("Ireland", engine.bankHolidayCountryTitle("ie"))
@@ -133,6 +140,16 @@ class OrganisationSettingsRulesTest {
         assertEquals(JsonPrimitive(7), invalid["clashLookaheadDays"])
         assertEquals(JsonPrimitive("lookaheadDaysInvalid"), invalid["clashLookaheadDaysFallback"])
         assertEquals(JsonPrimitive(365), engine.parseWarningDetection(objOf("""{"clashLookaheadDays":999}"""))!!["clashLookaheadDays"])
+    }
+
+    /** `resolveWarningDetectionRaw` (1.157.0; known issue #20): the top level wins, the excluded people fill in from the older place. */
+    @Test fun warningSettingsInTheOlderPlaceAreRead() = runTest {
+        val nested = """{"clashLookaheadDays":14,"excludedUserIdsFromUnbookedWarnings":["u1"]}"""
+        assertEquals(Answered<kotlinx.serialization.json.JsonObject>(null), engine.storedWarningDetection(objOf("{}")))
+        assertEquals(objOf(nested), engine.storedWarningDetection(objOf("""{"settings":{"warningDetection":$nested}}"""))?.value)
+        val both = answered(engine.organizationWarningDetection(objOf("""{"warningDetection":{"clashLookaheadDays":3},"settings":{"warningDetection":$nested}}""")))
+        assertEquals(JsonPrimitive(3), both["clashLookaheadDays"])
+        assertEquals(kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("u1"))), both["excludedUserIdsFromUnbookedWarnings"])
     }
 
     @Test fun materialCutOffClockAndItsTime() = runTest {

@@ -199,6 +199,21 @@ class OvertimeLinesContentTest {
         assertEquals(listOf("tick:b1", "cross:b1", "cog:b1"), calls.calls)
     }
 
+    /** Somebody who may change their own booking at once (#72): the same ✓ ✕ ⚙, with nothing to send. */
+    @Test fun aLineChangedAtOnceHasItsMarksAndNoSend() {
+        val own = item.copy(mode = "direct")
+        val calls = show(mine(page = minePage(lines = listOf(own)), submit = null).copy(view = OvertimeView(listOf(lineView.copy(item = own)), null, OvertimeReadiness(true, null), emptyList())))
+        for (mark in listOf("tick", "cross", "cog")) rule.onNodeWithTag("overtime.line.b1.$mark").assertIsEnabled().performClick()
+        rule.onNodeWithTag("overtime.sendForApproval").assertDoesNotExist()
+        assertEquals(listOf("tick:b1", "cross:b1", "cog:b1"), calls.calls)
+    }
+
+    @Test fun aChangeThatIsNotAllowedSaysSo() {
+        show(mine(message = OvertimeMessage.Kind.NotAllowed))
+        scrollTo("overtime.message")
+        rule.onNodeWithTag("overtime.message").assertTextEquals("That change is not allowed on this booking.")
+    }
+
     @Test fun aLockedLinesMarksAreOff() {
         show(mine().copy(view = OvertimeView(listOf(lineView.copy(locked = true)), null, null, emptyList())))
         rule.onNodeWithTag("overtime.line.b1.tick").assertIsNotEnabled()

@@ -26,6 +26,10 @@
     <string name="booking_edit_hours">Hours</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>
+    <!-- What TalkBack says a tap does (iOS accessibilityHint). -->
+    <string name="booking_edit_start_hint">Opens the start time picker</string>
+    <string name="booking_edit_end_hint">Opens the end time picker</string>
+    <string name="booking_edit_more_rates_hint">Shows every overtime rate for this booking</string>
     <string name="booking_edit_unpaid_break">Unpaid break</string>
     <string name="booking_edit_no_break_taken">No unpaid break taken off</string>
     <string name="booking_edit_break_removed">Removed · full hours in total</string>

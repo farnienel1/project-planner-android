@@ -1,8 +1,10 @@
 package us.projectplanner.android.data
 
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,6 +18,7 @@ import us.projectplanner.android.rulebook.NewVariation
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.VariationActor
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.VariationSaveFields
 import us.projectplanner.android.rulebook.VariationWrite
 import us.projectplanner.android.rulebook.newVariationRow
@@ -26,6 +29,9 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationCopyDocumentIds
 import us.projectplanner.android.rulebook.variationEditFields
+import us.projectplanner.android.rulebook.variationEvidenceAddWriteFields
+import us.projectplanner.android.rulebook.variationEvidenceKeys
+import us.projectplanner.android.rulebook.variationEvidenceRemovalWriteFields
 import us.projectplanner.android.rulebook.variationFields
 import us.projectplanner.android.rulebook.variationItemCopyFields
 import us.projectplanner.android.rulebook.variationLogEntryFields
@@ -79,7 +85,7 @@ sealed interface VariationSave {
     /** The rulebook refused it (the number is taken, or the variation is gone); its own words. Nothing written. */
     data class Refused(val message: String) : VariationSave
 
-    /** The person has no name to store as who did it ([variationActorName]). Nothing written. */
+    /** The person has no name and no email to store as who did it ([variationActorName]). Nothing written. */
     data object NoName : VariationSave
 
     /** "Couldn't load the rules — try again". Nothing written. */
@@ -100,11 +106,11 @@ sealed interface VariationOpened {
 }
 
 /**
- * The name a new variation and a status change store for who did it: the rulebook's `parseUserDocument` `displayName`.
- * Null for a person with no name: what to store then is not in the rulebook (iOS stores their email, else "Unknown";
- * P596, known issue #519), so nothing that stores a name is saved for them.
+ * The name a new variation and a status change store for who did it: `personSignatureName`, as web stores it (first name
+ * and surname, else the email; iOS does the same in Swift). Null without an answer; "" for a person with neither, for whom
+ * web and iOS store different words ("Someone", "Unknown"; P596, known issue #519), so nothing that stores a name is saved.
  */
-fun variationActorName(session: Session): String? = session.user.text("displayName")?.trim()?.ifEmpty { null }
+suspend fun variationActorName(engine: RulebookEngine, session: Session): String? = engine.personSignatureName(session.user)?.trim()
 
 /** Saving variations, as the editor and the detail page use it (a fake in their tests). */
 interface VariationSaving {
@@ -134,6 +140,39 @@ interface VariationSaving {
     suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave
 }
 
+/** One uploaded evidence file, as it goes on the variation: what was really uploaded (§22 "Evidence"). */
+data class VariationEvidenceFile(
+    val id: String,
+    val fileName: String,
+    /** The type `uploadAllowed` read from its bytes. */
+    val contentType: String,
+    val sizeBytes: Long,
+    val storagePath: String,
+    val downloadUrl: String,
+    val uploadedAtMs: Long,
+)
+
+/** What putting uploaded files on a variation came to; files by their Storage path. */
+data class VariationEvidenceLink(
+    /** On the variation now. */
+    val linked: Set<String> = emptySet(),
+    /** Known not to be on it: only these may be deleted again. One in neither set is kept (nothing deleted on a guess). */
+    val notLinked: Set<String> = emptySet(),
+    /** How many of them `VARIATION_EVIDENCE_MAX_FILES` left out. */
+    val overLimit: Int = 0,
+    /** Why they could not be put on it. */
+    val problem: VariationSave? = null,
+)
+
+/** The evidence of a saved variation, as the editor uses it (a fake in its tests). */
+interface VariationEvidenceSaving {
+    /** Puts uploaded [files] on variation [variationId], tried twice as web and iOS. */
+    suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>): VariationEvidenceLink
+
+    /** Takes one file off it and records that on `removedEvidence`. Unchanged: it was no longer on it. The file itself is not touched. */
+    suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String): VariationSave
+}
+
 /**
  * Adds, edits and changes the status of a variation (parity A52, RULEBOOK §22 "Saving a variation" 1.146.0). iOS:
  * `FirebaseBackend.saveVariation`, `VariationEditorSheet.save`, `VariationDetailView.applyStatus`; web:
@@ -157,7 +196,7 @@ class VariationEditor(
     private val notices: VariationNotices,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val makeId: () -> String = { UUID.randomUUID().toString().uppercase() },
-) : VariationSaving {
+) : VariationSaving, VariationEvidenceSaving {
 
     override fun newId(): String = makeId()
 
@@ -180,7 +219,8 @@ class VariationEditor(
 
     override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave {
         blocked()?.let { return it }
-        val who = actor(session) ?: return VariationSave.NoName
+        val who = VariationActor(session.uid, variationActorName(engine, session) ?: return VariationSave.RulesUnavailable)
+        if (who.name.isEmpty()) return VariationSave.NoName
         val org = session.organizationId
         val at = nowMs()
         val shown = existing.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)
@@ -270,7 +310,8 @@ class VariationEditor(
 
     override suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave {
         blocked()?.let { return it }
-        val who = actor(session) ?: return VariationSave.NoName
+        val who = VariationActor(session.uid, variationActorName(engine, session) ?: return VariationSave.RulesUnavailable)
+        if (who.name.isEmpty()) return VariationSave.NoName
         val at = nowMs()
         return change(session, variationId) { stored ->
             val row = engine.variationSaveRow(variationId, stored, at) ?: noAnswer()
@@ -283,7 +324,83 @@ class VariationEditor(
         }
     }
 
-    private class Change(val base: JsonObject, val next: JsonObject, val write: VariationWrite)
+    // MARK: - Evidence (§22 "Evidence", §24; iOS `linkVariationEvidence`, `recordVariationEvidenceRemoval`; web `addVariationEvidence`, `removeVariationEvidence`)
+
+    override suspend fun linkEvidence(session: Session, variationId: String, files: List<VariationEvidenceFile>): VariationEvidenceLink {
+        val entries = files.map { file ->
+            JsonObject(
+                mapOf(
+                    "id" to JsonPrimitive(file.id),
+                    "fileName" to JsonPrimitive(file.fileName),
+                    "contentType" to JsonPrimitive(file.contentType),
+                    "sizeBytes" to JsonPrimitive(file.sizeBytes),
+                    "storagePath" to JsonPrimitive(file.storagePath),
+                    "downloadURL" to JsonPrimitive(file.downloadUrl),
+                    "uploadedByUid" to JsonPrimitive(session.uid),
+                    "uploadedAt" to instant(file.uploadedAtMs),
+                ),
+            )
+        }
+        var problem: VariationSave = VariationSave.RulesUnavailable
+        repeat(LINK_TRIES) { attempt ->
+            if (attempt > 0) delay(LINK_PAUSE_MS)
+            var link: VariationEvidenceLink? = null
+            val result = change(session, variationId) { stored ->
+                val add = engine.variationEvidenceAddWriteFields(stored, entries) ?: noAnswer()
+                link = VariationEvidenceLink(linked = (add.added + add.alreadyLinked).toSet(), notLinked = add.refused.toSet(), overLimit = add.refused.size)
+                evidenceChange(session, variationId, stored, add.set) { copy -> (engine.variationEvidenceAddWriteFields(copy, entries) ?: noAnswer()).set }
+            }
+            val done = link
+            if (done != null && (result is VariationSave.Saved || result == VariationSave.Unchanged)) return done
+            problem = result
+        }
+        // Neither attempt answered. From the server, never the phone's copy, which could miss a link that did land.
+        val read = reader.serverOnly(variation(session.organizationId, variationId)) as? DocumentRead.Found ?: return VariationEvidenceLink(problem = problem)
+        val on = engine.variationEvidenceKeys(FirestoreJson.document(read.data)) ?: return VariationEvidenceLink(problem = problem)
+        val (linked, notLinked) = files.map { it.storagePath }.partition { it in on }
+        return VariationEvidenceLink(linked.toSet(), notLinked.toSet(), problem = problem.takeIf { notLinked.isNotEmpty() })
+    }
+
+    override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String): VariationSave {
+        blocked()?.let { return it }
+        val at = instant(nowMs())
+        return change(session, variationId) { stored ->
+            suspend fun without(document: JsonObject) = (engine.variationEvidenceRemovalWriteFields(document, evidenceId, session.uid, at, variationId) ?: noAnswer()).set
+            evidenceChange(session, variationId, stored, without(stored), ::without)
+        }
+    }
+
+    /** The evidence fields the rulebook built from the variation ([set]) and, for its copy, from the copy's own list. */
+    private suspend fun TransactionWriter.evidenceChange(session: Session, id: String, stored: JsonObject, set: JsonObject?, ofCopy: suspend (JsonObject) -> JsonObject?): Change? {
+        fun stamped(fields: JsonObject) = JsonObject(fields + ("updatedByUid" to JsonPrimitive(session.uid))).let { VariationWrite(it, emptyList(), instantPaths(it)) }
+        val write = stamped(set ?: return null)
+        val at = nowMs()
+        return Change(
+            base = engine.variationSaveRow(id, stored, at) ?: noAnswer(),
+            next = engine.variationSaveRow(id, JsonObject(stored + write.set), at) ?: noAnswer(),
+            write = write,
+            copy = { item -> ofCopy(item)?.let(::stamped) },
+        )
+    }
+
+    /** A moment in the form [FirestoreJson] reads a stored Timestamp in. */
+    private fun instant(ms: Long) = JsonObject(mapOf("seconds" to JsonPrimitive(Math.floorDiv(ms, 1_000L)), "nanoseconds" to JsonPrimitive(Math.floorMod(ms, 1_000L) * 1_000_000L)))
+
+    /** Every date in fields kept as stored, for [converted]: `evidence.0.uploadedAt`. */
+    private fun instantPaths(value: JsonElement, path: String = ""): List<String> = when {
+        value is JsonObject && value.keys == setOf("seconds", "nanoseconds") -> listOf(path)
+        value is JsonObject -> value.flatMap { (key, inner) -> instantPaths(inner, if (path.isEmpty()) key else "$path.$key") }
+        value is JsonArray -> value.flatMapIndexed { index, inner -> instantPaths(inner, "$path.$index") }
+        else -> emptyList()
+    }
+
+    private class Change(
+        val base: JsonObject,
+        val next: JsonObject,
+        val write: VariationWrite,
+        /** What the item copy takes, worked out from its own fields (null: nothing); without it, the same as the variation. */
+        val copy: (suspend (JsonObject) -> VariationWrite?)? = null,
+    )
 
     /**
      * One change of a stored variation on its three documents. [work] gets the variation as stored now; null: nothing to
@@ -303,7 +420,8 @@ class VariationEditor(
             val partial = converted(change.write.set, change.write.remove, change.write.timestampFields)
             update(paths.variation, partial.write, withMetadata = true, tokens = partial.tokens)
             if (item != null) {
-                update(paths.item, partial.write, withMetadata = true, tokens = partial.tokens)
+                val own = if (change.copy == null) partial else change.copy.invoke(item)?.let { converted(it.set, it.remove, it.timestampFields) }
+                own?.let { update(paths.item, it.write, withMetadata = true, tokens = it.tokens) }
             } else {
                 val now = engine.variationSaveRow(id, JsonObject(stored - change.write.remove.toSet() + change.write.set), nowMs()) ?: noAnswer()
                 val whole = engine.variationFields(now) ?: noAnswer()
@@ -366,9 +484,6 @@ class VariationEditor(
     /** Only what a new number is worked out from, of a variation the page holds. */
     private fun numberRow(row: JsonObject) = JsonObject(listOf("id", "voNumber", "sequence", "numberHistory").associateWith { row[it] ?: JsonNull })
 
-    /** The person as stored on what they add or set the status of; null when they have no name. */
-    private fun actor(session: Session): VariationActor? = variationActorName(session)?.let { VariationActor(session.uid, it) }
-
     private fun variation(org: String, id: String) = siteDocumentPath(org, "variations", id)
 
     private fun settings(org: String, id: String) = siteDocumentPath(org, "settings", id)
@@ -376,5 +491,9 @@ class VariationEditor(
     companion object {
         /** Not in `OFFLINE_ACTIONS`: the rulebook answers online only. */
         const val ACTION = "variations.save"
+
+        /** Web `addVariationEvidence` and iOS `uploadQueuedEvidence`: linked twice at most, a second apart. */
+        private const val LINK_TRIES = 2
+        private const val LINK_PAUSE_MS = 1_000L
     }
 }

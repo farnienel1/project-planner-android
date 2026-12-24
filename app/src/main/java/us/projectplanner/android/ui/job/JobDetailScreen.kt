@@ -95,10 +95,10 @@ import us.projectplanner.android.ui.theme.PPFamily
 
 /** A tile's label and icon (iOS `DetailTile`: SF Symbols stand-ins). */
 @StringRes
-internal fun JobTile.label(operativeMode: Boolean): Int = when (this) {
+internal fun JobTile.label(): Int = when (this) {
     JobTile.Scheduling -> R.string.job_tile_scheduling
     JobTile.Visibility -> R.string.job_tile_view
-    JobTile.Tasks -> if (operativeMode) R.string.job_tile_tasks_operative else R.string.job_tile_tasks
+    JobTile.Tasks -> R.string.job_tile_tasks
     JobTile.Materials -> R.string.job_tile_materials
     JobTile.HealthSafety -> R.string.job_tile_health_safety
     JobTile.Deadlines -> R.string.job_tile_deadlines
@@ -226,10 +226,11 @@ internal fun JobDetailContent(
             item {
                 // iOS `detailSummaryCard`: icon rows in the Home families (plan, people, trade, system, sites).
                 PPCard(tag = "job.details") {
-                    if (!job.operativeMode) {
-                        DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPFamily.Plan, "job.details.client")
-                        RowDivider()
-                        DetailRow(stringResource(R.string.job_manager), job.managers ?: "—", Icons.Rounded.HowToReg, PPFamily.People, "job.details.manager")
+                    DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPFamily.Plan, "job.details.client")
+                    RowDivider()
+                    // iOS `managerDisplayName`: no manager, no row.
+                    job.managers?.let { managers ->
+                        DetailRow(stringResource(R.string.job_manager), managers, Icons.Rounded.HowToReg, PPFamily.People, "job.details.manager")
                         RowDivider()
                     }
                     DetailRow(stringResource(R.string.job_timeline), job.timeline ?: "—", Icons.Rounded.CalendarMonth, PPFamily.Trade, "job.details.timeline")
@@ -371,7 +372,7 @@ private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
         job.tiles.chunked(3).forEach { row ->
             // The tiles in a row share one height (iOS: every label reserves its two lines), whatever their names take.
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { tile -> Tile(tile, job.operativeMode, Modifier.weight(1f).fillMaxHeight()) { onOpenTile(tile.tile) } }
+                row.forEach { tile -> Tile(tile, Modifier.weight(1f).fillMaxHeight()) { onOpenTile(tile.tile) } }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -382,7 +383,7 @@ private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
 private val TILE_NAME_SIZE = 12.5.sp
 
 @Composable
-private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Tile(tile: JobTileUi, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Box(
         modifier.clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
@@ -391,7 +392,7 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             IconTile(tile.tile.icon(), tile.tile.family(), size = 40.dp)
             Text(
-                stringResource(tile.tile.label(operativeMode)),
+                stringResource(tile.tile.label()),
                 // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,
                 // `PPHomeComponents.swift:340`, :357).
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = TILE_NAME_SIZE),
@@ -499,7 +500,7 @@ private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
 @Composable
 fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel: JobDetailViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpenActiveUsers: () -> Unit) {
-    LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
+    LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind, withTiles = false) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     JobLocationContent(ui, onBack, onOpenActiveUsers) { url, google -> openMaps(context, url, google) }
@@ -508,7 +509,7 @@ fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel:
 /** A Manage section Android has not built yet: its name and a line saying so, never a blank. */
 @Composable
 fun JobSectionNotBuilt(section: JobTile?, onBack: () -> Unit) {
-    PPPage(title = section?.let { stringResource(it.label(operativeMode = false)) } ?: "", tag = "jobSection", onBack = onBack) {
+    PPPage(title = section?.let { stringResource(it.label()) } ?: "", tag = "jobSection", onBack = onBack) {
         item {
             Text(
                 stringResource(R.string.coming_later),

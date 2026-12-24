@@ -2,8 +2,10 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -34,6 +36,7 @@ import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.valueOrNull
 
 /**
@@ -162,6 +165,88 @@ internal class LeavePayRecords(
         }.onStart { emit(LeaveAdjustments.Loading) }
     }
 
+    /**
+     * [payRecord] for several people at once, in the order of [people] (each their id, then their former ids): one
+     * listener over all their `payProfiles` documents, not one per person (Annual leave → Team). A person whose own
+     * record could not be read is [LeavePayRecord.Unavailable]; the others are not held up by them.
+     */
+    fun payRecords(people: List<List<String>>): Flow<List<LeavePayRecord>> = gate
+        .flatMapLatest { gate ->
+            when (gate) {
+                PayGate.Waiting -> flowOf(people.map { LeavePayRecord.Loading })
+                PayGate.Unknown -> flowOf(people.map { LeavePayRecord.Unavailable })
+                PayGate.RulesUnavailable -> flowOf(people.map { LeavePayRecord.RulesUnavailable })
+                PayGate.Off -> flowOf(people.map { LeavePayRecord.Off })
+                PayGate.On -> {
+                    val collection = engine.textConstant("PAY_PROFILES_COLLECTION")
+                    // The listener leaves out an id that is not a document id, so it is left out here too: the places must match.
+                    val ids = people.flatten().filter { it.isNotEmpty() && '/' !in it }.distinct()
+                    if (collection == null) flowOf(people.map { LeavePayRecord.RulesUnavailable })
+                    else if (ids.isEmpty()) flowOf(people.map { LeavePayRecord.Unavailable })
+                    else waiting(listener.listen(organizationId, listOf(PlannedQuery.Documents(collection, ids)))) { rows, waited -> payRecordsOf(rows, people, ids, waited) }
+                }
+            }
+        }
+        .onStart { emit(people.map { LeavePayRecord.Loading }) }
+
+    /**
+     * [people]'s records from one answer, each as [payRecord] reads one ([payProfileAnswer]: a refusal under an old login
+     * means none is stored there, under the current one it is a failed read). [waited]: still not known is unavailable.
+     */
+    private suspend fun payRecordsOf(rows: PlannedRows, people: List<List<String>>, ids: List<String>, waited: Boolean): List<LeavePayRecord> {
+        val stored = rows.documents.associateBy { it.id }
+        val places = ids.withIndex().associate { (i, id) -> id to i }
+        return people.map { own ->
+            if (own.isEmpty()) return@map LeavePayRecord.Unavailable
+            val reads = own.mapIndexed { i, id ->
+                val answer = places[id]?.let(rows::source) ?: SourceAnswer.Failed
+                val unread = answer == SourceAnswer.Failed || (answer == SourceAnswer.Refused && i == 0)
+                PlannedRows(
+                    if (answer == SourceAnswer.Server) listOfNotNull(stored[id]) else emptyList(),
+                    fromCache = answer == SourceAnswer.Waiting, failedSources = if (unread) 1 else 0,
+                )
+            }
+            val record = payRecordOf(reads)
+            if (waited && record == LeavePayRecord.Loading) LeavePayRecord.Unavailable else record
+        }
+    }
+
+    /**
+     * [adjustments] for several people at once, in the order of [ids]: one listener with one `userId ==` query each, as
+     * iOS `listenAnnualLeaveAdjustments`. A null id is a person whose adjustments the viewer may not see: never read, no
+     * rows. One refused query is that person's failure only.
+     */
+    fun adjustmentsEach(ids: List<String?>): Flow<List<LeaveAdjustments>> {
+        val none = LeaveAdjustments.Rows(emptyList(), failed = false)
+        val asked = ids.filterNotNull().distinct()
+        if (asked.isEmpty()) return flowOf(ids.map { none })
+        val places = asked.withIndex().associate { (i, id) -> id to i }
+        return flow { emit((engine.constant(ADJUSTMENTS_COLLECTION).valueOrNull() as? JsonPrimitive)?.content) }.flatMapLatest { name ->
+            if (name == null) return@flatMapLatest flowOf(ids.map { LeaveAdjustments.RulesUnavailable })
+            waiting(listener.listen(organizationId, asked.map { PlannedQuery.Where(name, "userId", "==", listOf(it)) })) { rows, waited ->
+                val parsed = engine.parseAnnualLeaveAdjustments(rows.documents)
+                    ?: return@waiting ids.map { LeaveAdjustments.RulesUnavailable }
+                val byPerson = parsed.groupBy { it.text("userId") }
+                ids.map { id ->
+                    if (id == null) return@map none
+                    val own = byPerson[id].orEmpty()
+                    when (rows.source(places.getValue(id))) {
+                        SourceAnswer.Failed, SourceAnswer.Refused -> LeaveAdjustments.Rows(own, failed = true)
+                        SourceAnswer.Server -> LeaveAdjustments.Rows(own, failed = false)
+                        // What the phone holds counts; nothing held is not known yet, as [adjustments].
+                        SourceAnswer.Waiting -> if (own.isNotEmpty()) LeaveAdjustments.Rows(own, failed = false) else if (waited) LeaveAdjustments.Rows(emptyList(), failed = true) else LeaveAdjustments.Loading
+                    }
+                }
+            }
+        }.onStart { emit(ids.map { if (it == null) none else LeaveAdjustments.Loading }) }
+    }
+
+    /** [rows] read with whether [waitMs] have passed since it was asked for. */
+    private fun <T> waiting(rows: Flow<PlannedRows>, read: suspend (PlannedRows, Boolean) -> T): Flow<T> =
+        combine(rows, flow { emit(false); delay(waitMs); emit(true) }) { r, waited -> r to waited }
+            .mapLatest { (r, waited) -> read(r, waited) }
+            .distinctUntilChanged()
+
     private companion object {
         const val ADJUSTMENTS_COLLECTION = "ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION"
     }
@@ -194,15 +279,18 @@ internal object LeaveBalanceInputs {
      */
     suspend fun employment(engine: RulebookEngine, pay: LeavePayRecord, stored: JsonObject): Employment = when (pay) {
         LeavePayRecord.Off -> Employment.Known(stored)
-        is LeavePayRecord.On -> engine.annualLeaveEmploymentInput(JsonObject(mapOf(
-            "person" to stored,
-            "payProfile" to (pay.profile ?: JsonNull),
-            "privatePay" to JsonPrimitive(true),
-            "payProfileRead" to JsonPrimitive(true),
-        )))?.let { Employment.Known(it.value ?: JsonNull) } ?: Employment.NoAnswer
+        is LeavePayRecord.On -> engine.annualLeaveEmploymentInput(employmentInput(pay, stored))?.let { Employment.Known(it.value ?: JsonNull) } ?: Employment.NoAnswer
         LeavePayRecord.RulesUnavailable -> Employment.NoAnswer
         LeavePayRecord.Loading, LeavePayRecord.Unavailable -> Employment.Waiting
     }
+
+    /** What `annualLeaveEmploymentInput` is asked while `privatePay` is on and the pay record was read. */
+    fun employmentInput(pay: LeavePayRecord.On, stored: JsonObject): JsonObject = JsonObject(mapOf(
+        "person" to stored,
+        "payProfile" to (pay.profile ?: JsonNull),
+        "privatePay" to JsonPrimitive(true),
+        "payProfileRead" to JsonPrimitive(true),
+    ))
 
     /**
      * `annualLeaveBalance`'s input without the leave, as iOS `annualLeaveSummary` passes it: [person] is the users row

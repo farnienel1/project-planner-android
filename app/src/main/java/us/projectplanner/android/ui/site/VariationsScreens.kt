@@ -76,6 +76,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
+import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.MaterialCatalogueData
 import us.projectplanner.android.data.MaterialSuggestions
@@ -103,6 +105,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.rememberAttachmentPicker
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -133,6 +137,7 @@ import us.projectplanner.android.ui.theme.PPFamily
 class VariationsViewModel @Inject constructor(
     private val fetcher: StoredFileFetcher,
     private val saving: VariationEditor,
+    private val uploads: AttachmentUploader,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<VariationsData?>(null)
@@ -157,7 +162,8 @@ class VariationsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
-        val controller = VariationEditorController(shared.engine, saving, MaterialSuggestions(shared.engine), viewModelScope, session)
+        val evidence = VariationEvidenceTools(saving, uploads, uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Variation(jobId).kind))
+        val controller = VariationEditorController(shared.engine, saving, MaterialSuggestions(shared.engine), viewModelScope, session, evidence)
         _editor.value = controller
         feed(controller, session, shared)
         _export.value = VariationsExportController(
@@ -166,15 +172,6 @@ class VariationsViewModel @Inject constructor(
             logos = VariationWorkbookLogos(shared.engine, fetcher),
             writer = VariationWorkbookFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) },
             timeZone = session.timeZone,
-            words = VariationWorkbookWords(
-                title = context.getString(R.string.variations_workbook_title),
-                company = context.getString(R.string.variations_workbook_company),
-                job = context.getString(R.string.variations_workbook_job),
-                generated = context.getString(R.string.variations_workbook_generated),
-                generatedBy = { context.getString(R.string.variations_workbook_generated_by, it) },
-                totals = { context.getString(R.string.variations_workbook_totals, it) },
-                lineItems = context.getString(R.string.variations_workbook_line_items),
-            ),
             logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, VariationsExportController.LOGO_TIMEOUT_MS) },
         )
     }
@@ -218,7 +215,7 @@ class VariationsViewModel @Inject constructor(
                 currency = page.currency,
                 companyName = session.organizationName,
                 jobNumber = page.job.jobNumber,
-                jobLine = jobLine(page.job.jobNumber, page.job.siteName),
+                jobName = page.job.siteName,
                 generatedBy = name,
             ),
         )
@@ -310,7 +307,8 @@ private fun variationEditorPage(viewModel: VariationsViewModel, state: SiteState
     val open = form
     if (open != null) {
         BackHandler(onBack = c::cancel)
-        VariationEditorContent(open, c)
+        val picker = rememberAttachmentPicker(c::mayPickEvidence, c::pickEvidence, c::evidenceFailed, several = c::evidenceRoom, onCopying = c::copyingEvidence)
+        VariationEditorContent(open, c, picker)
     }
     alert?.let { VariationAlertDialog(it, onDismiss = c::dismissAlert) }
     return open != null
@@ -646,7 +644,7 @@ internal fun VariationDetailContent(
             if (shown.evidence.isEmpty()) {
                 item {
                     Text(
-                        stringResource(R.string.variation_no_evidence),
+                        stringResource(R.string.variation_evidence_none),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PPColor.Danger,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(16.dp).testTag("variation.noEvidence"),

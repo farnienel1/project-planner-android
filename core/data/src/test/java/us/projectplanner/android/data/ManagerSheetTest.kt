@@ -189,6 +189,8 @@ class ManagerSheetTest {
         val change = json("""{"reopened":true,"waitingFor":"person","bookingsChanged":true,"signedEntriesChanged":false,"reviewerMessage":"Sam must sign again."}""")
         val first = build(signed, answers("signedTimesheetChangeForPeriod" to change))!!
         assertFalse(first.canReview)
+        assertTrue(first.waitingForPerson)
+        assertFalse("nothing changed: it waits for the line manager", build(signed)!!.waitingForPerson)
         assertEquals(ManagerSignOff.None, first.signOff)
         assertEquals(SheetNotice("change", "Sam must sign again."), first.notices.first())
         // Signed off before, too: the late extras wait with the rest.

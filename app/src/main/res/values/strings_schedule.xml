@@ -44,6 +44,23 @@
     <string name="schedule_your_attendance">Your attendance</string>
     <string name="schedule_on_site">On-site bookings</string>
     <string name="schedule_today">Today</string>
+    <plurals name="schedule_stat_bookings">
+        <item quantity="one">Booking</item>
+        <item quantity="other">Bookings</item>
+    </plurals>
+    <string name="schedule_stat_total_hours">Total hrs</string>
+    <string name="schedule_stat_days_week">Days booked this week</string>
+    <string name="schedule_stat_days">Days booked</string>
+    <plurals name="schedule_stat_leave_days">
+        <item quantity="one">Day on leave</item>
+        <item quantity="other">Days on leave</item>
+    </plurals>
+    <string name="schedule_stat_of_days">%1$d/%2$d</string>
+    <string name="schedule_hours_title">Total hours</string>
+    <string name="schedule_hours_standard">Standard %1$s–%2$s</string>
+    <string name="schedule_hours_standard_paid">Standard %1$s–%2$s · %3$s hrs</string>
+    <string name="schedule_hours_unit">hrs</string>
+    <string name="schedule_hours_break">%1$s-minute unpaid break (%2$s–%3$s)</string>
     <string name="schedule_booking_subtitle">%1$s – %2$s · %3$s</string>
     <string name="schedule_ot_chip">OT %1$s</string>
     <string name="schedule_clash_marker">Booking clash</string>
@@ -52,10 +69,22 @@
 
     <!-- Job scheduling page (iOS ProjectDetailView scheduling grid) -->
     <string name="jobgrid_title">Scheduling</string>
-    <string name="jobgrid_small_works">SMALL WORKS</string>
     <string name="jobgrid_week_of">Week of</string>
     <string name="jobgrid_people">OPERATIVES &amp; MANAGERS</string>
     <string name="jobgrid_subcontractors">SUBCONTRACTORS</string>
+    <plurals name="jobgrid_people_count">
+        <item quantity="one">%1$d person</item>
+        <item quantity="other">%1$d people</item>
+    </plurals>
+    <string name="jobgrid_stat_people">Operatives &amp; managers</string>
+    <string name="jobgrid_stat_subcontractors">Subcontractors</string>
+    <string name="jobgrid_day_booked">%1$s, %2$d booked</string>
+    <string name="jobgrid_day_today">%1$s, today</string>
+    <string name="jobgrid_none_booked">–</string>
+    <string name="jobgrid_role_admin">Admin</string>
+    <string name="jobgrid_role_manager">Mgr</string>
+    <string name="jobgrid_role_operative">Op</string>
+    <string name="jobgrid_role_subcontractor">Sub</string>
     <string name="jobgrid_empty">No operatives or managers booked this week</string>
     <string name="jobgrid_not_found">This job isn\'t available.</string>
     <string name="jobgrid_locked_title">You can\'t open scheduling</string>
@@ -84,11 +113,18 @@
     <string name="warnings_badge_medium">MEDIUM</string>
     <string name="warnings_badge_low">LOW</string>
     <string name="warnings_settings">Warning settings</string>
+    <!-- iOS `warnings.refresh` and `refreshMessage` (WarningsDetailView.swift): count, the settings page's mode, the days scanned. -->
+    <string name="warnings_refresh">Refresh warnings</string>
+    <string name="warnings_scanning">Scanning for warnings…</string>
+    <string name="warnings_updated">Updated · %1$d active · %2$s · %3$s</string>
+    <string name="warnings_still_loading">Still loading. Warnings will appear when ready.</string>
     <string name="warnings_filter_all">All · %1$d</string>
     <string name="warnings_filter_clashes">Clashes · %1$s</string>
     <string name="warnings_sort_oldest">Oldest</string>
     <string name="warnings_sort_newest">Newest</string>
     <!-- iOS BookingClashWarningCard footer: opens Daily Overview on the clash day. -->
+    <!-- iOS BookingClashWarningCard trash: "Remove 24001 High St". -->
+    <string name="warnings_remove_booking">Remove %1$s</string>
     <string name="warnings_open_daily_overview">Open daily overview</string>
     <string name="warnings_approved_section">Approved clashes</string>
     <string name="warnings_approved_caption">Noted on the weekly report. Un-approve to list a clash as a warning again.</string>
@@ -133,7 +169,6 @@
     <string name="payrun_custom_detail">Choose a start and end date</string>
     <string name="payrun_not_available">Not available</string>
     <string name="payrun_not_active">not active</string>
-    <string name="payrun_pay_unavailable">Pay details could not be loaded, so the snapshot is not shown. Check your connection and try again.</string>
     <!-- iOS MyScheduleView dashedAddBookingButton and the footnote under the day's sections -->
     <string name="schedule_add_booking">+ Add booking</string>
     <string name="schedule_add_booking_hint">Tap + Add booking to choose company locations, projects, or small works.</string>

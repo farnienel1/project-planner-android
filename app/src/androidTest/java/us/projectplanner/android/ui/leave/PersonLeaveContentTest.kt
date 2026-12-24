@@ -53,14 +53,17 @@ class PersonLeaveContentTest {
     private fun person(canOpenReport: Boolean = true, records: List<LeaveListRow> = listOf(LeaveListRow("h1", "11 Dec 2026 – 15 Dec 2026", "Full day · 3 days", "approved", "Approved", "green"))) =
         PageState.Ready(
             PersonLeavePage.Shown(
-                "ollie", "Ollie Op", "ollie@example.test", canOpenReport, "December 2026", 1, days,
-                requests = if (records.isEmpty()) emptyList() else listOf(asked), upcoming = if (records.isEmpty()) emptyList() else listOf(coming, asked), records = records,
+                "ollie", "Ollie Op", "Operative · ollie@example.test", canOpenReport, "December 2026", 1, days,
+                booked = LeaveListUi("Booked annual leave", "No booked annual leave.", if (records.isEmpty()) emptyList() else listOf(coming)),
+                pending = LeaveListUi("Pending requests", "No pending requests.", if (records.isEmpty()) emptyList() else listOf(asked)),
+                upcoming = LeaveListUi("Upcoming booked annual leave", "No upcoming approved leave for this person.", if (records.isEmpty()) emptyList() else listOf(coming)),
+                records = records, trade = "Electrician",
             ),
         )
 
-    /** `leaveRowsForPerson`'s rows, as node printed them for these records (rulebook 1.145.0). */
+    /** `leavePersonPageLists`' rows for these records (the iPhone's status words). */
     private val coming = LeaveListRow("h1", "Fri 11 Dec – Tue 15 Dec · 3 days", "Full day", "approved", "Approved", "green")
-    private val asked = LeaveListRow("h2", "Fri 18 Dec", "AM", "pending", "Awaiting approval", "amber")
+    private val asked = LeaveListRow("h2", "Fri 18 Dec · AM", "AM", "pending", "Pending approval", "amber")
 
     private val months = mutableListOf<Int>()
     private val reports = mutableListOf<String>()
@@ -94,7 +97,8 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.balance.allowance").assertDoesNotExist()
         rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
         rule.onNodeWithText("Pro rata: the allowance counts only from part of this leave year.").assertIsDisplayed()
-        // The hero sits above the calendar, as iOS.
+        // The hero sits above the calendar, as iOS, with the booked and pending lists between them.
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-11"))
         rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
     }
 
@@ -166,6 +170,8 @@ class PersonLeaveContentTest {
         show(person())
         rule.onNodeWithTag("personLeave.title").assertIsDisplayed()
         rule.onNodeWithText("Ollie Op").assertIsDisplayed()
+        rule.onNodeWithText("Operative · ollie@example.test").assertIsDisplayed()
+        rule.onNodeWithText("Electrician").assertIsDisplayed()
         rule.onNodeWithText("December 2026").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.record.h1"))
@@ -174,35 +180,42 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.record.h1.status").assertTextEquals("Approved")
     }
 
-    /** iOS `pendingLeaveCard` above the calendar and the upcoming list under it, in the rulebook's words. */
+    /** iOS `bookedLeaveCard` and `pendingLeaveCard` above the calendar and the upcoming list under it, in the rulebook's words. */
     @Test fun thePersonsPendingAndUpcomingLeave() {
         show(person())
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Booked annual leave"))
+        rule.onNodeWithText("Booked annual leave").assertIsDisplayed()
+        scrollTo("personLeave.booked.h1")
+        rule.onNodeWithTag("personLeave.booked.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
+        rule.onNodeWithTag("personLeave.booked.h1.remove").assertDoesNotExist()
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Pending requests"))
         rule.onNodeWithText("Pending requests").assertIsDisplayed()
         scrollTo("personLeave.request.h2")
-        rule.onNodeWithTag("personLeave.request.h2.title").assertTextEquals("Fri 18 Dec")
-        rule.onNodeWithTag("personLeave.request.h2.status").assertTextEquals("Awaiting approval")
-        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Upcoming leave"))
-        rule.onNodeWithText("Upcoming leave").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.request.h2.title").assertTextEquals("Fri 18 Dec · AM")
+        rule.onNodeWithTag("personLeave.request.h2.status").assertTextEquals("Pending approval")
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Upcoming booked annual leave"))
+        rule.onNodeWithText("Upcoming booked annual leave").assertIsDisplayed()
         scrollTo("personLeave.upcoming.h1")
         rule.onNodeWithTag("personLeave.upcoming.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
     }
 
     /** iOS `leaveListCard`: a cancellation waiting is told by its status word; the line for the person who asked is My leave's. */
     @Test fun aWaitingCancellationHasNoLineForThePersonWhoAsked() {
-        val waiting = LeaveListRow("h3", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
-        show(PageState.Ready(person().value.copy(requests = listOf(waiting))))
-        scrollTo("personLeave.request.h3")
-        rule.onNodeWithTag("personLeave.request.h3.status").assertTextEquals("Cancellation pending")
-        rule.onNodeWithTag("personLeave.request.h3.cancellationWaiting").assertDoesNotExist()
+        val waiting = LeaveListRow("h3", "Wed 30 Dec", "PM", "cancelling", "Cancellation requested", "green")
+        show(PageState.Ready(person().value.let { it.copy(booked = it.booked.copy(rows = listOf(waiting))) }))
+        scrollTo("personLeave.booked.h3")
+        rule.onNodeWithTag("personLeave.booked.h3.status").assertTextEquals("Cancellation requested")
+        rule.onNodeWithTag("personLeave.booked.h3.cancellationWaiting").assertDoesNotExist()
     }
 
     @Test fun nothingPendingOrUpcomingSaysSo() {
         show(person(records = emptyList()))
         scrollTo("personLeave.requests.empty")
         rule.onNodeWithText("No pending requests.").assertIsDisplayed()
+        scrollTo("personLeave.booked.empty")
+        rule.onNodeWithText("No booked annual leave.").assertIsDisplayed()
         scrollTo("personLeave.upcoming.empty")
-        rule.onNodeWithText("No upcoming leave for this person.").assertIsDisplayed()
+        rule.onNodeWithText("No upcoming approved leave for this person.").assertIsDisplayed()
     }
 
     @Test fun theMonthButtonsMoveTheMonth() {
@@ -264,7 +277,10 @@ class PersonLeaveContentTest {
 
     @Test fun theReportShowsTheYearsTotalAndRows() {
         showReport(report())
-        rule.onNodeWithText("Ollie Op").assertIsDisplayed()
+        // iOS: the page's name in the bar, then the person and their email over the years.
+        rule.onNodeWithTag("leaveReport.title").assertTextEquals("Annual leave report")
+        rule.onNodeWithTag("leaveReport.name").assertTextEquals("Ollie Op")
+        rule.onNodeWithTag("leaveReport.email").assertTextEquals("ollie@example.test")
         rule.onNodeWithTag("leaveReport.year.2026").assertIsDisplayed()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithTag("leaveReport.row.h1").assertIsDisplayed()
@@ -293,6 +309,23 @@ class PersonLeaveContentTest {
         showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))
         rule.onNodeWithTag("leaveReport.holidaysMissing").assertIsDisplayed()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
+    }
+
+    /** Launch checklist 6.7: the report on every phone. */
+    @Test fun theReportStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { LeaveReportContent(report(), onBack = {}, onYear = { years += it }) }) { condition ->
+            rule.onNodeWithTag("leaveReport.back").assertUsable()
+            rule.onNodeWithTag("leaveReport.name").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leaveReport.email").assertTextNotCut()
+            rule.onNodeWithTag("leaveReport.year.2025").assertUsable().assertTextNotCut().performClick()
+            listOf("leaveReport.summary", "leaveReport.row.h1").forEach { tag ->
+                rule.onNodeWithTag("leaveReport.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.onNodeWithTag("leaveReport.total", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "2025-01-01" }, years)
     }
 
     @Test fun theReportIsOnlyForTheTeam() {

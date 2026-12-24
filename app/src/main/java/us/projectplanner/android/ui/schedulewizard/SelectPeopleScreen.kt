@@ -1,5 +1,11 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.remember
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +86,7 @@ internal fun SelectPeopleContent(
     onToggle: (String) -> Unit,
     onRemove: (String) -> Unit,
     onDecide: (String, String) -> Unit,
+    onTrade: (String) -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     PPPage(
@@ -127,6 +134,7 @@ internal fun SelectPeopleContent(
                 )
             }
         }
+        if (picker.trades.isNotEmpty()) item { TradePicker(picker, onTrade) }
         picker.blocks?.takeIf { it.isNotEmpty() }?.let { blocks ->
             item { MultiPersonBlocks(blocks.map { blockUi(it) }, removeLabel, onRemove, Modifier.padding(16.dp)) }
         }
@@ -146,6 +154,36 @@ internal fun SelectPeopleContent(
                     val key = row.person.key
                     expanded = ArrayList(if (key in expanded) expanded - key else expanded + key)
                 })
+            }
+        }
+    }
+}
+
+/** iOS's "Trade" menu: "All trades", then the rulebook's trades (`STAFF_TRADE_TYPES`). */
+@Composable
+private fun TradePicker(picker: PickerUi, onTrade: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val all = stringResource(R.string.select_people_all_trades)
+    val current = picker.trades.firstOrNull { it.value == picker.trade }?.label ?: all
+    val spoken = stringResource(R.string.select_people_trade, current)
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.DropdownList) { open = true }
+                .semantics(mergeDescendants = true) { contentDescription = spoken }
+                .heightIn(min = 48.dp).padding(horizontal = 8.dp).testTag("selectOperatives.trade"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(current, style = MaterialTheme.typography.bodyLarge, color = PPInk.BlueText, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = PPInk.BlueText)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((value, label) in listOf("" to all) + picker.trades.map { it.value to it.label }) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = { open = false; onTrade(value) },
+                    trailingIcon = { if (value == picker.trade) Icon(Icons.Rounded.Check, null) },
+                    modifier = Modifier.testTag("selectOperatives.trade.${value.ifEmpty { "all" }}"),
+                )
             }
         }
     }

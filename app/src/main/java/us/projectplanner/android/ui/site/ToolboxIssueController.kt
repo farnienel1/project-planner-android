@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssueRequest
@@ -119,6 +120,8 @@ data class ToolboxTalkPage(
     val uploaded: Boolean,
     /** An uploaded talk's file, when the rulebook lets it be opened. */
     val fileUrl: String?,
+    /** Its version and status, for its PDF. */
+    val facts: HsTalkFacts,
 )
 
 /**
@@ -308,7 +311,7 @@ class ToolboxIssueController(
                 ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), detail),
                 trade, talk.text("purpose").orEmpty(),
                 (talk["keyPoints"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
-                uploaded, open.single(),
+                uploaded, open.single(), HsTalkFacts.of(talk),
             ),
         )
     }

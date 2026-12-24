@@ -156,6 +156,7 @@ class SiteAuditCreateViewModel @Inject constructor(
             locationRefused = context.getString(R.string.pay_claims_location_not_removed),
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
             photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
+            photoTitle = context.getString(R.string.site_audit_photo_item),
         )
         form = made
         viewModelScope.launch {
@@ -432,7 +433,7 @@ private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
                         }
                     }
                     AuditField(ui.labels["customTitle"].orEmpty(), draft.customTitle, stringResource(R.string.personal_audit_title_hint), ui.counters["customTitle"], "siteAuditCreate.customTitle", true) { text -> actions.edit { it.copy(customTitle = text) } }
-                    LabelledValue(stringResource(R.string.site_audit_author), draft.authorName, "siteAuditCreate.author")
+                    AuditField(stringResource(R.string.site_audit_author), draft.authorName, null, null, "siteAuditCreate.author", true) { text -> actions.edit { it.copy(authorName = text) } }
                     AuditDayField(stringResource(R.string.site_audit_date), draft.date, ui.dateText, "siteAuditCreate.date", true) { day -> actions.edit { it.copy(date = day) } }
                 }
             }

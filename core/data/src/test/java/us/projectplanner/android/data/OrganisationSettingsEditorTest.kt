@@ -83,6 +83,36 @@ class OrganisationSettingsEditorTest {
             json("""{"showOffice":true,"showWorkingFromHome":false,"showSiteSurvey":true,"customItems":["Yard"],"customItemEnabled":{"Yard":true}}""")
         },
         "materialCutOffToFirestore" to { a -> a[0] },
+        "parseMaterialCutOff" to { a -> a[0] },
+        "formatMaterialCutOffClock" to { a ->
+            val o = a[0].jsonObject
+            JsonPrimitive("%02d:%02d".format(o["materialCutOffHour"]!!.jsonPrimitive.content.toInt(), o["materialCutOffMinute"]!!.jsonPrimitive.content.toInt()))
+        },
+        "leaveYearEndMonth" to { a -> JsonPrimitive(((a[0] as JsonPrimitive).content.toInt() + 10) % 12 + 1) },
+        "leaveYearStartMonth" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.toInt() % 12 + 1) },
+        "parseMaxCarryOverDays" to { a -> (a[0] as JsonPrimitive).content.toDoubleOrNull()?.let(::JsonPrimitive) ?: JsonNull },
+        // One row for a weekly run, two otherwise, each as given or an empty one (the shape of `parseTimesheetSubmissionList`).
+        "parseTimesheetSubmissionList" to { a ->
+            val o = a[0].jsonObject
+            val given = o["timesheetSubmission"] as JsonArray
+            val count = if (o["paymentRunMode"] == JsonPrimitive("recurring_timeframe")) 1 else 2
+            JsonArray((0 until count).map { JsonObject(emptyDeadline + (given.getOrNull(it) as? JsonObject).orEmpty()) })
+        },
+        "defaultTimesheetSubmissionFromPaymentDay" to { a -> JsonObject(emptyDeadline + ("timesheetDeadlineDay" to JsonPrimitive((a[0] as JsonPrimitive).content.toInt() - 1))) },
+        "defaultTimesheetSubmissionFromPaymentWeekday" to { _ -> JsonObject(emptyDeadline + ("timesheetDeadlineWeekday" to JsonPrimitive("thursday"))) },
+        "timesheetSubmissionNoticeCopy" to { a -> JsonPrimitive("by ${(a[0].jsonObject["deadlineDay"] as JsonPrimitive).content} for ${(a[0].jsonObject["paymentDay"] as JsonPrimitive).content}") },
+        "capitalizeTimesheetWeekday" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.replaceFirstChar(Char::uppercase)) },
+        "monthDayOrdinal" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.let { if (it == "0") "" else "${it}th" }) },
+        // The contract's `annualLeaveDefaultsWriteFields` cases (1.154.0): the fields, or its sentence for nine months.
+        "annualLeaveDefaultsWriteFields" to { a ->
+            val d = a[0].jsonObject
+            if (d["startMonth"] == JsonPrimitive(4) && d["endMonth"] == JsonPrimitive(12)) {
+                json("""{"ok":false,"set":null,"message":"The leave year must be 12 months: it ends the month before it starts."}""")
+            } else JsonObject(mapOf(
+                "ok" to JsonPrimitive(true), "message" to JsonNull,
+                "set" to JsonObject(mapOf("annualLeaveDefaults" to d, "bankHolidayRegionId" to a[1], "settings.bankHolidayRegionId" to a[1])),
+            ))
+        },
         "parseInvoicing" to { a -> JsonObject(a[0].jsonObject + mapOf("paymentRunHistory" to JsonArray(emptyList()), "lineManagerReminderDaysBeforePayday" to JsonPrimitive(2))) },
         "paymentRunHistoryAfterChange" to { a -> a[0].jsonObject["existingHistory"]!! },
         "validateInvoicingSettings" to { a ->
@@ -221,6 +251,90 @@ class OrganisationSettingsEditorTest {
         assertEquals(mapOf("saturday" to WeekendHours("Lunch break on saturday", "DETAIL", paid = false, JsonPrimitive(45), "11:30", "12:15", "SAT NOTE")), preview.weekend)
     }
 
+    // MARK: the boxes (A72, #742 and #73 (4))
+
+    /** The two steps and the lunch limits as `PAYROLL_*` give them, and the words of `weekendCountsAsCopy`. */
+    private fun boxRules(policy: JsonObject) = cannedOfflineRules + builders + mapOf<String, (JsonArray) -> JsonElement>(
+        "withDerivedWeekdayPaidHours" to { a -> a[0] },
+        "validatePayrollTimePolicy" to { _ -> JsonNull },
+        "PAYROLL_POLICY_TIME_STEP_MINUTES" to { _ -> JsonPrimitive(30) },
+        "PAYROLL_BREAK_TIME_STEP_MINUTES" to { _ -> JsonPrimitive(15) },
+        "PAYROLL_POLICY_LIMITS" to { _ -> json("""{"breakMinutes":{"min":0,"max":60}}""") },
+        "payrollPolicyTimeOnStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.takeLast(2) in setOf("00", "30")) },
+        "payrollBreakTimeOnStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.takeLast(2) in setOf("00", "15", "30", "45")) },
+        "payrollBreakMinutesOnStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.toInt() % 15 == 0) },
+        "weekendCountsAsCopy" to { _ -> json("""{"label":"LABEL","sameAsWeekdayLabel":"SAME"}""") },
+        "weekendCountsAsHours" to { a ->
+            assertEquals("the whole draft is passed", policy, a[1])
+            val day = a[0] as JsonObject
+            if (day["countsAsFollowsWeekday"] == JsonPrimitive(true)) JsonPrimitive(7.25) else day["countsAsStandardHours"] ?: JsonNull
+        },
+        "weekendCountsAsMax" to { _ -> JsonPrimitive(7) },
+        "weekendCountsAsStep" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.toDouble() + 0.5 * (a[1] as JsonPrimitive).content.toInt()) },
+        "formatOverviewHours" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content + " worded") },
+        "weekendDayPreview" to { a ->
+            if (a[1] == JsonPrimitive("saturday")) json("""{"summary":"SUM","start":"08:00","end":"13:00","rows":[{"line":"LINE","lines":[{"kind":"standard","label":"L1","value":"V1"},{"kind":"total","label":"L2","value":"V2"}]}]}""")
+            else json("""{"summary":"SUN","start":"09:00","end":"12:00","rows":[{"line":"ONLY LINE","lines":[]}]}""")
+        },
+    )
+
+    private val boxPolicy = json(
+        """{"standardDayStart":"07:45","standardDayEnd":"16:00","breakWindowStart":"12:10","breakWindowEnd":"12:45","unpaidBreakMinutes":20,
+            "saturday":{"definedWindowStart":"08:00","definedWindowEnd":"13:10","countsAsStandardHours":6.5},"sunday":{"countsAsFollowsWeekday":true}}""",
+    )
+
+    @Test fun theBoxesOfferTheRulebooksStepsAndMarkWhatIsOffThem() = runTest {
+        val preview = editor(CannedEngine(boxRules(boxPolicy))).hoursPreview(boxPolicy, boxPolicy, "Europe/London")!!
+        val choices = preview.choices!!
+        assertEquals(listOf("00:00", "00:30", "01:00"), choices.dayTimes.take(3))
+        assertEquals("23:30" to 48, choices.dayTimes.last() to choices.dayTimes.size)
+        assertEquals("23:45" to 96, choices.breakTimes.last() to choices.breakTimes.size)
+        assertEquals(listOf(0, 15, 30, 45, 60), choices.breakMinutes)
+        assertEquals(setOf("standardDayStart", "breakWindowStart", "unpaidBreakMinutes", "saturday.definedWindowEnd"), preview.offStep)
+    }
+
+    @Test fun countsAsAndTheExampleAreTheRulebooks() = runTest {
+        val preview = editor(CannedEngine(boxRules(boxPolicy))).hoursPreview(boxPolicy, boxPolicy, "Europe/London")!!
+        assertEquals(WeekendCountsAs("SAME", "LABEL", sameAsWeekday = false, "6.5 worded"), preview.countsAs["saturday"])
+        assertEquals(WeekendCountsAs("SAME", "LABEL", sameAsWeekday = true, "7.25 worded"), preview.countsAs["sunday"])
+        assertEquals(
+            WeekendExample("08:00", "13:00", listOf(WeekendExample.Line("L1", "V1", total = false), WeekendExample.Line("L2", "V2", total = true)), "LINE"),
+            preview.examples["saturday"],
+        )
+        assertEquals(WeekendExample("09:00", "12:00", emptyList(), "ONLY LINE"), preview.examples["sunday"])
+    }
+
+    @Test fun withoutTheRulebooksStepsOrWordsNoListAndNoCountsAsIsMadeUp() = runTest {
+        val silent = editor(CannedEngine(boxRules(boxPolicy) - "PAYROLL_BREAK_TIME_STEP_MINUTES" - "weekendCountsAsCopy")).hoursPreview(boxPolicy, boxPolicy, "Europe/London")!!
+        assertEquals(null, silent.choices)
+        assertEquals(emptySet<String>(), silent.offStep)
+        assertEquals(emptyMap<String, WeekendCountsAs>(), silent.countsAs)
+    }
+
+    /** On: the weekday paid day. Off: the cap. − : one step from what it counts as now. Nothing without an answer. */
+    @Test fun sameAsWeekdayAndCountsAsStoreTheRulebooksNumbers() = runTest {
+        val e = editor(CannedEngine(boxRules(boxPolicy)))
+        assertEquals(mapOf("countsAsFollowsWeekday" to JsonPrimitive(true), "countsAsStandardHours" to JsonPrimitive(7.25)), e.weekendSameAsWeekday(boxPolicy, on = true))
+        assertEquals(mapOf("countsAsFollowsWeekday" to JsonPrimitive(false), "countsAsStandardHours" to JsonPrimitive(7)), e.weekendSameAsWeekday(boxPolicy, on = false))
+        assertEquals(mapOf("countsAsStandardHours" to JsonPrimitive(6.0)), e.weekendCountsAsStepped(boxPolicy, "saturday", up = false))
+        val silent = editor(CannedEngine(boxRules(boxPolicy) - "weekendCountsAsMax" - "weekendCountsAsStep"))
+        assertEquals(null, silent.weekendSameAsWeekday(boxPolicy, on = false))
+        assertEquals(null, silent.weekendCountsAsStepped(boxPolicy, "saturday", up = true))
+    }
+
+    /** The picker's first day: tomorrow in the organisation's zone, when the rulebook has nothing against it. */
+    @Test fun theFirstScheduleDayIsTomorrowWhenTheRulebookAllowsIt() = runTest {
+        val days = mapOf<String, (JsonArray) -> JsonElement>("dayKeyInOrganizationZone" to { _ -> JsonPrimitive("2026-12-31") }, "addCalendarDayKeys" to { a ->
+            assertEquals(listOf("2026-12-31", "1"), a.map { (it as JsonPrimitive).content })
+            JsonPrimitive("2027-01-01")
+        })
+        fun rules(error: JsonElement) = CannedEngine(cannedOfflineRules + builders + days + mapOf<String, (JsonArray) -> JsonElement>(
+            "payrollTimePolicyScheduleDateError" to { a -> assertEquals(listOf("2027-01-01", "2026-12-31"), a.map { (it as JsonPrimitive).content }); error },
+        ))
+        assertEquals("2027-01-01", editor(rules(JsonNull)).firstScheduleDay(session()))
+        assertEquals(null, editor(rules(JsonPrimitive("No"))).firstScheduleDay(session()))
+    }
+
     // MARK: who, and the connection
 
     @Test fun aManagerSavesNothing() = runTest {
@@ -238,7 +352,7 @@ class OrganisationSettingsEditorTest {
         }
         assertEquals(SettingsSave.Offline("Connect to the internet to change this"), e.saveCurrency(session(), "EUR"))
         assertTrue(sink.written.isEmpty())
-        assertEquals(listOf("settings.company_details", "settings.currency", "settings.working_hours_overtime", "settings.schedule_options", "settings.material_order_cut_off", "settings.payment_runs", "settings.warnings"), OrgSettingsSave.entries.map { it.actionId })
+        assertEquals(listOf("settings.company_details", "settings.currency", "settings.working_hours_overtime", "settings.schedule_options", "settings.material_order_cut_off", "settings.payment_runs", "settings.warnings", "settings.annual_leave"), OrgSettingsSave.entries.map { it.actionId })
     }
 
     @Test fun noPermissionAnswerOrOfflineAnswerWritesNothing() = runTest {
@@ -279,6 +393,45 @@ class OrganisationSettingsEditorTest {
         assertEquals("SW1X 9HR", editor().postcodeInput("sw1x 9hr"))
         assertEquals(listOf(JsonArray(listOf(JsonPrimitive("sw1x 9hr")))), asked.getValue("postcodeInputValue"))
         assertNull(editor(engine(silent = setOf("postcodeInputValue"))).postcodeInput("sw1x 9hr"))
+    }
+
+    /** iOS `showAbbreviationLimitToast`: said only when a letter or digit was left out, not when a space was. */
+    @Test fun moreThanTheAbbreviationKeepsIsNoticed() = runTest {
+        // As the rulebook answers: letters and digits only, the first three, upper case.
+        val keeps = "normalizeDocumentAbbreviation" to { a: JsonArray -> JsonPrimitive(a[0].jsonPrimitive.content.filter(Char::isLetterOrDigit).take(3).uppercase()) }
+        val e = editor(CannedEngine(cannedOfflineRules + keeps))
+        assertEquals(AbbreviationInput("RAC", cutShort = true), e.abbreviationInput("race"))
+        assertEquals(AbbreviationInput("AAA", cutShort = true), e.abbreviationInput("aaaa"))
+        assertEquals(AbbreviationInput("RAC", cutShort = false), e.abbreviationInput("r ac-"))
+        assertEquals(AbbreviationInput("RA", cutShort = false), e.abbreviationInput("ra"))
+        assertEquals(AbbreviationInput("", cutShort = false), e.abbreviationInput(" -"))
+        assertNull(editor(engine(silent = setOf("normalizeDocumentAbbreviation"))).abbreviationInput("race"))
+    }
+
+    /** iOS `regionBlocksSave`: Save's own check says whether the region stops it, whatever else is still blank. */
+    @Test fun aNewCountryWithNoRegionBlocksSave() = runTest {
+        val prompt = """{"required":true,"message":"Choose a region","choices":[],"defaultRegionId":null}"""
+        fun rules(required: Boolean) = cannedOfflineRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "launchCountryOptions" to { _ -> Json.parseToJsonElement("""[{"code":"GB","title":"United Kingdom"},{"code":"IE","title":"Ireland"}]""") },
+            "bankHolidayRegionsForCountry" to { _ -> Json.parseToJsonElement("""[{"id":"IE","title":"Ireland"}]""") },
+            "companyDetailsRegionPrompt" to { _ -> json(if (required) prompt else """{"required":false}""") },
+            "normalizeBankHolidayRegionId" to { a -> a[0] },
+            "companyDetailsValidationError" to { a ->
+                val input = a[0].jsonObject
+                assertEquals(JsonPrimitive(false), input["hasOfficeAddress"])
+                assertTrue(input["name"]!!.jsonPrimitive.content.isNotBlank())
+                if (input["bankHolidayRegionId"] == JsonPrimitive("IE")) JsonNull else JsonPrimitive("Choose a region")
+            },
+        )
+        val ireland = company.copy(name = "", countryCode = "IE", regionId = "")
+        val blocked = editor(CannedEngine(rules(required = true))).companyChoices(saved, ireland)!!
+        assertEquals("Choose a region", blocked.regionPrompt)
+        assertTrue(blocked.regionBlocksSave)
+        assertFalse(editor(CannedEngine(rules(required = true))).companyChoices(saved, ireland.copy(regionId = "IE"))!!.regionBlocksSave)
+        val same = editor(CannedEngine(rules(required = false))).companyChoices(saved, company)!!
+        assertNull(same.regionPrompt)
+        assertFalse(same.regionBlocksSave)
+        assertNull("no answer is never a free Save", editor(CannedEngine(rules(required = true) - "companyDetailsValidationError")).companyChoices(saved, ireland))
     }
 
     @Test fun withoutAnOfficeAddressNoAddressGoesIn() = runTest {
@@ -415,6 +568,78 @@ class OrganisationSettingsEditorTest {
         assertEquals(30L, map["materialCutOffMinute"])
     }
 
+    /** A chosen time is written as its hour and minute, through the rulebook's own reading of it. */
+    @Test fun cutOffWritesAChosenTime() = runTest {
+        val clock = json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
+        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(minutes = 9 * 60 + 30)))
+        val map = sink.written.single().second["settings.materialCutOff"] as Map<*, *>
+        assertEquals(9L, map["materialCutOffHour"])
+        assertEquals(30L, map["materialCutOffMinute"])
+        assertEquals(JsonPrimitive(9), asked.getValue("parseMaterialCutOff").single()[0].jsonObject["materialCutOffHour"])
+    }
+
+    @Test fun cutOffWithoutTheRulebooksReadingWritesNothing() = runTest {
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("parseMaterialCutOff"))).saveCutOff(session(), json("{}"), CutOffDraft(minutes = 60)))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** The times iOS and web offer, each named by the rulebook. */
+    @Test fun cutOffTimesAreEveryHalfHour() = runTest {
+        val times = editor().cutOffTimes()!!
+        assertEquals(48, times.size)
+        assertEquals(OrgChoice("0", "00:00"), times.first())
+        assertEquals(OrgChoice("1410", "23:30"), times.last())
+        assertNull(editor(engine(silent = setOf("formatMaterialCutOffClock"))).cutOffTimes())
+    }
+
+    // MARK: annual leave defaults
+
+    private val leave = LeaveDefaultsDraft(days = "27,5", startMonth = 4, endMonth = 3, carriesOver = true, maxCarry = "5", regionId = "GB-ENG-WLS")
+
+    /** Exactly the rulebook's fields, with who and when: nothing else on the organisation is touched. */
+    @Test fun leaveDefaultsWriteTheRulebooksFields() = runTest {
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave))
+        val fields = sink.written.single().second
+        assertEquals(mapOf("daysPerYear" to 27.5, "startMonth" to 4L, "endMonth" to 3L, "carriesOver" to true, "maxCarryOverDays" to 5.0), fields["annualLeaveDefaults"])
+        assertEquals("GB-ENG-WLS", fields["bankHolidayRegionId"])
+        assertEquals("GB-ENG-WLS", fields["settings.bankHolidayRegionId"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("u1", fields["updatedBy"])
+    }
+
+    /** Carrying over off, or a blank cap, writes "no cap" (null), so an old cap never stays behind. */
+    @Test fun noCapIsWrittenAsNone() = runTest {
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(carriesOver = false)))
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(maxCarry = " ")))
+        for ((_, fields) in sink.written) {
+            val map = fields["annualLeaveDefaults"] as Map<*, *>
+            assertTrue("maxCarryOverDays" in map)
+            assertNull(map["maxCarryOverDays"])
+        }
+    }
+
+    @Test fun leaveDefaultsNeedDaysAboveZeroAndTwelveMonths() = runTest {
+        for (days in listOf("", "0", "-1", "abc", "NaN")) assertEquals(days, SettingsSave.LeaveDaysNeeded, editor().saveLeaveDefaults(session(), leave.copy(days = days)))
+        assertEquals(
+            SettingsSave.Invalid("The leave year must be 12 months: it ends the month before it starts."),
+            editor().saveLeaveDefaults(session(), leave.copy(endMonth = 12)),
+        )
+        assertEquals(SettingsSave.NotAllowed, editor().saveLeaveDefaults(session(admin = false), leave))
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("annualLeaveDefaultsWriteFields"))).saveLeaveDefaults(session(), leave))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** The leave year stays 12 months whichever month is chosen. */
+    @Test fun choosingOneMonthMovesTheOther() = runTest {
+        assertEquals(leave.copy(startMonth = 1, endMonth = 12), editor().withLeaveStart(leave, 1))
+        assertEquals(leave.copy(startMonth = 9, endMonth = 8), editor().withLeaveEnd(leave, 8))
+        assertNull(editor(engine(silent = setOf("leaveYearEndMonth"))).withLeaveStart(leave, 1))
+    }
+
+    @Test fun daysAreShownAsTheyAreTyped() {
+        assertEquals(listOf("25", "27.5", "100", "0"), listOf(25.0, 27.5, 100.0, 0.0).map(::typedDays))
+    }
+
     // MARK: payment runs
 
     private val invoicing = json("""{"paymentRunMode":"date_ranges","paymentDateMode":"specific_dates","paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"paymentDates":["20","5"],"noteToUsers":"hi"}""")
@@ -422,10 +647,13 @@ class OrganisationSettingsEditorTest {
         ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), note = "Hello", reminderDays = 2,
     )
 
-    @Test fun withNoInvoicingMapOnTheServerThePageStaysReadOnly() = runTest {
+    /** No `invoicing` map yet: read as an empty one and written as the same field paths (web `saveInvoicingSettings`). */
+    @Test fun withNoInvoicingMapOnTheServerTheSaveMakesIt() = runTest {
         sink.docs["organizations/o1"] = json("""{"name":"Acme"}""")
-        assertEquals(SettingsSave.ReadOnly, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
-        assertTrue(sink.committedUpdates.isEmpty())
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        assertEquals(JsonObject(emptyMap()), asked.getValue("parseInvoicing").first()[0])
+        val written = sink.committedUpdates.single().toString()
+        assertTrue(written, "invoicing.noteToUsers=Hello" in written && "invoicing.paymentRunMode=date_ranges" in written)
     }
 
     @Test fun paymentRunsAreFieldPathsUnderInvoicingWithMetadata() = runTest {
@@ -609,7 +837,8 @@ class OrganisationSettingsEditorTest {
             json("""{"id":"u5","displayName":"Pending","pending":true}"""),
         )
         val people = editor().excludablePeople(users)!!
-        assertEquals(listOf("u2", "u3"), people.map { it.id })
+        assertEquals(listOf("u2", "u3"), people.filter { it.current }.map { it.id })
+        assertEquals("the others only name an id already stored", listOf("u4" to "Gone", "u5" to "Pending"), people.filterNot { it.current }.map { it.id to it.name })
         assertEquals("bea@example.test", people[0].name)
         assertEquals(setOf("u2", "inv-u2"), people[0].ids)
         assertNull(editor(engine(silent = setOf("rosterSegment"))).excludablePeople(users))
@@ -618,5 +847,40 @@ class OrganisationSettingsEditorTest {
     private companion object {
         val REMINDER_RANGE = Json.parseToJsonElement("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""").jsonObject
         val REMINDER_RECURRING = Json.parseToJsonElement("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"thursday","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"tuesday","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""").jsonObject
+    }
+
+    // MARK: timesheet reminders
+
+    private val emptyDeadline get() = json("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""")
+    private val dated = PayRunsDraft(paymentDates = listOf("20", ""), timesheetSubmission = JsonArray(listOf(json("""{"timesheetDeadlineDay":19,"notifyDay":17}"""))))
+
+    @Test fun eachRunHasItsDeadlineAndReminder() = runTest {
+        val rows = editor().deadlineRows(dated)!!
+        assertEquals(SheetDeadlineRow("20th", 19, "", 17 * 60, "17:00", 17, "", 8 * 60, "08:00", customised = false, preview = "by 19 for 20"), rows[0])
+        assertEquals("no payment date: nothing to choose", null, rows[1].paidOn)
+        val weekly = editor().deadlineRows(dated.copy(runMode = "recurring_timeframe", recurringPayDay = "friday"))!!
+        assertEquals(listOf<String?>("Friday"), weekly.map { it.paidOn })
+        assertNull(editor(engine(silent = setOf("parseTimesheetSubmissionList"))).deadlineRows(dated))
+    }
+
+    /** One part changes, the rest of the row stays, and the row is the admin's own. */
+    @Test fun aChosenDeadlineIsTheAdminsOwn() = runTest {
+        val moved = editor().withDeadline(dated, 0, SheetDeadlineEdit(deadlineMinutes = 12 * 60 + 30))!!
+        val row = moved.timesheetSubmission[0].jsonObject
+        assertEquals(listOf(19, 12, 30, 17, 8), listOf("timesheetDeadlineDay", "timesheetDeadlineHour", "timesheetDeadlineMinute", "notifyDay", "notifyHour").map { row.getValue(it).jsonPrimitive.content.toInt() })
+        assertEquals(JsonPrimitive(true), row["notifyCustomised"])
+        assertEquals("only the rows change", dated, moved.copy(timesheetSubmission = dated.timesheetSubmission))
+        val notified = editor().withDeadline(dated, 1, SheetDeadlineEdit(notifyDay = 3))!!.timesheetSubmission
+        assertEquals(JsonPrimitive(3), notified[1].jsonObject["notifyDay"])
+        assertEquals(JsonPrimitive(false), notified[0].jsonObject["notifyCustomised"])
+        assertNull(editor().withDeadline(dated, 5, SheetDeadlineEdit(notifyDay = 3)))
+    }
+
+    @Test fun resetWorksTheRowOutFromThePaymentDay() = runTest {
+        val own = editor().withDeadline(dated, 0, SheetDeadlineEdit(deadlineDay = 2))!!
+        assertEquals(JsonPrimitive(19), editor().withDeadlineReset(own, 0)!!.timesheetSubmission[0].jsonObject["timesheetDeadlineDay"])
+        val weekly = editor().withDeadlineReset(own.copy(runMode = "recurring_timeframe"), 0)!!
+        assertEquals(listOf<JsonElement?>(JsonPrimitive("thursday")), weekly.timesheetSubmission.map { it.jsonObject["timesheetDeadlineWeekday"] })
+        assertNull(editor(engine(silent = setOf("defaultTimesheetSubmissionFromPaymentDay"))).withDeadlineReset(own, 0))
     }
 }

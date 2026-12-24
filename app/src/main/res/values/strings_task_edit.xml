@@ -6,6 +6,11 @@
     <string name="task_edit_saving">Saving…</string>
     <string name="task_edit_managers">Managers</string>
     <string name="task_edit_operatives">Operatives</string>
+    <string name="task_edit_search_people">Search name, email, or trade…</string>
+    <string name="task_edit_clear_search">Clear search</string>
+    <string name="task_edit_trade">Trade</string>
+    <string name="task_edit_all_trades">All trades</string>
+    <string name="task_edit_no_one_matches">No one matches.</string>
     <string name="task_edit_tap_to_select">Tap to select</string>
     <string name="task_edit_selected">%1$d selected</string>
     <string name="task_edit_choose_day">Choose a day</string>

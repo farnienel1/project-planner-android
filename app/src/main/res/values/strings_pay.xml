@@ -45,13 +45,15 @@
     <!-- User / Operative Timesheets -->
     <string name="pay_help_awaiting">Operative signed — yellow pending clock until you counter-sign.</string>
     <string name="pay_help_signed">Counter-signed and ready. Email and export sends timesheet PDFs to your email for filing. Once exported a timesheet never changes; a correction is made as a revision.</string>
-    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …).</string>
+    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.</string>
     <string name="pay_empty_awaiting_title">No timesheets awaiting sign-off</string>
     <string name="pay_empty_awaiting_body">When someone signs a timesheet that needs your counter-signature, it appears here.</string>
     <string name="pay_empty_signed">No timesheets are signed off and waiting to be exported.</string>
     <string name="pay_empty_exported_title">No Exported Timesheets</string>
     <string name="pay_empty_exported_body">Exported timesheets stay here for years after you email them.</string>
     <string name="pay_line_manager">Line manager: %1$s</string>
+    <string name="pay_period">Pay period</string>
+    <string name="pay_sheet_figures">%1$s · %2$s</string>
     <string name="pay_exported_stamp">%1$s · Exported %2$s</string>
     <string name="pay_pill_pending">Pending</string>
     <string name="pay_pill_not_signed">Not signed</string>
@@ -132,6 +134,8 @@
     <string name="pay_overtime_users_subtitle_admin">Everyone you can see. Read-only except approvals.</string>
     <string name="pay_nobody_to_show">Nobody to show.</string>
     <string name="pay_overtime">Overtime</string>
+    <!-- iOS OvertimeDeepLinkView -->
+    <string name="pay_notice_overtime_opening">Opening overtime…</string>
     <string name="pay_price_work_tile">Price work</string>
     <string name="pay_current_paye_payrun">Current PAYE payrun</string>
     <string name="pay_past_paye_payruns">Past PAYE payruns</string>
@@ -203,6 +207,7 @@
     <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
     <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
     <!-- iOS's exact words for a file the rulebook could not check (`uploadNoAnswerMessage`, ClaimEvidenceEditor.swift:183/195): no retry button on either app; "Try again" means pick the file again. -->
+    <string name="pay_claims_photo_unreadable">This photo could not be read.</string>
     <string name="pay_claims_file_not_checked">This file could not be checked. Try again.</string>
     <!-- Android only (known issue #71): no rulebook words for a photo whose location could not be removed. -->
     <string name="pay_claims_location_not_removed">This photo\'s location could not be removed, so it was not added. Try another photo.</string>

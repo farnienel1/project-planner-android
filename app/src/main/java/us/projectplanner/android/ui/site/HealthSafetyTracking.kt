@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -56,7 +58,8 @@ import java.util.Locale
  * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove]: iOS removes at
  * once, with no question, and closes the page). Under "Actions", **Send to further operatives** ([onSendFurther], which
  * closes this page and opens the people list, as iOS) and **Remind pending** ([onRemind]: the page stays open, as iOS;
- * [reminding] while one is being sent). iOS's View signed toolbox talk is not on Android yet (known issue #371).
+ * [reminding] while one is being sent), after **View signed toolbox talk** ([onViewSigned]; null for RAMS, whose row does
+ * nothing on the iPhone).
  *
  * [onTakeOff], given only for a talk still waiting for its time: a red cross on each person takes them off it at once
  * (iOS `HSScheduledTalkDetailView`'s "Recipients"); [takingOff] are the people whose cross was pressed.
@@ -71,9 +74,10 @@ internal fun TrackIssueDialog(
     onRemind: () -> Unit = {},
     onTakeOff: ((HsSignerView) -> Unit)? = null,
     takingOff: Set<String> = emptySet(),
+    onViewSigned: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onTakeOff, takingOff)
+        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onTakeOff, takingOff, onViewSigned)
     }
 }
 
@@ -88,6 +92,7 @@ internal fun TrackIssueContent(
     onRemind: () -> Unit = {},
     onTakeOff: ((HsSignerView) -> Unit)? = null,
     takingOff: Set<String> = emptySet(),
+    onViewSigned: (() -> Unit)? = null,
 ) {
     val (signed, awaiting) = signerGroups(issue)
     PPPage(
@@ -130,6 +135,15 @@ internal fun TrackIssueContent(
             item { SignerGroup(awaiting, "hsTrackIssue.awaitingList", { if (it.userId in issue.recipientUserIds) onTakeOff else null }, takingOff) }
         }
         item { HsSectionHeader(stringResource(R.string.tbi_actions), tag = "hsTrackIssue.actions") }
+        onViewSigned?.let { view ->
+            item {
+                HsActionRow(
+                    if (issue.customTalk) Icons.Rounded.Draw else Icons.Rounded.Description, HS.Blue, HS.BlueBg, stringResource(R.string.hsp_view_signed),
+                    stringResource(if (issue.customTalk) R.string.hsp_view_signed_custom_detail else R.string.hsp_view_signed_detail),
+                    tag = "hsTrackIssue.viewSigned", onClick = view,
+                )
+            }
+        }
         item {
             HsActionRow(
                 Icons.Rounded.PersonAdd, HS.Teal, HS.GreenBg, stringResource(R.string.tbi_send_further), stringResource(R.string.tbi_send_further_detail),
@@ -169,7 +183,7 @@ private fun SignerGroup(
 }
 
 /**
- * iOS `HSOperativeRow`: initials, the name, "Signed {day}" (signed) or the trade (awaiting), and a green tick or a
+ * iOS `HSOperativeRow`: initials, the name, "Signed {day}, {time}" (signed) or the trade (awaiting), and a green tick or a
  * Pending badge; with [onTakeOff] the red cross instead of the badge (greyed while [taking]).
  */
 @Composable

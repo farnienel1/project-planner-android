@@ -35,7 +35,7 @@ class JobGridEditContentTest {
         GridTileUi(day, if (headline == null) null else "standard", headline, null, null, null, null, false, bookings = if (headline == null) emptyList() else listOf("bookings/$day"), opens = opens)
 
     private fun grid() = JobSchedulingUi.Ready(
-        jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
+        jobNumber = "C1", siteName = "One", todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
         people = listOf(
             GridRowUi("ollie", "Ollie Op", false, week.map {
                 when (it) {

@@ -1,34 +1,52 @@
 package us.projectplanner.android.ui.qualifications
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.FileReportForm
+import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.QualificationChip
 import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.pressBack
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
@@ -198,12 +216,148 @@ class QualificationsContentTest {
         assertEquals(1, left)
     }
 
+    @Test fun aCompanyWithNoTemplatesSaysWhoAddsThem() {
+        rule.setContent { MyQualificationsContent(listed(form().copy(libraryEmpty = true)), onBack = {}, mine = false) }
+        rule.onNodeWithTag("personQualifications.empty").assertTextEquals("No qualifications available yet. Ask someone who can manage qualifications to add organisation templates first.")
+    }
+
     @Test fun noQualificationsYet() {
         var shown by mutableStateOf(form())
         rule.setContent { MyQualificationsContent(listed(shown), onBack = {}) }
         rule.onNodeWithTag("myQualifications.empty").assertTextEquals("You have not added any qualifications yet. Tap Add qualifications to pick from your organisation list, then set expiry dates and certificates below.")
         shown = form().copy(libraryEmpty = true)
         rule.onNodeWithTag("myQualifications.empty").assertTextEquals("No qualifications have been set up for your organisation yet. Ask a manager or admin to add qualification templates.")
+    }
+
+    /** iOS "Filter list": the button in the bar, one search field, Done; and what the list says when nothing matches. */
+    @Test fun theListIsFilteredFromTheBar() {
+        val typed = mutableListOf<String>()
+        var shown by mutableStateOf(form(gold))
+        rule.setContent {
+            MyQualificationsContent(listed(shown), onBack = {}, filter = shown.filter, actions = object : QualificationsFormActions {
+                override fun filter(text: String) { typed += text; shown = form().copy(filter = text) }
+            })
+        }
+        rule.onNodeWithTag("myQualifications.filter").performClick()
+        rule.onNodeWithText("Filter list").assertIsDisplayed()
+        rule.onNodeWithTag("myQualifications.filterSheet.search").performTextInput("zz")
+        rule.onNodeWithTag("myQualifications.filterSheet.done").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("myQualifications.filterSheet.done").assertDoesNotExist()
+        assertEquals(listOf("zz"), typed)
+        rule.onNodeWithTag("myQualifications.empty").assertTextEquals("No qualifications match this filter.")
+    }
+
+    /** The page as `EditorScreen` keeps its filter: [applied] is what the form's rows are narrowed by. */
+    @Composable
+    private fun FilteredPage(applied: (String) -> Unit) {
+        var filter by rememberListFilter(applied)
+        val actions = object : QualificationsFormActions { override fun filter(text: String) { filter = text } }
+        MyQualificationsContent(listed(form(gold)), onBack = {}, actions = actions, filter = filter)
+    }
+
+    private fun typeFilter(text: String) {
+        rule.onNodeWithTag("myQualifications.filter").performClick()
+        rule.onNodeWithTag("myQualifications.filterSheet.search").performTextInput(text)
+        rule.onNodeWithTag("myQualifications.filterSheet.done").performClick()
+        rule.waitForIdle()
+    }
+
+    /** iOS `@State`: left with the phone's Back, the page opens unfiltered next time. */
+    @Test fun thePhonesBackEndsTheFilter() {
+        var applied = ""
+        rule.setContent {
+            PageHost(
+                selectTab = {},
+                tabs = {
+                    val nav = LocalNavigator.current
+                    TextButton(onClick = { nav.open(Routes.MY_QUALIFICATIONS) }, modifier = Modifier.testTag("open")) { Text("Open") }
+                },
+                page = { FilteredPage { applied = it } },
+            )
+        }
+        rule.onNodeWithTag("open").performClick()
+        typeFilter("gold")
+        assertEquals("gold", applied)
+        rule.pressBack()
+        rule.onNodeWithTag("open").assertIsDisplayed()
+        assertEquals("", applied)
+        rule.onNodeWithTag("open").performClick()
+        rule.waitForIdle()
+        assertEquals("", applied)
+        rule.onNodeWithTag("myQualifications.filter").performClick()
+        // With nothing typed the field shows its hint.
+        rule.onNodeWithText("gold").assertDoesNotExist()
+    }
+
+    @Test fun aRotationKeepsTheFilter() {
+        var applied = ""
+        val restore = StateRestorationTester(rule)
+        restore.setContent { FilteredPage { applied = it } }
+        typeFilter("gold")
+        restore.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals("gold", applied)
+    }
+
+    /** Whoever keeps the library is told where to fill it, on the form and in the picker, not whom to ask. */
+    @Test fun aKeeperWithAnEmptyLibraryIsToldWhereToFillIt() {
+        val words = "No qualification templates yet. To create one for the organisation, use the iPhone or web app."
+        var mine by mutableStateOf(true)
+        var picker by mutableStateOf(false)
+        rule.setContent {
+            if (picker) QualificationPickerContent(QualificationPickerUi(PageState.Ready(LibraryUi(0, emptyList(), "", false, emptyList())), emptySet(), "", keepsLibrary = true), {}, {}, {}, {})
+            else MyQualificationsContent(listed(form().copy(libraryEmpty = true, keepsLibrary = true)), onBack = {}, mine = mine)
+        }
+        rule.onNodeWithTag("myQualifications.empty").assertTextEquals(words)
+        mine = false
+        rule.onNodeWithTag("personQualifications.empty").assertTextEquals(words)
+        picker = true
+        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals(words)
+    }
+
+    /** Somebody else's certificate can be reported from a long press; your own cannot (iOS `isMyQualifications`). */
+    @Test fun somebodyElsesCertificateCanBeReported() {
+        val reported = mutableListOf<FileReportTarget>()
+        var mine by mutableStateOf(false)
+        val actions = object : QualificationsFormActions { override fun report(file: FileReportTarget) { reported += file } }
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides Reports) {
+                MyQualificationsContent(listed(form(ipaf).copy(operativeId = "op1")), onBack = {}, mine = mine, actions = actions)
+            }
+        }
+        reach("personQualifications", "row.Q2.view").performTouchInput { longClick() }
+        rule.onNodeWithTag("personQualifications.row.Q2.view.report").performClick()
+        assertEquals(listOf(FileReportTarget("qualification_certificate", "op1", "https://files.test/ipaf.pdf")), reported)
+        mine = true
+        rule.waitForIdle()
+        reach("myQualifications", "row.Q2.view").performTouchInput { longClick() }
+        rule.onNodeWithText("Report a problem with this file").assertDoesNotExist()
+    }
+
+    private object Reports : FileReports {
+        override val online = MutableStateFlow(true)
+        override suspend fun linkLabel(target: FileReportTarget) = "Report a problem with this file"
+        override suspend fun form(): FileReportForm? = null
+        override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
+        override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = FileReportOutcome.Sent
+    }
+
+    /** iOS's two tabs under the title, for whoever keeps the library. */
+    @Test fun theOrganisationsListAndYourOwnAreTwoTabs() {
+        var organisation by mutableStateOf(true)
+        val switcher: @Composable () -> Unit = { QualificationsHubSwitch(organisation) { organisation = it } }
+        rule.setContent {
+            if (organisation) QualificationLibraryContent(library(), "", {}, {}, {}, switcher = switcher)
+            else MyQualificationsContent(listed(form(gold)), onBack = {}, switcher = switcher)
+        }
+        rule.onNodeWithText("Organisation Qualifications").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.tab.organisation").assertIsSelected()
+        rule.onNodeWithTag("qualifications.tab.mine").performClick()
+        rule.onNodeWithTag("myQualifications.title").assertTextEquals("My Qualifications")
+        rule.onNodeWithTag("qualifications.tab.mine").assertIsSelected()
+        rule.onNodeWithTag("qualifications.tab.organisation").performClick()
+        rule.onNodeWithTag("qualifications.count").assertTextEquals("3")
     }
 
     @Test fun aProfileThatIsNotLinked() {
@@ -242,7 +396,7 @@ class QualificationsContentTest {
         rule.showUnderEachCondition(content = {
             MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true, problem = "Could not save qualifications. Please try again.")), onBack = {}, mine = mine)
         }) { _ ->
-            for ((page, bar) in listOf("personQualifications" to listOf("save", "cancel"), "myQualifications" to listOf("save", "cancel", "barAdd"))) {
+            for ((page, bar) in listOf("personQualifications" to listOf("save", "cancel", "filter"), "myQualifications" to listOf("save", "cancel", "barAdd", "filter"))) {
                 mine = page == "myQualifications"
                 rule.waitForIdle()
                 for (tag in listOf("problem", "row.Q1.expires.yes", "row.Q1.expiry", "row.Q1.upload", "row.Q2.view", "row.Q2.removeCertificate", "add")) reach(page, tag).assertUsable()
@@ -252,11 +406,15 @@ class QualificationsContentTest {
         }
     }
 
+    @Test fun theFilterSheetFitsEveryPhone() = rule.showUnderEachCondition(content = { QualificationsFilterContent("gold", "filter", {}, {}) }) { _ ->
+        for (tag in listOf("filter.done", "filter.search")) rule.onNodeWithTag(tag).assertUsable()
+    }
+
     @Test fun thePickerAndTheLibraryFitEveryPhone() {
         var picker by mutableStateOf(true)
         rule.showUnderEachCondition(content = {
             if (picker) QualificationPickerContent(QualificationPickerUi(library(), setOf("Q1"), ""), {}, {}, {}, {})
-            else QualificationLibraryContent(library(), "", {}, {}, {}, LibraryDeleteUi(allowed = true, enabled = true))
+            else QualificationLibraryContent(library(), "", {}, {}, {}, LibraryDeleteUi(allowed = true, enabled = true)) { QualificationsHubSwitch(true) {} }
         }) { _ ->
             picker = true
             rule.waitForIdle()
@@ -265,6 +423,7 @@ class QualificationsContentTest {
             picker = false
             rule.waitForIdle()
             reach("qualifications", "row.Q1.delete").assertUsable()
+            for (tag in listOf("tab.organisation", "tab.mine")) reach("qualifications", tag).assertUsable()
         }
     }
 }

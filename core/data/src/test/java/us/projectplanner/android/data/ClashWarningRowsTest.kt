@@ -15,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.text
 
@@ -87,7 +88,9 @@ class ClashWarningRowsTest {
         assertEquals("manager", card.kind)
         assertEquals("medium", card.severity)
         assertEquals("Manager booking clash", card.title)
-        assertEquals(listOf(ClashBooking("m1", null, "Office", "07:30–12:00", "4.5h clashing"), ClashBooking("b10", "C1", "One", "All day", "4.5h clashing")), card.bookings)
+        assertEquals(listOf(ClashBooking("m1", null, "Office", "07:30–12:00", "4.5h clashing", BookingCollection.MANAGER_SCHEDULE), ClashBooking("b10", "C1", "One", "All day", "4.5h clashing", BookingCollection.LABOUR)), card.bookings)
+        // The rule's own entries, one per booking, for the drawing of the day.
+        assertEquals(listOf("m1", "b10"), card.entries.map { it.text("bookingId") })
         assertEquals(listOf(ClashPair("m1", "b10", null)), card.pairs)
         assertEquals(listOf(own), card.dismiss!!.keys)
     }

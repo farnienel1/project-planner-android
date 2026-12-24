@@ -28,7 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -75,6 +75,10 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
+import us.projectplanner.android.ui.booking.QuarterHourWheels
+import us.projectplanner.android.ui.booking.TimeField
+import us.projectplanner.android.ui.booking.TimeTile
+import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
@@ -110,6 +114,9 @@ data class ScheduleSubcontractorActions(
     val onQuick: (Int) -> Unit = {},
     val onSlot: (String, String) -> Unit = { _, _ -> },
     val onRemoveDay: (String) -> Unit = {},
+    val onTimeField: (String, TimeField) -> Unit = { _, _ -> },
+    val onStart: (String, Int) -> Unit = { _, _ -> },
+    val onEnd: (String, Int) -> Unit = { _, _ -> },
     val onConfirm: () -> Unit = {},
 )
 
@@ -153,6 +160,9 @@ fun ScheduleSubcontractorScreen(
         onQuick = { days -> (ui as? ScheduleSubcontractorUi.Ready)?.quickOptions?.firstOrNull { it.days == days }?.let(m::quickSelect) },
         onSlot = m::selectSlot,
         onRemoveDay = m::removeDay,
+        onTimeField = m::timeField,
+        onStart = m::setStart,
+        onEnd = m::setEnd,
         onConfirm = m::confirm,
     )
     ScheduleSubcontractorContent(ui, actions)
@@ -279,7 +289,7 @@ private fun FirmRow(firm: SubFirmUi, onClick: () -> Unit) {
         Chip(pluralStringResource(R.plurals.schedule_sub_ops, firm.people, firm.people), PPInk.Ink2)
         Spacer(Modifier.width(8.dp))
         Icon(
-            if (firm.selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            if (firm.selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
             null,
             tint = if (firm.selected) PPInk.Blue else PPInk.Ink2,
         )
@@ -399,7 +409,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
             }
         }
         Column(Modifier.padding(8.dp)) {
-            for (week in month.weeks) {
+            for (week in month.allDays) {
                 Row(Modifier.fillMaxWidth()) {
                     for (day in week) {
                         Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp), contentAlignment = Alignment.Center) {
@@ -422,7 +432,8 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                                         day.number,
                                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 1.2.em),
                                         fontWeight = if (selected) FontWeight.Bold else if (today) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) Color.White else if (today) PPInk.Blue else PPInk.Ink,
+                                        // The months before and after are faded, and can be picked, as iOS.
+                                        color = if (selected) Color.White else if (today) PPInk.Blue else if (month.holds(day)) PPInk.Ink else PPInk.Ink2,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         autoSize = IosLineLimitShrink(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f),
@@ -483,9 +494,38 @@ private fun SelectedDatesSection(r: ScheduleSubcontractorUi.Ready, actions: Sche
                         }
                     }
                 }
+                day.times?.let { DayTimes(day.dayKey, it, actions) }
             }
         }
     }
+}
+
+/**
+ * A Custom day's start and finish (P220): Book labour's own tiles and quarter-hour wheel, with the rulebook's words
+ * under them when the times cannot be booked. The iPhone has none here yet.
+ */
+@Composable
+private fun DayTimes(dayKey: String, times: SubDayTimesUi, actions: ScheduleSubcontractorActions) {
+    val tag = "scheduleSubcontractor.date.$dayKey"
+    TilesOrStack(gap = 8.dp) {
+        TimeTile(stringResource(R.string.book_labour_start), times.start ?: "–", times.openField == TimeField.START, "$tag.start", Modifier) {
+            actions.onTimeField(dayKey, TimeField.START)
+        }
+        TimeTile(stringResource(R.string.book_labour_end), times.end ?: "–", times.openField == TimeField.END, "$tag.end", Modifier) {
+            actions.onTimeField(dayKey, TimeField.END)
+        }
+    }
+    times.openField?.let { field ->
+        val start = field == TimeField.START
+        QuarterHourWheels(
+            title = stringResource(if (start) R.string.book_labour_start else R.string.book_labour_end),
+            minutes = if (start) times.startMinutes else times.endMinutes,
+            onChange = { if (start) actions.onStart(dayKey, it) else actions.onEnd(dayKey, it) },
+            tagPrefix = if (start) "$dayKey.start" else "$dayKey.end",
+            offersMidnight = !start && times.midnightFinish,
+        )
+    }
+    times.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("$tag.timesError")) }
 }
 
 @Composable
@@ -518,6 +558,7 @@ private fun Footer(r: ScheduleSubcontractorUi.Ready, onConfirm: () -> Unit) {
                     SubBlocked.NoFirm -> stringResource(R.string.schedule_sub_choose_firm)
                     SubBlocked.NoDates -> stringResource(R.string.schedule_sub_choose_dates)
                     is SubBlocked.OnlineOnly -> b.message
+                    is SubBlocked.Times -> b.message
                 },
                 textAlign = TextAlign.Center,
             )

@@ -81,6 +81,16 @@ class SyncQueueSheetTest {
         rule.onNodeWithTag("offlineSyncQueue.notSynced").assertDoesNotExist()
     }
 
+    /** iOS `SmartCacheService.pendingSyncCount` counts a submitted site audit beside the queued changes. */
+    @Test fun aSiteAuditStillToUploadIsCountedAndSaid() {
+        val ui = OfflineSyncUi(siteAudits = 1)
+        assertEquals(1, ui.pendingCount)
+        assertEquals(2, ui.copy(changes = listOf(change("a"))).pendingCount)
+        show(ui)
+        rule.onNodeWithTag("offlineSyncQueue.siteAudits").assertTextEquals("1 site audit is waiting to upload. Open it from Site audits.")
+        rule.onNodeWithTag("offlineSyncQueue.empty").assertDoesNotExist()
+    }
+
     @Test fun doneAndRetryNowAreNamedButtonsThatCallTheirActions() {
         show(OfflineSyncUi())
         rule.onNodeWithTag("offlineSyncQueue.retryNow").assert(hasRole(Role.Button)).assertTextEquals("Retry now").assertIsEnabled().performClick()

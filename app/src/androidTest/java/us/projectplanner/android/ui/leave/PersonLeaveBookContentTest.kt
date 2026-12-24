@@ -34,6 +34,8 @@ import us.projectplanner.android.data.LeaveDayColours
  */
 @RunWith(AndroidJUnit4::class)
 class PersonLeaveBookContentTest {
+    private val noLeave = LeaveListUi("", "", emptyList())
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val days = (1..31).map { d ->
@@ -47,7 +49,7 @@ class PersonLeaveBookContentTest {
 
     private fun page(panel: BookPanelUi? = BookPanelUi("Ollie Op", mayBook = true)) = PageState.Ready(
         PersonLeavePage.Shown(
-            "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
+            "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, noLeave, noLeave, noLeave, emptyList(),
             approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM")),
             bookPanel = panel,
         ),
@@ -211,7 +213,7 @@ class PersonLeaveBookContentTest {
     private fun removablePage(panel: BookPanelUi = BookPanelUi("Ollie Op", mayBook = true, removeCopy = removeCopy), removable: Boolean = true) =
         PageState.Ready(
             PersonLeavePage.Shown(
-                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
+                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, noLeave, noLeave, noLeave, emptyList(),
                 approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM", removable = removable)),
                 bookPanel = panel,
             ),
@@ -302,5 +304,21 @@ class PersonLeaveBookContentTest {
             rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.keepIt").assertUsable().performClick()
         }
         assertEquals(emptyList<String>(), removed)
+    }
+
+    /** iOS `leaveListCard(allowsRemove: true)`: the booked and upcoming rows have the same Remove, with the same confirm. */
+    @Test fun aBookedRowIsRemovedAfterTheConfirm() {
+        val row = LeaveListRow("h-am", "Mon 21 Dec · AM", "AM", "approved", "Approved", "green")
+        val other = LeaveListRow("h-old", "Mon 2 Jun · PM", "PM", "approved", "Approved", "green")
+        val shown = removablePage().value
+        showRemovable(PageState.Ready(shown.copy(booked = LeaveListUi("Booked annual leave", "No booked annual leave.", listOf(row, other)), removable = setOf("h-am"))))
+        scrollTo("personLeave.booked.h-am.remove")
+        rule.onNodeWithTag("personLeave.booked.h-am.remove").performClick()
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.title").assertIsDisplayed()
+        assertEquals("nothing is removed before the confirm", emptyList<String>(), removed)
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.remove").performClick()
+        assertEquals(listOf("h-am"), removed)
+        scrollTo("personLeave.booked.h-old")
+        rule.onNodeWithTag("personLeave.booked.h-old.remove").assertDoesNotExist()
     }
 }
