@@ -824,6 +824,91 @@ class VariationEditorControllerTest {
         assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission."))), c.alert.value)
     }
 
+    // MARK: - When Android closes the app (known issue #810)
+
+    /** The form of a new app opened as [before] left it, or null. */
+    private fun TestScope.again(before: VariationEditorController, page: VariationsPage = this@VariationEditorControllerTest.page): VariationEditorController {
+        val kept = before.filled()
+        return controller(page).apply { kept?.let(::reopen) }
+    }
+
+    @Test fun aNewVariationComesBackAsItWasLeft() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.setDescription("Second floor")
+        c.setNumber("EX-9")
+        c.addTrade("Scaffolder")
+        c.setOperatives("2")
+        c.setHours("4")
+        c.commitLabour()
+        c.chooseTrade("Plumber")
+        c.setMaterial(MaterialComposer("Cable", "5", "m"))
+        c.commitMaterial()
+        c.setMaterial(MaterialComposer("Clips", "", "box"))
+        c.setCustom(VariationCostInput(name = "Skip", cost = "80"))
+        c.setSubcontractor(VariationCostInput(name = "Sparks Ltd", cost = "120"))
+        c.commitSubcontractor()
+        val wall = photo("wall.jpg")
+        val roof = photo("roof.jpg")
+        c.pickEvidence(wall)
+        c.pickEvidence(roof)
+
+        val back = again(c)
+        assertEquals("every box, line and file", c.ui.copy(suggestions = emptyList(), toast = null), back.ui.copy(suggestions = emptyList(), toast = null))
+        assertEquals(listOf("Scaffolder", "Electrician", "Plumber"), back.ui.trades)
+        // One of the photos is gone from the phone: only that one is left out.
+        roof.file.delete()
+        assertEquals(listOf("wall.jpg" to true), again(c).names)
+        back.save()
+        assertEquals("the id it had, so a save whose reply was lost is not made twice", "NEW-1", saving.added.single().id)
+        assertEquals("EX-9", saving.added.single().form.voNumber)
+        assertEquals(listOf("wall.jpg", "roof.jpg"), files.sent.map { it.second })
+    }
+
+    /** The next number is asked for again: another variation may have taken the one it showed. */
+    @Test fun aNewVariationComesBackWithTheNextNumberOfNow() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        assertEquals("VO-002", c.ui.number)
+        val back = again(c, page.copy(exportRows = listOf(stored, stored)))
+        assertEquals("VO-003" to VariationNumberNote.NEXT, back.ui.number to back.ui.numberNote)
+    }
+
+    /** An edit is saved over what it was opened on, so what somebody else changed since is seen as a change. */
+    @Test fun anEditKeepsWhatItWasOpenedOn() = test {
+        val row = json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"d","parentName":"J-1","evidence":[{"id":"e1","fileName":"photo.jpg"}]}""")
+        saving.opens = VariationOpened.Ready(row)
+        val c = controller()
+        c.openEdit("v1")
+        c.setHeading("Wall and roof")
+        saving.opens = VariationOpened.Ready(JsonObject(row + ("heading" to JsonPrimitive("Somebody else's"))))
+        val back = again(c)
+        assertEquals(listOf("v1", "VO-001", "Wall and roof"), back.ui.run { listOf(editingId, number, heading) })
+        assertEquals(VariationNumberNote.FIXED to listOf(VariationEvidenceRow("e1", "photo.jpg")), back.ui.numberNote to back.ui.evidence)
+        back.save()
+        assertEquals(row to "Wall and roof", saving.edited.single().let { (opened, form) -> opened to form.heading })
+    }
+
+    @Test fun nothingComesBackOfAClosedFormOneBeingSavedOrAPageNotTheirs() = test {
+        val c = controller()
+        assertNull("no form", c.filled())
+        c.openNew()
+        c.setHeading("Extra lighting")
+        assertNull("may not see variations any more", again(c, page.copy(allowed = false)).editor.value)
+        val open = controller()
+        open.openNew()
+        open.reopen(c.filled()!!)
+        assertEquals("an open form stays", "", open.ui.heading)
+        val closed = controller()
+        closed.reopen("not a form")
+        assertNull(closed.editor.value)
+        saving.hold = CompletableDeferred()
+        c.save()
+        assertNull("it could be saved twice", c.filled())
+    }
+
     // MARK: - Status
 
     @Test fun aStatusIsSentOnceAndAFailureIsShown() = test {

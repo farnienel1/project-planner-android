@@ -44,9 +44,11 @@ import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.text
 
 /** The job a deadline is on: its stored id, which kind of job, and its name as a notice says it ("site · job number"). */
+@Serializable
 data class DeadlineJob(val id: String, val smallWorks: Boolean, val name: String)
 
 /** Somebody picked on the form: the `users` id, the name shown, and the [line] under it that tells two of one name apart. */
+@Serializable
 data class DeadlinePerson(val id: String, val name: String, val line: String = "")
 
 /** The site audit a deadline is linked to: its id and the title stored with it. */

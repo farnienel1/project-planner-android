@@ -582,8 +582,9 @@ fun FirmScreen(
     docState.pending?.let { pending ->
         if (label != null) {
             UploadDocumentsDialog(pending, docState.uploading, label, viewModel, onCancel = viewModel.docs::cancelPending, onUpload = viewModel.docs::upload)
-        } else {
-            // Never had the label (no rulebook answer since the page opened): drop the picks and their copies.
+        } else if (documents != FirmDocumentsState.Loading) {
+            // Never had the label (no rulebook answer since the page opened): drop the picks and their copies. Not while
+            // the page is still being read: files picked before Android closed the app come back first (known issue #810).
             LaunchedEffect(pending) { viewModel.docs.cancelPending() }
         }
     }

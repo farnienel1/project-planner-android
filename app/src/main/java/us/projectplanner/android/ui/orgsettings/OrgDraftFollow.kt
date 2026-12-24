@@ -26,7 +26,8 @@ internal class DraftFollower<T : Any>(
     private val follow: (draft: T, from: T, onto: T) -> T,
 ) {
     /** The saved value the draft last agreed with. */
-    private var from: T? = null
+    var from: T? = null
+        private set
 
     /** [state] once the server's values are [base]. */
     fun baseChanged(state: OrgEditState, base: OrgSettingsEditBase): OrgEditState {
@@ -48,15 +49,22 @@ internal class DraftFollower<T : Any>(
         return state.withDraft(next.takeIf { it != now })
     }
 
+    /** The draft is one that was started from [saved], before Android closed the app: what was saved since is still followed. */
+    fun startedFrom(saved: T?) {
+        if (saved != null) from = saved
+    }
+
     /** The draft was saved or thrown away: the next one starts from [base]. */
     fun cleared(state: OrgEditState, base: OrgSettingsEditBase?) {
         if (draftOf(state) == null) from = base?.let(savedIn)
     }
 }
 
-/** Every page with a whole draft. Working hours keep their own base: a save over a newer policy is refused (`payrollTimePolicySaveConflict`). */
+/** Company details': its page has the logo's pickers, so its draft is kept when Android closes the app behind them. */
+internal fun companyDetailsFollower() = DraftFollower(OrgSettingsSave.Company, { it.company }, { copy(company = it) }, { it.company }, ::followCompany)
+
+/** Every other page with a whole draft. Working hours keep their own base: a save over a newer policy is refused (`payrollTimePolicySaveConflict`). */
 internal fun draftFollowers(): List<DraftFollower<*>> = listOf(
-    DraftFollower(OrgSettingsSave.Company, { it.company }, { copy(company = it) }, { it.company }, ::followCompany),
     DraftFollower(OrgSettingsSave.Currency, { it.currency }, { copy(currency = it) }, { it.currencyCode }) { draft, from, onto -> if (draft == from) onto else draft },
     DraftFollower(OrgSettingsSave.Schedule, { it.schedule }, { copy(schedule = it) }, { it.scheduleOptions }, ::followSchedule),
     DraftFollower(OrgSettingsSave.CutOff, { it.cutOff }, { copy(cutOff = it) }, { it.cutOff }, ::followCutOff),

@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -329,6 +330,7 @@ suspend fun RulebookEngine.variationMaterialQuantity(row: JsonObject): JsonObjec
     call("variationMaterialQuantity", args(row)).valueOrNull() as? JsonObject
 
 /** A custom or subcontractor line as typed; the fields its kind does not have are left "". */
+@Serializable
 data class VariationCostInput(
     val id: String = "",
     val name: String = "",

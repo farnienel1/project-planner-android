@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -19,6 +20,9 @@ import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
@@ -149,6 +153,20 @@ class SubcontractorDocumentsController(
             )
         }
         if (!replaced.uploading) replaced.pending?.files?.filterNot { it in kept }?.forEach(discard)
+    }
+
+    /** The upload sheet as the page keeps it for when Android closes the app (known issue #810): each file by where its copy is. */
+    @Serializable
+    private data class Filled(val kind: String, val label: String, val files: List<FilledFile>)
+
+    /** The files waiting on the upload sheet, for `KeepFilledForm`; null while there are none, and while they upload. */
+    fun filled(): String? = mutable.value.takeIf { !it.uploading }?.pending?.run { Filled(kind, label, files.map { FilledFile.of(it.source) }).asFilled() }
+
+    /** [filled] back after Android closed the app, without the files gone from the phone. Files already waiting stay. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled) ?: return
+        val files = before.files.mapNotNull { it.source() }.map { PendingFile(it, it.fileName) }.ifEmpty { return }
+        mutable.update { if (it.pending != null || it.uploading) it else it.copy(pending = PendingUpload(before.kind, before.label, files)) }
     }
 
     /** "name: reason", or the reason alone for a file the picker gave no name. */

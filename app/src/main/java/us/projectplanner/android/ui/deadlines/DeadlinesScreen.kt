@@ -89,6 +89,7 @@ import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.files.AttachAuditSheet
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -123,7 +124,9 @@ private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) 
 
 /** [c]'s form, Reschedule page and alert over the page they were opened from; [page] is drawn when neither is open. */
 @Composable
-private fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
+internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
+    // Before the form's picker: a file picked behind it needs the form open (known issue #810).
+    if (c != null) KeepFilledForm(now = c::kept, reopen = c::bringBack)
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val move = c?.reschedule?.collectAsStateWithLifecycle()?.value
     val alert = c?.alert?.collectAsStateWithLifecycle()?.value

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,6 +38,7 @@ data class QualificationChip(val key: String, val label: String, val count: Int)
  * One library document's id and its `qualificationSearchRecordFromItem` record (the record has no id of its own).
  * [stored] is the document as stored: what adding it to a person reads ([QualificationsEditor.save]).
  */
+@Serializable
 data class QualificationRecord(val id: String, val record: JsonObject, val stored: JsonObject = JsonObject(emptyMap()))
 
 data class QualificationLibrary(

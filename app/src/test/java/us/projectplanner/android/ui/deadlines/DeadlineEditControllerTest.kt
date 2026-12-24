@@ -846,4 +846,131 @@ class DeadlineEditControllerTest {
         runCurrent()
         assertEquals(DeadlineGate(null), c.gate.value)
     }
+
+    // MARK: - When Android closes the app (known issue #810)
+
+    /** The controller of a new app, given what [before] held. */
+    private fun TestScope.again(before: DeadlineEditController): DeadlineEditController {
+        val kept = before.kept()
+        return attaching().apply { kept?.let(::bringBack) }
+    }
+
+    /** An edit is saved on the copy it was opened on, with its file, so what somebody else saved since is noticed as before. */
+    @Test fun anEditComesBackOnTheCopyItWasOpenedOn() = runTest {
+        val c = attaching()
+        assertNull("nothing is open", c.kept())
+        c.openEdit("D-1")
+        runCurrent()
+        val opened = c.form.value!!.opened!!
+        c.pickFile(picked("Riser plan.pdf").apply { file.writeText("pdf") })
+        c.change(c.form.value!!.fields.copy(title = "First fix, level 2"))
+        runCurrent()
+        editing.hold = { if (it.title == "First fix, level 2") DeadlineSave.Refused("Too late") else null }
+        val back = again(c)
+        runCurrent()
+        assertEquals("the words of Save are asked again", c.form.value!!.copy(hold = DeadlineSave.Refused("Too late")), back.form.value)
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        editing.answers += listOf(DeadlineSave.Refused("Not saved, changed", newerD1()), DeadlineSave.Saved("D-1"))
+        back.saveForm()
+        runCurrent()
+        assertEquals("made on the copy it was opened on", opened, editing.opened.single())
+
+        // Kept over theirs, and the app closed once more: the file is up and is not sent twice.
+        val once = again(back)
+        runCurrent()
+        assertEquals(back.form.value, once.form.value)
+        assertEquals(newerD1(), once.form.value!!.opened)
+        once.saveForm()
+        runCurrent()
+        assertNull(once.form.value)
+        assertEquals(1, uploads.sent.size)
+        assertEquals(DeadlineFile("Riser plan.pdf", "https://files.test/plan"), editing.drafts.last().file)
+    }
+
+    @Test fun aNewDeadlineComesBackWithItsIdAndWithoutAFileGoneFromThePhone() = runTest {
+        val c = attaching()
+        c.openNew()
+        runCurrent()
+        val plan = picked("plan.pdf").apply { file.writeText("pdf") }
+        c.pickFile(plan)
+        c.change(c.form.value!!.fields.copy(title = "First fix"))
+        runCurrent()
+        val kept = c.kept()!!
+        plan.file.delete()
+        val back = attaching().apply { bringBack(kept) }
+        runCurrent()
+        assertEquals(c.form.value!!.copy(picked = null), back.form.value)
+        assertEquals("NEW-1", back.form.value!!.id)
+        // Turning the phone: the open form stays.
+        back.change(back.form.value!!.fields.copy(title = "Second fix"))
+        back.bringBack(kept)
+        assertEquals("Second fix", back.form.value!!.fields.title)
+        editing.answers += DeadlineSave.Saved("NEW-1")
+        back.saveForm()
+        assertNull("it could be saved twice", back.kept())
+        runCurrent()
+        attaching().run {
+            bringBack("not a form")
+            assertNull(form.value)
+        }
+    }
+
+    /** A file a save without an answer named stays up after the app was closed too: the deadline may have it. */
+    @Test fun aFileADeadlineMayHaveIsNeverTakenBackAfterwards() = runTest {
+        val c = attaching()
+        c.openNew()
+        runCurrent()
+        c.pickFile(picked("plan.pdf").apply { file.writeText("pdf") })
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        editing.answers += DeadlineSave.Unconfirmed()
+        c.saveForm()
+        runCurrent()
+        val back = again(c)
+        runCurrent()
+        assertEquals("plan.pdf", back.form.value!!.fileName)
+        back.closeForm()
+        runCurrent()
+        assertTrue(uploads.back.isEmpty())
+    }
+
+    @Test fun oneSomebodyElseDeletedComesBackSayingSo() = runTest {
+        for (answer in listOf(DeadlineSave.Refused("Changed or deleted", deleted = true), DeadlineSave.Unconfirmed(deleted = true))) {
+            val c = controller()
+            c.openEdit("D-1")
+            runCurrent()
+            c.change(c.form.value!!.fields.copy(title = "First fix, level 2"))
+            runCurrent()
+            editing.answers += answer
+            c.saveForm()
+            runCurrent()
+            val back = again(c)
+            runCurrent()
+            assertEquals(c.form.value, back.form.value)
+            assertEquals(answer, back.form.value!!.overtaken)
+        }
+    }
+
+    @Test fun aRescheduleComesBackWithTheDayReasonAndNotePicked() = runTest {
+        val c = controller()
+        c.openReschedule("D-1")
+        runCurrent()
+        c.pickDay("2027-01-04")
+        c.pickReason("Other")
+        c.changeNote("Road closed")
+        runCurrent()
+        val back = again(c)
+        runCurrent()
+        assertEquals("its words are asked again", c.reschedule.value, back.reschedule.value)
+        editing.answers += DeadlineSave.Refused("Not saved, changed", newerD1())
+        back.confirmReschedule()
+        assertNull("it could be saved twice", back.kept())
+        runCurrent()
+        val overtaken = again(back)
+        runCurrent()
+        assertEquals("never saved until it is opened on theirs", back.reschedule.value, overtaken.reschedule.value)
+        overtaken.closeReschedule()
+        assertNull(overtaken.kept())
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
 }

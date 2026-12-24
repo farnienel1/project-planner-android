@@ -113,6 +113,7 @@ import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -287,8 +288,8 @@ fun VariationsListScreen(
     val controller by viewModel.export.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("all") }
-    if (variationEditorPage(viewModel, state)) return
     val editor by viewModel.editor.collectAsStateWithLifecycle()
+    if (variationEditorPage(editor, state)) return
     VariationsListContent(
         state.asPage(),
         filter,
@@ -309,14 +310,22 @@ fun VariationsListScreen(
     }
 }
 
-/** The form over the page while it is open (iOS `.sheet { VariationEditorSheet }`), and what went wrong; true while it is open. */
+/**
+ * The form over the page while it is open (iOS `.sheet { VariationEditorSheet }`), and what went wrong; true while it is open. It
+ * is kept with the page for when Android closes the app behind the camera or a file picker ([rememberFilledForm]).
+ */
 @Composable
-private fun variationEditorPage(viewModel: VariationsViewModel, state: SiteState<VariationsPage>): Boolean {
-    val controller by viewModel.editor.collectAsStateWithLifecycle()
+internal fun variationEditorPage(controller: VariationEditorController?, state: SiteState<VariationsPage>): Boolean {
+    val filled = rememberFilledForm { controller?.filled() }
     val c = controller ?: return false
     val form by c.editor.collectAsStateWithLifecycle()
     val alert by c.alert.collectAsStateWithLifecycle()
-    LaunchedEffect(state) { (state as? SiteState.Ready)?.let { c.setPage(it.value) } }
+    LaunchedEffect(state) {
+        (state as? SiteState.Ready)?.let {
+            c.setPage(it.value)
+            if (it.value.allowed) filled.take()?.let(c::reopen)
+        }
+    }
     val open = form
     if (open != null) {
         BackHandler(onBack = c::cancel)
@@ -548,8 +557,8 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
 fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, variationId: String, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    if (variationEditorPage(viewModel, state)) return
     val editor by viewModel.editor.collectAsStateWithLifecycle()
+    if (variationEditorPage(editor, state)) return
     val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
     val opening = editor?.opening?.collectAsStateWithLifecycle()?.value == variationId
     // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).

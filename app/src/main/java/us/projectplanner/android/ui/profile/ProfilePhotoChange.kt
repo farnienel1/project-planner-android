@@ -48,7 +48,9 @@ import us.projectplanner.android.rulebook.profilePhotoRedraw
 import us.projectplanner.android.rulebook.profilePhotoTooLargeMessage
 import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.keepForPage
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import java.io.File
 import java.util.UUID
@@ -135,6 +137,15 @@ internal class ProfilePhotoChange(
     fun crop(file: File) {
         state.value.cropping?.delete()
         state.update { it.copy(cropping = file) }
+    }
+
+    /** The photo whose square is being chosen, for `KeepFilledForm`: Android may close the app over it (known issue #810). */
+    fun filled(): String? = state.value.cropping?.keepForPage()?.path
+
+    /** [filled] back, unless its copy is gone from the phone or another photo is on its way. */
+    fun reopen(filled: String) {
+        val file = File(filled)
+        if (file.length() > 0) state.update { if (it.cropping != null || it.uploading) it else it.copy(cropping = file) }
     }
 
     /** "Choose" on the square: the photo is prepared and sent. */
@@ -232,6 +243,7 @@ internal fun rememberProfilePhotoSource(change: ProfilePhotoChange): ProfilePhot
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val noCamera = stringResource(R.string.profile_photo_no_camera)
+    KeepFilledForm(now = change::filled, reopen = change::reopen)
     // The camera's file is kept across the activity being recreated while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->

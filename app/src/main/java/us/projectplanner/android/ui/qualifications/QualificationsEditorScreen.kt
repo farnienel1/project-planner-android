@@ -88,6 +88,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -180,6 +181,8 @@ private fun EditorScreen(
     LaunchedEffect(saves) { if (personId != null && saves != seen) onBack() }
     var picking by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberFileViewerRequest()
+    // The unsaved changes come back before the file picked behind them (known issue #810).
+    KeepFilledForm(personId, now = viewModel::filled, reopen = viewModel::reopen)
     // The qualification the file picker is open for, kept while the activity may be recreated.
     var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
     val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->

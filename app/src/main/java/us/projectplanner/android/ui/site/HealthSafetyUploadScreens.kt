@@ -74,6 +74,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 
 /*
@@ -136,6 +137,8 @@ internal fun UploadYourOwn(onClick: () -> Unit) {
 @Composable
 internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, onPicked: (Uri) -> Unit) {
     val form by uploading.form.collectAsStateWithLifecycle()
+    // Before the picker: the file picked behind the form needs it open (known issue #810).
+    KeepFilledForm(now = uploading::filled, reopen = uploading::reopen)
     // Outside the page, so an answer from the picker is heard after the phone turned.
     val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onPicked) }
     form?.let { open ->
