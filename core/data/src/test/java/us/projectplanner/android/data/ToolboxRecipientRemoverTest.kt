@@ -37,6 +37,12 @@ class ToolboxRecipientRemoverTest {
         "healthSafetyDocumentIds" to { _ -> JsonArray(listOf(JsonPrimitive("healthSafety_projects_p1"))) },
         "normalizeDocumentId" to { a -> JsonPrimitive(a[0].key()) },
         "parseHealthSafetyDocument" to { a -> a[0] },
+        "toolboxScheduledTalks" to { a ->
+            val rows = a[0].jsonObject["issues"]!!.jsonArray.filter { it.jsonObject["status"]!!.jsonPrimitive.content == "scheduled" }.map {
+                """{"issueId":"${it.jsonObject["id"]!!.jsonPrimitive.content}","title":"","whenText":"","recipientsText":""}"""
+            }
+            json("""{"title":"Scheduled","emptyText":"None","rows":[${rows.joinToString(",")}]}""")
+        },
         "healthSafetyIssueStatus" to { a -> asked += a; JsonPrimitive(status) },
         "healthSafetyDocumentWriteFields" to { a -> JsonObject(mapOf("set" to a[1], "remove" to JsonArray(emptyList()))) },
         "healthSafetySignatureRemovalWrites" to { a ->
@@ -118,9 +124,15 @@ class ToolboxRecipientRemoverTest {
         assertTrue(sink.committedUpdates.isEmpty())
     }
 
+    @Test fun aTalkThatHasGoneOutKeepsItsPeople() = runTest {
+        sink.docs[path] = stored
+        assertEquals(IssueRemoveOutcome.NothingToRemove, remover().remove(session, "p1", false, "I0", "Uma"))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
     @Test fun noRulesNoWriteAndARefusalSaysWhy() = runTest {
         sink.docs[path] = stored
-        for (silent in listOf("healthSafetyDocumentIds", "healthSafetySignatureRemovalWrites", "healthSafetyIssueStatus", "healthSafetyDocumentWriteFields")) {
+        for (silent in listOf("healthSafetyDocumentIds", "healthSafetySignatureRemovalWrites", "healthSafetyIssueStatus", "toolboxScheduledTalks", "healthSafetyDocumentWriteFields")) {
             assertEquals(silent, IssueRemoveOutcome.RulesUnavailable, remover(rules - silent).remove(session, "p1", false, "I1", "Uma"))
         }
         assertTrue(sink.committedUpdates.isEmpty())

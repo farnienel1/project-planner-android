@@ -150,11 +150,14 @@ class HealthSafetyUploadRulesEmulatorTest {
             )),
             "signatures" to listOf(signature(sam), signature(olly)),
         ))
-        val outside = ToolboxRecipientRemover(engine, rig().writer(outsider.db))
+        val outside = ToolboxRecipientRemover(engine, rig().writer(outsider.db), nowMs = { 1_797_800_000_000 })
             .remove(rig().session(outsider).copy(organizationId = rig().org), jobId, false, "ISSUE-1", sam.uid)
         assertTrue(outside.toString(), outside is IssueRemoveOutcome.Failed)
 
-        val remover = ToolboxRecipientRemover(engine, rig().writer(mia.db))
+        val late = ToolboxRecipientRemover(engine, rig().writer(mia.db), nowMs = { 1_797_900_000_001 })
+        assertEquals("the talk has gone out", IssueRemoveOutcome.NothingToRemove, late.remove(rig().session(mia), jobId, false, "ISSUE-1", sam.uid))
+
+        val remover = ToolboxRecipientRemover(engine, rig().writer(mia.db), nowMs = { 1_797_800_000_000 })
         assertEquals(IssueRemoveOutcome.Saved, remover.remove(rig().session(mia), jobId, false, "ISSUE-1", sam.uid))
         val issue = rows(jobId, "issues").single()
         assertEquals(listOf(olly.uid) to "scheduled", issue["recipientUserIds"] to issue["status"])

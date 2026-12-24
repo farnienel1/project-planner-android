@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
 import us.projectplanner.android.rulebook.healthSafetySignatureRemovalWrites
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.toolboxScheduledTalks
 
 /**
  * Takes one person off a talk that is still waiting for its time (parity A54, known issue #580). iOS:
@@ -26,8 +27,15 @@ import us.projectplanner.android.rulebook.parseHealthSafetyDocument
  * issue with the signatures left) through `healthSafetyDocumentWriteFields`, and removes the person's signature for it
  * (`healthSafetySignatureRemovalWrites` with their id, RULEBOOK 1.9.0), with `writeMetadataFields(uid, 'android')`. Ids
  * are matched with `normalizeDocumentId`, as those rules do. No notice is sent, as iOS. Runs to the end once started.
+ *
+ * A talk that has gone out since the page was drawn (`toolboxScheduledTalks` on what is stored) is left as it is: a
+ * person may have signed it, and iOS offers this on a scheduled talk only.
  */
-class ToolboxRecipientRemover(private val engine: RulebookEngine, private val writer: FirestoreWriter) {
+class ToolboxRecipientRemover(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
     suspend fun remove(session: Session, jobId: String, isSmallWorks: Boolean, issueId: String, userId: String): IssueRemoveOutcome = withContext(NonCancellable) {
         if (issueId.isBlank() || userId.isBlank() || session.organizationId.isBlank()) return@withContext IssueRemoveOutcome.NothingToRemove
         val documentId = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.firstOrNull() ?: return@withContext IssueRemoveOutcome.RulesUnavailable
@@ -42,6 +50,9 @@ class ToolboxRecipientRemover(private val engine: RulebookEngine, private val wr
             val kept = people.filterIndexed { index, _ -> keys[index] != keys.last() }
             // Already taken off (another phone, or this save's first run): nothing to write.
             if (kept.size == people.size) return@transaction false
+            val now = engine.parseHealthSafetyDocument(JsonObject(stored + (ISSUES to JsonArray(listOf(issue)))), jobId, session.timeZone) ?: noAnswer()
+            val scheduled = engine.toolboxScheduledTalks(now.siteRows(ISSUES), emptyList(), emptyList(), nowMs(), session.timeZone) ?: noAnswer()
+            if (scheduled.rows.isEmpty()) return@transaction false
             val removal = engine.healthSafetySignatureRemovalWrites(stored, listOf(issueId to userId)) ?: noAnswer()
             val without = JsonObject(issue + (RECIPIENTS to JsonArray(kept)))
             val after = withoutSignatures(stored, removal)
