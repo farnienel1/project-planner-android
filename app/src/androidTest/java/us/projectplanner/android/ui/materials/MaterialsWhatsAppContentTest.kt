@@ -186,6 +186,28 @@ class MaterialsWhatsAppContentTest {
         }
     }
 
+    /** iOS "Save mobile to this contact": a wholesaler's contact, a mobile that is not the stored one, and someone who may change it. */
+    @Test fun saveMobileShowsForANewNumberOnly() {
+        var saves = 0
+        var ui by mutableStateOf(WhatsAppUi(WhatsAppType.Order, listOf(sam), "c1", sam.phone, WhatsAppRowState.Ready(okRow), hint = null, mayManageContacts = true))
+        rule.setContent {
+            MaterialsWhatsAppContent(
+                ui, onBack = {}, onType = {}, onRecipient = {}, onPhone = {}, onRetry = {}, onCopy = {}, onOpen = {}, onSaveMobile = { saves++ },
+            )
+        }
+        rule.onNodeWithTag("materialsWhatsApp.saveMobile").assertDoesNotExist()
+        ui = ui.copy(phone = "07700 900456")
+        rule.onNodeWithTag("materialsWhatsApp.saveMobile").assertTextEquals("Save mobile to this contact").performClick()
+        assertEquals(1, saves)
+        ui = ui.copy(savingMobile = true)
+        rule.onNodeWithTag("materialsWhatsApp.saveMobile").assertTextEquals("Saving…").assertIsNotEnabled()
+        ui = ui.copy(savingMobile = false, mayManageContacts = false)
+        rule.onNodeWithTag("materialsWhatsApp.saveMobile").assertDoesNotExist()
+        ui = ui.copy(mayManageContacts = true, hint = WhatsAppHint.MobileSaved)
+        rule.onNodeWithTag("materialsWhatsApp.page").performScrollToNode(hasTestTag("materialsWhatsApp.hint"))
+        rule.onNodeWithTag("materialsWhatsApp.hint").assertTextEquals("Mobile number saved to this contact.")
+    }
+
     @Test fun noAnswerSaysSoWithTryAgain() {
         showWhatsApp(WhatsAppUi(WhatsAppType.Order, listOf(sam), "c1", sam.phone, WhatsAppRowState.NoAnswer, hint = null))
         rule.onNodeWithTag("materialsWhatsApp.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")

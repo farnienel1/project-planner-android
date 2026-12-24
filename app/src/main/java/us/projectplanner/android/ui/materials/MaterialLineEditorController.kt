@@ -15,9 +15,12 @@ import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.fromServer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.constantText
+import us.projectplanner.android.rulebook.materialCategoryChips
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
@@ -128,6 +131,8 @@ data class MaterialLineEditorUi(
     val busy: Boolean = false,
     /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out. */
     val serverWait: ServerWaitState? = null,
+    /** The categories already used that fit what is typed (`materialCategoryChips`), under Category. */
+    val categoryChips: List<String> = emptyList(),
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == form.orderUnit }
     val saveEnabled: Boolean get() = form.canSave && !busy && serverWait == null && blocked == null && units != null
@@ -140,6 +145,9 @@ sealed interface MaterialLineAlert {
 
     /** iOS "Could Not Delete Material" with the reason. */
     data class DeleteFailed(val message: String) : MaterialLineAlert
+
+    /** iOS "Duplicate material" (Cancel / Add anyway): [message] is `materialCatalogueDuplicateMessage`. */
+    data class Duplicate(val message: String) : MaterialLineAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
     data class RulesUnavailable(val retry: () -> Unit) : MaterialLineAlert
@@ -162,6 +170,8 @@ class MaterialLineEditorController(
     private val scope: CoroutineScope,
     private val session: Session,
     private val jobId: String,
+    /** A line was saved for this day (iOS posts `reloadMaterials` with it): the page goes to it. */
+    private val onSaved: (String) -> Unit = {},
 ) {
     private val _editor = MutableStateFlow<MaterialLineEditorUi?>(null)
     /** Non-null while the sheet is open. */
@@ -180,6 +190,29 @@ class MaterialLineEditorController(
     /** The predictions' pool as last given ([setPool]); null without a rulebook answer. */
     private var pool: MaterialSuggestionPool? = MaterialSuggestionPool.Empty
     private var ranking: Job? = null
+
+    /** The catalogue as last read ([setCatalogue]): what a typed material is checked against and joins. */
+    private var catalogue: ReadState<List<JsonObject>> = ReadState.Loading
+    private var usedCategories: List<String> = emptyList()
+    private var chips: Job? = null
+
+    /** The catalogue's items, and every category the catalogue and the job's past lines use, given again as they change. */
+    fun setCatalogue(state: ReadState<List<JsonObject>>, usedCategories: List<String>) {
+        catalogue = state
+        this.usedCategories = usedCategories
+        suggestCategories()
+    }
+
+    /** iOS `categorySuggestions`, the rulebook's `materialCategoryChips`; no answer shows none. */
+    private fun suggestCategories() {
+        chips?.cancel()
+        val typed = _editor.value?.form?.category ?: return
+        val used = usedCategories
+        chips = scope.launch {
+            val shown = engine.materialCategoryChips(used, typed).orEmpty()
+            _editor.update { it?.copy(categoryChips = shown) }
+        }
+    }
     private var watching: Job? = null
 
     /** Add (iOS "Add" / "Add material"): 1 Each, nothing in one, on the day shown (iOS `MaterialQuantityDraft.newLine`). */
@@ -222,6 +255,7 @@ class MaterialLineEditorController(
             val shown = if (opened == null && units != null) fit(form, units) else form
             _editor.value = MaterialLineEditorUi(opened, match(shown, opened), units = units)
             rank()
+            suggestCategories()
             // iOS greys Save out offline (`OfflinePolicy.isEnabled(.saveMaterialLine, isOnline:)`); asked again on each change.
             editing.connection.collect {
                 val blocked = when (val b = editing.blocked()) {
@@ -298,7 +332,7 @@ class MaterialLineEditorController(
             contentMeasure = suggestion.contentMeasure,
         )
         ui.copy(form = ui.units?.let { fit(form, it) } ?: form)
-    }
+    }.also { suggestCategories() }
 
     /** "Use “…” as custom item" (iOS): nothing matched, the search text becomes the item name. */
     fun useAsCustom() = _editor.update { ui ->
@@ -317,7 +351,11 @@ class MaterialLineEditorController(
     fun toggleDetails() = _editor.update { ui -> ui?.copy(form = ui.form.copy(editMatched = !ui.form.editMatched)) }
 
     /** A text field changed (item name, category, manufacturer, code, size, website, quantity, what's in one, notes). */
-    fun change(form: MaterialLineForm) = _editor.update { it?.copy(form = form) }
+    fun change(form: MaterialLineForm) {
+        val before = _editor.value?.form?.category
+        _editor.update { it?.copy(form = form) }
+        if (before != form.category) suggestCategories()
+    }
 
     /** An order unit picked: the measure kept only when the new unit offers it (iOS `fitMeasureToUnit`). */
     fun selectUnit(unit: String) = _editor.update { ui ->
@@ -344,16 +382,25 @@ class MaterialLineEditorController(
     }
 
     /** Save (greyed out while there is no name or quantity, offline, or a save is on its way, as iOS). */
-    fun save() {
+    fun save() = save(addAnyway = false)
+
+    /** "Duplicate material" › "Add anyway". */
+    fun addAnyway() {
+        _alert.value = null
+        save(addAnyway = true)
+    }
+
+    private fun save(addAnyway: Boolean) {
         val ui = _editor.value ?: return
         if (!ui.saveEnabled) return
         _editor.value = ui.copy(busy = true)
         val mine = sheet
         scope.launch {
             val opened = ui.opened
-            val result = if (opened == null) editing.create(session, jobId, ui.form.input(DRAFT))
+            val result = if (opened == null) editing.add(session, jobId, ui.form.input(DRAFT), catalogue.fromServer(), addAnyway)
             else editing.update(
                 session, jobId, opened.id, ui.form.input(opened.input.status), opened.input, opened.editedBy to opened.editedByUserId,
+                catalogue.fromServer(),
             )
             _editor.update { it?.copy(busy = false) }
             showSave(result, mine)
@@ -382,7 +429,12 @@ class MaterialLineEditorController(
                     }
                 }
             }
-            MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync -> if (sheet == mine) close()
+            MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync -> if (sheet == mine) {
+                val day = _editor.value?.form?.dayKey
+                close()
+                if (result == MaterialLineSave.Saved && day != null) onSaved(day)
+            }
+            is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.Duplicate(result.message)
             is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
             is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
             is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
@@ -403,6 +455,7 @@ class MaterialLineEditorController(
                 MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync, is MaterialLineSave.WaitingForServer -> Unit
                 is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
                 is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
+                is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
                 is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
                 MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable { delete(id) }
                 MaterialLineSave.NotAllowed -> notAllowed({ delete(id) }) { MaterialLineAlert.DeleteFailed(it) }

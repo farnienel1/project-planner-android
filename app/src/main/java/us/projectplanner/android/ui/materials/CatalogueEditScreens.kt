@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,10 +56,11 @@ import us.projectplanner.android.ui.theme.PPColor
 /**
  * iOS `catalogueActionsRow` ("Upload / Download", "Add item"), shown only to people `canManageMaterialCatalogue` allows.
  * Offline, "Add item" is greyed out with the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE` under it; Upload / Download
- * stays (downloading and the upload preview write nothing).
+ * stays (downloading and the upload preview write nothing). "Add item" is off too until the catalogue as the server
+ * holds it is [loaded]: a new item is checked against it.
  */
 @Composable
-internal fun CatalogueActions(manage: CatalogueManage, onUploadDownload: () -> Unit, onAdd: () -> Unit, onRetry: () -> Unit) {
+internal fun CatalogueActions(manage: CatalogueManage, loaded: Boolean, onUploadDownload: () -> Unit, onAdd: () -> Unit, onRetry: () -> Unit) {
     when (manage) {
         CatalogueManage.Loading, CatalogueManage.ReadOnly -> Unit
         CatalogueManage.RulesUnavailable -> RulesRetry("catalogue.actions", onRetry)
@@ -75,7 +78,7 @@ internal fun CatalogueActions(manage: CatalogueManage, onUploadDownload: () -> U
                 }
                 Button(
                     onClick = onAdd,
-                    enabled = manage.blocked == null,
+                    enabled = manage.blocked == null && loaded,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialsTheme.Primary),
                     modifier = Modifier.weight(1f).testTag("catalogue.addItem"),
@@ -140,10 +143,37 @@ internal fun CatalogueRemoveConfirm(onRemove: () -> Unit, onCancel: () -> Unit) 
     )
 }
 
+/** iOS "Duplicate material" (Cancel / Add anyway), with the rulebook's `materialCatalogueDuplicateMessage`. */
+@Composable
+internal fun DuplicateMaterialDialog(message: String, onCancel: () -> Unit, onAddAnyway: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.material_duplicate_title)) },
+        text = { Text(message, modifier = Modifier.testTag("material.duplicate.message")) },
+        confirmButton = { TextButton(onClick = onAddAnyway, modifier = Modifier.testTag("material.duplicate.addAnyway")) { Text(stringResource(R.string.material_duplicate_add_anyway)) } },
+        dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("material.duplicate.cancel")) { Text(stringResource(R.string.catalogue_cancel)) } },
+    )
+}
+
+/** iOS `categorySuggestions`: the categories already used, as capsules on one line that scrolls; a tap fills Category. */
+@Composable
+internal fun CategoryChips(chips: List<String>, tag: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    Row(modifier.horizontalScroll(rememberScrollState()).testTag(tag), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        chips.forEach { chip ->
+            Text(
+                chip, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary, maxLines = 1,
+                modifier = Modifier.clip(CircleShape).background(MaterialsTheme.PrimaryTint).clickable(role = Role.Button) { onPick(chip) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp).testTag("$tag.$chip"),
+            )
+        }
+    }
+}
+
 /** iOS "Could not save material" / "Could not delete material" (OK), or "Couldn't load the rules — try again". */
 @Composable
-internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, onRetry: () -> Unit, onAddAnyway: () -> Unit = {}) {
     when (alert) {
+        is CatalogueAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is CatalogueAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("catalogue.alert.rulesUnavailable")) },
@@ -170,8 +200,8 @@ internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, 
  * iOS `MaterialCatalogueEditorSheet` as a page over the catalogue: Cancel and Save in the bar (Save greyed out while the
  * name is blank or a save is on its way), "Item details" (Name *, Category *, Manufacturer / Brand, Product code),
  * "ORDER UNIT" (the rulebook's units with their labels and the chosen unit's hint), "What's in one" with its measure
- * when the unit offers one, the rulebook's refusal in red, and Size. No category suggestions and no duplicate warning
- * (known issue #68, proposal P68).
+ * when the unit offers one, the rulebook's refusal in red, and Size. "Category suggestions" are the rulebook's
+ * ([CatalogueEditorUi.categoryChips]).
  */
 @Composable
 internal fun CatalogueEditorContent(
@@ -207,6 +237,10 @@ internal fun CatalogueEditorContent(
                 Field(stringResource(R.string.catalogue_field_brand), input.brand, tag = "catalogueEditor.brand") { onChange(input.copy(brand = it)) }
                 Field(stringResource(R.string.catalogue_field_code), input.productCode, tag = "catalogueEditor.code") { onChange(input.copy(productCode = it)) }
             }
+        }
+        if (ui.categoryChips.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.material_category_suggestions)) }
+            item { CategoryChips(ui.categoryChips, "catalogueEditor.chips", Modifier.padding(horizontal = 16.dp)) { onChange(input.copy(category = it)) } }
         }
         item { SectionTitle(stringResource(R.string.catalogue_order_unit)) }
         val units = ui.units

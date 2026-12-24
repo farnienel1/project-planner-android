@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +29,7 @@ import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.JobMaterialHistoryData
+import us.projectplanner.android.data.MaterialDayPlace
 import us.projectplanner.android.data.MaterialHistory
 import us.projectplanner.android.data.JobMaterials
 import us.projectplanner.android.data.JobMaterialsData
@@ -38,6 +40,7 @@ import us.projectplanner.android.data.MaterialCatalogue
 import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.fromServer
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -55,6 +58,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import us.projectplanner.android.data.WholesalerActivityData
+import us.projectplanner.android.data.WholesalerHistoryFilter
+import us.projectplanner.android.data.WholesalerListed
+import us.projectplanner.android.data.WholesalerShown
+import us.projectplanner.android.ui.dates.OrganizationCalendar
 
 /** Display-only formatting of day keys and moments. The day itself always comes from the rulebook. */
 internal object MaterialsFormat {
@@ -129,6 +137,8 @@ data class MaterialLineUi(
     /** Who last edited or added it, and when it was last sent, for the meta line of a sent line. */
     val who: String,
     val sent: SentAgo?,
+    /** `canManageMaterialLine`: whether this person may edit or delete it (an operative only their own). */
+    val mayManage: Boolean = false,
     /** The line as Edit material opens it ([materialLineOpened]); null in tests that do not edit. */
     val opened: MaterialLineOpened? = null,
 )
@@ -142,6 +152,10 @@ data class JobMaterialsUi(
     val lines: List<MaterialLineUi>,
     val canViewHistory: Boolean,
     val operativeMode: Boolean,
+    /** The day whose Send list "Draft ready to send" opens; null for no banner ([JobMaterials.draftDay]). */
+    val draftDay: String? = null,
+    /** "16:00", for the banner's "Cut-off 16:00 today". */
+    val cutOff: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -151,6 +165,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
     private val weekOffset = MutableStateFlow(0)
     private val dayIndex = MutableStateFlow<Int?>(null)
     private var selectedIndex: Int? = null
+    private var shownDay: String? = null
 
     private val _controller = MutableStateFlow<MaterialLineEditorController?>(null)
     /** Add material, Edit material and Delete, once the page is open. */
@@ -166,8 +181,12 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         val lines = JobMaterialsData(shared.engine, shared.organization(session), shared.listener, session, jobId, viewModelScope)
         data.value = lines
         val suggestions = MaterialSuggestions(shared.engine)
-        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId)
+        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId, onSaved = ::show)
         _controller.value = controller
+        // The page opens on the nearest day that has a line, unless the person has picked a day meanwhile.
+        viewModelScope.launch {
+            lines.nearestDay(null)?.let { if (weekOffset.value == 0 && dayIndex.value == null) show(it) }
+        }
         // The predictions (iOS reads the catalogue and the job's lines when the sheet opens): read only while the sheet
         // is open, then given to the sheet each time the catalogue or the lines change.
         val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
@@ -177,6 +196,26 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                 else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) to true }
             }.collect { (pool, open) -> if (open) controller.setPool(pool) }
         }
+        // The catalogue a typed material is checked against and joins, and the categories to suggest (iOS: the
+        // catalogue's and the job's past lines').
+        viewModelScope.launch {
+            controller.editor.map { it != null }.distinctUntilChanged().flatMapLatest { open ->
+                if (!open) emptyFlow() else combine(catalogue.rows, lines.allLines) { c, l -> c to l }
+            }.collect { (c, l) ->
+                val past = (l as? ReadState.Ready)?.value.orEmpty().map { it.row }
+                controller.setCatalogue(c, ((c as? ReadState.Ready)?.value.orEmpty() + past).mapNotNull { it.text("category") })
+            }
+        }
+    }
+
+    private fun show(place: MaterialDayPlace) {
+        weekOffset.value = place.weekOffset
+        dayIndex.value = place.dayIndex
+    }
+
+    /** iOS "reloadMaterials": the page goes to the day of the line just saved. */
+    private fun show(dayKey: String) {
+        viewModelScope.launch { data.value?.place(dayKey)?.let(::show) }
     }
 
     /** The predictions' pool; empty while either is still loading, null without a rulebook answer. */
@@ -204,11 +243,16 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
 
     /**
      * Pull to refresh's own step (iOS `MaterialsView` `.refreshable { await loadMaterials(isInitial: false) }`): the
-     * lines are read again through the rulebook over what the kept listener holds ([JobMaterialsData.refresh]). The week
-     * and day shown stay as they are.
+     * lines are read again through the rulebook over what the kept listener holds ([JobMaterialsData.refresh]), and a
+     * day with no line gives way to the nearest one that has (`materialsNearestDayWithLines`), unless the person moves.
      */
     fun refresh() {
-        data.value?.refresh()
+        val lines = data.value ?: return
+        lines.refresh()
+        val at = weekOffset.value to dayIndex.value
+        viewModelScope.launch {
+            lines.nearestDay(shownDay)?.let { if (at == weekOffset.value to dayIndex.value) show(it) }
+        }
     }
 
     private fun present(state: ReadState<JobMaterials>): PageState<JobMaterialsUi> = when (state) {
@@ -217,6 +261,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         is ReadState.Ready -> {
             val m = state.value
             selectedIndex = m.weekDays.indexOf(m.selectedDay).takeIf { it >= 0 }
+            shownDay = m.selectedDay
             val now = System.currentTimeMillis()
             PageState.Ready(
                 JobMaterialsUi(
@@ -230,6 +275,8 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                     lines = m.dayLines.map { line(it, now) },
                     canViewHistory = m.canViewHistory,
                     operativeMode = m.operativeMode,
+                    draftDay = m.draftDay,
+                    cutOff = m.cutOff,
                 ),
                 offline = state.failedSources > 0,
             )
@@ -255,6 +302,7 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
             status = t("status"),
             who = t("editedBy").ifEmpty { t("addedBy") },
             sent = if (sentMs != null && sentDay != null && daysAgo != null) MaterialsFormat.sentAgo(sentMs, now, sentDay, daysAgo) else null,
+            mayManage = line.mayManage,
             opened = materialLineOpened(row),
         )
     }
@@ -274,6 +322,8 @@ data class MaterialSendUi(
     val sentBy: String,
     val recipients: List<RecipientUi>,
     val lines: List<SendLineUi>,
+    /** An order's delivery ("Monday 14 December at 08:00"), '' for none. */
+    val delivery: String = "",
 )
 
 /** The history page: [allowed] false is `canViewMaterialOrderHistory` saying no (a plain "not available" message). */
@@ -319,6 +369,7 @@ class JobMaterialHistoryViewModel @Inject constructor() : ViewModel() {
                 RecipientUi(it.text("name").orEmpty(), it.text("email").orEmpty(), it.text("wholesalerName")?.takeIf(String::isNotBlank))
             },
             lines = lines.zip(send.lineTexts) { line, text -> SendLineUi(line.text("name").orEmpty(), text) },
+            delivery = send.delivery,
         )
     }
 }
@@ -387,6 +438,16 @@ internal fun catalogueManage(editing: CatalogueEditing, session: Session, retrie
         }
     }
 
+/** While the editor sheet is open, it is given the catalogue each time it changes. */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun ViewModel.catalogueFor(controller: CatalogueEditorController, catalogue: MaterialCatalogueData) {
+    viewModelScope.launch {
+        controller.editor.map { it != null }.distinctUntilChanged()
+            .flatMapLatest { open -> if (open) catalogue.rows else emptyFlow() }
+            .collect(controller::setCatalogue)
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MaterialCatalogueViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel() {
@@ -402,6 +463,11 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
     val manage: StateFlow<CatalogueManage> = session
         .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
+
+    /** Whether the catalogue as the server holds it is here: until then "Add item" stays off (nothing to check a new one against). */
+    val loaded: StateFlow<Boolean> = data
+        .flatMapLatest { d -> d?.rows?.map { it.fromServer() != null } ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val ui: StateFlow<PageState<CatalogueUi>> = combine(data, query) { d, q -> d to q }
         .flatMapLatest { (d, q) -> d?.state(q) ?: flowOf(ReadState.Loading) }
@@ -423,8 +489,9 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
-        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session)
+        val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        data.value = catalogue
+        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session).also { catalogueFor(it, catalogue) }
         this.session.value = session
     }
 
@@ -467,8 +534,9 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
 
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (data.value != null) return
-        data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope) to id
-        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session)
+        val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        data.value = catalogue to id
+        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session).also { catalogueFor(it, catalogue) }
         this.session.value = session
     }
 
@@ -539,6 +607,17 @@ data class WholesalerUi(
     val contacts: List<ContactUi>,
     /** `parseWholesalerDocument`'s row as it came, so the editor starts from the reader's values, not these display ones. */
     val row: JsonObject? = null,
+    /** `wholesalerCity` of the address, '' for none. */
+    val city: String = "",
+)
+
+/** The Wholesalers page's header counts: every wholesaler, whatever is searched for. */
+data class WholesalerTotals(val wholesalers: Int, val contacts: Int)
+
+internal fun wholesaler(shown: WholesalerShown): WholesalerUi = wholesaler(shown.row).copy(
+    // `tidyUkPostcodesInText`: the address as the iPhone shows it.
+    address = shown.place.address.trim().takeIf(String::isNotEmpty),
+    city = shown.place.city.trim(),
 )
 
 internal fun wholesaler(row: JsonObject): WholesalerUi = WholesalerUi(
@@ -594,13 +673,28 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
         retries.value += 1
     }
 
-    val ui: StateFlow<PageState<List<WholesalerUi>>> = data
-        .flatMapLatest { d -> d?.list ?: flowOf(ReadState.Loading) }
+    val query = MutableStateFlow("")
+
+    fun search(text: String) {
+        query.value = text
+    }
+
+    private val listed: StateFlow<ReadState<WholesalerListed>> = combine(data, query) { d, q -> d to q }
+        .flatMapLatest { (d, q) -> d?.search(q) ?: flowOf(ReadState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
+
+    /** The header's counts, null until the list is read. */
+    val totals: StateFlow<WholesalerTotals?> = listed
+        .map { state -> (state as? ReadState.Ready)?.value?.all?.map { wholesaler(it) }?.let { all -> WholesalerTotals(all.size, all.sumOf { it.contacts.size }) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The wholesalers that match the search. */
+    val ui: StateFlow<PageState<List<WholesalerUi>>> = listed
         .map { state ->
             when (state) {
                 ReadState.Loading -> PageState.Loading
                 ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> PageState.Ready(state.value.map(::wholesaler), offline = state.failedSources > 0)
+                is ReadState.Ready -> PageState.Ready(state.value.matches.map { wholesaler(it) }, offline = state.failedSources > 0)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
@@ -634,19 +728,74 @@ class WholesalerViewModel @Inject constructor(private val editing: WholesalerEdi
 
     /** Ready with null: the wholesaler is not (or no longer) stored. */
     val ui: StateFlow<PageState<WholesalerUi?>> = data
-        .flatMapLatest { pair -> pair?.let { (d, id) -> d.wholesaler(id) } ?: flowOf(ReadState.Loading) }
+        .flatMapLatest { pair -> pair?.let { (d, id) -> d.shown(id) } ?: flowOf(ReadState.Loading) }
         .map { state ->
             when (state) {
                 ReadState.Loading -> PageState.Loading
                 ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> PageState.Ready(state.value?.let(::wholesaler), offline = state.failedSources > 0)
+                is ReadState.Ready -> PageState.Ready(state.value?.let { wholesaler(it) }, offline = state.failedSources > 0)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
+    private val sends = MutableStateFlow<WholesalerActivityData?>(null)
+
+    /** Total orders, Last order, Recent activity and whether there is a history (`wholesalerActivity`). */
+    val activity: StateFlow<WholesalerActivityUi> = combine(sends, session) { d, s -> d to s }
+        .flatMapLatest { (d, s) ->
+            if (d == null || s == null) flowOf(WholesalerActivityUi.Loading)
+            else d.state.map { wholesalerActivityUi(it, s.timeZone, System.currentTimeMillis()) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WholesalerActivityUi.Loading)
+
+    /** "Try again" where the figures would be. */
+    fun retryActivity() {
+        sends.value?.retry()
+    }
+
+    private val filter = MutableStateFlow(WholesalerHistoryFilter())
+
+    /** The quote and order history through its filters; read only while the page shows it. */
+    val history: StateFlow<WholesalerHistoryUi> = combine(sends, session, filter) { d, s, f -> Triple(d, s, f) }
+        .flatMapLatest { (d, s, f) ->
+            if (d == null || s == null) flowOf(WholesalerHistoryUi(f, PageState.Loading))
+            else d.history(f).map { state ->
+                WholesalerHistoryUi(
+                    f,
+                    when (state) {
+                        ReadState.Loading -> PageState.Loading
+                        ReadState.RulesUnavailable -> PageState.RulesUnavailable
+                        is ReadState.Ready -> PageState.Ready(state.value.map { wholesalerSend(it, s.timeZone, System.currentTimeMillis()) }, offline = state.failedSources > 0)
+                    },
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WholesalerHistoryUi(WholesalerHistoryFilter(), PageState.Loading))
+
+    fun filterHistory(filter: WholesalerHistoryFilter) {
+        this.filter.value = filter
+    }
+
+    private val _today = MutableStateFlow<String?>(null)
+    /** The organisation's today, the day "Filter by materials day" starts on. */
+    val today: StateFlow<String?> = _today
+
+    /** The history opens afresh each time, as iOS's sheet does. */
+    fun openHistory() {
+        filter.value = WholesalerHistoryFilter()
+        val calendar = calendar ?: return
+        viewModelScope.launch { _today.value = calendar.today() }
+    }
+
+    private var calendar: OrganizationCalendar? = null
+
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (data.value != null) return
-        data.value = WholesalersData(shared.engine, shared.listener, session, viewModelScope) to id
+        val wholesalers = WholesalersData(shared.engine, shared.listener, session, viewModelScope)
+        data.value = wholesalers to id
+        val org = shared.organization(session)
+        sends.value = WholesalerActivityData(shared.engine, org.viewer, org.jobs, org.users, shared.listener, session, wholesalers.wholesaler(id), viewModelScope)
+        calendar = OrganizationCalendar(shared.engine, session.timeZone)
         _controller.value = WholesalerEditorController(editing, viewModelScope, session)
         this.session.value = session
     }

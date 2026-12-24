@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Save mobile to this contact" on the materials WhatsApp message page (parity A49; words as iOS). -->
+    <string name="materials_whatsapp_save_mobile">Save mobile to this contact</string>
+    <string name="materials_whatsapp_saving_mobile">Saving…</string>
+    <string name="materials_whatsapp_mobile_saved">Mobile number saved to this contact.</string>
+</resources>

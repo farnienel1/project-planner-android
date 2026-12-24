@@ -16,6 +16,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.SubcontractorFirmSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
@@ -131,6 +132,14 @@ object FeedbackOutcomes {
         JobTypeSave.Saved -> saved
         JobTypeSave.NothingToSave -> if (adding) refused else null
         is JobTypeSave.OnlineOnly, JobTypeSave.RulesUnavailable, is JobTypeSave.Failed -> refused
+    }
+
+    /** A sub contractor firm or its operative saved (iOS `SubcontractorFirmEditorView.save`, `SubcontractorFirmDetailView.save`). */
+    fun subcontractorFirm(result: SubcontractorFirmSave): SaveFeedback? = when (result) {
+        SubcontractorFirmSave.Saved -> saved
+        SubcontractorFirmSave.PendingSync, is SubcontractorFirmSave.WaitingForServer -> offline
+        SubcontractorFirmSave.NothingToSave -> null
+        is SubcontractorFirmSave.OnlineOnly, SubcontractorFirmSave.RulesUnavailable, is SubcontractorFirmSave.Failed -> refused
     }
 
     /** Add, edit and status of a variation (iOS `VariationEditorSheet.save`, `VariationDetailView.applyStatus`). */
