@@ -133,7 +133,11 @@ class OrgSettingsEditControllerTest {
         }
         override suspend fun scheduleHours(session: Session, base: JsonObject, previous: JsonObject, policy: JsonObject, effectiveFrom: String) = saved("schedule:$effectiveFrom")
         override suspend fun cancelScheduledHours(session: Session, base: JsonObject) = saved("cancel")
-        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft) = saved("scheduleOptions")
+        var optionsHold: CompletableDeferred<Unit>? = null
+        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave {
+            optionsHold?.await()
+            return saved("scheduleOptions")
+        }
         override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft) = saved("cutOff")
         override suspend fun cutOffTimes() = listOf(OrgChoice("570", "09:30"))
         var leaveMonths = true
@@ -489,6 +493,24 @@ class OrgSettingsEditControllerTest {
         saves.scheduleHold!!.complete(Unit)
         testScheduler.runCurrent()
         assertNull(c.state.value.schedule)
+    }
+
+    /** It used to vanish without a word: Save was tapped before the rulebook had answered Add. */
+    @Test fun anItemAddedAsASaveBeginsIsThereAfterIt() = scope {
+        val (c, saves) = controller()
+        saves.scheduleHold = CompletableDeferred()
+        saves.optionsHold = CompletableDeferred()
+        c.newItem("Yard")
+        c.addItem()
+        c.schedule(c.currentSchedule()!!.copy(showOffice = false))
+        c.save(OrgSettingsSave.Schedule)
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue(c.currentSchedule()!!.customItems.isEmpty())
+        saves.optionsHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(listOf("Yard"), c.currentSchedule()!!.customItems)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
     }
 
     @Test fun noAnswerWhileAddingAnItemSaysSo() = scope {
