@@ -359,6 +359,17 @@ class TaskEditController(
         closeForm(saved = false)
     }
 
+    /**
+     * The page has closed: what is open on it goes, as the iPhone's sheets do. A form or a "Complete task" being sent stays
+     * until its answer has come.
+     */
+    fun pageClosed() {
+        val sending = files?.uploading == true
+        if (_form.value?.busy == false && !sending) discard()
+        if (_complete.value?.busy == false && !sending) closeComplete()
+        cancelDelete()
+    }
+
     private fun closeForm(saved: Boolean) {
         _form.value = null
         files?.close(saved)

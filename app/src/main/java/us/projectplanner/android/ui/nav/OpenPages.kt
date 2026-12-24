@@ -1,0 +1,93 @@
+package us.projectplanner.android.ui.nav
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingCommand
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * A view model that is found again when its page is opened again (a list), so it still has what the last visit typed and
+ * chose. The iPhone's views keep that in their own `@State`, which goes with the page: [startAgain] does the same here.
+ *
+ * It empties the search, the filters, the tab and any open sheet or question. It never stops a save that is running:
+ * that one's sheet stays until its answer has come, and the answer is still told.
+ */
+interface StartsAgain {
+    fun startAgain()
+}
+
+/**
+ * The pages open now, kept beside the session's view models ([PageHost]'s `onPages` tells it). Those outlive their page, and
+ * the page itself cannot tell them that it closed: a push tap closes a page that is covered, or closes one and opens the same
+ * one again in one step.
+ */
+class OpenPages {
+    /** A page and which visit of it ([Page.visit]): two visits to one list are the same page. */
+    private data class Open(val page: Page, val visit: String)
+
+    private val open = MutableStateFlow<List<Open>>(emptyList())
+    private val watched = HashSet<StartsAgain>()
+    private val tabVisits = HashMap<StartsAgain, String>()
+
+    /** The pages open now, first to last. */
+    fun now(pages: List<Page>) {
+        open.value = pages.map { Open(it, it.visit) }
+    }
+
+    /**
+     * True while [page] is open, also under another page or with the phone locked; false once it has closed. Always true for
+     * a screen that is not a page (null).
+     */
+    fun isOpen(page: Page?): Flow<Boolean> =
+        if (page == null) flowOf(true) else open.map { all -> all.any { it.page == page } }.distinctUntilChanged()
+
+    /**
+     * Starts [model] again each time every open page it belongs to ([its]) has closed, until [scope] ends. A page opened
+     * a second time over itself is not a new start; closed and opened again in one step is.
+     */
+    fun startAgainAfter(model: StartsAgain, scope: CoroutineScope, its: (Page) -> Boolean) {
+        if (!watched.add(model)) return
+        scope.launch {
+            var last = emptySet<String>()
+            open.map { all -> all.filter { its(it.page) }.mapTo(LinkedHashSet()) { it.visit } }.distinctUntilChanged().collect { visits ->
+                if (last.isNotEmpty() && last.none { it in visits }) model.startAgain()
+                last = visits
+            }
+        }
+    }
+
+    /** The same for a tab's own list, which is not a page: [visit] changes each time the iPhone would build the tab anew. */
+    fun tabVisit(model: StartsAgain, visit: String) {
+        val last = tabVisits.put(model, visit)
+        if (last != null && last != visit) model.startAgain()
+    }
+}
+
+/** [this] page's list model, started again after each visit of the page ([its]: of any page it belongs to). */
+@Composable
+internal fun <M> M.startsAgainAfter(pages: OpenPages, its: (Page) -> Boolean): M where M : ViewModel, M : StartsAgain {
+    val model = this
+    LaunchedEffect(model) { pages.startAgainAfter(model, model.viewModelScope, its) }
+    return model
+}
+
+/** [this] tab's list model, started again on each new [visit] of the tab ([OpenPages.tabVisit]). */
+@Composable
+internal fun <M> M.startsAgainOnTab(pages: OpenPages, visit: String): M where M : ViewModel, M : StartsAgain {
+    val model = this
+    LaunchedEffect(model, visit) { pages.tabVisit(model, visit) }
+    return model
+}
+
+/** Shares from when the page opens until it closes ([OpenPages.isOpen]); what was shared last stays readable. */
+internal fun whileOpen(open: Flow<Boolean>): SharingStarted =
+    SharingStarted { open.map { if (it) SharingCommand.START else SharingCommand.STOP } }

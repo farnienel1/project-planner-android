@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -70,7 +71,7 @@ import javax.inject.Inject
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SiteMapViewModel @Inject constructor() : ViewModel() {
+class SiteMapViewModel @Inject constructor() : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<SiteMapData?>(null)
     private val day = MutableStateFlow<String?>(null)
     private val noDay = MutableStateFlow(false)
@@ -81,16 +82,28 @@ class SiteMapViewModel @Inject constructor() : ViewModel() {
         .flatMapLatest { (d, failed) -> if (failed) flowOf(SiteState.RulesUnavailable) else d?.page ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
+    /** This visit has been taken to today. */
+    private var placed = false
+
     fun open(session: Session, shared: SessionDataViewModel) {
-        if (data.value != null) return
-        this.shared = shared
-        data.value = SiteMapData(shared.engine, shared.organization(session), session, day, viewModelScope)
+        if (data.value == null) {
+            this.shared = shared
+            data.value = SiteMapData(shared.engine, shared.organization(session), session, day, viewModelScope)
+        }
+        if (placed) return
+        placed = true
         viewModelScope.launch {
             days.withLock {
                 val today = shared.engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone)
-                if (today == null) noDay.value = true else show(today)
+                noDay.value = today == null
+                today?.let(::show)
             }
         }
+    }
+
+    /** iOS `OrgSitesMapView`: `selectedDate` is the view's own; each visit opens on today. */
+    override fun startAgain() {
+        placed = false
     }
 
     /** The day before (−1) or after (+1) the one shown. */

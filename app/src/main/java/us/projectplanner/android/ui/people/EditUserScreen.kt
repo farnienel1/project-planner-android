@@ -99,6 +99,7 @@ import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.profile.ProfilePhotoCropping
 import us.projectplanner.android.ui.profile.ProfilePhotoDialogs
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.profile.SensitiveEditor
 import us.projectplanner.android.ui.profile.rememberProfilePhotoSource
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -120,8 +121,9 @@ fun EditUserScreen(
     onQualifications: () -> Unit,
     onLeaveReport: () -> Unit,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "editUser.refresh"),
+    page: Page? = null,
 ) {
-    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }

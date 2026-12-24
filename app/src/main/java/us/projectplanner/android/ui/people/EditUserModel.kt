@@ -34,6 +34,7 @@ import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.PhotoTarget
 import us.projectplanner.android.ui.profile.ProfilePhotoChange
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -94,8 +95,10 @@ class EditUserViewModel @Inject constructor(
 
     override fun onCleared() = photoChange.close()
 
-    fun open(session: Session, shared: SessionDataViewModel, id: String) {
+    /** [pageOpen]: false once the page has closed; from then nothing is read or asked for it, but a save goes on to its end. */
+    fun open(session: Session, shared: SessionDataViewModel, id: String, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (controller.value != null) return
+        val sharing = whileOpen(pageOpen)
         photoTarget = PhotoTarget(session, shared.engine, id)
         val people = peopleData(session, shared, config, this)
         val data = EditUserData(
@@ -103,9 +106,9 @@ class EditUserViewModel @Inject constructor(
             invitations = SentInvitations(shared.engine, serverReads),
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
         accountController.value = AccountActionsController(
-            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources),
+            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing,
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

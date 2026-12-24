@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import androidx.compose.runtime.produceState
@@ -160,6 +161,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val nav = LocalNavigator.current
     val vm: PayViewModel = hiltViewModel()
     vm.open(session, shared)
+    vm.startsAgainAfter(shared.openPages) { it.route == Routes.TIMESHEET || it.route == Routes.PAYE_CLAIMS }
     val person = page.arg("person") ?: session.uid
     // The booking download reaches back to the first day of the timesheet or overtime on screen (iOS
     // `PayInputsLoad.ensurePeriodBookings` → `noteScheduleNeedsDate`): an operative's jobs are read from the bookings

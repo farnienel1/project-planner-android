@@ -107,6 +107,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -139,7 +140,7 @@ class VariationsViewModel @Inject constructor(
     private val saving: VariationEditor,
     private val uploads: AttachmentUploader,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val _export = MutableStateFlow<VariationsExportController?>(null)
     private val _editor = MutableStateFlow<VariationEditorController?>(null)
@@ -174,6 +175,11 @@ class VariationsViewModel @Inject constructor(
             timeZone = session.timeZone,
             logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, VariationsExportController.LOGO_TIMEOUT_MS) },
         )
+    }
+
+    /** iOS `VariationsListView`, `VariationDetailView`: `VariationEditorSheet` is theirs. A save on its way carries on without its form. */
+    override fun startAgain() {
+        _editor.value?.cancel()
     }
 
     /**

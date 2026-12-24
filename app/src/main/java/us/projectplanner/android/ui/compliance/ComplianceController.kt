@@ -329,6 +329,12 @@ class ComplianceController(
         _ui.update { it.copy(form = null) }
     }
 
+    /** The page has closed: the form, the Remove question and the ticks go with it. A form being saved stays until its answer has come. */
+    fun pageClosed() {
+        if (_ui.value.form != null && saving?.isActive != true) closeForm()
+        _ui.update { it.copy(removing = null, selected = emptySet()) }
+    }
+
     /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
     fun release() {
         val sent = uploading

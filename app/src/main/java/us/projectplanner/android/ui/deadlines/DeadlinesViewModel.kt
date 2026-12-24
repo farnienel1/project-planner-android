@@ -31,6 +31,7 @@ import us.projectplanner.android.data.attachableAudits
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -144,7 +145,7 @@ class DeadlinesViewModel @Inject constructor(
     private val editor: DeadlineEditor,
     private val uploads: AttachmentUploader,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<DeadlinesData?>(null)
     private var latest: DeadlinesState.Ready? = null
 
@@ -188,6 +189,12 @@ class DeadlinesViewModel @Inject constructor(
     /** What the person chose: a tab, a filter, the search, the grouping or the order. */
     fun choose(next: DeadlineListChoices) {
         choices.value = next
+    }
+
+    /** iOS `ProjectDeadlinesView`: the tab, filters, search, grouping, order (`DLStore`) and the sheets are the view's own. */
+    override fun startAgain() {
+        choices.value = null
+        _controller.value?.pageClosed()
     }
 
     /** The page was left, perhaps with its form open: a change whose answer never came is looked up, as nobody will press again. */

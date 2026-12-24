@@ -419,6 +419,12 @@ class DeadlineEditController(
         return null
     }
 
+    /** The page has closed: its sheets go with it, as the iPhone's do; one being saved, its file included, stays until its answer has come. */
+    fun pageClosed() {
+        if (_form.value?.busy == false) closeForm()
+        closeReschedule()
+    }
+
     /** Closes the form; while its file is going up that is stopped, and nothing is saved. */
     fun closeForm() {
         val ui = _form.value ?: return
