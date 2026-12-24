@@ -22,7 +22,7 @@ internal fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composabl
         val share = (width - gap * (count - 1)) / count
         val beside = share > 0 && measurables.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
         if (beside) {
-            val height = measurables.maxOf { it.maxIntrinsicHeight(share) }
+            val height = measurables.maxOfOrNull { it.maxIntrinsicHeight(share) } ?: 0
             val placeables = measurables.map { it.measure(Constraints.fixed(share, height)) }
             layout(width, height) { placeables.forEachIndexed { i, p -> p.placeRelative(i * (share + gap), 0) } }
         } else {

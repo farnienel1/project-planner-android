@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -22,6 +23,7 @@ import us.projectplanner.android.data.HomeUpNextRow
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextNotCut
@@ -114,6 +116,33 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.maintenance.badge", useUnmergedTree = true).assertTextEquals("SOON")
     }
 
+    /** iOS `PPUpNextRowLabel` (`PPMetrics.rowCardRadius`) and `siteMapHomeCard`: the corners, and 20 under "Site map". */
+    @Test fun theCardsHaveThePhonesCornersAndGaps() {
+        rule.setContent {
+            Column(Modifier.background(PPInk.Page).verticalScroll(rememberScrollState())) {
+                HomeSheetSections(ready(), onRetry = {}, onOpenSchedule = {}, onOpenSiteMap = {})
+            }
+        }
+        rule.onNodeWithTag("home.row.b1").performScrollTo()
+        rule.assertCornerRadius("home.row.b1", 20.dp)
+        rule.onNodeWithTag("home.siteMap.card").performScrollTo()
+        rule.assertCornerRadius("home.siteMap.card", 16.dp)
+        val gap = rule.onNodeWithTag("home.siteMap.card").getUnclippedBoundsInRoot().top - rule.onNodeWithTag("home.siteMap.open").getUnclippedBoundsInRoot().bottom
+        assertEquals(20f, gap.value, 1f)
+    }
+
+    /** iOS `homeGreetingHeader`: the date, the ↻, the bell and the avatar all start at the row's top. */
+    @Test fun theGreetingRowIsAlignedToItsTop() {
+        rule.setContent {
+            Column(Modifier.background(PPColor.Navy)) {
+                HomeGreetingRow("Tuesday 8 December", "Hi, Ada", refreshing = false, unread = false, avatar = HomeAvatar("Ada Admin", null), onRefresh = {}, onBell = {}, onAvatar = {})
+            }
+        }
+        fun top(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot().top.value
+        for (tag in listOf("home.date", "home.profile")) assertEquals(tag, 0f, top(tag), 0.6f)
+        assertEquals("1 between the date and the greeting", 1f, top("home.greeting") - rule.onNodeWithTag("home.date").getUnclippedBoundsInRoot().bottom.value, 0.6f)
+    }
+
     @Test fun othersSeeNeither() {
         show(ready(siteMap = false, maintenance = false))
         rule.onNodeWithTag("home.siteMap").assertDoesNotExist()
@@ -152,7 +181,7 @@ class HomeOverviewContentTest {
                         avatar = HomeAvatar("Ada Admin", null),
                         onRefresh = { refreshes++ }, onBell = { bells++ }, onAvatar = { avatars++ },
                     )
-                    HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 16.dp), figures = HomeFiguresContentTest.adminFigures, onCustomise = {})
+                    HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 34.dp), figures = HomeFiguresContentTest.adminFigures, onCustomise = {})
                     HomeStatusChips(HomeFiguresContentTest.adminChips, onWarnings = {}, onTasks = {}, modifier = Modifier.padding(top = 18.dp))
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {

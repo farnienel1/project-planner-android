@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +42,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.data.displayName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
@@ -96,6 +96,7 @@ fun HomeScreen(
     val cards by extras.cards.collectAsStateWithLifecycle()
     val hideProblem by extras.hideProblem.collectAsStateWithLifecycle()
     val avatar by extras.avatar.collectAsStateWithLifecycle()
+    val emailGreeting by extras.emailGreeting.collectAsStateWithLifecycle()
     LaunchedEffect(session) { home.open(session, shared) }
     val homeState by home.state.collectAsStateWithLifecycle()
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
@@ -149,7 +150,7 @@ fun HomeScreen(
             ) {
                 HomeGreetingRow(
                     dayLabel = dayLabel,
-                    greeting = stringResource(R.string.home_greeting, greetingName(session)),
+                    greeting = stringResource(R.string.home_greeting, greetingName(session, emailGreeting)),
                     refreshing = refreshing,
                     unread = (unread ?: 0) > 0,
                     avatar = avatar,
@@ -158,10 +159,10 @@ fun HomeScreen(
                     onAvatar = { nav.open(Routes.HOME_PROFILE) },
                 )
                 // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, the ⚙ and Heads up / On track,
-                // then the three figures, 16 below the greeting row.
+                // then the three figures, 34 below the greeting row (its own 18 under it, HomeView.swift:786, and the card's 16).
                 HomeOverviewTitle(
                     homeState,
-                    modifier = Modifier.padding(top = 16.dp),
+                    modifier = Modifier.padding(top = 34.dp),
                     figures = figures,
                     onCustomise = { (figures as? HomeFiguresState.Ready)?.customise?.let { home.openCustomise(it.chosen) } },
                     onRetry = refresh,
@@ -181,7 +182,8 @@ fun HomeScreen(
                     .offset(y = (-24).dp)
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(PPInk.Page)
-                    .padding(top = 8.dp, bottom = 28.dp)
+                    // iOS `ppContentSheet`: 6 above what it holds.
+                    .padding(top = 6.dp, bottom = 28.dp)
                     .testTag("home.sheet"),
             ) {
                 // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
@@ -252,8 +254,9 @@ internal fun HomeGreetingRow(
     onBell: () -> Unit,
     onAvatar: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    // iOS `homeGreetingHeader`: `HStack(alignment: .top)`; `PPGreetingLabel` keeps 1 between its two lines.
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             // `homeHeaderDayLabel`: the organisation's day in the rulebook's words (never the phone's zone).
             dayLabel?.takeIf { it.isNotBlank() }?.let {
                 Text(
@@ -293,11 +296,11 @@ internal fun HomeGreetingRow(
     }
 }
 
-/** iOS greets with the first name: the stored name as the readers give it, else a neutral word. */
+/** iOS `greetingFirstName`: the stored first name, else the sign-in email's first part ([emailGreeting]), else "there". */
 @Composable
-private fun greetingName(session: Session): String =
+private fun greetingName(session: Session, emailGreeting: String?): String =
     session.user.text("firstName")?.takeIf { it.isNotBlank() }
-        ?: session.displayName()?.takeIf { it.isNotBlank() }
+        ?: emailGreeting
         ?: stringResource(R.string.home_greeting_fallback)
 
 /**

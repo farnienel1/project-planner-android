@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.home
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -29,6 +31,7 @@ import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.rulebook.HomeOverviewPill
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
@@ -209,6 +212,17 @@ class HomeFiguresContentTest {
         assertEquals(listOf("managersOnAL"), added)
         assertEquals(listOf("operativesOnSite"), removed)
         assertEquals(listOf(1, 1), listOf(saves, cancels))
+    }
+
+    /** iOS `PPMetrics.cardRadius` round "Add metrics" (HomeOverviewCustomization.swift:139). */
+    @Test fun theListOfFiguresToAddHasThePhonesCorners() {
+        rule.setContent {
+            Box(Modifier.background(PPInk.Page)) {
+                HomeMetricsSheetContent(adminFigures.customise!!, listOf("operativesOnSite"), onAdd = {}, onRemove = {}, onSave = {}, onCancel = {})
+            }
+        }
+        rule.onNodeWithTag("home.metrics.addable").performScrollTo()
+        rule.assertCornerRadius("home.metrics.addable", 22.dp)
     }
 
     @Test fun atTheMaximumNothingMoreCanBeAdded() {

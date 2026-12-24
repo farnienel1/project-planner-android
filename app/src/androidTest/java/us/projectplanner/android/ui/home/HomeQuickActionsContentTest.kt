@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -28,6 +29,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextSize
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
@@ -202,6 +204,9 @@ class HomeQuickActionsContentTest {
         rule.onNodeWithTag("home.taskLimit.title").assertTextEquals("Task limit reached")
         rule.onNodeWithTag("home.taskLimit.row.J1").assertTextEquals("C123: Delete first 50 completed tasks to clear some space")
         rule.onNodeWithTag("home.taskLimit.more").assertTextEquals("And 2 more projects...")
+        // iOS: the rows in `.subheadline`, the last line in `.caption`.
+        rule.assertTextSize("home.taskLimit.row.J1", 15.sp)
+        rule.assertTextSize("home.taskLimit.more", 12.sp)
     }
 
     /** Launch checklist 6.7: the header, the tiles and the badges at the largest text, in dark mode and on a small phone. */
