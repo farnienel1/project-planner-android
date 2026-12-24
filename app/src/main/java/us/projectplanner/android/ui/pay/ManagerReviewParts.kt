@@ -219,7 +219,7 @@ private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevis
 @Composable
 private fun CorrectionButton(label: String, enabled: Boolean, tag: String, destructive: Boolean = false, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {
-        Text(label, fontWeight = FontWeight.SemiBold, color = if (!enabled) PPInk.Ink3 else if (destructive) PPInk.RedText else PPInk.BlueText)
+        Text(label, fontWeight = FontWeight.SemiBold, color = if (!enabled) PPInk.Ink2 else if (destructive) PPInk.RedText else PPInk.BlueText)
     }
 }
 
