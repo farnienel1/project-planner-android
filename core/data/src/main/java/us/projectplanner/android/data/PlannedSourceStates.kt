@@ -15,6 +15,8 @@ import us.projectplanner.android.rulebook.StoredDocument
  *   empties the source and a shorter one only adds and updates. Per source, as iOS `DataParityListenerLedger.record`
  *   merges each part (DataParityListenerLedger.swift:73, `merge` :135-143). A retry after an error keeps the rows the
  *   source held, so its first cache snapshot is merged into them too. Known issue #85.
+ * - A source that failed and holds nothing is still failed when it is attached again and the phone, with no signal, hands
+ *   over its own empty copy: nobody has said that there is nothing.
  */
 internal class PlannedSourceStates(private val size: Int) {
     private val latest = arrayOfNulls<List<StoredDocument>>(size)
@@ -39,11 +41,12 @@ internal class PlannedSourceStates(private val size: Int) {
      * source (a single document that is not a job: the organisation, a settings document; iOS does not merge those).
      */
     fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
-        failed[index] = false
-        stopped[index] = null
-        denied[index] = false
-        skipped[index] = null
         val held = latest[index].orEmpty()
+        val noAnswer = failed[index] && fromCache && documents.isEmpty() && held.isEmpty()
+        failed[index] = noAnswer
+        stopped[index] = null
+        denied[index] = denied[index] && noAnswer
+        skipped[index] = null
         latest[index] = if (liveMerge) LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held else documents
         cached[index] = fromCache || pendingWrites
         pending[index] = pendingWrites
