@@ -58,6 +58,10 @@ import us.projectplanner.android.ui.viewer.shareViewerFile
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import us.projectplanner.android.rulebook.PaymentRunRow
 
 @Composable
 fun WeeklyReportScreen(
@@ -134,9 +138,17 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             }
             item { ReportCardTitle(stringResource(R.string.report_invoicing_card), Icons.Rounded.CalendarMonth, PPInk.Blue) }
             item {
-                PPCard(tag = "report.invoicingCard", onClick = { onPick(QuickRange.Invoicing) }) {
-                    // iOS draws the current period on green (`WeeklyReportColors.greenBg`).
-                    Column(Modifier.fillMaxWidth().background(PPInk.GreenTint).padding(16.dp)) {
+                PPCard(tag = "report.invoicingCard") {
+                    r.paymentRuns.forEachIndexed { i, row ->
+                        if (i > 0) RowDivider(start = 0.dp)
+                        PaymentRunLine(row, "report.paymentRun.$i")
+                    }
+                    if (r.paymentRuns.isNotEmpty()) RowDivider(start = 16.dp)
+                    // iOS draws the current period on green (`WeeklyReportColors.greenBg`), and only this part picks the range.
+                    Column(
+                        Modifier.fillMaxWidth().background(PPInk.GreenTint).clickable(role = Role.Button) { onPick(QuickRange.Invoicing) }
+                            .testTag("report.currentPeriod").padding(16.dp),
+                    ) {
                         Text(stringResource(R.string.report_current_invoicing), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.GreenText)
                         Text(r.invoicingPeriod.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 4.dp))
                         Text(stringResource(R.string.report_invoicing_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
@@ -197,6 +209,20 @@ private fun ReportCardTitle(text: String, icon: ImageVector, tint: Color) {
             fontWeight = FontWeight.SemiBold,
             color = PPInk.Ink2,
         )
+    }
+}
+
+/** One payment run of the Invoicing Period card (iOS `invoicingPeriodCard`): nothing to tap. In large text its words go under its name. */
+@Composable
+private fun PaymentRunLine(row: PaymentRunRow, tag: String) {
+    val label = @Composable { Text(row.label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) }
+    val modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(tag).padding(horizontal = 16.dp, vertical = 10.dp)
+    if (LocalDensity.current.fontScale > 1.3f) Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        label()
+        Text(row.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        label()
+        Text(row.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 

@@ -1,11 +1,13 @@
 package us.projectplanner.android.data.reminders
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OutboxFile
 
@@ -30,8 +32,22 @@ class LocalReminderScheduleTest {
     private var now = 1_000L
     private val pat = ReminderOwner("u-pat", "org1")
 
+    /** What the stand-in rulebook answers for the cut-off's next moments, and what it was asked. */
+    private var nextCutOffs: suspend (CutOffRepeat, Long) -> List<LocalReminder>? = { _, _ -> null }
+    private val asked = mutableListOf<Pair<CutOffRepeat, Long>>()
+
     private fun TestScope.schedule(phone: Phone = this@LocalReminderScheduleTest.phone) =
-        LocalReminderSchedule(file, phone, phone, { now }, StandardTestDispatcher(testScheduler))
+        LocalReminderSchedule(file, phone, phone, { now }, StandardTestDispatcher(testScheduler)) { cutOff, at ->
+            asked += cutOff to at
+            nextCutOffs(cutOff, at)
+        }
+
+    private suspend fun LocalReminderSchedule.replace(owner: ReminderOwner, kind: ReminderKind, reminders: List<LocalReminder>) = replace(owner, ReminderPlan(kind, reminders))
+
+    private val everyDay = CutOffRepeat("Material order cut off", "Material order cut off", 15, 30, listOf(1, 2, 3, 4, 5), "Europe/London")
+
+    /** [count] cut-offs, the first at [from], a day (1 000) apart. */
+    private fun cutOffs(from: Long, count: Int) = List(count) { cutOff(from + it * 1_000) }
 
     private fun deadline(key: String, at: Long, tap: Map<String, String> = emptyMap()) = LocalReminder(key, ReminderKind.DEADLINE, "Deadline due today", key, at, tap)
     private fun cutOff(at: Long) = LocalReminder("cut-off", ReminderKind.MATERIAL_CUT_OFF, "Material order cut off", "Material order cut off", at)
@@ -122,6 +138,77 @@ class LocalReminderScheduleTest {
         now = 4_999 // Late, but still its day.
         schedule.wake("u-pat")
         assertEquals(listOf("named", "cut-off"), phone.shown.map { it.key })
+    }
+
+    /** The iPhone's repeats for ever; here the phone asks for the next ones as they run out, with the app closed. */
+    @Test fun theCutOffRefillsWhenFewAreLeft() = runTest {
+        val schedule = schedule()
+        schedule.open(pat)
+        schedule.replace(pat, ReminderPlan(ReminderKind.MATERIAL_CUT_OFF, cutOffs(2_000, LocalReminderSchedule.CUT_OFF_REFILL_BELOW + 1), everyDay))
+        schedule.replace(pat, ReminderKind.DEADLINE, listOf(deadline("a", 500_000)))
+        nextCutOffs = { _, at -> cutOffs(at / 1_000 * 1_000 + 1_000, LocalReminderSchedule.CUT_OFF_AHEAD) }
+        now = 2_000
+        schedule.wake("u-pat")
+        assertEquals("enough are left", emptyList<Pair<CutOffRepeat, Long>>(), asked)
+        // The app is never opened again, and the phone restarts now and then.
+        repeat(100) {
+            now = phone.alarmAt!!
+            schedule().wake("u-pat")
+        }
+        assertEquals((0..100L).map { 2_000 + it * 1_000 }, phone.shown.map { it.fireAtMs })
+        assertEquals(now + 1_000, phone.alarmAt)
+        assertEquals("asked for only as they run out", listOf(3_000L, 24_000L, 45_000L, 66_000L, 87_000L), asked.map { it.second })
+        assertEquals(setOf(everyDay), asked.map { it.first }.toSet())
+        now = 500_000
+        schedule.wake("u-pat")
+        assertTrue("the other kinds stay", phone.shown.any { it.key == "a" })
+    }
+
+    @Test fun noAnswerKeepsWhatIsStoredAndTheNextAlarmAsksAgain() = runTest {
+        val schedule = schedule()
+        schedule.open(pat)
+        schedule.replace(pat, ReminderPlan(ReminderKind.MATERIAL_CUT_OFF, cutOffs(2_000, 3), everyDay))
+        now = 2_000
+        schedule.wake("u-pat")
+        assertEquals(3_000L, phone.alarmAt)
+        nextCutOffs = { _, _ -> awaitCancellation() } // The rulebook never gets going.
+        now = 3_000
+        schedule.wake("u-pat")
+        assertEquals(4_000L, phone.alarmAt)
+        assertEquals(2, asked.size)
+        nextCutOffs = { _, at -> cutOffs(at + 1_000, 5) }
+        now = 4_000
+        schedule.wake("u-pat")
+        assertEquals(5_000L, phone.alarmAt)
+    }
+
+    /** Switched off, signed out or switched company while the rulebook was answering: that stands. */
+    @Test fun nextMomentsThatComeTooLateAreNotTaken() = runTest {
+        val schedule = schedule()
+        suspend fun wakeWhile(change: suspend () -> Unit) {
+            schedule.open(pat)
+            schedule.replace(pat, ReminderPlan(ReminderKind.MATERIAL_CUT_OFF, cutOffs(now + 1_000, 1), everyDay))
+            nextCutOffs = { _, at -> change(); cutOffs(at + 1_000, 5) }
+            now += 1_000
+            schedule.wake("u-pat")
+        }
+        wakeWhile { schedule.replace(pat, ReminderKind.MATERIAL_CUT_OFF, emptyList()) }
+        assertNull(phone.alarmAt)
+        wakeWhile { schedule.clear() }
+        assertNull(phone.alarmAt)
+        wakeWhile { schedule.keepOnly(ReminderOwner("u-pat", "org2")) }
+        assertNull(phone.alarmAt)
+        assertEquals("nor is it asked again for one switched off", 3, asked.size)
+        schedule.wake("u-pat")
+        assertEquals(3, asked.size)
+    }
+
+    /** What an earlier version of the app stored has no [CutOffRepeat]: its reminders still show. */
+    @Test fun remindersStoredByAnEarlierVersionStay() = runTest {
+        file.text = """{"owner":{"uid":"u-pat","organizationId":"org1"},"reminders":[{"key":"a","kind":"DEADLINE","title":"Deadline due today","body":"a","fireAtMs":2000}]}"""
+        now = 2_000
+        schedule().wake("u-pat")
+        assertEquals(listOf("a"), phone.shown.map { it.key })
     }
 
     @Test fun signingOutCancelsThemAndALatePlanIsNotTaken() = runTest {

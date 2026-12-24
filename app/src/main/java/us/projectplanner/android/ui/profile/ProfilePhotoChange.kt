@@ -92,7 +92,7 @@ internal class ProfilePhotoChange(
     private val sendScope: CoroutineScope = scope,
     private val files: CoroutineDispatcher = Dispatchers.IO,
     private val prepare: suspend (File, Long, PhotoSquare?) -> ProfilePhotoFit.Result = { file, maxBytes, square ->
-        withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, square) }
+        withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, OTHER_PHOTO_REDRAW, square) }
     },
     private val target: () -> PhotoTarget?,
 ) {

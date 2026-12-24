@@ -68,7 +68,7 @@ internal fun LocalRemindersHost(session: Session, viewModel: LocalRemindersViewM
 internal suspend fun followReminders(owner: ReminderOwner, schedule: LocalReminderSchedule, plans: () -> Flow<ReminderPlan>) {
     schedule.open(owner)
     delay(FIRST_PLAN_AFTER_MS)
-    plans().collect { schedule.replace(owner, it.kind, it.reminders) }
+    plans().collect { schedule.replace(owner, it) }
 }
 
 private const val FIRST_PLAN_AFTER_MS = 10_000L

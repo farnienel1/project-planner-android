@@ -49,7 +49,8 @@ class AndroidReminderAlarm(private val context: Context) : ReminderAlarm {
 }
 
 /**
- * A reminder on the phone, on the channel pushes use, stamped with the moment it was due. Nothing shows while the person
+ * A reminder on the phone, on the channel pushes use, stamped with the moment it was due. Until when a late one may show is
+ * the rulebook's (`endsAtMs`). Nothing shows while the person
  * has the app's notifications off. A tap opens the app, and for a deadline its page, routed as a push's tap is
  * (`PushTapInbox`, the rulebook's `notificationDestination`). iOS: `LocalNotificationService`'s notification contents.
  */
@@ -73,8 +74,8 @@ class AndroidReminderPoster(private val context: Context, private val iconNumber
                 .setContentTitle(reminder.title)
                 .setContentText(reminder.body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.body))
-                .setWhen(reminder.fireAtMs)
-                .setShowWhen(true)
+                // Android 16 drops one dated more than two weeks back, so one as late as that (the phone was off) carries no moment.
+                .apply { if (System.currentTimeMillis() - reminder.fireAtMs < DATED_FOR_MS) setWhen(reminder.fireAtMs).setShowWhen(true) else setShowWhen(false) }
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .withAppIconNumber(iconNumber)
@@ -88,6 +89,9 @@ class AndroidReminderPoster(private val context: Context, private val iconNumber
     private companion object {
         /** With the reminder's key as its tag, so each is its own notification and never "Not synced" (4186). */
         const val NOTIFICATION_ID = 4_187
+
+        /** 13 days: a day inside Android's own limit. */
+        const val DATED_FOR_MS = 13 * 24 * 3_600_000L
     }
 }
 

@@ -65,6 +65,42 @@ class DeadlineScopeRulesTest {
         }
     }
 
+    /** A deadline's history (1.169.0, P634): the contract's words, each with its stored entry's kind. */
+    @Test fun everyHistorySampleReadsAsTheContract() = runTest {
+        val all = samples("deadlineHistoryLines")
+        assertTrue("the contract has samples", all.size >= 3)
+        all.forEach { sample ->
+            val (item, zone) = sample.getValue("args").jsonArray
+            val stored = item.jsonObject.getValue("history").jsonArray.map { it.jsonObject.getValue("type").jsonPrimitive.content }
+            val expected = sample.getValue("expected").jsonArray.mapIndexed { i, line ->
+                fun text(name: String) = line.jsonObject.getValue(name).jsonPrimitive.content
+                DeadlineHistoryLine(text("id"), text("text"), text("stamp"), stored[i])
+            }
+            assertEquals(sample.getValue("name").jsonPrimitive.content, listOf(expected), engine.deadlineHistoryLines(listOf(item.jsonObject), zone.jsonPrimitive.content))
+        }
+        assertEquals(emptyList<List<DeadlineHistoryLine>>(), engine.deadlineHistoryLines(emptyList(), "Europe/London"))
+    }
+
+    /** What waits on a deadline (1.169.0, P634): sent thin, answered as the contract answers for the whole items. */
+    @Test fun everyDependantsSampleReadsAsTheContract() = runTest {
+        val all = samples("deadlineDependants")
+        assertTrue("the contract has samples", all.size >= 3)
+        all.forEach { sample ->
+            val (items, id, zone) = sample.getValue("args").jsonArray
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                sample.getValue("name").jsonPrimitive.content,
+                listOf(DeadlineDependants(
+                    heading = expected.getValue("heading").jsonPrimitive.content,
+                    rows = expected.getValue("rows").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content },
+                    note = expected.getValue("note").jsonPrimitive.content,
+                )),
+                engine.deadlineDependants(items.jsonArray.map { it.jsonObject }, listOf(id.jsonPrimitive.content), zone.jsonPrimitive.content),
+            )
+        }
+        assertEquals("none waits on anything", listOf(DeadlineDependants()), engine.deadlineDependants(emptyList(), listOf("A"), "Europe/London"))
+    }
+
     @Test fun everyCreatedAtSampleAnswersAsTheContract() = runTest {
         val all = samples("deadlineCreatedAt")
         assertTrue("the contract has samples", all.size >= 4)

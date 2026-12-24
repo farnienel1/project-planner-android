@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineSave
+import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
@@ -345,6 +347,7 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
         if (ui.movedNote.isNotEmpty()) item {
             Text(ui.movedNote, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = moving, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deadlineMove.note"))
         }
+        if (ui.later && ui.dependants.rows.isNotEmpty()) item { WaitingWarning(ui.dependants) }
         item { GroupTitle(stringResource(R.string.deadline_move_reason)) }
         item {
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -358,6 +361,22 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
         }
     }
     if (picking) DayPicker(ui.dayKey, "deadlineMove.day", onDismiss = { picking = false }) { picking = false; onDay(it) }
+}
+
+/** iOS `impactWarning` (DLScreens.swift:860): what waits on this deadline, while the new day is later. The rulebook's words. */
+@Composable
+private fun WaitingWarning(waiting: DeadlineDependants) {
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.VioletTint).padding(12.dp).testTag("deadlineMove.waiting"),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(16.dp))
+            Text(waiting.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        }
+        waiting.rows.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink) }
+        Text(waiting.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+    }
 }
 
 @Composable

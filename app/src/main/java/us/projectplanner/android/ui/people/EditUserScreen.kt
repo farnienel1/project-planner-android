@@ -111,8 +111,8 @@ import us.projectplanner.android.ui.theme.PPFamily
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
 // the rulebook's. The name, employment type and day rate are in EditUserPayRows.kt, the photo's change in
-// ProfilePhotoChange.kt (one with My Profile's). Left off for now, as known issue #150 lists: email / mobile edits,
-// Change Super Admin.
+// ProfilePhotoChange.kt (one with My Profile's). Left off for now, as known issue #150 lists: email / mobile edits.
+// Change Super Admin is in SuperAdminChangeParts.kt.
 
 @Composable
 fun EditUserScreen(
@@ -131,6 +131,7 @@ fun EditUserScreen(
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onBack() }
     val account by viewModel.account.collectAsStateWithLifecycle()
+    LaunchedEffect(account.passedOn) { if (account.passedOn) onBack() }
     val remaining by viewModel.remaining.collectAsStateWithLifecycle()
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val photo by viewModel.photoChange.ui.collectAsStateWithLifecycle()
@@ -197,7 +198,10 @@ internal fun EditUserContent(
         stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo) }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
-    if (ready != null) AppAccessDialog(account, accountActions, tag)
+    if (ready != null) {
+        AppAccessDialog(account, accountActions, tag)
+        SuperAdminDialogs(account, accountActions, tag)
+    }
     ProfilePhotoDialogs(photo.state, photo.onTakePhoto, photo.onPhotoLibrary, photo.onCloseChoice, photo.onDismissAlert, "editUserDialogModifier")
 }
 

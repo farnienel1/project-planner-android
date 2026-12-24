@@ -20,8 +20,6 @@
     <string name="exported_versions_title">Versions of this pay run · %1$d</string>
     <string name="exported_version_latest">Latest</string>
     <string name="exported_version_signed">Signed %1$s</string>
-    <!-- iPhone and web build it from the rulebook's "Difference not available (older export)" (proposed as its own constant: P703). -->
-    <string name="exported_version_no_total">Total not available (older export)</string>
     <string name="exported_version_pdf">Download PDF</string>
     <string name="exported_version_pdf_spoken">Download PDF of %1$s</string>
     <!-- The person's own sheet: iOS `TimesheetNextStepCard`, `TimesheetEarlierVersionsList`, `TimesheetLeaveInfoRows`, `paymentSummary`. -->

@@ -71,6 +71,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.FileReports
@@ -109,12 +110,12 @@ class FileReportMenuState internal constructor(val target: FileReportTarget?, va
     val offered: Boolean get() = target != null && label != null
 }
 
-/** Asks the rulebook whether [target] may be reported (once per target). */
+/** Asks the rulebook whether [target] may be reported (once per target); [people]: where whose file it is decides that. */
 @Composable
-fun rememberFileReportMenu(target: FileReportTarget?): FileReportMenuState {
+fun rememberFileReportMenu(target: FileReportTarget?, people: FileReportPeople? = null): FileReportMenuState {
     val reports = LocalFileReports.current
-    val label by produceState<String?>(null, reports, target) {
-        value = if (reports == null || target == null) null else reports.linkLabel(target)
+    val label by produceState<String?>(null, reports, target, people) {
+        value = if (reports == null || target == null) null else reports.linkLabel(target, people)
     }
     return remember(target, label) { FileReportMenuState(target, label) }
 }

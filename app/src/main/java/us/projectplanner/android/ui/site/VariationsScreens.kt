@@ -123,6 +123,7 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import us.projectplanner.android.ui.xlsx.XlsxParts
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -567,6 +568,7 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
             onStatus = { editor?.setStatus(variationId, it) },
             statusBusy = statusBusy,
             opening = opening,
+            viewerUserId = session.uid,
         )
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
@@ -586,6 +588,8 @@ internal fun VariationDetailContent(
     onStatus: (String) -> Unit = {},
     statusBusy: Boolean = false,
     opening: Boolean = false,
+    /** Who looks at it: evidence they uploaded themselves is not theirs to report. */
+    viewerUserId: String? = null,
 ) {
     val ready = (state as? PageState.Ready)?.value
     val variation = ready?.variations?.firstOrNull { it.id == variationId }
@@ -671,7 +675,7 @@ internal fun VariationDetailContent(
                             // iOS also leaves the menu off the person's own uploads; Android has no rulebook answer for
                             // that yet, so it offers it on every stored file (known issue #66, proposal P80).
                             val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
-                            EvidenceTile(file, report, onReportFile) { onOpenFile(file) }
+                            EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), onReportFile) { onOpenFile(file) }
                         }
                     }
                 }
@@ -800,8 +804,8 @@ private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, famil
 }
 
 @Composable
-private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport: (FileReportTarget) -> Unit, onClick: () -> Unit) {
-    val menu = rememberFileReportMenu(report)
+private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, onClick: () -> Unit) {
+    val menu = rememberFileReportMenu(report, people)
     Box {
         Column(
             Modifier.width(100.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)

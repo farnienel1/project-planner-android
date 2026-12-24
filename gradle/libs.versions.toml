@@ -18,6 +18,10 @@ junit = "4.13.2"
 androidxTestRunner = "1.7.0"
 androidxTestExtJunit = "1.3.0"
 espresso = "3.7.0"
+# Picture tests only (docs/PICTURE_TESTS.md): Android's own drawing code on a computer, with no phone. The two move
+# together: "i7" is the build of the Android 16 file that Robolectric 4.17 reads.
+robolectric = "4.17"
+robolectricAndroid16 = "16-robolectric-13921718-i7"
 firebaseBom = "35.3.0"
 googleServices = "4.6.0"
 # Crash reports from release builds only (owner's request of 23 Dec 2026); the SDK's version comes from the Firebase BoM.
@@ -71,6 +75,8 @@ androidx-fragment-ktx = { module = "androidx.fragment:fragment-ktx", version.ref
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
 androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "espresso" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+robolectric-android16 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroid16" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

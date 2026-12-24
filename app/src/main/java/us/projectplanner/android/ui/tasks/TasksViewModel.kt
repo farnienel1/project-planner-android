@@ -34,6 +34,7 @@ import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskListFilters
+import us.projectplanner.android.data.TaskSearchPanel
 import us.projectplanner.android.data.TasksData
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.text
@@ -72,7 +73,7 @@ data class TaskCardUi(
             val id = task.text("id") ?: return null
             val words = board.words[id] ?: return null
             val people = board.people[id]
-            val job = task.text("projectId")?.let { pid -> board.jobs[pid] ?: board.jobs.entries.firstOrNull { it.key.equals(pid, ignoreCase = true) }?.value }
+            val job = board.jobOf(task)
             return TaskCardUi(
                 id = id,
                 title = task.text("title").orEmpty(),
@@ -123,6 +124,8 @@ sealed interface TasksHubUi {
         val filter: TaskFilterUi? = null,
         /** The tasks could not be read and none are held ([TaskBoardState.Ready.tasksFailed]): iOS `errorState` with Retry. */
         val failed: Boolean = false,
+        /** The search box; null only in tests that leave it out. */
+        val search: TaskSearchPanel? = null,
     ) : TasksHubUi
 }
 
@@ -156,11 +159,19 @@ class TasksHubViewModel @Inject constructor(
         .flatMapLatest { it?.invoke(scope) ?: flowOf(TaskHubState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskHubState.Loading)
 
-    val ui: StateFlow<TasksHubUi> = combine(hub, choices.state, tab, filtering) { h, r, t, f -> Inputs(h, r, t, f) }
-        .mapLatest { build(it.hub, it.remembered, it.tab, it.filtering) }
+    private val _search = MutableStateFlow("")
+    /** The words typed in the search box. */
+    val search: StateFlow<String> = _search
+
+    /** The search is its own step after the filters, so a letter typed asks the rulebook only for the search. */
+    val ui: StateFlow<TasksHubUi> = combine(hub, choices.state, filtering) { h, r, f -> Triple(h, r, f) }
+        .mapLatest { (h, r, f) -> Listed(h, r, f, filtered(h, r, f)) }
+        .let { listed -> combine(listed, tab, _search) { l, t, q -> Triple(l, t, q) } }
+        .mapLatest { (l, t, q) -> build(l, t, q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksHubUi.Loading)
 
-    private data class Inputs(val hub: TaskHubState, val remembered: RememberedTaskFilters, val tab: String?, val filtering: TaskListFilters?)
+    /** [filtered]: [hub]'s tasks with the filters and sort on; null while either is unread, or without the rules. */
+    internal data class Listed(val hub: TaskHubState, val remembered: RememberedTaskFilters, val filtering: TaskListFilters?, val filtered: FilteredTasks?)
 
     /** Each card's button, whatever tab or filter is on; asked again as the tasks change. */
     val cardActions: StateFlow<TaskCardActionsState> = cardActionsOf(hub, engine, retries)
@@ -248,16 +259,21 @@ class TasksHubViewModel @Inject constructor(
     }
 
     /**
-     * iOS `TasksDetailView`: `tab` is the view's own (Active), and so are a card's complete step and what it said; the
-     * filters, the sort and My tasks / Everyone are kept on the phone.
+     * iOS `TasksDetailView`: `tab` (Active) and `searchText` are the view's own, and so are a card's complete step and what
+     * it said; the filters, the sort and My tasks / Everyone are kept on the phone.
      */
     override fun startAgain() {
         tab.value = null
+        _search.value = ""
         _controller.value?.pageClosed()
     }
 
     fun chooseTab(key: String) {
         tab.value = key
+    }
+
+    fun search(typed: String) {
+        _search.value = typed
     }
 
     companion object {
@@ -268,20 +284,27 @@ class TasksHubViewModel @Inject constructor(
                 else TaskEditController.cardActionsFor(e, h.board, h.tasks)?.let { TaskCardActionsState.Ready(it) } ?: TaskCardActionsState.RulesUnavailable
             }
 
-        /** The hub with the remembered filters and sort on ([TaskListFilters.apply]); loading until both are known. */
-        internal suspend fun build(state: TaskHubState, remembered: RememberedTaskFilters, chosenTab: String?, filtering: TaskListFilters?): TasksHubUi =
-            when (state) {
+        /** The remembered filters and sort on the scope's tasks ([TaskListFilters.apply]), once all are known. */
+        private suspend fun filtered(state: TaskHubState, remembered: RememberedTaskFilters, filtering: TaskListFilters?): FilteredTasks? =
+            if (state !is TaskHubState.Ready || remembered !is RememberedTaskFilters.Ready) null
+            else filtering?.apply(state.board, state.tasks, remembered.filters, remembered.sort, location = false)
+
+        /** The hub with the filters, the sort and the search on; loading until they are known. */
+        internal suspend fun build(listed: Listed, chosenTab: String?, query: String): TasksHubUi {
+            val state = listed.hub
+            return when (state) {
                 TaskHubState.Loading -> TasksHubUi.Loading
                 TaskHubState.RulesUnavailable -> TasksHubUi.RulesUnavailable
-                is TaskHubState.Ready -> when (remembered) {
+                is TaskHubState.Ready -> when (listed.remembered) {
                     RememberedTaskFilters.Loading -> TasksHubUi.Loading
                     RememberedTaskFilters.RulesUnavailable -> TasksHubUi.RulesUnavailable
-                    is RememberedTaskFilters.Ready -> if (filtering == null) TasksHubUi.Loading else {
-                        val filtered = filtering.apply(state.board, state.tasks, remembered.filters, remembered.sort, location = false)
-                        if (filtered == null) TasksHubUi.RulesUnavailable else present(state, chosenTab, filtered)
+                    is RememberedTaskFilters.Ready -> if (listed.filtering == null) TasksHubUi.Loading else {
+                        val found = listed.filtered?.let { listed.filtering.search(state.board, it, query, location = false) }
+                        if (found == null) TasksHubUi.RulesUnavailable else present(state, chosenTab, found)
                     }
                 }
             }
+        }
 
         /** [filtered]: the scope's tasks with the filters and sort on (tab counts follow the filters); null: as listed. */
         internal fun present(state: TaskHubState, chosenTab: String?, filtered: FilteredTasks? = null): TasksHubUi = when (state) {
@@ -301,6 +324,7 @@ class TasksHubViewModel @Inject constructor(
                     offline = board.failedSources > 0,
                     filter = filter,
                     failed = board.tasksFailed,
+                    search = filtered?.search,
                 )
             }
         }
@@ -329,6 +353,8 @@ sealed interface JobTasksUi {
         val canEdit: Boolean = false,
         /** As [TasksHubUi.Ready.failed]. */
         val failed: Boolean = false,
+        /** As [TasksHubUi.Ready.search]. */
+        val search: TaskSearchPanel? = null,
     ) : JobTasksUi
 }
 
@@ -356,14 +382,20 @@ class JobTasksViewModel @Inject constructor(
     /** iOS default: Active. */
     private val pill = MutableStateFlow(ACTIVE)
     private val choices = TaskFilterChoices(TaskFilterPreference.LOCATION)
+    private val _search = MutableStateFlow("")
+    /** As [TasksHubViewModel.search]. */
+    val search: StateFlow<String> = _search
 
     val ui: StateFlow<JobTasksUi> = source
         .flatMapLatest { it?.tasks?.job(it.jobId, it.kind) ?: flowOf(JobTasksState.Loading) }
-        .let { job -> combine(job, choices.state, pill, filtering) { j, r, p, f -> Inputs(j, r, p, f) } }
-        .mapLatest { build(it.job, it.remembered, it.pill, it.filtering) }
+        .let { job -> combine(job, choices.state, filtering) { j, r, f -> Triple(j, r, f) } }
+        .mapLatest { (j, r, f) -> Listed(j, r, f, filtered(j, r, f)) }
+        .let { listed -> combine(listed, pill, _search) { l, p, q -> Triple(l, p, q) } }
+        .mapLatest { (l, p, q) -> build(l, p, q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobTasksUi.Loading)
 
-    private data class Inputs(val job: JobTasksState, val remembered: RememberedTaskFilters, val pill: String, val filtering: TaskListFilters?)
+    /** As [TasksHubViewModel.Listed]. */
+    internal data class Listed(val job: JobTasksState, val remembered: RememberedTaskFilters, val filtering: TaskListFilters?, val filtered: FilteredTasks?)
 
     /** [kind]: the job's collection, `projects` or `smallWorks`. */
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String? = null) {
@@ -409,9 +441,17 @@ class JobTasksViewModel @Inject constructor(
         pill.value = next
     }
 
-    /** iOS `ProjectDetailView`: `selectedProjectTaskScope` (Active) and the task form belong to the job's page, so they go when that closes. */
+    fun search(typed: String) {
+        _search.value = typed
+    }
+
+    /**
+     * iOS `ProjectDetailView`: `selectedProjectTaskScope` (Active), `projectTasksSearchText` and the task form belong to
+     * the job's page, so they go when that closes.
+     */
     override fun startAgain() {
         pill.value = ACTIVE
+        _search.value = ""
         _controller.value?.pageClosed()
     }
 
@@ -427,19 +467,26 @@ class JobTasksViewModel @Inject constructor(
         /** iOS `jobTaskTab`: "Assigned to me" sorts and labels as Active. */
         internal fun tabOf(pill: String): String = if (pill == "mine") "active" else pill
 
-        /** The job's page with the remembered filters (project / small works never apply here) and sort on. */
-        internal suspend fun build(state: JobTasksState, remembered: RememberedTaskFilters, pill: String, filtering: TaskListFilters?): JobTasksUi =
-            when (state) {
-                is JobTasksState.Ready -> when (remembered) {
+        /** The remembered filters (project / small works never apply here) and sort on the job's tasks, once all are known. */
+        private suspend fun filtered(state: JobTasksState, remembered: RememberedTaskFilters, filtering: TaskListFilters?): FilteredTasks? =
+            if (state !is JobTasksState.Ready || remembered !is RememberedTaskFilters.Ready) null
+            else filtering?.apply(state.board, state.tasks, remembered.filters, remembered.sort, location = true)
+
+        /** The job's page with the filters, the sort and the search on. */
+        internal suspend fun build(listed: Listed, pill: String, query: String): JobTasksUi {
+            val state = listed.job
+            return when (state) {
+                is JobTasksState.Ready -> when (listed.remembered) {
                     RememberedTaskFilters.Loading -> JobTasksUi.Loading
                     RememberedTaskFilters.RulesUnavailable -> JobTasksUi.RulesUnavailable
-                    is RememberedTaskFilters.Ready -> if (filtering == null) JobTasksUi.Loading else {
-                        val filtered = filtering.apply(state.board, state.tasks, remembered.filters, remembered.sort, location = true)
-                        if (filtered == null) JobTasksUi.RulesUnavailable else present(state, pill, filtered)
+                    is RememberedTaskFilters.Ready -> if (listed.filtering == null) JobTasksUi.Loading else {
+                        val found = listed.filtered?.let { listed.filtering.search(state.board, it, query, location = true) }
+                        if (found == null) JobTasksUi.RulesUnavailable else present(state, pill, found)
                     }
                 }
                 else -> present(state, pill)
             }
+        }
 
         /** [filtered]: the job's tasks with the filters and sort on (counts follow the filters); null: as listed. */
         internal fun present(state: JobTasksState, pill: String, filtered: FilteredTasks? = null): JobTasksUi = when (state) {
@@ -460,6 +507,7 @@ class JobTasksViewModel @Inject constructor(
                     canCreate = state.board.access["canCreate"] == true,
                     canEdit = state.board.access["canEdit"] == true,
                     failed = state.board.tasksFailed,
+                    search = filtered?.search,
                 )
             }
         }

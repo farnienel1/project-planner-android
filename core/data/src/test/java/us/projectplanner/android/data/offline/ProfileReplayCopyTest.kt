@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LinkedRowClaims
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.LinkedRowInputs
 import us.projectplanner.android.data.LinkedRowReads
@@ -49,7 +50,7 @@ class ProfileReplayCopyTest {
 
     private class Reads : LinkedRowReads {
         var row: StoredRowRead = StoredRowRead.Found(JsonObject(mapOf("phone" to JsonPrimitive("0700"), "email" to JsonPrimitive("jo@example.test"))))
-        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? = mapOf("jo@example.test" to "u1")
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims = LinkedRowClaims.Read(mapOf("jo@example.test" to "u1"))
         override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = row
     }
 

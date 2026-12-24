@@ -97,6 +97,14 @@ suspend fun RulebookEngine.filterTasks(tasks: List<JsonObject>, filters: JsonObj
     tasksKeptByFilterAnswer(tasks, call("filterTasks", args(JsonArray(tasks.map(::taskRuleRow)), filters, context)).valueOrNull())
 
 /**
+ * `taskSearch(rows, query)` (RULEBOOK 1.169.0 §34, P153): the rows the search box keeps, in the given order. A row is
+ * `{ id, title, details, jobNumber, siteName, assigneeNames }`. The tabs' counts are taken before it. iOS: none yet
+ * (`TasksDetailView` and `ProjectDetailView` match in Swift).
+ */
+suspend fun RulebookEngine.taskSearch(rows: List<JsonObject>, query: String): List<JsonObject>? =
+    call("taskSearch", args(JsonArray(rows), JsonPrimitive(query))).valueOrNull().objects()
+
+/**
  * The one reader of a `filterTasks` answer (known issue #123), used by [filterTasks] and [taskFilterMatchCounts]: the
  * tasks of [tasks] whose `id` is among the answered rows' ids, in [tasks] order. Null when there is no answer, the answer
  * is not a list of rows, or any answered row has no text `id`. Reads the answer only: it decides nothing.

@@ -150,7 +150,7 @@ suspend fun RulebookEngine.accountTypeChangeWrites(
 
 // MARK: Active (§11)
 
-/** One write of `userActiveWrites`: [kind] "userProfile" or "membership". */
+/** One write of `userActiveWrites` or `superAdminTransferWrites`: [kind] "userProfile", "membership" or "organization". */
 data class PathWrite(val path: String, val kind: String, val fields: JsonObject)
 
 /**
@@ -170,6 +170,53 @@ suspend fun RulebookEngine.userActiveWrites(organizationId: String, person: Json
     ).asObjects()?.map { w ->
         PathWrite(w["path"].asText() ?: return null, w["kind"].asText() ?: return null, w["fields"] as? JsonObject ?: return null)
     }
+
+// MARK: Change Super Admin (§11, §16)
+
+/**
+ * `canChangeSuperAdmin(viewer, target, { creatorUserId })` (1.170.0, P695): only on the viewer's own page, and only for the
+ * Super Admin, the company's creator included. iOS works it out in Swift (`EditUserView.canOfferChangeSuperAdmin`).
+ */
+suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonObject, creatorUserId: String?): Boolean? =
+    (answer("canChangeSuperAdmin", viewer, target, JsonObject(mapOf("creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull)))) as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.booleanOrNull
+
+/**
+ * `superAdminSuccessors(roster, currentUserId)` (1.170.0, P695): who may take over, in the order shown. [roster] is the
+ * folded roster (`rosterPeople`), as `parseUserDocument` reads it. iOS: `EditUserView.superAdminTransferCandidates` in Swift.
+ */
+suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String): List<JsonObject>? =
+    answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId)).asObjects()
+
+/** `SUPER_ADMIN_SUCCESSOR_EMPTY`: what the list says when nobody may take over. */
+suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textConstant("SUPER_ADMIN_SUCCESSOR_EMPTY")
+
+/**
+ * `superAdminTransferWrites({ organizationId, fromUserId, toUserId, previousCreatorUserId, roster })`: Super Admin passed
+ * from one person to another, as one batch: the organisation's creator and `members` entry, the new Super Admin's flags,
+ * and those of whoever is no longer it. [roster] is every users document of the organisation as stored, with its `id`.
+ * Null: refused ([toUserId] is [fromUserId] or missing) or no answer, as iOS. iOS:
+ * `CanonicalBusinessEngine.superAdminTransferWrites` (`UserStore.transferSuperAdmin`).
+ */
+suspend fun RulebookEngine.superAdminTransferWrites(
+    organizationId: String,
+    fromUserId: String,
+    toUserId: String,
+    previousCreatorUserId: String?,
+    roster: List<JsonObject>,
+): List<PathWrite>? =
+    answer(
+        "superAdminTransferWrites",
+        JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "fromUserId" to JsonPrimitive(fromUserId),
+            "toUserId" to JsonPrimitive(toUserId),
+            "previousCreatorUserId" to (previousCreatorUserId?.let(::JsonPrimitive) ?: JsonNull),
+            "roster" to JsonArray(roster),
+        )),
+    ).asObjects()?.map { w ->
+        PathWrite(w["path"].asText() ?: return null, w["kind"].asText() ?: return null, w["fields"] as? JsonObject ?: return null)
+    }?.ifEmpty { null }
 
 // MARK: Line managers (§8, §11)
 

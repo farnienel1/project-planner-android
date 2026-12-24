@@ -58,6 +58,7 @@ class TimesheetListRulesTest {
         assertTrue(copies.all { it.word("invoiceNumber").isNotBlank() })
         assertEquals("Original", engine.textConstant("TIMESHEET_ORIGINAL_VERSION_LABEL"))
         assertEquals("Earlier versions", engine.textConstant("TIMESHEET_EARLIER_VERSIONS_LABEL"))
+        assertEquals("Total not available (older export)", engine.textConstant("TIMESHEET_REVISION_TOTAL_UNKNOWN"))
     }
 
     @Test fun storedTimesReadToTheMillisecondAndNoneIsNull() = runTest {

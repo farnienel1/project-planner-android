@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.Add
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,20 +66,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -119,6 +128,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
@@ -403,6 +413,68 @@ private fun LazyListScope.tasksNotLoaded(refresh: PageRefresh?, tag: String) = i
     }
 }
 
+// MARK: - The search box
+
+/** The hub's box on the navy (iOS `tasksNavyHeader`, TasksDetailView.swift:329–347). */
+@Composable
+private fun HubSearch(typed: String, placeholder: String, onSearch: (String) -> Unit) = TaskSearchBox(
+    typed, placeholder, "tasks.search", onSearch, Modifier.padding(top = 20.dp),
+    text = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp, color = Color.White),
+    hint = PPColor.OnNavySecondary, fill = PPColor.OnNavyFill, line = PPColor.OnNavyStroke,
+    shape = RoundedCornerShape(14.dp), inside = PaddingValues(horizontal = 14.dp, vertical = 11.dp), symbol = 20.dp, gap = 10.dp,
+)
+
+/** A job's box, under its counts (iOS `tasksContent`, ProjectDetailView.swift:3100–3114). */
+@Composable
+private fun JobSearch(typed: String, placeholder: String, onSearch: (String) -> Unit) = TaskSearchBox(
+    typed, placeholder, "jobTasks.search", onSearch, Modifier.padding(top = 12.dp),
+    text = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp, color = RevampColors.Ink),
+    hint = RevampColors.Muted, fill = RevampColors.Surface, line = RevampColors.SearchBorder,
+    shape = RoundedCornerShape(12.dp), inside = PaddingValues(horizontal = 12.dp, vertical = 8.dp), symbol = 16.dp, gap = 8.dp,
+)
+
+/** The magnifier, the words typed or [placeholder] (the rulebook's), the whole box to tap. What it keeps is `taskSearch`'s. */
+@Composable
+private fun TaskSearchBox(
+    typed: String,
+    placeholder: String,
+    tag: String,
+    onSearch: (String) -> Unit,
+    modifier: Modifier,
+    text: TextStyle,
+    hint: Color,
+    fill: Color,
+    line: Color,
+    shape: RoundedCornerShape,
+    inside: PaddingValues,
+    symbol: Dp,
+    gap: Dp,
+) {
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        value = typed,
+        onValueChange = onSearch,
+        singleLine = true,
+        textStyle = text,
+        cursorBrush = SolidColor(text.color),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        modifier = modifier.fillMaxWidth().testTag(tag),
+        decorationBox = { field ->
+            Row(
+                Modifier.heightIn(min = 48.dp).clip(shape).background(fill).border(0.5.dp, line, shape).padding(inside),
+                horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = hint, modifier = Modifier.size(symbol))
+                Box(Modifier.weight(1f)) {
+                    if (typed.isEmpty()) Text(placeholder, style = text, color = hint)
+                    field()
+                }
+            }
+        },
+    )
+}
+
 // MARK: - Tasks hub
 
 private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
@@ -445,6 +517,7 @@ fun TasksHubScreen(
     }
     list.SaveableStateProvider("tasks") {
         TaskToastHost(c) {
+            val search by viewModel.search.collectAsStateWithLifecycle()
             TasksHubContent(
                 ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
                 refresh = PageRefresh(refreshing) { refresher.refresh() },
@@ -454,6 +527,8 @@ fun TasksHubScreen(
                 onRetryActions = viewModel::retryActions,
                 approvals = approvals,
                 decisions = decisions?.let { leaveDecisionsBinding(it.controller, it.actions) },
+                search = search,
+                onSearch = viewModel::search,
             )
         }
     }
@@ -477,6 +552,9 @@ internal fun TasksHubContent(
     onRetryActions: () -> Unit = {},
     approvals: LeaveApprovalsUi = LeaveApprovalsUi.None,
     decisions: LeaveDecisionsBinding? = null,
+    /** The words typed in the search box, as they are typed (the list follows with the rulebook's answer). */
+    search: String = "",
+    onSearch: (String) -> Unit = {},
 ) {
     val ready = ui as? TasksHubUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -490,6 +568,7 @@ internal fun TasksHubContent(
             if (ready != null) {
                 // iOS `tasksNavyHeader` (TasksDetailView.swift:317–327): overdue in amber while there is any.
                 NavyStats(ready.tabs.map { (key, label, count) -> NavyStat("$count", label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
+                ready.search?.let { HubSearch(search, it.placeholder, onSearch) }
                 if (ready.scopes.isNotEmpty()) {
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ready.scopes.forEach { (key, label) -> HeaderChip(label, ready.scope == key, "tasks.scope.$key") { onScope(key) } }
@@ -519,8 +598,9 @@ internal fun TasksHubContent(
                         else -> if (mine) R.string.tasks_empty_active_mine to R.string.tasks_empty_active_mine_body
                         else R.string.tasks_empty_active_everyone to R.string.tasks_empty_active_everyone_body
                     }
+                    val noMatch = hub.search?.noMatch
                     Spacer(Modifier.height(12.dp))
-                    EmptyTasks(stringResource(title), stringResource(body), "tasks.empty", icon = true)
+                    EmptyTasks(noMatch?.title ?: stringResource(title), noMatch?.body ?: stringResource(body), "tasks.empty", icon = true)
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
@@ -573,10 +653,13 @@ fun JobTasksScreen(
     } else {
         list.SaveableStateProvider("jobTasks") {
             TaskToastHost(c) {
+                val search by viewModel.search.collectAsStateWithLifecycle()
                 JobTasksContent(
                     ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask,
                     refresh = PageRefresh(refreshing) { refresher.refresh() },
                     onEditTask = viewModel::edit,
+                    search = search,
+                    onSearch = viewModel::search,
                 )
             }
         }
@@ -597,6 +680,9 @@ internal fun JobTasksContent(
     refresh: PageRefresh? = null,
     /** The pencil on a card, by task id. */
     onEditTask: (String) -> Unit = {},
+    /** As [TasksHubContent]'s. */
+    search: String = "",
+    onSearch: (String) -> Unit = {},
 ) {
     val ready = ui as? JobTasksUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -613,6 +699,7 @@ internal fun JobTasksContent(
                 EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     ready.counts.forEach { (key, label, count) -> JobTaskCount(key, label, count) }
                 }
+                ready.search?.let { JobSearch(search, it.placeholder, onSearch) }
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HeaderChip(stringResource(R.string.job_tasks_assigned_to_me), ready.pill == "mine", "jobTasks.pill.mine") { onPill("mine") }
                     ready.counts.forEach { (key, label, count) ->
@@ -644,8 +731,9 @@ internal fun JobTasksContent(
                         "overdue" -> R.string.job_tasks_empty_overdue to R.string.job_tasks_empty_overdue_body
                         else -> R.string.job_tasks_empty_active to R.string.job_tasks_empty_active_body
                     }
+                    val noMatch = job.search?.noMatch
                     Spacer(Modifier.height(12.dp))
-                    EmptyJobTasks(stringResource(title), stringResource(body), onNewTask.takeIf { job.canCreate && job.pill == "active" })
+                    EmptyJobTasks(noMatch?.title ?: stringResource(title), noMatch?.body ?: stringResource(body), onNewTask.takeIf { job.canCreate && job.pill == "active" })
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }

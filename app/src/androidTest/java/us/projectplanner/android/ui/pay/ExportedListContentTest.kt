@@ -51,7 +51,7 @@ class ExportedListContentTest {
     )
 
     private val versions = listOf(
-        ExportedVersion("timesheet_ollie_0", "Original", false, "TS-100200", 1_795_000_000_000.0, null, null),
+        ExportedVersion("timesheet_ollie_0", "Original", false, "TS-100200", 1_795_000_000_000.0, "Total not available (older export)", null),
         ExportedVersion("timesheet_ollie", "REV 1", true, "TS-100200-REV1", 1_795_100_000_000.0, "£1,250.00", "Difference not available (older export)", "REV 1"),
     )
     private val ollie = row("ollie", "Ollie", "Young", "2026-11-16", "2026-11-30", 1_795_200_000_000.0, versions)

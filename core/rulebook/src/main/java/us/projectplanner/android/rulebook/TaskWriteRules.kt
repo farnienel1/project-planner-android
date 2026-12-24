@@ -182,6 +182,21 @@ suspend fun RulebookEngine.taskCopy(group: String, key: String, values: Map<Stri
     return call("taskCopyText", twArgs(JsonPrimitive(template), filled), memo = true).valueOrNull().twText()
 }
 
+/** What a list says when it has no tasks: its title and the line under it. */
+data class TaskEmptyWords(val title: String, val body: String)
+
+/**
+ * `TASK_COPY.empty.search`: what a list says when the words typed match no task, its title filled with [query]
+ * (`taskCopyText`: "No tasks match "gate""), as web's `TaskList`.
+ */
+suspend fun RulebookEngine.taskNoMatchWords(query: String): TaskEmptyWords? {
+    val copy = constant("TASK_COPY").valueOrNull() as? JsonObject ?: return null
+    val words = (copy["empty"] as? JsonObject)?.get("search") as? JsonObject ?: return null
+    val title = words["title"].twText() ?: return null
+    val filled = call("taskCopyText", twArgs(JsonPrimitive(title), JsonObject(mapOf("query" to JsonPrimitive(query))))).valueOrNull().twText()
+    return TaskEmptyWords(filled ?: return null, words["body"].twText() ?: return null)
+}
+
 /** The whole `TASK_COPY` group [group] (`form`, `complete`, `detail`, `delete`, `toasts`, `errors`), each key with its text. */
 suspend fun RulebookEngine.taskCopyGroup(group: String): Map<String, String>? {
     val copy = constant("TASK_COPY").valueOrNull() as? JsonObject ?: return null

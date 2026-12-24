@@ -55,6 +55,10 @@ class LeaveDeciderTest {
         unreadable: Boolean = false,
         /** The refusal answer's `withWriteMetadata`; null leaves it out. */
         refusalMetadata: JsonElement? = JsonPrimitive(true),
+        /** The requester's other line managers (`leaveDecisionPeerNotices` writes one row for each). */
+        peers: List<String> = emptyList(),
+        /** Whether the requester is told themself (`holidayDecisionRecipients`). */
+        requesterHasAccount: Boolean = true,
     ) = CannedEngine(
         (cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
             "offlineAvailability" to { _: JsonArray -> JsonPrimitive(availability) },
@@ -93,9 +97,27 @@ class LeaveDeciderTest {
             "leaveDecisionRequester" to { a: JsonArray -> JsonObject(mapOf("id" to a[0].jsonObject["userId"]!!)) },
             "holidayDecisionRecipients" to { a: JsonArray ->
                 val requester = a[0].jsonObject["id"]!!.jsonPrimitive.content
-                JsonArray(if (requester == a[1].jsonObject["id"]!!.jsonPrimitive.content) emptyList() else listOf(JsonPrimitive(requester)))
+                JsonArray(if (!requesterHasAccount || requester == a[1].jsonObject["id"]!!.jsonPrimitive.content) emptyList() else listOf(JsonPrimitive(requester)))
             },
             "annualLeaveAdjustmentAuthorName" to { _: JsonArray -> JsonPrimitive("Lee Boss") },
+            "personSignatureName" to { a: JsonArray -> JsonPrimitive("Name of ${a[0].jsonObject["id"]?.jsonPrimitive?.content ?: "nobody"}") },
+            // The other line managers' rows (canned): one for each of [peers], echoing what the decider passed.
+            "leaveDecisionPeerNotices" to { a: JsonArray ->
+                val i = a[0].jsonObject
+                JsonArray(peers.map { peer ->
+                    JsonObject(mapOf(
+                        "id" to JsonPrimitive("P-${i["kind"]!!.jsonPrimitive.content}-$peer"),
+                        "type" to JsonPrimitive("line_manager_peer_update"),
+                        "title" to JsonPrimitive("Line manager update"),
+                        "message" to JsonPrimitive(
+                            listOf("decidedByName", "kind", "subjectName", "startDayKey", "endDayKey", "timeSlot").joinToString("|") { i[it]!!.jsonPrimitive.content } +
+                                "|${i["subject"]!!.jsonObject["id"]!!.jsonPrimitive.content}|${i["decider"]!!.jsonObject["id"]!!.jsonPrimitive.content}|${i["roster"]!!.jsonArray.size}",
+                        ),
+                        "userId" to JsonPrimitive(peer),
+                        "relatedId" to i["holidayId"]!!,
+                    ))
+                })
+            },
             "holidayDecisionNotice" to { a: JsonArray ->
                 val i = a[0].jsonObject
                 JsonObject(mapOf(
@@ -122,7 +144,9 @@ class LeaveDeciderTest {
     /** The notice rows handed on, with the actor (a fake [BookingLeaveNotices.companyActivity]). */
     private val told = mutableListOf<Pair<List<JsonObject>, String>>()
     private var noticeFails = false
+    private var noticesTried = 0
     private val notices = CompanyActivityNotices { rows, actor ->
+        noticesTried++
         if (noticeFails) throw IllegalStateException("inbox down")
         told += rows to actor
         NoticeReport(written = rows.size)
@@ -293,6 +317,65 @@ class LeaveDeciderTest {
         told.clear()
         decider(engine(), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
         assertEquals("N-approved-h1", told.single().first.single()["id"]!!.jsonPrimitive.content)
+    }
+
+    // MARK: - The other line managers' notice (P664)
+
+    private fun rowsTold() = told.flatMap { it.first }
+    private fun ids() = rowsTold().map { it["id"]!!.jsonPrimitive.content }
+    private fun datedSink(cancellation: Boolean = false) = sink(cancellation).apply {
+        docs[path] = JsonObject(docs[path]!! + mapOf("startDayKey" to JsonPrimitive("2026-12-21"), "endDayKey" to JsonPrimitive("2026-12-22"), "timeSlot" to JsonPrimitive("AM")))
+    }
+
+    /** iOS `notifyPeerLineManagers`: after each decision, the rulebook's rows as they are, in this organisation, by the decider. */
+    @Test fun eachDecisionTellsTheOtherLineManagers() = runTest {
+        val decisions = listOf(
+            Triple(LeaveDecision.Approve, false, "approved"), Triple(LeaveDecision.Decline(" Busy "), false, "declined"),
+            Triple(LeaveDecision.ApproveCancellation, true, "cancellationApproved"), Triple(LeaveDecision.KeepBooking, true, "cancellationDeclined"),
+        )
+        for ((decision, cancellation, kind) in decisions) {
+            told.clear()
+            assertEquals(kind, LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim", "pat")), datedSink(cancellation)).decide(session, basis, "h1", decision))
+            assertEquals(kind, listOf("N-$kind-h1", "P-$kind-kim", "P-$kind-pat"), ids())
+            assertEquals(kind, listOf("boss"), told.map { it.second }.distinct())
+            val row = rowsTold()[1]
+            // The decider, the kind, the person, the days and half day, who both are, and the whole roster. Never the reason.
+            assertEquals("Name of nobody|$kind|Name of u1|2026-12-21|2026-12-22|AM|u1|boss|1", row["message"]!!.jsonPrimitive.content)
+            assertEquals(listOf("line_manager_peer_update", "Line manager update", "kim", "h1", "org1", "boss"), listOf("type", "title", "userId", "relatedId", "organizationId", "actorUserId").map { row[it]!!.jsonPrimitive.content })
+        }
+    }
+
+    /** The decider's name is their own roster row's (ids compare without case), else the signed-in account's. */
+    @Test fun theDeciderIsNamedFromTheRoster() = runTest {
+        val onRoster = basis.copy(roster = basis.roster + JsonObject(mapOf("id" to JsonPrimitive("BOSS"))))
+        decider(engine(peers = listOf("kim")), datedSink()).decide(session, onRoster, "h1", LeaveDecision.Approve)
+        assertEquals("Name of BOSS", rowsTold().last()["message"]!!.jsonPrimitive.content.substringBefore('|'))
+    }
+
+    @Test fun aRequesterWithNoAccountStillTellsTheLineManagers() = runTest {
+        decider(engine(peers = listOf("kim"), requesterHasAccount = false), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
+        assertEquals(listOf("P-approved-kim"), ids())
+    }
+
+    @Test fun noAnswerForOneNoticeStillSendsTheOther() = runTest {
+        for (missing in listOf("holidayDecisionNotice", "holidayDecisionRecipients", "annualLeaveAdjustmentAuthorName")) {
+            told.clear()
+            decider(engine(peers = listOf("kim"), silent = setOf(missing)), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
+            assertEquals(missing, listOf("P-approved-kim"), ids())
+        }
+        // Without either name no row for them is made up.
+        for (missing in listOf("leaveDecisionPeerNotices", "personSignatureName")) {
+            told.clear()
+            decider(engine(peers = listOf("kim"), silent = setOf(missing)), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
+            assertEquals(missing, listOf("N-approved-h1"), ids())
+        }
+    }
+
+    /** The inbox refusing the first notice does not keep the second from being sent, and the decision stands. */
+    @Test fun aPeerNoticeThatFailsNeverUndoesTheDecision() = runTest {
+        noticeFails = true
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals("both were tried", 2, noticesTried)
     }
 
     @Test fun nothingWrittenTellsNobody() = runTest {

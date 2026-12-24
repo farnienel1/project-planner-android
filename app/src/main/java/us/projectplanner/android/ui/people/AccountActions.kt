@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MarkEmailUnread
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,10 @@ import us.projectplanner.android.data.AppAccessResult
 import us.projectplanner.android.data.AuthResult
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SuperAdminChange
+import us.projectplanner.android.data.SuperAdminSuccessor
+import us.projectplanner.android.data.SuperAdminTransferResult
+import us.projectplanner.android.data.SuperAdminTransferring
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.GhostUpgradeWords
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -74,8 +79,16 @@ data class AccountActionsUi(
     val form: AppAccessForm? = null,
     /** The set-up email that did not go: "Send the email again". */
     val unsent: UnsentInvite? = null,
+    /** "Change Super Admin" with who may take over; null: not offered. */
+    val superAdmin: SuperAdminChange? = null,
+    /** The list of who may take over is open. */
+    val pickingSuperAdmin: Boolean = false,
+    /** Who was picked: "Change Super Admin?" is asked about them. */
+    val nextSuperAdmin: SuperAdminSuccessor? = null,
+    /** Super Admin was passed on: the page closes, as the iPhone's (`dismiss()`). */
+    val passedOn: Boolean = false,
 ) {
-    val any: Boolean get() = passwordReset || appAccess != null || leaveReport || note != null
+    val any: Boolean get() = passwordReset || appAccess != null || leaveReport || superAdmin != null || note != null
 }
 
 interface AccountActions {
@@ -85,6 +98,11 @@ interface AccountActions {
     fun closeAppAccess() = Unit
     fun giveAppAccess() = Unit
     fun sendSetupEmailAgain() = Unit
+    fun openSuperAdminPicker() = Unit
+    fun closeSuperAdminPicker() = Unit
+    fun pickSuperAdmin(successor: SuperAdminSuccessor) = Unit
+    fun cancelSuperAdminChange() = Unit
+    fun changeSuperAdmin() = Unit
 }
 
 object NoAccountActions : AccountActions
@@ -95,6 +113,10 @@ interface AccountActionWords {
     fun resetNotSent(why: String): String
     fun invited(email: String): String
     fun emailNotSent(why: String): String
+    fun superAdminPassedOn(name: String): String
+    fun superAdminNotPassedOn(why: String): String
+    val onlyTheSuperAdmin: String
+    val chooseAnAdministrator: String
     val rules: String
 }
 
@@ -103,13 +125,17 @@ internal class ResourceAccountActionWords(private val resources: android.content
     override fun resetNotSent(why: String) = resources.getString(R.string.account_actions_reset_not_sent, why)
     override fun invited(email: String) = resources.getString(R.string.account_actions_invited, email)
     override fun emailNotSent(why: String) = resources.getString(R.string.account_actions_email_not_sent, why)
+    override fun superAdminPassedOn(name: String) = resources.getString(R.string.super_admin_passed_on, name)
+    override fun superAdminNotPassedOn(why: String) = resources.getString(R.string.super_admin_not_passed_on, why)
+    override val onlyTheSuperAdmin get() = resources.getString(R.string.super_admin_only)
+    override val chooseAnAdministrator get() = resources.getString(R.string.super_admin_choose_administrator)
     override val rules get() = resources.getString(R.string.engine_failed)
 }
 
 /**
- * Send password reset, Give app access and the way to the Annual leave report on Edit user (iOS `EditUserView`
- * `actionsChromeSection`). Who sees each comes from the page's own rulebook answers: `editUserAccess(...).canEdit`,
- * `parseUserDocument`'s `ghost` and `passwordSet`, `permissionLevelOf`, and `canUpgradeGhost`.
+ * Send password reset, Change Super Admin, Give app access and the way to the Annual leave report on Edit user (iOS
+ * `EditUserView` `actionsChromeSection`). Who sees each comes from the page's own rulebook answers: `editUserAccess(...).canEdit`,
+ * `parseUserDocument`'s `ghost` and `passwordSet`, `permissionLevelOf`, `canUpgradeGhost`, and [EditUserState.Ready.superAdminChange].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountActionsController(
@@ -124,9 +150,18 @@ class AccountActionsController(
     private val words: AccountActionWords,
     /** As [EditUserController]'s: until the page closes. An email being sent runs in [scope]. */
     sharing: SharingStarted = SharingStarted.Eagerly,
+    private val superAdmins: SuperAdminTransferring? = null,
 ) : AccountActions {
-    private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean)
-    private data class Chrome(val busy: Boolean = false, val note: String? = null, val form: AppAccessForm? = null, val unsent: UnsentInvite? = null)
+    private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean, val superAdmin: SuperAdminChange? = null)
+    private data class Chrome(
+        val busy: Boolean = false,
+        val note: String? = null,
+        val form: AppAccessForm? = null,
+        val unsent: UnsentInvite? = null,
+        val pickingSuperAdmin: Boolean = false,
+        val nextSuperAdmin: SuperAdminSuccessor? = null,
+        val passedOn: Boolean = false,
+    )
 
     private val chrome = MutableStateFlow(Chrome())
     private val loaded = MutableStateFlow<EditUserState.Ready?>(null)
@@ -140,12 +175,13 @@ class AccountActionsController(
                 passwordReset = ready.canEdit && !ready.ghost && ready.person.isTrue("passwordSet") && !ready.person.text("email").isNullOrBlank(),
                 appAccess = if (ready.ghost && engine.canUpgradeGhost(viewer, ready.stored) == true) engine.ghostUpgradeWords() else null,
                 leaveReport = ready.viewerIsAdmin && !ready.superAdmin && ready.level != ADMIN_LEVEL,
+                superAdmin = ready.superAdminChange.takeIf { superAdmins != null },
             )
         }
     }.distinctUntilChanged()
 
     val ui: StateFlow<AccountActionsUi> = combine(shown, chrome, online) { s, c, connected ->
-        AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent)
+        AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent, s.superAdmin, c.pickingSuperAdmin, c.nextSuperAdmin, c.passedOn)
     }.stateIn(scope, sharing, AccountActionsUi())
 
     private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
@@ -203,6 +239,39 @@ class AccountActionsController(
         }
     }
 
+    override fun openSuperAdminPicker() {
+        if (ui.value.superAdmin == null || chrome.value.busy) return
+        chrome.update { it.copy(pickingSuperAdmin = true, nextSuperAdmin = null, note = null) }
+    }
+
+    override fun closeSuperAdminPicker() = chrome.update { it.copy(pickingSuperAdmin = false) }
+
+    /** The list closes and "Change Super Admin?" is asked, as the iPhone's sheet and alert. */
+    override fun pickSuperAdmin(successor: SuperAdminSuccessor) = chrome.update { it.copy(pickingSuperAdmin = false, nextSuperAdmin = successor) }
+
+    override fun cancelSuperAdminChange() = chrome.update { it.copy(nextSuperAdmin = null) }
+
+    /** iOS `transferSuperAdmin(to:)`: the note under the row, and the page closes once it is done. */
+    override fun changeSuperAdmin() {
+        val page = loaded.value ?: return
+        val next = chrome.value.nextSuperAdmin ?: return
+        val passing = superAdmins ?: return
+        chrome.update { it.copy(nextSuperAdmin = null) }
+        once {
+            val result = passing.transfer(session, page, next.id)
+            Feedback.saved(result == SuperAdminTransferResult.Changed)
+            val said = when (result) {
+                SuperAdminTransferResult.Changed -> words.superAdminPassedOn(next.shownName)
+                SuperAdminTransferResult.Offline -> offlineWords
+                SuperAdminTransferResult.RulesUnavailable -> words.rules
+                SuperAdminTransferResult.NoLongerSuperAdmin -> words.onlyTheSuperAdmin
+                SuperAdminTransferResult.NoLongerASuccessor -> words.chooseAnAdministrator
+                is SuperAdminTransferResult.Failed -> words.superAdminNotPassedOn(result.message)
+            }
+            it.copy(note = said, unsent = null, passedOn = result == SuperAdminTransferResult.Changed)
+        }
+    }
+
     /** One action at a time: a second tap while one is being sent does nothing. */
     private fun once(work: suspend (Chrome) -> Chrome) {
         if (chrome.value.busy) return
@@ -221,13 +290,19 @@ class AccountActionsController(
     }
 }
 
-/** The rows, in the iPhone's order: password reset, Annual leave report, Give app access (Change user type follows). */
+/** The rows, in the iPhone's order: password reset, Change Super Admin, Annual leave report, Give app access (Change user type follows). */
 internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: AccountActions, tag: String, onLeaveReport: () -> Unit) {
     val enabled = ui.online && !ui.busy
     if (ui.passwordReset) item(key = "account.passwordReset") {
         ActionButton(
             Icons.Rounded.Key, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.account_actions_password_reset), stringResource(R.string.account_actions_password_reset_note),
             enabled = enabled, chevron = true, tag = "$tag.passwordReset", onClick = actions::sendPasswordReset,
+        )
+    }
+    if (ui.superAdmin != null) item(key = "account.superAdmin") {
+        ActionButton(
+            Icons.Rounded.WorkspacePremium, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.super_admin_change), stringResource(R.string.super_admin_change_subtitle),
+            enabled = enabled, chevron = true, tag = "$tag.changeSuperAdminRow", onClick = actions::openSuperAdminPicker,
         )
     }
     if (ui.leaveReport) item(key = "account.leaveReport") {

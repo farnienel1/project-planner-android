@@ -28,11 +28,9 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 
 ### What waits
 
-- **The owner's yes in the web and iPhone chat** to rulebooks **1.168.0, 1.169.0 and 1.170.0**; 1.171.0 and 1.172.0 follow. They finish the
-  most screens: `docs/coordinator/WEB_NEXT.md` says what each brings. Take each in its own PR once web has merged it.
-- **The site map** (A44, and parts of A1, A11, A39 and A40) is built on branch `site-map` and not joined: it waits for the owner's yes to the
-  app sending its name to OpenStreetMap and postcodes.io (known issue #692). When it goes in, take the map lines out of
-  `NOT_FINISHED_24DEC.md` (#25, #148, #171, #630).
+- **The owner said yes on 24 Dec, 21:19** to rulebooks 1.168.0 to 1.172.0; the web chat merged them that night. What to build with each is in
+  `docs/coordinator/plans-1172/README.md`; whatever is still 🟡 in the checklist after tonight's last batch is what was not reached.
+- **The site map is in** (#423): asked about the app's name (known issue #692), the owner said "What does web app ios say? Go with that".
 - **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0) and P765: "Generate Timesheet" on the person's own sheet
   (known issue #699) and a line manager's decisions in its figures before they sign it off (#777). Do not build either again. What needed no
   missing rule went in with branch `ready-1167`.
@@ -50,12 +48,12 @@ on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/r
 2. **Switch Crashlytics on, then Play Console and Firebase:** `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
    `docs/release/PLAY_DATA_SAFETY.md` and the store words and pictures in `PLAY_STORE_LISTING.md` and `play/`. The upload key is made and
    kept on his Mac. Nothing is uploaded before his yes to a tester build.
-3. **Answer:** the site map (above: it closes A11, A39, A40 and A44), #472 (picture tests; suggested: no; it closes A82), Q84 and Q85 (where the map centres; `docs/reports/WEB_PROMPT_P100_P115.md`), P710 (sending a new RAMS out to be signed; known
+3. **Answer:** Q84 and Q85 (where the map centres; `docs/reports/WEB_PROMPT_P100_P115.md`), P710 (sending a new RAMS out to be signed; known
    issue #706).
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#845**: take **#846** next. Proposals are used up to **P791**: take **P792** next. Search first, open branches
+- Known issues are used up to **#857**: take **#858** next. Proposals are used up to **P792**: take **P793** next. Search first, open branches
   included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.

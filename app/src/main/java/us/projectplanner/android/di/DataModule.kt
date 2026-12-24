@@ -137,6 +137,7 @@ import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
+import us.projectplanner.android.data.reminders.nextCutOffReminders
 import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
 import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -181,6 +182,7 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.rulebook.lastSeenTimings
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
@@ -609,11 +611,12 @@ object DataModule {
 
     /** The reminders this phone sets on itself (parity A77), kept in the app's private files across restarts. */
     @Provides @Singleton
-    fun provideLocalReminderSchedule(@ApplicationContext context: Context, iconNumber: AppIconNumber): LocalReminderSchedule =
+    fun provideLocalReminderSchedule(@ApplicationContext context: Context, iconNumber: AppIconNumber, engine: RulebookEngine): LocalReminderSchedule =
         LocalReminderSchedule(
             AtomicOutboxFile(File(context.filesDir, "phone-reminders.json")),
             AndroidReminderAlarm(context),
             AndroidReminderPoster(context, iconNumber),
+            nextCutOffs = engine::nextCutOffReminders,
         )
 
     /**
@@ -861,6 +864,11 @@ object DataModule {
         connectivity: Connectivity,
         reads: UserDeleteReads,
     ): UserDeleter = UserDeleter(engine, writer, reads, editor, connectivity.isOnline)
+
+    /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
+    @Provides @Singleton
+    fun provideSuperAdminTransfer(engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, connectivity: Connectivity): SuperAdminTransfer =
+        SuperAdminTransfer(engine, writer, reads, connectivity.isOnline)
 
     /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton

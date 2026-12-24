@@ -179,6 +179,38 @@ internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = canne
     "OFFLINE_REPLACE_REFUSED_MESSAGE" to { _ -> JsonPrimitive(REPLACE_REFUSED) },
 )
 
+/**
+ * `offlinePendingBookingOverlay` as web `offlinePendingBookings.ts` answers it (rulebook 1.170.0): this company's and
+ * account's waiting saves over the stored rows, the newest copy whole, whatever is deleted or replaced gone, each row
+ * under the server's spelling of its id. The real rule is tested on the emulator (core/rulebook BookingOfflineRulesTest).
+ */
+internal val cannedPendingBookingOverlay: (JsonArray) -> JsonElement = { a ->
+    val ask = a[0].jsonObject
+    fun key(e: JsonElement?) = e.text().orEmpty().trim().lowercase()
+    val saves = LinkedHashMap<String, JsonObject>()
+    val removed = mutableSetOf<String>()
+    for (item in ask.getValue("queue").jsonArray.map { it.jsonObject }) {
+        if (key(item["organizationId"]) != key(ask["organizationId"]) || key(item["userId"]) != key(ask["userId"])) continue
+        val id = key(item["bookingId"])
+        val here = key(item["collection"]) == key(ask["collection"])
+        if (item["operation"].text() == "delete" && here) removed += id
+        for (row in (item["replaced"] as? JsonArray).orEmpty()) {
+            if (key(row.jsonObject["collection"]) == key(ask["collection"])) removed += key(row.jsonObject["bookingId"])
+        }
+        val booking = item["booking"] as? JsonObject
+        if (here && booking != null) {
+            saves -= id
+            saves[id] = JsonObject(booking + ("id" to item.getValue("bookingId")))
+        }
+    }
+    val stored = ask.getValue("stored").jsonArray.map { it.jsonObject }
+    val spelling = stored.associate { key(it["id"]) to it.getValue("id") }
+    JsonArray(
+        stored.filter { key(it["id"]) !in saves && key(it["id"]) !in removed } +
+            saves.filterKeys { it !in removed }.map { (id, row) -> JsonObject(row + ("id" to (spelling[id] ?: row.getValue("id")))) },
+    )
+}
+
 private val bookingJson = Json { encodeDefaults = true }
 private var nextBookingId = 0
 

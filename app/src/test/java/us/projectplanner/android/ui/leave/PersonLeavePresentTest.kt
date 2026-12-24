@@ -112,7 +112,7 @@ class PersonLeavePresentTest {
         val answer = JsonObject(mapOf(
             "hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(23.5), "usedThisYear" to JsonPrimitive(3),
             "shownTaken" to JsonPrimitive(3), "shownPending" to JsonPrimitive(0.5), "adjustmentDays" to JsonPrimitive(2),
-            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(27),
             "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
         ))
         val shown = shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), "+2 days"))).balance as BalanceUi.Shown
@@ -123,13 +123,18 @@ class PersonLeavePresentTest {
         assertEquals(3.5f / 27f, shown.hero.ring, 0.0001f)
         fun ring(vararg change: Pair<String, JsonPrimitive>) =
             (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(JsonObject(answer + change), obj(), null))).balance as BalanceUi.Shown).hero.ring
-        assertEquals("more than the whole pot is a full ring", 1f, ring("remaining" to JsonPrimitive(-2), "shownTaken" to JsonPrimitive(28)), 0f)
-        assertEquals("no allowance, an empty ring", 0f, ring("hasAllowance" to JsonPrimitive(false)), 0f)
-        // Adjusted: no Allowance tile (as My leave).
-        assertEquals(null, shown.hero.allowance)
-        // A figure missing from the answer is never filled in.
-        val missing = JsonObject(answer - "shownTaken")
-        assertEquals(BalanceUi.RulesUnavailable, shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(missing, obj(), null))).balance)
+        assertEquals("more than the whole pot is a full ring", 1f, ring("remaining" to JsonPrimitive(-1.5), "shownTaken" to JsonPrimitive(28)), 0f)
+        assertEquals("no allowance, an empty ring", 0f, ring("hasAllowance" to JsonPrimitive(false), "allowance" to JsonPrimitive(0)), 0f)
+        assertEquals("an allowance of nothing, an empty ring", 0f, ring("allowance" to JsonPrimitive(0)), 0f)
+        // The Allowance tile has the 2 added in it, as iOS `entitlementDays`; without an allowance there is no tile.
+        assertEquals("27", shown.hero.allowance)
+        val none = JsonObject(answer + mapOf("hasAllowance" to JsonPrimitive(false), "allowance" to JsonPrimitive(0)))
+        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(none, obj(), null))).balance as BalanceUi.Shown).hero.allowance)
+        // A figure missing from the answer is never filled in, the allowance no more than the days taken.
+        for (gone in listOf("shownTaken", "allowance")) {
+            val missing = JsonObject(answer - gone)
+            assertEquals(gone, BalanceUi.RulesUnavailable, shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(missing, obj(), null))).balance)
+        }
         assertEquals(BalanceUi.AdjustmentsFailed, shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.AdjustmentsFailed)).balance)
         assertEquals(BalanceUi.Loading, shown(state(HolidayStatus.Loaded)).balance)
     }
@@ -142,7 +147,7 @@ class PersonLeavePresentTest {
         val answer = JsonObject(mapOf(
             "hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(26.5), "usedThisYear" to JsonPrimitive(0),
             "shownTaken" to JsonPrimitive(0), "shownPending" to JsonPrimitive(0), "adjustmentDays" to JsonPrimitive(1.5),
-            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(26.5),
             "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
         ))
         val rows = listOf(
@@ -180,7 +185,7 @@ class PersonLeavePresentTest {
     private val heroAnswer = JsonObject(mapOf(
         "hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(1.5), "usedThisYear" to JsonPrimitive(3),
         "shownTaken" to JsonPrimitive(3), "shownPending" to JsonPrimitive(0), "adjustmentDays" to JsonPrimitive(0),
-        "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+        "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(25),
         "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
     ))
 

@@ -12,16 +12,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertTextEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import us.projectplanner.android.data.offline.QueuedBookingChange
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
-import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The job page's day list under the grid (A29; iOS `ProjectDetailView.schedulingDayCard`). */
@@ -71,15 +68,14 @@ class JobDayListContentTest {
         rule.onNodeWithText("Pending sync").assertIsDisplayed()
     }
 
-    /** Known issue #53: under the mark, what the queued change will do; the row's own times stay the last synced ones. */
-    @Test fun aPendingRowSaysWhatItChangesTo() {
-        val changed = labour.copy(change = PendingChangeUi(QueuedBookingChange.Kind.EDIT, "Tue 8 Dec · C1 One · 07:00–15:00"))
-        val ui = ui().let { u -> u.copy(days = u.days.map { d -> d.copy(rows = d.rows.map { if (it.key == labour.key) changed else it }) }) }
-        rule.showUnderEachCondition(content = { JobSchedulingContent(ui, onClose = {}, onShift = {}) }) { condition ->
+    /** The row is already the changed booking (RULEBOOK §2, 1.170.0), so nothing is said under its mark (iOS `PendingSyncIndicator`). */
+    @Test fun aPendingRowSaysOnlyPendingSync() {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }) { condition ->
             scrollTo("$today.row.bookings/l1")
-            val words = rule.onNodeWithTag("$today.row.bookings/l1.pendingSync.change", useUnmergedTree = true)
-            words.assertTextEquals("Changes to: Tue 8 Dec · C1 One · 07:00–15:00").assertTextNotCut()
+            val words = rule.onNodeWithText("Pending sync", useUnmergedTree = true)
+            words.assertTextNotCut()
             if (condition.dark) words.assertStandsOutInDark()
+            rule.onNodeWithTag("$today.row.bookings/l1.pendingSync.change", useUnmergedTree = true).assertDoesNotExist()
             rule.onNodeWithText("07:30–18:00", useUnmergedTree = true).assertExists()
         }
     }

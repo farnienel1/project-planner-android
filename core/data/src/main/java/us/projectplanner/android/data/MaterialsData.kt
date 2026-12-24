@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.MaterialTexts
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.ResendLine
@@ -35,6 +37,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.jobIdQueryValues
+import us.projectplanner.android.rulebook.materialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendDeliveries
 import us.projectplanner.android.rulebook.materialSendLineTexts
@@ -405,17 +408,27 @@ data class MaterialCatalogue(
     val groups: List<CatalogueGroup>,
     /** With a search: `rankMaterialRecords` over `catalogueRecordFromItem`, best first. Null with no search. */
     val matches: List<CatalogueItem>?,
+    /**
+     * The header's Brands, Categories and Added today, of the whole catalogue whatever is searched. Null when the page did
+     * not ask for them; [Answered] with null when the rules had no answer, which leaves the list as it is.
+     */
+    val counts: Answered<MaterialCatalogueCounts>? = null,
 )
 
-/** The organisation's `materialCatalogue`, read only, each item through `parseMaterialCatalogueDocument`. */
+/**
+ * The organisation's `materialCatalogue`, read only, each item through `parseMaterialCatalogueDocument`. [withCounts]: the
+ * catalogue's own page, whose header has `materialCatalogueCounts`; counted again at the company's midnight.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MaterialCatalogueData(
     private val engine: RulebookEngine,
     listener: PlannedListener,
     private val session: Session,
     scope: CoroutineScope,
+    withCounts: Boolean = false,
+    nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    private class Loaded(val items: List<CatalogueItem>, val records: List<JsonObject>)
+    private class Loaded(val items: List<CatalogueItem>, val records: List<JsonObject>, val counts: Answered<MaterialCatalogueCounts>? = null)
 
     private val loaded: Flow<ReadState<Loaded>> = listener.readRows(
         session.organizationId,
@@ -428,6 +441,24 @@ class MaterialCatalogueData(
             }
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    /** [loaded] with the header's figures where the page has them: counted once per change of the catalogue or of the day, not per letter searched. */
+    private val counted: Flow<ReadState<Loaded>> = if (!withCounts) {
+        loaded
+    } else {
+        combine(loaded, organizationMidnights(engine, session.timeZone, nowMs)) { state, now -> state to now }
+            .mapLatest { (state, now) ->
+                when (state) {
+                    ReadState.Loading -> ReadState.Loading
+                    ReadState.RulesUnavailable -> ReadState.RulesUnavailable
+                    is ReadState.Ready -> {
+                        val counts = engine.materialCatalogueCounts(state.value.items.map { it.row }, now, session.timeZone)
+                        ReadState.Ready(Loaded(state.value.items, state.value.records, Answered(counts)), state.fromCache, state.failedSources)
+                    }
+                }
+            }
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+    }
 
     /** The catalogue's items as the rulebook reads them, for what is checked against it ([fromServer]). */
     val rows: Flow<ReadState<List<JsonObject>>> = loaded.map { state ->
@@ -456,7 +487,7 @@ class MaterialCatalogueData(
     }
 
     /** The catalogue, searched for [query] when it is not blank. */
-    fun state(query: String): Flow<ReadState<MaterialCatalogue>> = loaded.mapLatest { state ->
+    fun state(query: String): Flow<ReadState<MaterialCatalogue>> = counted.mapLatest { state ->
         when (state) {
             ReadState.Loading -> ReadState.Loading
             ReadState.RulesUnavailable -> ReadState.RulesUnavailable
@@ -468,7 +499,7 @@ class MaterialCatalogueData(
                     hits.mapNotNull { all.getOrNull(it) }
                 }
                 val groups = all.groupBy { it.row.text("category").orEmpty() }.toSortedMap().map { (k, v) -> CatalogueGroup(k, v) }
-                ReadState.Ready(MaterialCatalogue(all, groups, matches), state.fromCache, state.failedSources)
+                ReadState.Ready(MaterialCatalogue(all, groups, matches, state.value.counts), state.fromCache, state.failedSources)
             }
         }
     }.distinctUntilChanged()

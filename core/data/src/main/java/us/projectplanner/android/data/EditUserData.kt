@@ -184,6 +184,8 @@ sealed interface EditUserState {
         val organizationName: String = "",
         /** The camera on the person's photo: [canEdit] (iOS `canUploadProfilePhoto`), and [mayReplaceProfilePhoto]. */
         val canChangePhoto: Boolean = false,
+        /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
+        val superAdminChange: SuperAdminChange? = null,
     ) : EditUserState
 }
 
@@ -382,6 +384,9 @@ class EditUserData(
 
         val canChangePhoto = access.canEdit && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
 
+        // Asked only on the viewer's own page, the one place the rule offers it.
+        val superAdminChange = if (isSelf) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster) ?: return unavailable).change else null
+
         return EditUserState.Ready(
             summary = summary,
             stored = stored,
@@ -416,6 +421,7 @@ class EditUserData(
             offline = summary.offline,
             creatorUserId = creatorUserId,
             canDelete = canDelete,
+            superAdminChange = superAdminChange,
             deleteAllowed = deleteRefusal.value == null,
             tradePreset = person.text("tradeTypePreset").orEmpty(),
             tradeCustom = person.text("tradeTypeCustom").orEmpty(),

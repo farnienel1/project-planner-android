@@ -39,6 +39,7 @@ class ExportedTimesheetsTest {
         "documentInstantMs" to { a: JsonArray -> (a[0] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let { JsonPrimitive(it.content.takeLast(2).toInt() * 1000) } ?: JsonNull },
         "formatMoney" to { a: JsonArray -> JsonPrimitive("${a[1].jsonPrimitive.content} ${a[0].jsonPrimitive.content}") },
         "TIMESHEET_ORIGINAL_VERSION_LABEL" to { _: JsonArray -> JsonPrimitive("Original") },
+        "TIMESHEET_REVISION_TOTAL_UNKNOWN" to { _: JsonArray -> JsonPrimitive("Total not available (older export)") },
         "selectableTimesheetPaymentRunPeriods" to { a: JsonArray -> JsonArray(a[0].jsonObject.getValue("observedPeriods").jsonArray) },
     ) as Map<String, (JsonArray) -> JsonElement>)
 
@@ -59,7 +60,7 @@ class ExportedTimesheetsTest {
         assertEquals(listOf("Original", "REV 1"), versions.map { it.label })
         assertEquals(listOf(false, true), versions.map { it.latest })
         assertEquals(listOf("TS-1", "TS-1-REV1"), versions.map { it.invoiceNumber })
-        assertNull("exported without a signed copy: its total is not known", versions[0].total)
+        assertEquals("exported without a signed copy: the rulebook's words for it", "Total not available (older export)", versions[0].total)
         assertEquals("GBP 1250.0", versions[1].total)
         assertEquals(listOf(null, "Difference not available (older export)"), versions.map { it.difference })
         // The line manager's signature, else the person's.

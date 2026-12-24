@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.profile.OTHER_PHOTO_REDRAW
 import us.projectplanner.android.ui.profile.ProfilePhotoFit
 import us.projectplanner.android.ui.profile.ProfilePhotoJpeg
 import java.io.ByteArrayOutputStream
@@ -21,7 +22,7 @@ import kotlin.math.roundToInt
  * - decoded and turned upright into a new bitmap ([ProfilePhotoJpeg.redraw]), so nothing of the picked file's metadata
  *   goes with it: a JPEG on white, any other photo (PNG, WebP, HEIC / HEIF) with its transparency kept;
  * - encoded as JPEG when [sourceType] (the type `detectUploadContentType` read from its bytes) is `image/jpeg`, else
- *   as PNG, brought to about 2.5 MB within the logo's cap by [ProfilePhotoFit.fit] (the profile photo's steps, iOS's
+ *   as PNG, brought to about 2.5 MB within the logo's cap by [ProfilePhotoFit.fit] ([OTHER_PHOTO_REDRAW], iOS's
  *   Swift numbers; the rulebook states the target, not the steps or the JPEG quality: P530 (c), known issue #172).
  *
  * A photo the phone cannot decode (e.g. a HEIC it has no decoder for) is [LogoRedrawResult.Failed]: it is refused,
@@ -35,7 +36,7 @@ internal object CompanyLogoImage {
     fun prepare(source: File, sourceType: String?, maxBytes: Long, folder: File): LogoRedrawResult {
         val jpeg = sourceType == JPEG
         val base = try {
-            ProfilePhotoJpeg.redraw(source, opaque = jpeg)
+            ProfilePhotoJpeg.redraw(source, OTHER_PHOTO_REDRAW.maxLongEdge, opaque = jpeg)
         } catch (e: Exception) {
             null
         } catch (e: OutOfMemoryError) {
@@ -45,7 +46,7 @@ internal object CompanyLogoImage {
             val longest = max(base.width, base.height)
             // A PNG ignores the quality: each size is encoded once.
             val pngBySize = HashMap<Int?, ByteArray?>()
-            ProfilePhotoFit.fit(longest, maxBytes) { maxDimension, quality ->
+            ProfilePhotoFit.fit(longest, maxBytes, OTHER_PHOTO_REDRAW) { maxDimension, quality ->
                 if (jpeg) encode(base, longest, maxDimension, Bitmap.CompressFormat.JPEG, quality)
                 else pngBySize.getOrPut(maxDimension) { encode(base, longest, maxDimension, Bitmap.CompressFormat.PNG, 100) }
             }

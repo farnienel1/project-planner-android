@@ -18,6 +18,7 @@ import us.projectplanner.android.data.ScheduleBookingData
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.ui.dates.OrganizationCalendar
@@ -30,7 +31,8 @@ import javax.inject.Inject
  * The Schedule booking wizard's view model (slice S5): one [ScheduleBookingModel] per page visit (a new visit starts
  * afresh, rotation keeps it), over [ScheduleBookingData] and the app's [BookingSaver]. While shown it asks the session
  * for the bookings of the chosen days and the day either side (`SessionDataViewModel.need`), so the save plan sees
- * every booking that could overlap (overnight ones included).
+ * every booking that could overlap (overnight ones included), the changes still waiting on this phone laid over them
+ * ([ScheduleSources.bookings]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -38,6 +40,7 @@ class ScheduleBookingViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val saver: BookingSaver,
     private val connectivity: Connectivity,
+    private val outbox: OutboxStore,
 ) : ViewModel() {
     private val visits = PageVisit(viewModelScope)
     private val _model = MutableStateFlow<ScheduleBookingModel?>(null)
@@ -74,7 +77,7 @@ class ScheduleBookingViewModel @Inject constructor(
         }
         if (!started) return
         val scope = visits.scope
-        val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
+        val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries)
         val collection = if (kind == SMALL_WORKS) SMALL_WORKS else PROJECTS
         val data = ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)
         need = { days -> shared.need(NEED_OWNER, days) }

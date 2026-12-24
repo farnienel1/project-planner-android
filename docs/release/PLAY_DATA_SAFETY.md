@@ -189,7 +189,7 @@ The website's page (`https://projectplanner.us/processors`, web `lib/legal/proce
 
 - **OpenStreetMap** (`tile.openstreetmap.org`) gets the numbers of the map squares on the screen, from all three (`data/MapTiles.kt:112`). The squares show roughly where the job being looked at is.
 - **postcodes.io** (`api.postcodes.io`) gets the job's postcode, only when the job has no pin and no coordinates in its address: every such job shown on the site map, and the one job on its Location page (`data/PostcodeLookup.kt:85`). The pin picker sends no postcode.
-- Neither gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself "ProjectPlannerAndroid/1.0 (site-map)", as the website names itself (`MAP_USER_AGENT`, known issue #692).
+- Neither gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself "ProjectPlannerAndroid/1.0 (site-map)", in the style of the name the website gives with its address lookups (`MAP_USER_AGENT`, known issue #692).
 
 What goes is the job's postcode, never as anyone's home address. A small work can be at a customer's home, though, so it can be a customer's own postcode; it goes with no name, job or account beside it. It is not the address of the person using the app, so no answer on this form changes [Likely].
 

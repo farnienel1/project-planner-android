@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PaymentRunRow
+import us.projectplanner.android.rulebook.paymentRunScheduleRows
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -33,13 +35,15 @@ sealed interface WeeklyReportState {
         /** `invoicingPeriod` for today under the organisation's `parseInvoicing` settings. */
         val invoicingPeriod: ReportRange,
         val offline: Boolean,
+        /** How the payment runs are set up, a row for each (`paymentRunScheduleRows`); none for a run with no days yet. */
+        val paymentRuns: List<PaymentRunRow>,
     ) : WeeklyReportState
 }
 
 /**
  * The Weekly report's launch page, read only (RULEBOOK §7): the quick ranges. iOS: `WeeklyReportView` quick select
  * (`thisWeekRange` / `lastWeekRange`, which iOS works out in Swift; Android asks `organizationWeekDayKeys`) and the
- * invoicing period card (`InvoicingPeriodResolver` → `invoicingPeriod`). Generating the files comes later.
+ * invoicing period card (`InvoicingPeriodResolver` → `invoicingPeriod`, `scheduleRows` → `paymentRunScheduleRows`). [WeeklyReportGenerator] works the report itself out.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WeeklyReportData(
@@ -85,6 +89,7 @@ class WeeklyReportData(
             lastWeek = range(lastStart, lastEnd) ?: return unavailable,
             invoicingPeriod = range(periodStart, periodEnd) ?: return unavailable,
             offline = doc.failedSources > 0,
+            paymentRuns = engine.paymentRunScheduleRows(invoicing) ?: return unavailable,
         )
     }
 }

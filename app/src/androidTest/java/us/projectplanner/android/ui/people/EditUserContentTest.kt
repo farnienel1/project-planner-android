@@ -35,6 +35,8 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.data.SuperAdminChange
+import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.GhostUpgradeWords
@@ -454,6 +456,64 @@ class EditUserContentTest {
         }) { _ ->
             rule.onNodeWithTag("editUser.giveAppAccess.send").assertUsable()
             rule.onNodeWithTag("editUser.giveAppAccess.cancel").assertUsable()
+        }
+    }
+
+    private val successors = SuperAdminChange(
+        listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test"), SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.",
+    )
+
+    /** iOS "Change Super Admin": the row, the list (name, then email), "Change Super Admin?". */
+    @Test fun changeSuperAdminPicksAPersonThenAsks() {
+        val calls = mutableListOf<String>()
+        var shown by mutableStateOf(AccountActionsUi(superAdmin = successors))
+        val account = object : AccountActions {
+            override fun openSuperAdminPicker() { shown = shown.copy(pickingSuperAdmin = true) }
+            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { shown = shown.copy(pickingSuperAdmin = false, nextSuperAdmin = successor) }
+            override fun changeSuperAdmin() { calls += shown.nextSuperAdmin!!.id }
+            override fun cancelSuperAdminChange() { calls += "cancel" }
+        }
+        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeSuperAdminRow"))
+        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertTextEquals("Change Super Admin", "Pick another administrator to take over.").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.superAdminPicker.person.c1").assertTextEquals("cal@x.test")
+        rule.onNodeWithTag("editUser.superAdminPicker.person.b1").assertTextEquals("Bea Boss", "bea@x.test").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.superAdminPicker.page").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.changeSuperAdmin.message").assertTextEquals("Bea Boss will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.")
+        rule.onNodeWithTag("editUser.changeSuperAdmin").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.changeSuperAdmin.cancel").assertUsable().performClick()
+        assertEquals(listOf("b1", "cancel"), calls)
+    }
+
+    @Test fun changeSuperAdminIsHiddenGreyedOutOfflineAndSaysWhenNobodyCanTakeOver() {
+        var shown by mutableStateOf(AccountActionsUi(passwordReset = true))
+        rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.passwordReset"))
+        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertDoesNotExist()
+        shown = AccountActionsUi(superAdmin = successors, online = false)
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeSuperAdminRow"))
+        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertIsNotEnabled()
+        shown = AccountActionsUi(superAdmin = successors.copy(successors = emptyList()), pickingSuperAdmin = true)
+        rule.onNodeWithTag("editUser.superAdminPicker.empty").assertTextEquals("You need another administrator first.")
+    }
+
+    @Test fun changeSuperAdminStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val listed = "editUser.superAdminPicker.person.b1"
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(superAdmin = successors, pickingSuperAdmin = true))
+        }) { condition ->
+            rule.onNodeWithTag(listed).assertUsable()
+            rule.textOf(listed).assertTextNotCut()
+            if (condition.dark) rule.textOf(listed).assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theSuperAdminQuestionStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(superAdmin = successors, nextSuperAdmin = successors.successors.first()))
+        }) { _ ->
+            rule.onNodeWithTag("editUser.changeSuperAdmin").assertUsable()
+            rule.onNodeWithTag("editUser.changeSuperAdmin.cancel").assertUsable()
         }
     }
 

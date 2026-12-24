@@ -94,6 +94,20 @@ check_running() {
   [ "$now" = "$app_pid" ] || fail "the app's process ended (it was $app_pid, now \"$now\")"
 }
 
+# Where to tap "Wait" when the phone's own System UI has stopped responding and says so over the app, as "x y"; nothing on
+# any other screen. Only that one message, by its exact words: the same message about this app is never touched.
+system_ui_wait_button() {
+  python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+nodes = [n for n in ET.parse(sys.argv[1]).getroot().iter("node") if n.get("package") == "android"]
+if any(re.fullmatch(r"System UI (isn.t responding|keeps stopping)", n.get("text", "")) for n in nodes):
+    for n in nodes:
+        if n.get("resource-id") == "android:id/aerr_wait":
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", n.get("bounds")))
+            print((left + right) // 2, (top + bottom) // 2)
+PY
+}
+
 # Reads what the app shows into screen.txt, one "x y words" line for each piece of text, where x y is its middle, and a
 # first line "0 0 [rotation N]". Fails when the phone can't read the screen just now (it is still moving); screen.txt then
 # keeps the last screen that could be read.
@@ -102,6 +116,14 @@ read_screen() {
   on_phone rm -f "$phone_xml" >/dev/null 2>&1 || return 1
   on_phone uiautomator dump "$phone_xml" >/dev/null 2>&1 || return 1
   timeout "$call_seconds" adb exec-out cat "$phone_xml" >"$out/screen.xml" 2>/dev/null || return 1
+  local wait_button
+  wait_button="$(system_ui_wait_button "$out/screen.xml" 2>/dev/null || true)"
+  if [ -n "$wait_button" ]; then
+    echo "Note: the phone's own System UI said it isn't responding, over the app. Pressed Wait."
+    # shellcheck disable=SC2086
+    on_phone input tap $wait_button || true
+    return 1
+  fi
   python3 - "$out/screen.xml" "$pkg" >"$out/screen.new" 2>/dev/null <<'PY' || return 1
 import re, sys, xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
@@ -210,6 +232,11 @@ print(next(c["expected"] for c in calls if c["function"] == "signInEmailMessage"
 PY
 )" || fail "web's contract no longer has signInEmailMessage(\"\")"
 
+# System UI's own trouble on the slow emulator, as app-ui-tests.yml: no dialog over the app, no timing of its animations.
+# One that opened before this is closed in read_screen (24 Dec 2026: it hid the sign-in page for 180 seconds).
+on_phone settings put global hide_error_dialogs 1 || true
+on_phone device_config put interaction_jank_monitor enabled false || true
+
 # 1. Offline first. The server shows that the check works (the phone reaches it), then that the phone is cut off.
 python3 -m http.server "$runner_port" --bind 127.0.0.1 --directory "$out/empty" >/dev/null 2>&1 &
 listener=$!
@@ -230,8 +257,7 @@ done
 echo "OK: the phone is offline"
 
 # 2. Install and start. The settings: no "Isn't responding" dialog of the slow emulator's own System UI over the app (as
-# app-ui-tests.yml; a crash of this app is read from the log), no wait for Google to check the APK, screen kept on.
-on_phone settings put global hide_error_dialogs 1 || true
+# app-ui-tests.yml; a crash of this app is read from the log; set above), no wait for Google to check the APK, screen kept on.
 on_phone settings put global verifier_verify_adb_installs 0 || true
 on_phone svc power stayon true || true
 on_phone wm dismiss-keyguard || true

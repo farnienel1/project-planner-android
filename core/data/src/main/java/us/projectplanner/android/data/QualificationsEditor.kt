@@ -19,6 +19,7 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.QualificationMaps
+import us.projectplanner.android.rulebook.QualificationNameCheck
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -30,6 +31,8 @@ import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.parseQualificationDocument
 import us.projectplanner.android.rulebook.photoPrepareRefusal
+import us.projectplanner.android.rulebook.qualificationLibraryWrite
+import us.projectplanner.android.rulebook.qualificationNameCheck
 import us.projectplanner.android.rulebook.removedQualificationCertificateIds
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
@@ -39,6 +42,7 @@ import us.projectplanner.android.rulebook.uploadRefusalMessage
 import us.projectplanner.android.rulebook.withQualificationExpiry
 import java.io.File
 import java.time.Instant
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /** The offline action ids of a person's qualifications and of the company's library (RULEBOOK §2: both online only). */
@@ -92,7 +96,7 @@ sealed interface QualificationOutcome {
 }
 
 /**
- * Saves a person's qualifications, expiry dates and certificates, and deletes an entry of the company's library (parity
+ * Saves a person's qualifications, expiry dates and certificates, and adds, renames and deletes entries of the company's library (parity
  * A59, known issue #252; RULEBOOK §5, §21, §24). iOS: `OperativeQualificationsEditorView.saveChanges`,
  * `FirebaseBackend.uploadQualificationCertificate` and `deleteQualification`.
  *
@@ -122,6 +126,8 @@ class QualificationsEditor(
     private val afterwards: CoroutineScope = afterwardsScope(),
     private val waitMs: Long = WRITE_WAIT_MS,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** `NEW_DOCUMENT_ID_FORM`: an upper-case UUID, as iOS (`UUID().uuidString`). */
+    private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
 ) {
     /** Whether [actionId] may be pressed now. */
     suspend fun gate(actionId: String): ActionGate = gate.gate(actionId, online.value)
@@ -219,6 +225,36 @@ class QualificationsEditor(
             delete("organizations/${session.organizationId}/qualifications/$id")
             Unit
         }.let { outcomeOf(it) }
+    }
+
+    /** Whether [name] may be saved, over the whole [library]; [id] is the entry being renamed (null: a new one). Null: no answer. */
+    suspend fun libraryNameCheck(name: String, library: List<QualificationRecord>, id: String?): QualificationNameCheck? =
+        engine.qualificationNameCheck(name, library.map { it.id to it.record.text("name").orEmpty() }, id)
+
+    /**
+     * Adds a library entry called [name] ([id] null), or renames entry [id] (iOS `AddQualificationView`,
+     * `EditOrganisationQualificationView`): [libraryNameCheck], then `qualificationLibraryWrite` as a merge write. A rename is
+     * built from the entry as the server has it, so nothing saved meanwhile is dropped, and one deleted meanwhile is not made
+     * again. The page offers it only to whom `canManageOrganisationQualifications` allows.
+     */
+    suspend fun saveLibraryEntry(session: Session, id: String?, name: String, library: List<QualificationRecord>): QualificationOutcome {
+        gateOutcome(QUALIFICATIONS_LIBRARY_ACTION)?.let { return it }
+        val check = libraryNameCheck(name, library, id) ?: return QualificationOutcome.RulesUnavailable
+        check.message?.let { return QualificationOutcome.Refused(it) }
+        val entryId = id ?: newId()
+        val path = "organizations/${session.organizationId}/qualifications/$entryId"
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = if (id == null) null else (engine.parseQualificationDocument(id, read(path) ?: return@transaction null) ?: noAnswer()).value
+            val write = engine.qualificationLibraryWrite(entryId, name, stored, nowMs()) ?: noAnswer()
+            val tokens = write.timestampFields.associate { field ->
+                "$TIMESTAMP_TOKEN$field" to timestampOf((write.set[field] as? JsonPrimitive)?.longOrNull ?: noAnswer())
+            }
+            val fields = JsonObject(write.set + write.timestampFields.associateWith { JsonPrimitive("$TIMESTAMP_TOKEN$it") })
+            setMerge(path, fields, withMetadata = false, tokens = tokens)
+            entryId
+        }
+        if (result is TransactionResult.Committed && result.value == null) return gone()
+        return outcomeOf(result)
     }
 
     // MARK: - What a save writes

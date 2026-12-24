@@ -27,7 +27,8 @@ class LocalReminderRulesTest {
         .map { it.jsonObject }
         .filter { it["function"]?.jsonPrimitive?.content == function }
 
-    private fun JsonObject.input() = getValue("args").jsonArray[0].jsonObject
+    /** The contract keeps a one-object call as `input`, any other as `args`. */
+    private fun JsonObject.input() = (get("input") ?: getValue("args").jsonArray[0]).jsonObject
     private fun JsonObject.name() = getValue("name").jsonPrimitive.content
 
     @Test fun everyCutOffSampleAnswersAsTheContract() = runTest {
@@ -51,7 +52,7 @@ class LocalReminderRulesTest {
         all.forEach { sample ->
             val input = sample.input()
             val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }
-                .map { QualificationReminder(it.text("key")!!, it.text("title")!!, it.text("body")!!, it.getValue("fireAtMs").jsonPrimitive.long) }
+                .map { QualificationReminder(it.text("key")!!, it.text("title")!!, it.text("body")!!, it.getValue("fireAtMs").jsonPrimitive.long, it.getValue("endsAtMs").jsonPrimitive.long) }
             assertEquals(sample.name(), expected, engine.qualificationExpiryReminders(
                 input.getValue("viewer").jsonObject, input.getValue("people").jsonArray.map { it.jsonObject }, input.getValue("operatives").jsonArray.map { it.jsonObject },
                 input.getValue("nowMs").jsonPrimitive.long, input.text("timeZone")!!,
@@ -80,7 +81,7 @@ class LocalReminderRulesTest {
         all.forEach { sample ->
             val input = sample.input()
             val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }
-                .map { DeadlineReminderNotice(it.text("type")!!, it.text("title")!!, it.text("message")!!, it.getValue("fireAtMs").jsonPrimitive.long) }
+                .map { DeadlineReminderNotice(it.text("type")!!, it.text("title")!!, it.text("message")!!, it.getValue("fireAtMs").jsonPrimitive.long, it.getValue("endsAtMs").jsonPrimitive.long) }
             val of = DeadlineOfJob(input.getValue("deadline").jsonObject, input.text("jobName")!!)
             assertEquals(sample.name(), listOf(expected), engine.deadlineReminderNotices(listOf(of), input.text("timeZone")!!))
         }
@@ -101,21 +102,19 @@ class LocalReminderRulesTest {
         assertEquals(emptyList<JsonObject>(), engine.deadlinesResponsibleFor(all, "u-nobody", roster, now, zone))
     }
 
-    /** 15:30 by the organisation's clock on each side of the day the clocks change. */
-    @Test fun theCutOffsMomentsFollowTheOrganisationsClock() = runTest {
-        assertEquals(listOf("2026-03-28T15:30:00.000Z", "2026-03-30T14:30:00.000Z"), engine.organizationClockInstants(listOf("2026-03-28", "2026-03-30"), 15 * 60 + 30, zone))
-        assertEquals(listOf("2026-03-30T19:30:00.000Z"), engine.organizationClockInstants(listOf("2026-03-30"), 15 * 60 + 30, "America/New_York"))
-    }
-
-    /** The organisation's next midnight, on and around the day the clocks change, never the phone's or UTC's. */
-    @Test fun aMomentsDayEndsAtTheOrganisationsMidnight() = runTest {
-        fun ms(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
-        assertEquals(
-            listOf(ms("2026-03-29T00:00:00Z"), ms("2026-03-29T23:00:00Z"), ms("2026-03-30T23:00:00Z")),
-            engine.organizationDayEnds(listOf("2026-03-28T15:30:00.000Z", "2026-03-29T07:00:00.000Z", "2026-03-30T07:00:00.000Z"), zone),
-        )
-        assertEquals(listOf(ms("2026-03-31T04:00:00Z")), engine.organizationDayEnds(listOf("2026-03-30T12:00:00.000Z"), "America/New_York"))
-        assertEquals(emptyList<Long>(), engine.organizationDayEnds(emptyList(), zone))
+    /** The next moments across a clock change, New York, one that is exactly now, and none without a day. */
+    @Test fun everyCutOffMomentSampleAnswersAsTheContract() = runTest {
+        val all = samples("materialCutOffReminderInstants").filter { it.input()["plan"] is JsonObject }
+        assertTrue("the contract has samples", all.size >= 4)
+        all.forEach { sample ->
+            val input = sample.input()
+            val plan = input.getValue("plan").jsonObject
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.map { ReminderMoment(it.getValue("fireAtMs").jsonPrimitive.long, it.getValue("endsAtMs").jsonPrimitive.long) }
+            assertEquals(sample.name(), expected, engine.materialCutOffReminderInstants(
+                plan.getValue("hour").jsonPrimitive.long.toInt(), plan.getValue("minute").jsonPrimitive.long.toInt(), plan.getValue("isoWeekdays").jsonArray.map { it.jsonPrimitive.long.toInt() },
+                input.getValue("nowMs").jsonPrimitive.long, input.text("timeZone")!!, input.getValue("count").jsonPrimitive.long.toInt(),
+            ))
+        }
     }
 
     /**
