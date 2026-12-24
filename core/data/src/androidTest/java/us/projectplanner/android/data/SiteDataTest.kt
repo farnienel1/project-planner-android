@@ -71,7 +71,7 @@ class SiteDataTest {
         "holidayBookings" to emptyList(),
         "projects" to listOf(
             doc("p-now", "jobNumber" to "P1", "siteName" to "High Street", "siteAddress" to "1 High St, Leeds", "client" to mapOf("name" to "Acme"),
-                "managerName" to "Pat Lee", "startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z")),
+                "manager" to "Pat Lee", "startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z")),
             doc("p-off", "jobNumber" to "P4", "siteName" to "Off", "isLive" to false, "startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z")),
         ),
         "smallWorks" to emptyList(),
