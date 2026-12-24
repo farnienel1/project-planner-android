@@ -43,7 +43,7 @@ class HelpContentTest {
         rule.onNodeWithTag("help.faq.0.answer", useUnmergedTree = true).assertExists()
     }
 
-    /** Neither page has a "+" (known issue #867; the iPhone's Managers page has none either): Help names Add user, in the menu. */
+    /** The Managers page has no "+", as on the iPhone, so Help names Add user, in the menu, which both pages' readers have. */
     @Test fun helpDoesNotSendAnybodyToAPlusThatIsNotThere() {
         var topic by mutableStateOf(HelpTopic.Operatives)
         rule.setContent { key(topic) { HelpTopicContent(topic, onDone = {}) } }
