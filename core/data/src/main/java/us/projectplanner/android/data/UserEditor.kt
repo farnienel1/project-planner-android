@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -133,7 +134,8 @@ interface UserEditing {
  *    follows the record as saved ([LinkedRowCopier.copyStaffSave]: `linkedRosterRowFor`, `linkedRosterRowProfileFields`,
  *    actor `staff`; RULEBOOK §11, web `syncLinkedOperative`). One that does not go through (or is not confirmed) never
  *    stops what follows; the save ends [UserEditSave.SavedRowNotUpdated], or a later failure says the row was left.
- * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy.
+ * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy, and the admins are told
+ *    ([ManagerRemovedNotices]).
  * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`, then the old copies on the
  *    person's `users/{uid}` removed ([TaxIdsSave]).
  *
@@ -148,7 +150,9 @@ class UserEditor(
     /** The copy onto the person's own roster row after a save (RULEBOOK §11); null: the row is never copied, and says so. */
     private val rowCopier: LinkedRowCopier? = null,
     /** Where a VAT / UTR save the server confirms late removes the old copies; it outlives the page. */
-    lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Tells the admins when a person came off their jobs, from [lateScope] (web does not wait for it either). */
+    private val removed: ManagerRemovedTelling? = null,
 ) : UserEditing, ManagedJobsRemoval {
     private val taxIds = TaxIdsSave(engine, writer, lateScope)
 
@@ -447,7 +451,7 @@ class UserEditor(
     /**
      * `jobManagerRemovalWrites` over every job of the organisation, read from the server (web `removeFromManagedJobs`,
      * iOS `UserStore.removeFromManagedJobs`), as one batch. [UserEditSave.NothingToSave] when the person manages none.
-     * The admins' `job_manager_removed` notice is not sent yet (known issue #150).
+     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]).
      */
     private suspend fun removeFromJobs(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave {
         val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return failedRules(true)
@@ -466,9 +470,11 @@ class UserEditor(
         val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows) ?: return failedRules(true)
         if (writes.isEmpty()) return UserEditSave.NothingToSave
         val ops = writes.map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.set, it.remove), withMetadata = true) }
-        return outcome(writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION).let { run ->
+        val out = outcome(writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION).let { run ->
             run.stoppedWith ?: if (run.pendingSync) WriteResult.PendingSync else WriteResult.Saved
         }, partly = true)
+        if (out is UserEditSave.Saved) removed?.let { lateScope.launch { it.tell(session, loaded.stored, writes.size) } }
+        return out
     }
 
     private fun job(doc: us.projectplanner.android.rulebook.StoredDocument, collection: String) = JsonObject(buildMap {
