@@ -1,5 +1,5 @@
 {
-  "about": "Made with node from the packed canonical-business.js 1.128.0 by the wholesaler-canned script (branch wholesalers-p68-p256). Each call: a function, the exact arguments Android passes, the rulebook's answer.",
+  "about": "Made with node from the packed canonical-business.js 1.128.0 by the wholesaler-canned script (branch wholesalers-p68-p256). Each call: a function, the exact arguments Android passes, the rulebook's answer. The edits (wholesalerFields with `opened`, and their wholesalerWriteFields) were written by hand for 1.174.0 from web lib/canonical/operationsDocuments.ts and editMerge.ts; the real engine answers the contract's samples of them in WholesalerRulesTest.",
   "refs": {
     "stored": {
       "id": "w2",
@@ -50,7 +50,91 @@
     },
     "derivedNoId": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
     "now": 1765900000000,
-    "nowIso": "2025-12-16T15:46:40Z"
+    "nowIso": "2025-12-16T15:46:40Z",
+    "changed": {
+      "id": "w2",
+      "name": "Bolt Trade",
+      "address": "5 Side Street",
+      "trade": "Fixings",
+      "accountNumber": "NEW-1",
+      "primaryContactId": "C3",
+      "createdAt": {
+        "seconds": 1700000000,
+        "nanoseconds": 0
+      },
+      "contacts": [
+        {
+          "id": "C1",
+          "name": "Al",
+          "email": "new@bolt.test",
+          "isPrimary": false,
+          "phone": "07700 900001",
+          "createdAt": {
+            "seconds": 1700000100,
+            "nanoseconds": 123000000
+          },
+          "webNote": "kept"
+        },
+        {
+          "id": "C2",
+          "name": "Bea",
+          "email": "bea@bolt.test",
+          "isPrimary": false,
+          "phone": "",
+          "createdAt": {
+            "seconds": 1700000200,
+            "nanoseconds": 0
+          }
+        },
+        {
+          "id": "C3",
+          "name": "Cy",
+          "email": "cy@bolt.test",
+          "isPrimary": true,
+          "createdAt": {
+            "seconds": 1700000300,
+            "nanoseconds": 123456000
+          }
+        }
+      ]
+    },
+    "storedWithTrade": {
+      "id": "w2",
+      "name": "Bolt Trade",
+      "address": "1 High Street",
+      "trade": "Electrical",
+      "accountNumber": "ACC-9",
+      "primaryContactId": "C1",
+      "createdAt": {
+        "seconds": 1700000000,
+        "nanoseconds": 0
+      },
+      "contacts": [
+        {
+          "id": "C1",
+          "name": "Al",
+          "email": "al@bolt.test",
+          "isPrimary": true,
+          "phone": "07700 900001",
+          "createdAt": {
+            "seconds": 1700000100,
+            "nanoseconds": 123000000
+          },
+          "webNote": "kept"
+        },
+        {
+          "id": "C2",
+          "name": "Bea",
+          "email": "bea@bolt.test",
+          "isPrimary": false,
+          "phone": "",
+          "createdAt": {
+            "seconds": 1700000200,
+            "nanoseconds": 0
+          }
+        }
+      ]
+    }
   },
   "calls": [
     {
@@ -348,15 +432,35 @@
           }
         ],
         {
-          "nowIso": "2025-12-16T15:46:40Z"
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C1"
         }
       ],
       "answer": {
         "fields": {
-          "name": "Bolt Trade",
-          "address": "1 High Street",
-          "trade": "Fixings",
-          "accountNumber": "ACC-9",
           "contacts": [
             {
               "id": "C1",
@@ -432,10 +536,6 @@
           ]
         },
         {
-          "name": "Bolt Trade",
-          "address": "1 High Street",
-          "trade": "Fixings",
-          "accountNumber": "ACC-9",
           "contacts": [
             {
               "id": "C1",
@@ -568,15 +668,37 @@
           }
         ],
         {
-          "nowIso": "2025-12-16T15:46:40Z"
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C1"
         }
       ],
       "answer": {
         "fields": {
-          "name": "Bolt Trade",
           "address": null,
           "trade": "Electrical",
-          "accountNumber": "ACC-9",
           "contacts": [
             {
               "id": "C1",
@@ -645,10 +767,8 @@
           ]
         },
         {
-          "name": "Bolt Trade",
           "address": null,
           "trade": "Electrical",
-          "accountNumber": "ACC-9",
           "contacts": [
             {
               "id": "C1",
@@ -692,7 +812,7 @@
       "args": [
         {
           "name": "Old Firm",
-          "trade": "",
+          "trade": "Fixings",
           "address": "",
           "accountNumber": "",
           "contacts": [
@@ -712,7 +832,1098 @@
           }
         ],
         {
-          "nowIso": "2025-12-16T15:46:40Z"
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w3",
+          "opened": {
+            "name": "Old Firm",
+            "trade": "",
+            "address": "",
+            "accountNumber": "",
+            "contacts": [
+              {
+                "id": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
+                "name": "Old",
+                "email": "",
+                "phone": "",
+                "isPrimary": true
+              }
+            ]
+          },
+          "storedPrimaryContactId": null
+        }
+      ],
+      "answer": {
+        "fields": {
+          "trade": "Fixings",
+          "contacts": [
+            {
+              "name": "Old",
+              "isPrimary": true,
+              "id": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
+              "email": "",
+              "createdAt": 1765900000000
+            }
+          ],
+          "primaryContactId": "D6D2D6B7-C770-8E11-847F-E0393418BE47"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerWriteFields",
+      "args": [
+        {
+          "id": "w3",
+          "name": "Old Firm",
+          "contacts": [
+            {
+              "name": "Old",
+              "isPrimary": true
+            }
+          ]
+        },
+        {
+          "trade": "Fixings",
+          "contacts": [
+            {
+              "name": "Old",
+              "isPrimary": true,
+              "id": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
+              "email": "",
+              "createdAt": {
+                "seconds": 1765900000,
+                "nanoseconds": 0
+              }
+            }
+          ],
+          "primaryContactId": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
+          "id": "w3"
+        }
+      ],
+      "answer": {
+        "set": {
+          "trade": "Fixings",
+          "contacts": [
+            {
+              "name": "Old",
+              "isPrimary": true,
+              "id": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
+              "email": "",
+              "createdAt": {
+                "seconds": 1765900000,
+                "nanoseconds": 0
+              }
+            }
+          ],
+          "primaryContactId": "D6D2D6B7-C770-8E11-847F-E0393418BE47"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "args": [
+        {
+          "name": "Bolt Trade",
+          "trade": "Electrical",
+          "address": "1 High Street",
+          "accountNumber": "ACC-9",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "phone": "07700 900001",
+              "isPrimary": true
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "phone": "",
+              "isPrimary": false
+            }
+          ]
+        },
+        [
+          {
+            "id": "C1",
+            "name": "Al",
+            "email": "new@bolt.test",
+            "isPrimary": false,
+            "phone": "07700 900001",
+            "createdAt": {
+              "seconds": 1700000100,
+              "nanoseconds": 123000000
+            },
+            "webNote": "kept"
+          },
+          {
+            "id": "C2",
+            "name": "Bea",
+            "email": "bea@bolt.test",
+            "isPrimary": false,
+            "phone": "",
+            "createdAt": {
+              "seconds": 1700000200,
+              "nanoseconds": 0
+            }
+          },
+          {
+            "id": "C3",
+            "name": "Cy",
+            "email": "cy@bolt.test",
+            "isPrimary": true,
+            "createdAt": {
+              "seconds": 1700000300,
+              "nanoseconds": 123456000
+            }
+          }
+        ],
+        {
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C3"
+        }
+      ],
+      "answer": {
+        "fields": {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900001",
+              "createdAt": 1700000100123,
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": 1700000200000
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ],
+          "primaryContactId": "C3"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerWriteFields",
+      "args": [
+        {
+          "id": "w2",
+          "name": "Bolt Trade",
+          "address": "5 Side Street",
+          "trade": "Fixings",
+          "accountNumber": "NEW-1",
+          "primaryContactId": "C3",
+          "createdAt": {
+            "seconds": 1700000000,
+            "nanoseconds": 0
+          },
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ]
+        },
+        {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ],
+          "primaryContactId": "C3",
+          "id": "w2"
+        }
+      ],
+      "answer": {
+        "set": {
+          "trade": "Electrical"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "args": [
+        {
+          "name": "Bolt Trade",
+          "trade": "Electrical",
+          "address": "1 High Street",
+          "accountNumber": "ACC-9",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "phone": "07700 900009",
+              "isPrimary": true
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "phone": "",
+              "isPrimary": false
+            }
+          ]
+        },
+        [
+          {
+            "id": "C1",
+            "name": "Al",
+            "email": "new@bolt.test",
+            "isPrimary": false,
+            "phone": "07700 900001",
+            "createdAt": {
+              "seconds": 1700000100,
+              "nanoseconds": 123000000
+            },
+            "webNote": "kept"
+          },
+          {
+            "id": "C2",
+            "name": "Bea",
+            "email": "bea@bolt.test",
+            "isPrimary": false,
+            "phone": "",
+            "createdAt": {
+              "seconds": 1700000200,
+              "nanoseconds": 0
+            }
+          },
+          {
+            "id": "C3",
+            "name": "Cy",
+            "email": "cy@bolt.test",
+            "isPrimary": true,
+            "createdAt": {
+              "seconds": 1700000300,
+              "nanoseconds": 123456000
+            }
+          }
+        ],
+        {
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C3"
+        }
+      ],
+      "answer": {
+        "fields": {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900009",
+              "createdAt": 1700000100123,
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": 1700000200000
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ],
+          "primaryContactId": "C3"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerWriteFields",
+      "args": [
+        {
+          "id": "w2",
+          "name": "Bolt Trade",
+          "address": "5 Side Street",
+          "trade": "Fixings",
+          "accountNumber": "NEW-1",
+          "primaryContactId": "C3",
+          "createdAt": {
+            "seconds": 1700000000,
+            "nanoseconds": 0
+          },
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ]
+        },
+        {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900009",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ],
+          "primaryContactId": "C3",
+          "id": "w2"
+        }
+      ],
+      "answer": {
+        "set": {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "new@bolt.test",
+              "isPrimary": false,
+              "phone": "07700 900009",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "C3",
+              "name": "Cy",
+              "email": "cy@bolt.test",
+              "isPrimary": true,
+              "createdAt": {
+                "seconds": 1700000300,
+                "nanoseconds": 123456000
+              }
+            }
+          ],
+          "primaryContactId": "C3"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "args": [
+        {
+          "name": "Bolt Trade",
+          "trade": "Fixings",
+          "address": "1 High Street",
+          "accountNumber": "ACC-9",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "phone": "07700 900001",
+              "isPrimary": true
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "phone": "",
+              "isPrimary": false
+            }
+          ]
+        },
+        [
+          {
+            "id": "C1",
+            "name": "Al",
+            "email": "al@bolt.test",
+            "isPrimary": true,
+            "phone": "07700 900001",
+            "createdAt": {
+              "seconds": 1700000100,
+              "nanoseconds": 123000000
+            },
+            "webNote": "kept"
+          },
+          {
+            "id": "C2",
+            "name": "Bea",
+            "email": "bea@bolt.test",
+            "isPrimary": false,
+            "phone": "",
+            "createdAt": {
+              "seconds": 1700000200,
+              "nanoseconds": 0
+            }
+          }
+        ],
+        {
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C1"
+        }
+      ],
+      "answer": {
+        "fields": {
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": 1700000100123,
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": 1700000200000
+            }
+          ],
+          "primaryContactId": "C1"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerWriteFields",
+      "args": [
+        {
+          "id": "w2",
+          "name": "Bolt Trade",
+          "address": "1 High Street",
+          "trade": "Fixings",
+          "accountNumber": "ACC-9",
+          "primaryContactId": "C1",
+          "createdAt": {
+            "seconds": 1700000000,
+            "nanoseconds": 0
+          },
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            }
+          ]
+        },
+        {
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            }
+          ],
+          "primaryContactId": "C1",
+          "id": "w2"
+        }
+      ],
+      "answer": {
+        "set": {},
+        "remove": []
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "args": [
+        {
+          "name": "Bolt Trade",
+          "trade": "Electrical",
+          "address": "1 High Street",
+          "accountNumber": "ACC-9",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "phone": "07700 900001",
+              "isPrimary": true
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "phone": "",
+              "isPrimary": false
+            }
+          ]
+        },
+        [
+          {
+            "id": "C1",
+            "name": "Al",
+            "email": "al@bolt.test",
+            "isPrimary": true,
+            "phone": "07700 900001",
+            "createdAt": {
+              "seconds": 1700000100,
+              "nanoseconds": 123000000
+            },
+            "webNote": "kept"
+          },
+          {
+            "id": "C2",
+            "name": "Bea",
+            "email": "bea@bolt.test",
+            "isPrimary": false,
+            "phone": "",
+            "createdAt": {
+              "seconds": 1700000200,
+              "nanoseconds": 0
+            }
+          }
+        ],
+        {
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C1"
+        }
+      ],
+      "answer": {
+        "fields": {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": 1700000100123,
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": 1700000200000
+            }
+          ],
+          "primaryContactId": "C1"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerWriteFields",
+      "args": [
+        {
+          "id": "w2",
+          "name": "Bolt Trade",
+          "address": "1 High Street",
+          "trade": "Fixings",
+          "accountNumber": "ACC-9",
+          "primaryContactId": "C1",
+          "createdAt": {
+            "seconds": 1700000000,
+            "nanoseconds": 0
+          },
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            }
+          ]
+        },
+        {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            }
+          ],
+          "primaryContactId": "C1",
+          "id": "w2"
+        }
+      ],
+      "answer": {
+        "set": {
+          "trade": "Electrical"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "wholesalerWriteFields",
+      "args": [
+        {
+          "id": "w2",
+          "name": "Bolt Trade",
+          "address": "1 High Street",
+          "trade": "Electrical",
+          "accountNumber": "ACC-9",
+          "primaryContactId": "C1",
+          "createdAt": {
+            "seconds": 1700000000,
+            "nanoseconds": 0
+          },
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            }
+          ]
+        },
+        {
+          "trade": "Electrical",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Al",
+              "email": "al@bolt.test",
+              "isPrimary": true,
+              "phone": "07700 900001",
+              "createdAt": {
+                "seconds": 1700000100,
+                "nanoseconds": 123000000
+              },
+              "webNote": "kept"
+            },
+            {
+              "id": "C2",
+              "name": "Bea",
+              "email": "bea@bolt.test",
+              "isPrimary": false,
+              "phone": "",
+              "createdAt": {
+                "seconds": 1700000200,
+                "nanoseconds": 0
+              }
+            }
+          ],
+          "primaryContactId": "C1",
+          "id": "w2"
+        }
+      ],
+      "answer": {
+        "set": {},
+        "remove": []
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "args": [
+        {
+          "name": "Bolt Trade",
+          "trade": "Fixings",
+          "address": "1 High Street",
+          "accountNumber": "ACC-9",
+          "contacts": [
+            {
+              "id": "n9",
+              "name": "Bob",
+              "email": "",
+              "phone": "",
+              "isPrimary": true
+            }
+          ]
+        },
+        [
+          {
+            "id": "C1",
+            "name": "Al",
+            "email": "al@bolt.test",
+            "isPrimary": true,
+            "phone": "07700 900001",
+            "createdAt": {
+              "seconds": 1700000100,
+              "nanoseconds": 123000000
+            },
+            "webNote": "kept"
+          },
+          {
+            "id": "C2",
+            "name": "Bea",
+            "email": "bea@bolt.test",
+            "isPrimary": false,
+            "phone": "",
+            "createdAt": {
+              "seconds": 1700000200,
+              "nanoseconds": 0
+            }
+          }
+        ],
+        {
+          "nowIso": "2025-12-16T15:46:40Z",
+          "wholesalerId": "w2",
+          "opened": {
+            "name": "Bolt Trade",
+            "trade": "Fixings",
+            "address": "1 High Street",
+            "accountNumber": "ACC-9",
+            "contacts": [
+              {
+                "id": "C1",
+                "name": "Al",
+                "email": "al@bolt.test",
+                "phone": "07700 900001",
+                "isPrimary": true
+              },
+              {
+                "id": "C2",
+                "name": "Bea",
+                "email": "bea@bolt.test",
+                "phone": "",
+                "isPrimary": false
+              }
+            ]
+          },
+          "storedPrimaryContactId": "C1"
         }
       ],
       "answer": {

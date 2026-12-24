@@ -87,24 +87,26 @@ suspend fun RulebookEngine.subcontractorContactFields(form: SubcontractorContact
 suspend fun RulebookEngine.subcontractorContactsWith(contacts: List<JsonObject>, contact: JsonObject): List<JsonObject>? =
     call("subcontractorContactsWith", args(JsonArray(contacts), contact)).valueOrNull().asRows()
 
-/** `subcontractorFirmFields`' answer: the whole firm as stored; the named fields are epoch milliseconds to write as Timestamps. */
+/** `subcontractorFirmFields`' answer: the firm to save (an edit: a box nobody here changed is left out); the named fields are epoch milliseconds to write as Timestamps. */
 data class SubcontractorFirmFields(val fields: JsonObject, val timestampFields: List<String>, val contactTimestampFields: List<String>)
 
 /**
- * `subcontractorFirmFields(firm, { nowMs, storedContacts, openedContacts })`: the whole firm to create, or to pass to
- * [subcontractorWriteFields] for an edit. [storedContacts]: the stored document's `contacts` exactly as read (an edit
- * only), [openedContacts]: the operatives as the editor opened them; with both, nothing stored is lost.
- * [RuleResult.Failed] without an answer, null when the firm has no name or trade.
+ * `subcontractorFirmFields(firm, { nowMs, storedContacts, opened })`: the firm to create, or to pass to
+ * [subcontractorWriteFields] for an edit. An edit gives both [storedContacts], the stored document's `contacts` exactly as
+ * read with the save, and [opened], the whole firm as the editor opened it (1.174.0, RULEBOOK §1 "Two people edit one
+ * document", §30): the answer then holds the name, trade, website and address only when this person changed them, and only
+ * the changed boxes of an operative are laid over the stored row. A new firm gives neither. iOS: no wrapper yet.
+ * Null without an answer; a null value when the firm has no name or trade.
  */
 suspend fun RulebookEngine.subcontractorFirmFields(
     firm: JsonObject,
     nowMs: Long,
     storedContacts: JsonArray?,
-    openedContacts: List<JsonObject>?,
+    opened: JsonObject?,
 ): Answered<SubcontractorFirmFields?>? {
     val context = JsonObject(now(nowMs) + mapOf(
         "storedContacts" to (storedContacts ?: JsonNull),
-        "openedContacts" to (openedContacts?.let(::JsonArray) ?: JsonNull),
+        "opened" to (opened ?: JsonNull),
     ))
     val answer = call("subcontractorFirmFields", args(firm, context)).valueOrNull() ?: return null
     if (answer is JsonNull) return Answered(null)

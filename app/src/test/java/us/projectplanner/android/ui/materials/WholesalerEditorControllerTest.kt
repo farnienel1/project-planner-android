@@ -20,6 +20,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.data.write.ServerConfirmation
 
@@ -35,7 +36,7 @@ class WholesalerEditorControllerTest {
         override val connection = MutableStateFlow(true)
         var blockedAnswer: WholesalerSave? = null
         val answers = ArrayDeque<WholesalerSave>()
-        val saved = mutableListOf<Pair<String?, WholesalerInput>>()
+        val saved = mutableListOf<Pair<WholesalerOpened?, WholesalerInput>>()
         val deleted = mutableListOf<String>()
         /** The rulebook's pick after a remove (the first contact), or null for no answer. */
         var primary: ((List<WholesalerContactInput>) -> String?) = { it.firstOrNull()?.id }
@@ -50,6 +51,7 @@ class WholesalerEditorControllerTest {
             }
         }
         val checkedStored = mutableListOf<JsonElement?>()
+        val checkedOpened = mutableListOf<WholesalerOpened?>()
         /** The firm's contacts exactly as stored (null: the document could not be read). */
         var raw: JsonElement? = RAW_CONTACTS
         val loaded = mutableListOf<String>()
@@ -59,14 +61,15 @@ class WholesalerEditorControllerTest {
         }
         private var ids = 0
         override suspend fun mayManage(session: Session): Boolean? = may
-        override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? {
+        override suspend fun formCheck(opened: WholesalerOpened?, input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? {
+            checkedOpened += opened
             checkedStored += storedContacts
             return form(input)
         }
         override suspend fun blocked(): WholesalerSave? = blockedAnswer
         override fun newContactId(): String = "new${++ids}"
-        override suspend fun save(session: Session, id: String?, input: WholesalerInput): WholesalerSave {
-            saved += id to input
+        override suspend fun save(session: Session, opened: WholesalerOpened?, input: WholesalerInput): WholesalerSave {
+            saved += opened to input
             return answers.removeFirst()
         }
         override suspend fun delete(session: Session, id: String): WholesalerSave {
@@ -139,10 +142,37 @@ class WholesalerEditorControllerTest {
         c.openEdit(bolt)
         c.change(c.ui().input.copy(trade = "Electrical"))
         c.save()
-        assertEquals("w2", editing.saved.single().first)
+        assertEquals("w2", editing.saved.single().first?.id)
         assertEquals("Electrical", c.ui().input.trade)
         assertFalse(c.ui().busy)
         assertEquals(WholesalerAlert.SaveFailed("Missing or insufficient permissions."), c.alert.value)
+    }
+
+    /**
+     * RULEBOOK §1 "Two people edit one document": Save hands over the firm as the sheet opened it beside what is typed,
+     * also on a second try, and so does the form check; a new firm has none.
+     */
+    @Test fun theFirmAsOpenedGoesWithEverySaveAndCheck() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += WholesalerSave.Failed("Please try again."); answers += WholesalerSave.Saved; answers += WholesalerSave.Saved }
+        val c = controller(editing)
+        val opened = WholesalerOpened("w2", wholesalerInput(boltRow))
+        c.openEdit(bolt)
+        c.change(c.ui().input.copy(address = "2 High Street"))
+        c.changeContact(c.ui().input.contacts[0].copy(phone = "07700 900009"))
+        c.removeContact("C2")
+        c.save()
+        c.dismissAlert()
+        c.change(c.ui().input.copy(trade = "Electrical"))
+        c.save()
+        assertEquals(listOf(opened, opened), editing.saved.map { it.first })
+        assertEquals("2 High Street", editing.saved.last().second.address)
+        assertEquals(setOf<WholesalerOpened?>(opened), editing.checkedOpened.toSet())
+        c.openNew()
+        c.change(c.ui().input.copy(name = "Acme"))
+        c.changeContact(c.ui().input.contacts[0].copy(name = "Sam", email = "sam@acme.test"))
+        c.save()
+        assertNull(editing.saved.last().first)
+        assertNull(editing.checkedOpened.last())
     }
 
     @Test fun withoutRulesTryAgainRepeatsTheSave() = runTest(UnconfinedTestDispatcher()) {
