@@ -13,12 +13,16 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineDependants
+import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.DeadlineListWords
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.deadlineCreatedAts
 import us.projectplanner.android.rulebook.deadlineDayText
+import us.projectplanner.android.rulebook.deadlineDependants
 import us.projectplanner.android.rulebook.deadlineDisplays
+import us.projectplanner.android.rulebook.deadlineHistoryLines
 import us.projectplanner.android.rulebook.deadlineList
 import us.projectplanner.android.rulebook.deadlineListWords
 import us.projectplanner.android.rulebook.deadlineMovedNotes
@@ -55,6 +59,10 @@ data class DeadlineRow(
      * stored `fileURL` itself stays in [item] (for "Report a problem with this file", as iOS passes it).
      */
     val fileLink: String? = null,
+    /** `deadlineHistoryLines`: what happened to it, newest first as stored. */
+    val history: List<DeadlineHistoryLine> = emptyList(),
+    /** `deadlineDependants` over every deadline of the job, as the iPhone's store. */
+    val dependants: DeadlineDependants = DeadlineDependants(),
 ) {
     val item: JsonObject get() = copy.item
 }
@@ -154,12 +162,14 @@ class DeadlinesData(
         val fileRefs = items.map { it.text("fileURL") }
         val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
         val fileLinks = engine.openableStoredFileRefs(fileRefs, safe) ?: return no
+        val histories = engine.deadlineHistoryLines(items, zone) ?: return no
+        val dependants = engine.deadlineDependants(read.map { it.item }, items.map { it.text("id").orEmpty() }, zone) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
         for ((index, item) in items.withIndex()) {
             val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index))
+            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index])
         }
         return DeadlinesState.Ready(
             job = job,

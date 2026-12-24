@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,13 +25,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewTimeline
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -48,11 +60,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +74,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.DeadlineDependants
+import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.RowDivider
@@ -367,15 +383,80 @@ internal fun DeadlineDetailContent(
                         item { GroupTitle(stringResource(R.string.deadline_attached_caps)) }
                         item { AttachedCard(card, onOpenFile, onReportFile, onOpenAudit) }
                     }
+                    if (card.dependants.rows.isNotEmpty()) {
+                        item { GroupTitle(stringResource(R.string.deadline_knock_on)) }
+                        item { KnockOnCard(card.dependants) }
+                    }
                     card.scope?.let { scope ->
                         item { GroupTitle(stringResource(R.string.deadline_scope)) }
                         item { EmptyCard(scope, "deadline.scope") }
+                    }
+                    if (card.history.isNotEmpty()) {
+                        item { GroupTitle(stringResource(R.string.deadline_history)) }
+                        item { HistoryCard(card.history) }
+                        item {
+                            Text(
+                                stringResource(R.string.deadline_history_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("deadline.history.note"),
+                            )
+                        }
                     }
                 }
             }
         }
         if (can != null && card != null) DetailBar(can, card.done, ui.reopenLabel)
     }
+}
+
+/** iOS `dependenciesSection` (DLScreens.swift:612): the deadlines that wait on this one, in the rulebook's words. */
+@Composable
+private fun KnockOnCard(waiting: DeadlineDependants) {
+    PPCard(tag = "deadline.knockOn") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(waiting.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                waiting.rows.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+            }
+        }
+    }
+}
+
+/** iOS `historySection` (DLScreens.swift:660) with a `DLHistoryRow` a line: its symbol, what happened, who and when, joined by a line. */
+@Composable
+private fun HistoryCard(history: List<DeadlineHistoryLine>) {
+    PPCard(tag = "deadline.history") {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            history.forEachIndexed { index, line ->
+                val last = index == history.lastIndex
+                val (icon, colour) = historyMark(line.type)
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics(mergeDescendants = true) {}.testTag("deadline.history.$index"), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(colour.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                            Icon(icon, contentDescription = null, tint = colour, modifier = Modifier.size(14.dp))
+                        }
+                        if (!last) Box(Modifier.weight(1f).width(1.5.dp).background(PPInk.Line))
+                    }
+                    Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(line.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                        Text(line.stamp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The symbol and colour of a history line by the stored entry's `type` (iOS `DLChange.icon`, `.tint`). Drawing only. */
+private fun historyMark(type: String): Pair<ImageVector, Color> = when (type) {
+    "created" -> Icons.Rounded.AddCircle to PPInk.Slate
+    "rescheduled" -> Icons.Rounded.EditCalendar to PPInk.Amber
+    "progress" -> Icons.Rounded.BarChart to PPInk.Blue
+    "status" -> Icons.Rounded.Sync to PPInk.Violet
+    "completed" -> Icons.Rounded.Verified to PPInk.Green
+    "assigned" -> Icons.Rounded.PersonAdd to PPInk.Slate
+    "fileAttached", "siteAuditAttached" -> Icons.Rounded.AttachFile to PPInk.Slate
+    else -> Icons.AutoMirrored.Rounded.Chat to PPInk.Slate
 }
 
 /**

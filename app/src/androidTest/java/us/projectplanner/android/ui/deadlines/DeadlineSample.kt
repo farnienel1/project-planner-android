@@ -4,6 +4,8 @@ import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineDependants
+import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -51,6 +53,16 @@ internal object DeadlineSample {
         jobNumber = "P-104", jobName = "High Street",
     )
 
+    val waiting = DeadlineDependants(
+        "2 deadlines depend on this", listOf("· Second fix — currently due 27 Nov", "· Testing and inspection of every board on the third floor — no due date"),
+        "They are not moved automatically. Review them after saving.",
+    )
+    val history = listOf(
+        DeadlineHistoryLine("H-3", "Moved 3 days from 7 Dec → 10 Dec · Weather · The access road was closed for the whole week", "Mia Manager · 2 Dec, 09:15", "rescheduled"),
+        DeadlineHistoryLine("H-2", "Progress updated to 20%", "Al Op · 1 Dec, 16:40", "progress"),
+        DeadlineHistoryLine("H-1", "Created, due 7 Dec", "Mia Manager · 20 Nov, 08:00", "created"),
+    )
+
     private val copy = DeadlineCopy(JsonObject(emptyMap()), JsonNull)
     private val job = DeadlineJob("job-1", smallWorks = false, name = "High Street · P-104")
 
@@ -64,7 +76,8 @@ internal object DeadlineSample {
         startText = "Sun 1 Nov 2026", dueText = "Thu 10 Dec 2026", hold = hold, busy = busy,
     )
 
-    fun move(hold: DeadlineSave? = null, busy: Boolean = false) = DeadlineRescheduleUi(
+    fun move(hold: DeadlineSave? = null, busy: Boolean = false, waiting: DeadlineDependants = DeadlineDependants()) = DeadlineRescheduleUi(
+        dependants = waiting,
         opened = copy, job = job, title = "1st fix", currentText = "Thu 10 Dec", currentDayKey = "2026-12-10", dayKey = "2026-12-14", currentWeek = "Mon 7 Dec", dayText = "Mon 14 Dec", dayWeek = "Mon 14 Dec", movedNote = "Moved 4 days from 10 Dec",
         reasons = listOf("Materials", "Preceding trade", "Access", "Weather", "Other"), reason = "Weather", note = "Road closed", hold = hold, busy = busy,
     )

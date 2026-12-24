@@ -28,6 +28,8 @@ import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.attachableAudits
+import us.projectplanner.android.rulebook.DeadlineDependants
+import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
@@ -73,6 +75,10 @@ data class DeadlineCardUi(
     /** The linked site audit's id and stored title (`siteAuditId`, `siteAuditTitle`). */
     val siteAuditId: String? = null,
     val siteAuditTitle: String? = null,
+    /** `deadlineHistoryLines`, newest first. */
+    val history: List<DeadlineHistoryLine> = emptyList(),
+    /** `deadlineDependants`: the deadlines that wait on this one. */
+    val dependants: DeadlineDependants = DeadlineDependants(),
 ) {
     val hasFile: Boolean get() = fileRef != null || fileName != null
     val hasAttachment: Boolean get() = hasFile || siteAuditId != null
@@ -112,6 +118,8 @@ data class DeadlineCardUi(
                 fileName = item.text("fileName")?.takeIf { it.isNotEmpty() },
                 siteAuditId = item.text("siteAuditId")?.takeIf { it.isNotEmpty() },
                 siteAuditTitle = item.text("siteAuditTitle")?.takeIf { it.isNotEmpty() },
+                history = row.history,
+                dependants = row.dependants,
             )
         }
     }

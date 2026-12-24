@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -93,6 +95,30 @@ class DeadlinesContentTest {
     @Test fun theDetailShowsTheMovedNote() {
         rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
         rule.onNodeWithTag("deadline.moved").assertTextEquals("Moved 3 days from 7 Dec")
+    }
+
+    /** iOS `dependenciesSection` before Scope and `historySection` last (DLScreens.swift:371–375). */
+    @Test fun theDetailShowsWhatWaitsOnItAndItsHistoryLast() {
+        val shown = mutableStateOf(firstFix.copy(dependants = DeadlineSample.waiting, history = DeadlineSample.history))
+        rule.setContent { DeadlineDetailContent(inDetail(shown.value), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.knockOn"))
+        rule.onNodeWithText("2 deadlines depend on this", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.history.note"))
+        rule.onNodeWithTag("deadline.history.1").assert(hasText("Progress updated to 20%") and hasText("Al Op · 1 Dec, 16:40"))
+        shown.value = firstFix
+        rule.onNodeWithTag("deadline.history").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.knockOn").assertDoesNotExist()
+        rule.onNodeWithText("History").assertDoesNotExist()
+    }
+
+    @Test fun theHistoryStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { DeadlineDetailContent(inDetail(firstFix.copy(dependants = DeadlineSample.waiting, history = DeadlineSample.history)), "d1", onBack = {}) }) { condition ->
+            for (tag in listOf("deadline.knockOn", "deadline.history", "deadline.history.note")) {
+                rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag(tag))
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+        }
     }
 
     @Test fun aDeadlineThatNeverMovedHasNoNoteInTheDetail() {

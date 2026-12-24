@@ -37,6 +37,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredUpload
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.deadlineDayText
@@ -148,6 +149,8 @@ data class DeadlineRescheduleUi(
     val dayWeek: String = "",
     /** `deadlineMovedNote` from the day it has to the day picked; empty while they are the same or one is missing. */
     val movedNote: String = "",
+    /** `deadlineDependants`: what waits on this one, said while the day picked is [later]. */
+    val dependants: DeadlineDependants = DeadlineDependants(),
     /** `DEADLINE_RESCHEDULE_REASONS`. */
     val reasons: List<String>,
     val reason: String? = null,
@@ -477,6 +480,7 @@ class DeadlineEditController(
         return moved(DeadlineRescheduleUi(
             opened = copy, job = job(state), title = copy.item.text("title").orEmpty(), currentText = now ?: return null, currentDayKey = key, dayKey = key,
             currentWeek = week(key) ?: return null, reasons = engine.deadlineRescheduleReasons() ?: return null,
+            dependants = row(state, copy.item.text("id").orEmpty())?.dependants ?: DeadlineDependants(),
         ))
     }
 
