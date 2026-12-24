@@ -175,7 +175,8 @@ class ToolboxIssueRulesEmulatorTest {
             "talks" to listOf(mapOf("id" to "up-1", "title" to "Our own talk", "source" to "uploaded")),
             "issues" to listOf(mapOf(
                 "id" to "ISSUE-OLD", "projectId" to job.jobId, "talkId" to "up-1", "weekCommencing" to time, "issuedByUserId" to ada.uid, "issuedAt" to time,
-                "recipientUserIds" to listOf(olly.uid), "status" to "complete",
+                // The word every app stores (`HS_ISSUE_STATUS_STORED`): the rulebook writes an older "complete" back as this.
+                "recipientUserIds" to listOf(olly.uid), "status" to "completed",
             )),
             "signatures" to listOf(mapOf("id" to "SIG-OLD", "issueId" to "ISSUE-OLD", "userId" to olly.uid, "status" to "signed", "readConfirmed" to true, "signedAt" to time)),
             "signatureRecords" to mapOf("SIG-2" to mapOf("id" to "SIG-2", "issueId" to "ISSUE-OLD", "userId" to olly.uid, "status" to "signed", "signedAt" to time)),
