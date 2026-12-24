@@ -39,6 +39,8 @@ import us.projectplanner.android.data.ClaimRow
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.PayRange
+import us.projectplanner.android.data.OwnPayWait
+import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PayRun
 import us.projectplanner.android.data.PayeClaimActions
@@ -113,6 +115,55 @@ class PayContentTest {
     @Test fun nobodyWithoutAnySectionSeesUnavailable() {
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false, overtime = false)), {}, {}, {}, {}) }
         rule.onNodeWithText("Timesheets unavailable").assertIsDisplayed()
+    }
+
+    // MARK: Pay details not known (#625): the iPhone's `ownPayWaitingCard` and its words
+
+    private val ownFailed = "Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again."
+    private val patFailed = "Pay details for Pat Paye could not be loaded, so their pay cannot be worked out. Check your connection and try again."
+
+    @Test fun untilTheirOwnPayIsKnownTheLandingShowsOnlyThatCard() {
+        var failed by mutableStateOf(false)
+        rule.setContent {
+            TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false).copy(ownPay = OwnPayWait(failed, "Loading pay details…"))), {}, {}, {}, {})
+        }
+        rule.onNodeWithText("Loading pay details…").assertIsDisplayed()
+        failed = true
+        rule.onNodeWithText("Pay details unavailable").assertIsDisplayed()
+        rule.onNodeWithText(ownFailed).assertIsDisplayed()
+        listOf("mine", "overtime", "users").forEach { rule.onNodeWithTag("pay.landing.$it").assertDoesNotExist() }
+        rule.onNodeWithText("Timesheets unavailable").assertDoesNotExist()
+    }
+
+    @Test fun aManagerWhoseOwnPayIsNotKnownKeepsTheirTeamsTiles() {
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(ownPay = OwnPayWait(true, "Loading pay details…"))), {}, {}, {}, {}) }
+        rule.onNodeWithText(ownFailed).assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.users"))
+        rule.onNodeWithTag("pay.landing.users").assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.mine").assertDoesNotExist()
+    }
+
+    @Test fun payDetailsThatCannotBeReadAreSaidOnThePayPages() {
+        var page by mutableStateOf(0)
+        val none = PayRanges("Pat Paye", visible = true, paye = false, current = null, past = emptyList(), notSetMessage = "", todayKey = "2026-12-08")
+        rule.setContent {
+            when (page) {
+                0 -> PayRangesContent(PageState.Ready(none.copy(payFailed = PayFailed.OWN)), "overtime", onBack = {}, onRange = { _, _ -> }, onPast = {}, onCustom = {})
+                1 -> PayRangesContent(PageState.Ready(none.copy(payFailed = PayFailed.THEIRS)), "overtime", onBack = {}, onRange = { _, _ -> }, onPast = {}, onCustom = {})
+                else -> PayeClaimsContent(PageState.Ready(PayeClaims("Pat Paye", true, false, emptyList(), "", "", payFailed = PayFailed.THEIRS)), "priceWork", onBack = {})
+            }
+        }
+        listOf(ownFailed, patFailed, patFailed).forEachIndexed { i, words ->
+            page = i
+            rule.onNodeWithText(words).assertIsDisplayed()
+            rule.onNodeWithTag("overtime.range.custom").assertDoesNotExist()
+        }
+    }
+
+    @Test fun thePayDetailsCardStaysReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false).copy(ownPay = OwnPayWait(true, "Loading pay details…"))), {}, {}, {}, {})
+        }) { rule.assertTextsNotCut("pay.landing.ownPay.failed") }
     }
 
     @Test fun theRulesUnavailableStateNeverGuesses() {

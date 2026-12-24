@@ -33,8 +33,11 @@ sealed interface RosterPayProfiles {
     /** The engine had no answer. */
     data object RulesUnavailable : RosterPayProfiles
 
-    /** Only the phone's cache, or a failed read, could give them: never read as "no profile". */
-    data class Unavailable(val offline: Boolean) : RosterPayProfiles
+    /**
+     * Only the phone's cache, or a failed read, could give them: never read as "no profile", and nothing is priced or
+     * signed from it. [cached]: the profiles the phone holds, for a page that only shows (iOS `answeredFromCache`).
+     */
+    data class Unavailable(val offline: Boolean, val cached: Map<String, JsonObject> = emptyMap()) : RosterPayProfiles
     data class Read(val bySubject: Map<String, JsonObject>) : RosterPayProfiles
 }
 
@@ -47,6 +50,8 @@ sealed interface RosterPayProfiles {
  * (iOS reports them and keeps the rows waiting); they are never read as "no profile". Writes nothing.
  *
  * @param platformConfig `platformConfig/app` with where it came from, for the `privatePay` switch.
+ * @param unreadSwitchIsOff false: a switch nobody could read is [RosterPayProfiles.Unavailable], never "off" (web
+ *   `ownPayState`: `failed`; iOS `SecuritySwitchContext.hasRead`), for a page that decides on somebody's pay type.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RosterPayOverlay(
@@ -55,6 +60,7 @@ class RosterPayOverlay(
     private val session: Session,
     private val platformConfig: Flow<PlatformConfigSnapshot>,
     private val waitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
+    private val unreadSwitchIsOff: Boolean = true,
 ) {
     private val orgId = session.organizationId
     private val builder = PayrunSnapshotBuilder(engine, session.timeZone)
@@ -74,16 +80,17 @@ class RosterPayOverlay(
             waited(),
         ) { read, waited ->
             when {
-                read is ConfigRead.Read -> read.config to true
-                waited -> null to true
-                else -> null to false
+                read is ConfigRead.Read -> read
+                waited -> if (unreadSwitchIsOff) ConfigRead.Read(null) else Unanswered
+                else -> Unknown
             }
         }.distinctUntilChanged()
-            .mapLatest { (config, known) -> if (!known) Unknown else engine.securitySwitchOn(config, orgId, "privatePay") }
+            .mapLatest { read -> if (read is ConfigRead.Read) engine.securitySwitchOn(read.config, orgId, "privatePay") else read }
             .distinctUntilChanged()
         return switch.flatMapLatest { on ->
             when (on) {
                 Unknown -> flowOf(RosterPayProfiles.Loading)
+                Unanswered -> flowOf(RosterPayProfiles.Unavailable(offline = true))
                 null -> flowOf(RosterPayProfiles.RulesUnavailable)
                 false -> flowOf(RosterPayProfiles.Off)
                 else -> flow { emitAll(readProfiles(users, organization)) }
@@ -97,6 +104,7 @@ class RosterPayOverlay(
     }
 
     private data object Unknown
+    private data object Unanswered
 
     private suspend fun readProfiles(users: List<JsonObject>, organization: JsonObject): Flow<RosterPayProfiles> {
         val creator = organization.text("creatorUserId")
@@ -118,13 +126,12 @@ class RosterPayOverlay(
             else -> return flowOf(RosterPayProfiles.RulesUnavailable)
         }
         return combine(rows.distinctUntilChanged(), waited()) { r, waited -> r to waited }.map { (r, waited) ->
+            suspend fun parsed() = engine.parsePayProfiles(r.documents)?.associateBy { it.text("subjectId").orEmpty() }
             when {
                 r.failedSources > 0 -> RosterPayProfiles.Unavailable(offline = true)
-                r.fromCache -> if (waited) RosterPayProfiles.Unavailable(offline = true) else RosterPayProfiles.Loading
-                else -> {
-                    val parsed = engine.parsePayProfiles(r.documents) ?: return@map RosterPayProfiles.RulesUnavailable
-                    RosterPayProfiles.Read(parsed.associateBy { it.text("subjectId").orEmpty() })
-                }
+                !r.fromCache -> parsed()?.let(RosterPayProfiles::Read) ?: RosterPayProfiles.RulesUnavailable
+                !waited -> RosterPayProfiles.Loading
+                else -> parsed()?.let { RosterPayProfiles.Unavailable(offline = true, cached = it) } ?: RosterPayProfiles.RulesUnavailable
             }
         }.distinctUntilChanged()
     }

@@ -157,6 +157,13 @@ class OvertimeLinesContentTest {
         assertEquals(listOf("retry"), calls.calls)
     }
 
+    /** Their own pay details could not be read (#625): no list, and no "you can't see this". */
+    @Test fun whenTheirPayDetailsCannotBeReadItSaysSo() {
+        show(mine(page = minePage(lines = emptyList()).copy(visible = false, payFailed = true)))
+        rule.onNodeWithText("Your pay details could not be loaded, so pay cannot be worked out. Check your connection and try again.").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.sendForApproval").assertDoesNotExist()
+    }
+
     @Test fun whenTheRulebookGivesNoViewTheLoadedPageStillSaysCouldntLoadTheRules() {
         show(mine().copy(view = null, rulesMissing = true))
         rule.onNodeWithTag("overtime.lines.rulesUnavailable").assertIsDisplayed()
