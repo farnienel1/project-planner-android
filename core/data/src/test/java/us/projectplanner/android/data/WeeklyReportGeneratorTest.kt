@@ -64,10 +64,13 @@ class WeeklyReportGeneratorTest {
             setOf(
                 "organizationName", "startDayKey", "endDayKey", "bookings", "managerSiteBookings", "subcontractorBookings", "subcontractors", "operatives",
                 "users", "projects", "smallWorks", "holidays", "organization", "timesheetWeeks", "timesheetSheets", "payRateHistory", "userIdAliases",
-                "warningDecisions", "viewer", "bankHolidayDayKeys", "formerPeople",
+                "warningDecisions", "viewer", "bankHolidayDayKeys", "formerPeople", "unreadNotice",
             ),
             figures.keys,
         )
+        // Everybody was read: no line, and nobody is asked about.
+        assertEquals(JsonNull, figures["unreadNotice"])
+        assertTrue(world.engine.called("weeklyReportUnreadNames").isEmpty() && world.engine.called("weeklyReportUnreadNotice").isEmpty())
         assertEquals(JsonPrimitive("2026-11-16"), figures["startDayKey"])
         assertEquals(JsonPrimitive("2026-11-22"), figures["endDayKey"])
         assertEquals(listOf("b1"), figures.ids("bookings"))
@@ -154,16 +157,29 @@ class WeeklyReportGeneratorTest {
         assertTrue(world.engine.called("rosterMembersForOrganization").all { call -> call[0].jsonObject.getValue("users").jsonArray.all { "dayRate" !in it.jsonObject } })
     }
 
-    /** As web and iPhone (P622): with no pay profile here, or `privatePay` off, the rate is the one on their document. */
-    @Test fun withoutAPayProfileHereTheRateIsTheirDocumentsOwn() = runTest {
+    /**
+     * RULEBOOK §8 "Somebody in two companies" (1.176.0): with no pay profile here, or `privatePay` off, the report priced
+     * Vi's hours at the other company's £999. Nobody else's pay changes.
+     */
+    @Test fun theOtherCompanysPayIsNeverUsed() = runTest {
         for ((name, change) in listOf<Pair<String, ReportWorld.() -> Unit>>(
             "no profile" to { reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile) },
             "privatePay off" to { engine.answers["securitySwitchOn"] = { JsonPrimitive(false) } },
         )) {
             val world = withVi().apply(change)
             assertTrue(name, world.generate() is WeeklyReportResult.Ready)
-            assertEquals(name, JsonPrimitive(999), world.engine.input("weeklyReportFigures").getValue("users").jsonArray[2].jsonObject["dayRate"])
+            val users = world.engine.input("weeklyReportFigures").getValue("users").jsonArray.map { it.jsonObject }
+            assertEquals(name, null, users[2]["dayRate"])
+            assertEquals(name, JsonPrimitive("Vi"), users[2]["firstName"])
+            assertEquals(name, JsonPrimitive(if (name == "no profile") 240 else 1), users[0]["dayRate"])
         }
+        // Each person is asked about with the profile that counts for them here.
+        val world = withVi()
+        world.generate()
+        val asked = world.engine.called("organizationPayPerson").map { it[0].jsonObject }.takeLast(3)
+        assertEquals(listOf(JsonPrimitive("org-1")), asked.map { it["organizationId"] }.distinct())
+        assertEquals(listOf("inv-ollie", null, "vi"), asked.map { ((it["payProfile"] as? JsonObject)?.get("subjectId") as? JsonPrimitive)?.content })
+        assertEquals(JsonPrimitive("org-2"), asked[2].getValue("person").jsonObject["organizationId"])
     }
 
     private fun JsonObject.namesOf(key: String) =
@@ -220,22 +236,92 @@ class WeeklyReportGeneratorTest {
         assertEquals(strings("Vi Visitor"), world.engine.input("reportReadsCheck")["timesheetsFailedNames"])
     }
 
-    /** A read that failed or took too long is never "not there": their sheets and pay would be missing without a word. */
-    @Test fun somebodyWhoCannotBeReadStopsTheReport() = runTest {
+    /**
+     * RULEBOOK §7 "People who could not be read" (1.176.0): a read that failed or took too long is never "not there". The
+     * report stops and says whose, where it only said that something failed.
+     */
+    @Test fun somebodyWhoCannotBeReadStopsTheReportByName() = runTest {
         for (code in listOf(null, "unavailable")) {
             val world = withVi()
             world.reads.documentFailures["users/vi"] = code
-            assertEquals("$code", WeeklyReportResult.Stopped("generate failed"), world.generate())
+            val result = world.generate()
+            assertTrue("$code: $result", (result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            assertEquals(strings("name of vi"), world.engine.input("reportReadsCheck")["payFailedNames"])
             assertTrue(world.engine.called("weeklyReportFigures").isEmpty())
         }
     }
 
-    /** As web: an admin away from their home company is refused them on every try, so the report is made without them. */
-    @Test fun somebodyTheServerRefusesIsLeftOut() = runTest {
+    /** They have nothing in the period (the rule names nobody): the report needs nothing of theirs, and says nothing. */
+    @Test fun somebodyWithNothingInThePeriodDoesNotStopTheReport() = runTest {
+        val world = withVi()
+        world.reads.documentFailures["users/vi"] = "unavailable"
+        world.engine.answers["weeklyReportUnreadNames"] = { strings() }
+        val report = (world.generate() as WeeklyReportResult.Ready).report
+        assertEquals(null, report.unreadNotice)
+        assertEquals(JsonNull, world.engine.input("weeklyReportFigures")["unreadNotice"])
+    }
+
+    /** As web: an admin away from their home company is refused them on every try, so the report is made without them and says so. */
+    @Test fun somebodyTheServerRefusesIsNamedAndLeftOut() = runTest {
+        for (sheetsRefused in listOf(false, true)) {
+            val world = withVi()
+            world.reads.documentFailures["users/vi"] = "permission-denied"
+            if (sheetsRefused) world.reads.failing += "${ReportWorld.ORG}/settings?userId=vi"
+            val report = (world.generate() as WeeklyReportResult.Ready).report
+            assertEquals("not read: vi", report.unreadNotice)
+            val figures = world.engine.input("weeklyReportFigures")
+            assertEquals(JsonPrimitive("not read: vi"), figures["unreadNotice"])
+            assertEquals(listOf("ollie", "ada"), figures.ids("users"))
+            assertEquals(strings(), world.engine.input("reportReadsCheck")["payFailedNames"])
+            // Their sheets are read once, to know whether something of theirs is in the period.
+            assertEquals(1, world.reads.asked.count { it == "${ReportWorld.ORG}/settings?userId=vi" })
+        }
+        // Refused, but their sheets failed in a way that may pass: the report stops, and Try again asks again.
         val world = withVi()
         world.reads.documentFailures["users/vi"] = "permission-denied"
+        world.reads.queryFailures["${ReportWorld.ORG}/settings?userId=vi"] = "unavailable"
+        assertTrue(world.generate() is WeeklyReportResult.Stopped)
+        assertEquals(strings("name of vi"), world.engine.input("reportReadsCheck")["payFailedNames"])
+    }
+
+    /** Both rules get what web's `loadWeeklyReportInputs` gives them. */
+    @Test fun theUnreadPeopleAreAskedAboutWithEverythingWebPasses() = runTest {
+        val world = withVi()
+        world.reads.documentFailures["users/vi"] = "permission-denied"
+        world.reads.collections["${ReportWorld.ORG}/memberNames"] = listOf(StoredDocument("Vi", figuresObj("displayName" to "Violet Vance")))
         assertTrue(world.generate() is WeeklyReportResult.Ready)
-        assertEquals(listOf("ollie", "ada"), world.engine.input("weeklyReportFigures").ids("users"))
+        val input = world.engine.input("weeklyReportUnreadNotice")
+        assertEquals(input, world.engine.input("weeklyReportUnreadNames"))
+        assertEquals(ReportContract.input("weeklyReportUnreadNotice", "the server refuses them: a line, and nobody stops the report").keys, input.keys)
+        assertEquals(
+            listOf(figuresObj(
+                "id" to "vi", "refused" to true, "timesheetsRefused" to false,
+                "timesheets" to JsonArray(listOf(figuresObj("id" to "timesheet_vi_1", "data" to figuresObj("userId" to "vi")))),
+            )),
+            input.getValue("unread").jsonArray.toList(),
+        )
+        assertEquals(listOf("ollie", "ada"), input.ids("users"))
+        assertEquals(listOf("op-1"), input.ids("operatives"))
+        assertEquals(listOf("left-1"), input.ids("formerPeople"))
+        assertEquals(JsonObject(mapOf("vi" to figuresObj("displayName" to "Violet Vance"))), input["memberNames"])
+        assertEquals(listOf("b1"), input.ids("bookings"))
+        assertEquals(JsonPrimitive(1795305600000), input.getValue("bookings").jsonArray[0].jsonObject["date"])
+        assertEquals(listOf("m1"), input.ids("managerSiteBookings"))
+        assertEquals(JsonPrimitive(1795305600000), input.getValue("managerSiteBookings").jsonArray[0].jsonObject["date"])
+        assertEquals(listOf("h1"), input.ids("leave"))
+        assertEquals(figuresObj("startDayKey" to "2026-11-16", "endDayKey" to "2026-11-22"), input["range"])
+        assertEquals(JsonPrimitive("Europe/London"), input["timeZone"])
+    }
+
+    /** Without an answer about them there is no report: it would be short of somebody without saying so. */
+    @Test fun noAnswerAboutTheUnreadPeopleStopsTheReport() = runTest {
+        for (rule in listOf("weeklyReportUnreadNames", "weeklyReportUnreadNotice")) {
+            val broken = withVi()
+            broken.reads.documentFailures["users/vi"] = "permission-denied"
+            broken.engine.answers -= rule
+            assertEquals(rule, WeeklyReportResult.RulesUnavailable, broken.generate())
+            assertTrue(rule, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
     }
 
     @Test fun somebodyWhoseAccountIsGoneIsLeftOut() = runTest {
@@ -299,23 +385,40 @@ class WeeklyReportGeneratorTest {
         assertEquals(strings(), world.engine.input("weeklyReportFigures")["formerPeople"])
     }
 
-    /**
-     * As web and iPhone (P620): bank holidays that failed, that the service has no list for, or that are still loading when
-     * the wait ends count as loaded with the days there are.
-     */
-    @Test fun bankHolidaysThatDidNotLoadLeaveTheDaysThereAre() = runTest {
-        val christmas = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))
-        for ((name, answer, days) in listOf(
-            Triple("failed", flowOf(BankHolidayYears(), BankHolidayYears(missing = setOf(2026))), strings()),
-            Triple("still loading", flow { emit(BankHolidayYears()); awaitCancellation() }, strings()),
-            Triple("another year failed", flowOf(BankHolidayYears(loaded = christmas, missing = setOf(2027))), strings("2026-12-25")),
+    /** Known issue #590 (P620, 1.176.0): a bank holiday inside leave was counted as leave when the list had not loaded. */
+    @Test fun bankHolidaysThatDidNotLoadStopTheReport() = runTest {
+        for ((name, answer) in listOf(
+            "failed" to flowOf(BankHolidayYears(), BankHolidayYears(missing = setOf(2026))),
+            "still loading" to flow { emit(BankHolidayYears()); awaitCancellation() },
         )) {
             val short = ReportWorld().apply { holidays = answer }
             val result = short.generate()
-            assertTrue("$name: $result", result is WeeklyReportResult.Ready)
-            assertEquals(name, days, short.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
-            assertEquals(name, JsonPrimitive(true), short.engine.input("weeklyReportGenerateCheck")["bankHolidaysLoaded"])
+            assertTrue("$name: $result", (result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            val check = short.engine.input("reportReadsCheck")
+            assertEquals(name, JsonPrimitive(true), check["bankHolidaysFailed"])
+            assertEquals(name, 1, check.values.count { it == JsonPrimitive(true) })
+            assertTrue(name, short.engine.called("weeklyReportFigures").isEmpty())
         }
+        // The rulebook would let it through: still never a report that counts them as working days.
+        val through = ReportWorld().apply { holidays = flowOf(BankHolidayYears(missing = setOf(2026))) }
+        through.engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
+        assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
+    }
+
+    /** A week over New Year needs both years. */
+    @Test fun oneOfTwoYearsIsNotEnough() = runTest {
+        val christmas = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))
+        world.holidays = flowOf(BankHolidayYears(loaded = christmas, missing = setOf(2027)))
+        assertTrue(world.generator().generate("2026-12-28", "2027-01-03") is WeeklyReportResult.Stopped)
+        assertEquals(JsonPrimitive(true), world.engine.input("reportReadsCheck")["bankHolidaysFailed"])
+    }
+
+    /** A country the service has no list for has none: loaded, with no days (`bankHolidayServiceAnswer`). */
+    @Test fun aCountryWithNoBankHolidayListGetsItsReport() = runTest {
+        world.holidays = flowOf(BankHolidayYears(loaded = mapOf(2026 to emptyList())))
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(strings(), world.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
+        assertEquals(JsonPrimitive(false), world.engine.input("reportReadsCheck")["bankHolidaysFailed"])
     }
 
     /** Bank holidays that are still on their way are waited for, not left out. */
@@ -345,7 +448,6 @@ class WeeklyReportGeneratorTest {
             "users refused" to { users.value = PlannedRows(listOf(ollie), fromCache = false, failedSources = 1) },
             "operatives" to { operatives.value = refused },
             "subcontractors" to { subcontractors.value = refused },
-            "leave" to { leave.value = cached },
         )
         for ((name, breaking) in breaks) {
             val broken = ReportWorld().apply(breaking)
@@ -382,6 +484,23 @@ class WeeklyReportGeneratorTest {
         assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
         world.generate()
         assertEquals(JsonPrimitive(false), world.engine.input("reportReadsCheck")["bookingsFailed"])
+    }
+
+    /** Leave the server did not give whole (1.176.0): the report said only that something failed. */
+    @Test fun leaveThatDidNotLoadStopsTheReportInTheRulebooksWords() = runTest {
+        for ((name, rows) in listOf(
+            "the phone's copy" to Live.Rows(listOf(figuresObj("id" to "h1")), fromCache = true, failedSources = 0),
+            "refused in part" to Live.Rows(emptyList(), fromCache = false, failedSources = 1),
+            "no answer" to null,
+        )) {
+            val broken = ReportWorld().apply { leave.value = rows }
+            val result = broken.generate()
+            assertTrue("$name: $result", (result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            val check = broken.engine.input("reportReadsCheck")
+            assertEquals(name, JsonPrimitive(true), check["leaveFailed"])
+            assertEquals(name, 1, check.values.count { it == JsonPrimitive(true) })
+            assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
     }
 
     /** The wait ends as soon as the server's answer comes, not at the limit. */
@@ -435,7 +554,7 @@ class WeeklyReportGeneratorTest {
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
         for (function in listOf(
             "weeklyReportOrganization", "payRunsOverlapping", "rosterMembersForOrganization", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
-            "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "personPayProfile", "overlayPayProfile", "parsePayRateHistoryDocuments",
+            "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "personPayProfile", "overlayPayProfile", "organizationPayPerson", "parsePayRateHistoryDocuments",
             "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportSheetRows", "weeklyReportGeneratedLabel", "weeklyReportFileName",
             "WEEKLY_REPORT_PDF_FAILED_MESSAGE",
         )) {

@@ -195,6 +195,15 @@ class WeeklyReportPdfTest {
         }
     }
 
+    /** RULEBOOK §7: the people the server refuses are named in the Warnings Summary's note, however many lines that takes. */
+    @Test fun aLongNoteIsPrintedWhole() {
+        val note = "The details of ${(1..30).joinToString(", ") { "Christopher Featherstonehaugh $it" }} could not be read, so their pay is not in this report."
+        val drawn = drawn(report(listOf(leave.copy(note = note), pay)))
+        assertTrue(note in drawn.words())
+        assertTrue(drawn.texts.all { it.x + it.width <= 842f - 28f + 0.5f })
+        assertTrue(drawn.texts.filter { it.text in note && it.text.length > 40 }.map { it.baseline }.distinct().size > 1)
+    }
+
     /** One cell longer than a whole page carries on over the next pages, every word of it. */
     @Test fun aCellLongerThanAPageCarriesOn() {
         val detail = (1..1500).joinToString(" ") { "word$it" }

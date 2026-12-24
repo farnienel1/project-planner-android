@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportSection
 import us.projectplanner.android.rulebook.WeeklyReportSheetRow
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.overlayPayProfiles
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseOperatives
@@ -48,6 +49,8 @@ data class WeeklyReport(
     /** `weeklyReportFileName`. */
     val pdfName: String,
     val excelName: String,
+    /** `weeklyReportUnreadNotice`: whose details the server refuses, for the page; the files have it under the Warnings Summary. */
+    val unreadNotice: String? = null,
 )
 
 /** What Generate Report came to. */
@@ -94,6 +97,8 @@ class WeeklyReportSources(
     val payRateHistory: List<StoredDocument>,
     /** `{ resolvedKeys, approvedKeys, acceptedClashes }` ([warningDecisions]). */
     val decisions: JsonObject,
+    /** `weeklyReportUnreadNotice`: the line about people the server refuses, or null. */
+    val unreadNotice: String? = null,
 )
 
 /**
@@ -109,8 +114,9 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
     /**
      * The people of the report. While `privatePay` is on ([profiles] not null) each stored document has the pay profile
      * that counts for the person laid over it (`personPayProfile`, `overlayPayProfile`) before the readers read it, as
-     * web's stores do; someone with none reads as stored. The roster is then folded to one row per email (`rosterPeople`,
-     * an admin's login first, as web's). Null: no answer.
+     * web's stores do; someone with none reads as stored. Somebody whose document names another company has that company's
+     * pay taken off it, so only this company's pays them (§8 "Somebody in two companies", `organizationPayPerson`). The
+     * roster is then folded to one row per email (`rosterPeople`, an admin's login first, as web's). Null: no answer.
      *
      * @param organization the stored organisation document. @param profiles `parsePayProfileDocument` rows by `subjectId`.
      */
@@ -122,22 +128,27 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         organizationId: String,
     ): WeeklyReportPeople? {
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
-        val userRows = engine.parseUsers(laid(users, profiles) ?: return null, leaveDefaults, zone) ?: return null
+        val stored = laid(users, profiles) ?: return null
+        val paid = engine.organizationPayPeople(organizationId, stored.documents.mapIndexed { i, document -> document.data to stored.profiles[i] }) ?: return null
+        val userRows = engine.parseUsers(stored.documents.mapIndexed { i, document -> StoredDocument(document.id, paid[i]) }, leaveDefaults, zone) ?: return null
         val rows = people.people(userRows, null, organizationId, organization.text("creatorUserId"), leaveDefaults) ?: return null
         val folded = engine.rosterPeople(withAdminMarks(rows)) ?: return null
         return WeeklyReportPeople(
             users = folded.people ?: return null,
-            operatives = engine.parseOperatives(laid(operatives, profiles) ?: return null, zone) ?: return null,
+            operatives = engine.parseOperatives(laid(operatives, profiles)?.documents ?: return null, zone) ?: return null,
             userIdAliases = folded.userIdAliases ?: return null,
         )
     }
 
-    private suspend fun laid(documents: List<StoredDocument>, profiles: Map<String, JsonObject>?): List<StoredDocument>? {
-        if (profiles == null) return documents
+    /** Documents with their pay profiles laid over them, and the profile that counts for each (null: none, or private pay off). */
+    private class Laid(val documents: List<StoredDocument>, val profiles: List<JsonObject?>)
+
+    private suspend fun laid(documents: List<StoredDocument>, profiles: Map<String, JsonObject>?): Laid? {
+        if (profiles == null) return Laid(documents, documents.map { null })
         val ids = documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "formerUserIds" to (it.data["formerUserIds"] ?: JsonNull))) }
         val chosen = engine.personPayProfiles(ids, profiles) ?: return null
         val data = engine.overlayPayProfiles(documents.mapIndexed { i, document -> document.data to chosen[i] }) ?: return null
-        return documents.mapIndexed { i, document -> StoredDocument(document.id, data[i]) }
+        return Laid(documents.mapIndexed { i, document -> StoredDocument(document.id, data[i]) }, chosen)
     }
 
     /** The roster with whether each person signs their own timesheet, for the timesheet reads and inputs. */
@@ -161,7 +172,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         val timesheets = engine.weeklyReportTimesheetInputs(JsonObject(mapOf(
             "users" to rows(users),
             "operatives" to operatives,
-            "storedSheets" to JsonArray(sources.timesheets.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) }),
+            "storedSheets" to storedSheets(sources.timesheets),
             "bookings" to bookings,
             "managerSiteBookings" to managerBookings,
             "jobs" to rows(sources.jobs),
@@ -196,6 +207,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
             "viewer" to sources.viewer,
             "bankHolidayDayKeys" to JsonArray(sources.bankHolidayDayKeys.map(::JsonPrimitive)),
             "formerPeople" to rows(formerPeople),
+            "unreadNotice" to (sources.unreadNotice?.let(::JsonPrimitive) ?: JsonNull),
         )))
         val sectionsJson = figures?.let { engine.weeklyReportSectionsJson(it) }
         val sections = sectionsJson?.let(::weeklyReportSectionsOf)
@@ -224,6 +236,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
             words = words,
             pdfName = engine.weeklyReportFileName(range.startDayKey, "pdf") ?: return unavailable,
             excelName = engine.weeklyReportFileName(range.startDayKey, "xlsx") ?: return unavailable,
+            unreadNotice = sources.unreadNotice,
         ))
     }
 
@@ -237,7 +250,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         "viewer" to viewer,
         "periodChosen" to JsonPrimitive(true),
         "organizationPayStatus" to JsonPrimitive(if (payRead) "ready" else "failed"),
-        // Asked for before this; a load that failed counts as loaded with the days there are, as web's `bank.loaded`.
+        // Asked for before this: a load that failed has already stopped the report (`reportReadsCheck`).
         "bankHolidaysLoaded" to JsonPrimitive(true),
         "buildFailed" to JsonPrimitive(buildFailed),
         "people" to JsonArray(pricedIds.map { JsonObject(mapOf("name" to it, "status" to JsonPrimitive("ready"))) }),

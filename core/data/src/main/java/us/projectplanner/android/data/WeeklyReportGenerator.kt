@@ -18,6 +18,8 @@ import us.projectplanner.android.rulebook.canOpenWeeklyReport
 import us.projectplanner.android.rulebook.catalogueOperativeSubjects
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.memberNamesCollection
+import us.projectplanner.android.rulebook.parseFormerPeople
+import us.projectplanner.android.rulebook.parseMemberNames
 import us.projectplanner.android.rulebook.parsePayProfiles
 import us.projectplanner.android.rulebook.payProfileReadPlan
 import us.projectplanner.android.rulebook.payRunsOverlapping
@@ -28,6 +30,8 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.weeklyReportOrganization
 import us.projectplanner.android.rulebook.weeklyReportPersonName
 import us.projectplanner.android.rulebook.weeklyReportTimesheetReads
+import us.projectplanner.android.rulebook.weeklyReportUnreadNames
+import us.projectplanner.android.rulebook.weeklyReportUnreadNotice
 import us.projectplanner.android.rulebook.weeklyReportWords
 import us.projectplanner.android.rulebook.withMemberNames
 
@@ -68,12 +72,14 @@ class WeeklyReportLists(
  *
  * Every list must be the server's whole answer. One that is still the phone's copy, or was refused, stops the report
  * after [waitMs]: a report never leaves out a figure without saying so. Whose timesheets are read is
- * `weeklyReportTimesheetReads`, and whether the reads, the bookings and the jobs are enough `reportReadsCheck`. Bookings are loaded from the first
- * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Three reads never stop
- * it, as on web and iPhone: the bank holidays (P620), the names of deleted people (P621) and this company's own names for
- * its people ([named]). Writes nothing.
+ * `weeklyReportTimesheetReads`. Whether the bookings, jobs, leave, bank holidays, pay-rate history, approved clashes,
+ * people and timesheets that were read are enough is `reportReadsCheck`, which names what is missing. Somebody the server
+ * refuses is left out and named in the report ([unreadInput], `weeklyReportUnreadNotice`). Bookings are loaded from the
+ * first pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Two reads never
+ * stop it, as on web and iPhone: the names of deleted people (P621) and this company's own names for its people ([named]).
+ * Writes nothing.
  *
- * @param holidays the bank holidays of some years for an organisation's document ([BankHolidays.watch]).
+ * @param holidays the bank holidays of some years for an organisation's document, asked for now ([BankHolidays.watch]).
  * @param needDays asks the booking download to hold these organisation days (`SessionDataViewModel.need`).
  * @param reads one-off reads from the server.
  */
@@ -131,12 +137,14 @@ class WeeklyReportGenerator(
         val subcontractorBookings = async { covering(wait, lists.subcontractorBookings, from) }
         val subcontractors = async { whole(wait, lists.subcontractors) }
         val jobs = async { wholeOrNull(wait, lists.jobs) }
-        val leave = async { whole(wait, lists.leave) }
+        val leave = async { wholeOrNull(wait, lists.leave) }
         val operatives = async { whole(wait, lists.operatives) }
         val users = async { stored(wait, lists.users) }
-        val holidayKeys = async { bankHolidays(wait, document, range) }
+        val bankHolidays = async { bankHolidays(wait, document, range) }
         val memberNames = async { reads.collection(orgId, engine.memberNamesCollection() ?: rules()) }
-        val people = named(people(wait, roster(users.await(), document), operatives.await().stored, document, viewer), memberNames.await())
+        val roster = roster(users.await(), document)
+        val unread = async { readUnreadPeople(reads, orgId, roster.unread) }
+        val people = named(people(wait, roster.documents, operatives.await().stored, document, viewer), memberNames.await())
 
         val timesheetUsers = builder.timesheetUsers(people.users) ?: rules()
         val wanted = engine.weeklyReportTimesheetReads(JsonObject(mapOf(
@@ -159,14 +167,20 @@ class WeeklyReportGenerator(
         val site = managerBookings.await()
         val firms = subcontractorBookings.await()
         val work = jobs.await()
+        val off = leave.await()
+        val holidays = bankHolidays.await()
+        val missing = unread.await().takeIf { it.isNotEmpty() }?.let { unreadInput(it, people, memberNames.await(), formerPeople.await(), labour, site, off, range) }
         val check = engine.reportReadsCheck(
             timesheetsFailedNames = sheets.failedPersonIds.map { engine.weeklyReportPersonName(usersById[it], null) ?: rules() },
             payRateHistoryFailed = history.await() == null,
             clashApprovalsFailed = decisions is ReportClashDecisions.Failed,
             bookingsFailed = listOf(labour, site, firms, work).any { it == null },
+            leaveFailed = off == null,
+            bankHolidaysFailed = holidays == null,
+            payFailedNames = missing?.let { engine.weeklyReportUnreadNames(it) ?: rules() }.orEmpty(),
         ) ?: rules()
         if (!check.ready) throw Stop(check.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
-        if (labour == null || site == null || firms == null || work == null) notRead()
+        if (labour == null || site == null || firms == null || work == null || off == null || holidays == null) notRead()
 
         builder.build(
             range,
@@ -180,13 +194,14 @@ class WeeklyReportGenerator(
                 bookingsCoverFromDayKey = listOf(labour, site).maxOf { coveredFrom(it) ?: rules() },
                 subcontractors = subcontractors.await().items,
                 jobs = work.items,
-                leave = leave.await().items,
-                bankHolidayDayKeys = holidayKeys.await(),
+                leave = off.items,
+                bankHolidayDayKeys = holidays,
                 // Not read: a deleted person's leave loses "Former: …", as on web (`loadFormerPeople`) and iPhone (P621).
                 formerPeople = formerPeople.await().orEmpty(),
                 timesheets = sheets.documents,
                 payRateHistory = history.await() ?: notRead(),
                 decisions = (decisions as? ReportClashDecisions.Read)?.decisions ?: notRead(),
+                unreadNotice = missing?.let { engine.weeklyReportUnreadNotice(it) ?: rules() }?.value,
             ),
             now,
         )
@@ -232,16 +247,35 @@ class WeeklyReportGenerator(
 
     /**
      * Everyone on the company's roster: the [listed] documents and the people who are always on it though their document
-     * names another company ([AnchoredPeople]). One who cannot be read stops the report, because their sheets and pay
-     * would be missing from it, except one the server refuses, who is left out (known issue #594).
+     * names another company ([AnchoredPeople]), with who of those could not be read.
      */
-    private suspend fun roster(listed: List<StoredDocument>, organization: JsonObject): List<StoredDocument> {
+    private suspend fun roster(listed: List<StoredDocument>, organization: JsonObject): AnchoredPeopleFound {
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        return when (val answer = AnchoredPeople(engine, reads, orgId).read(rows, organization, session.uid)) {
-            is AnchoredPeopleRead.Read -> listed + answer.documents
-            is AnchoredPeopleRead.Stopped -> throw Stop(WeeklyReportResult.Stopped(answer.message))
-            AnchoredPeopleRead.RulesUnavailable -> rules()
-        }
+        val found = AnchoredPeople(engine, reads, orgId).readEach(rows, organization, session.uid) ?: rules()
+        return AnchoredPeopleFound(listed + found.documents, found.unread)
+    }
+
+    /**
+     * What the two rules about [unread] people read (web `loadWeeklyReportInputs`): whether something of theirs is in the
+     * period, and this company's name for them. Lists that did not load are given empty: they stop the report themselves.
+     */
+    private suspend fun unreadInput(
+        unread: List<JsonObject>, people: WeeklyReportPeople, memberNames: List<StoredDocument>?, formerPeople: List<StoredDocument>?,
+        labour: Live.Rows?, site: Live.Rows?, leave: Live.Rows?, range: DayKeyRange,
+    ): JsonObject {
+        fun rows(list: Live.Rows?) = JsonArray(list?.items.orEmpty().map(OwnTimesheetLabour::withInstants))
+        return JsonObject(mapOf(
+            "unread" to JsonArray(unread),
+            "users" to JsonArray(people.users),
+            "operatives" to JsonArray(people.operatives),
+            "formerPeople" to JsonArray(engine.parseFormerPeople(formerPeople.orEmpty()) ?: rules()),
+            "memberNames" to (engine.parseMemberNames(memberNames.orEmpty()) ?: rules()),
+            "bookings" to rows(labour),
+            "managerSiteBookings" to rows(site),
+            "leave" to JsonArray(leave?.items.orEmpty()),
+            "range" to JsonObject(mapOf("startDayKey" to JsonPrimitive(range.startDayKey), "endDayKey" to JsonPrimitive(range.endDayKey))),
+            "timeZone" to JsonPrimitive(zone),
+        ))
     }
 
     /**
@@ -256,18 +290,17 @@ class WeeklyReportGenerator(
     }
 
     /**
-     * The region's bank holidays of the range's years, so one inside a week of leave is not counted as leave. Waited for;
-     * a year that failed, that the service has no list for, or that is still loading when the wait ends adds no days, and
-     * the report goes on (web `useOrgBankHolidays`: a failed load is loaded; iOS `OrganizationBankHolidays.dayKeys`).
+     * The region's bank holidays of the range's years, so one inside a week of leave is not counted as leave. Null when a
+     * year failed, or is still loading when the wait ends. A country with no list has none (`bankHolidayServiceAnswer`).
      */
-    private suspend fun bankHolidays(wait: Long, organization: JsonObject, range: DayKeyRange): List<String> {
+    private suspend fun bankHolidays(wait: Long, organization: JsonObject, range: DayKeyRange): List<String>? {
         val years = (range.startDayKey.take(4).toInt()..range.endDayKey.take(4).toInt()).toSet()
         var latest = BankHolidayYears()
         withTimeoutOrNull(wait) {
             holidays(organization, years).onEach { latest = it }.firstOrNull { it.rulesUnavailable || it.status(years) != HolidayStatus.Loading }
         }
         if (latest.rulesUnavailable) rules()
-        return latest.dayKeys
+        return latest.dayKeys.takeIf { latest.status(years) == HolidayStatus.Loaded }
     }
 
     /**
