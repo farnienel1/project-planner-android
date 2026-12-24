@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -96,6 +97,7 @@ class SiteMapBookingsArriveTest {
             "siteMapUnplacedReason" -> JsonPrimitive("No address")
             "formatSiteAddress" -> JsonPrimitive("")
             "canEditJob" -> JsonPrimitive(true)
+            cannedWorkDocuments.first -> cannedWorkDocuments.second(a)
             "parseCompanyDetails" -> obj()
             // The card's figures.
             "formatOverviewHours" -> JsonPrimitive((a[0] as JsonPrimitive).content.removeSuffix(".0"))

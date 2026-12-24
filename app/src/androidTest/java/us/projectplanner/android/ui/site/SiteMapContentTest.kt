@@ -239,7 +239,7 @@ class SiteMapContentTest {
         rule.onNodeWithTag("siteMap.job.s1").assertTextEquals(UNTITLED_SITE, "S1 · Small Works")
     }
 
-    /** One id in both Projects and Small works came as two rows of one job, and two rows with one key stop the app. */
+    /** The rulebook keeps each job once. Should a row ever come twice all the same, the page shows both and does not stop. */
     @Test fun oneJobTwiceDoesNotStopTheApp() {
         show(ui.copy(page = PageState.Ready(page.copy(jobs = listOf(placed, placed.copy(), small)))))
         scrollTo("siteMap.job.s1")

@@ -258,8 +258,8 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
             val placed = ready.jobs.filter { it.point != null }
             if (placed.isNotEmpty()) {
                 item(key = "jobs") { SectionTitle(stringResource(R.string.site_map_jobs), Modifier.semantics { heading() }.testTag("siteMap.jobs"), rounded = false) }
-                // The row's number is in its key: two rows with the same key stop the app, and one id can come twice.
-                itemsIndexed(placed, key = { index, job -> "job.$index.${job.kind}.${job.id}" }) { index, job ->
+                val keys = rowKeys(placed)
+                itemsIndexed(placed, key = { index, _ -> keys[index] }) { index, job ->
                     PlacedJobRow(job, chosen = job.id == chosen?.id, first = index == 0, last = index == placed.lastIndex) {
                         open(job)
                         scope.launch {
@@ -365,6 +365,20 @@ private fun Problem(text: String, tag: String, onRetry: () -> Unit) {
         TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag.retry")) {
             Text(stringResource(R.string.try_again), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+/**
+ * One key per row, from the job itself, so a row keeps its place when a job is added above it. Two rows with the same key
+ * stop the app: the rulebook keeps each job once (`workDocuments`), and a repeat would still get a key of its own.
+ */
+private fun rowKeys(jobs: List<SiteMapJobView>): List<String> {
+    val seen = mutableMapOf<String, Int>()
+    return jobs.map { job ->
+        val key = "job.${job.kind}.${job.id}"
+        val before = seen[key] ?: 0
+        seen[key] = before + 1
+        if (before == 0) key else "$key.$before"
     }
 }
 
