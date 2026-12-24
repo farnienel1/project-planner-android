@@ -31,7 +31,21 @@ class SessionRepositoryTest {
         override suspend fun serverOnly(path: String) = docs[path] ?: DocumentRead.Missing
     }
     private val now = 1_796_000_000_000L // 1 Dec 2026
-    private val repo by lazy { SessionRepository(engine, reader, store, legalPackVersion = "1.1") { now } }
+    private val repo by lazy { SessionRepository(engine, reader, store, legalPackVersion = "1.1", companies = { uid, id -> memberships.load(uid, id, null) }) { now } }
+
+    /** The person's companies for the one-trial rule: what the `members` query finds. */
+    private var listed: QueryRead = QueryRead.Failed(IllegalStateException("not asked for in this test"))
+    private val memberships by lazy {
+        OrganizationMemberships(
+            engine, reader,
+            object : MembershipQueries {
+                override suspend fun listedIn(uid: String) = listed
+                override suspend fun createdBy(uid: String) = QueryRead.Found(emptyList())
+                override suspend fun memberships(uid: String) = QueryRead.Found(emptyList())
+            },
+            store::rememberedOrganizationId,
+        ) { now }
+    }
     private val alice = SignedInUser("alice-uid", "alice@example.test", emailVerified = true)
 
     private fun found(vararg pairs: Pair<String, Any?>) = DocumentRead.Found(mapOf(*pairs), fromCache = false)
@@ -77,6 +91,37 @@ class SessionRepositoryTest {
         val gate = repo.open(alice) as SessionGate.OrganizationDeleted
         assertEquals("Acme Build", gate.organizationName)
         assertEquals("This organisation has been deleted and will be erased on 1 January 2027.", gate.message)
+    }
+
+    @Test fun aLockedCompanySignsThePersonOutWithItsOwnWordsBeforeAnyOtherGate() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
+        org("orgA", "Acme Build", "trialAccessBlocked" to true, "trialAccessBlockedMessage" to "Call the office.", "billing" to mapOf("status" to "canceled"))
+        assertEquals(SessionGate.TrialBlocked("Call the office."), repo.open(alice))
+        assertEquals(SessionRepository.SwitchCheck.Refused("Call the office."), repo.switchCheck("alice-uid", "orgA"))
+    }
+
+    @Test fun onlyThePersonsFirstTrialOpens() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgB", *accepted)
+        org("orgA", "First Trial", "isTrial" to true, "createdAt" to Timestamp(1_700_000_000L, 0))
+        org("orgB", "Second Trial", "isTrial" to true, "createdAt" to Timestamp(1_750_000_000L, 0))
+        listed = QueryRead.Found(listOf("orgA", "orgB").map { it to (docs.getValue("organizations/$it") as DocumentRead.Found).data })
+        val blocked = "Email info@projectplanner.us to unlock this organisation."
+        assertEquals(SessionGate.TrialBlocked(blocked), repo.open(alice))
+        assertEquals(SessionRepository.SwitchCheck.Refused(blocked), repo.switchCheck("alice-uid", "orgB"))
+        assertEquals(SessionRepository.SwitchCheck.Allowed("orgA"), repo.switchCheck("alice-uid", "orgA"))
+    }
+
+    @Test fun aTrialOpensWhenTheOtherCompaniesCantBeRead() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgB", *accepted)
+        org("orgB", "Second Trial", "isTrial" to true, "createdAt" to Timestamp(1_750_000_000L, 0))
+        assertTrue(repo.open(alice) is SessionGate.Open)
+    }
+
+    @Test fun aSwitchToALapsedCompanyIsRefusedWithTheRulebooksWords() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build", "billing" to mapOf("status" to "canceled"))
+        val lapsed = (engine.constant("SUBSCRIPTION_LAPSED_MESSAGE") as RuleAnswer.Value).json as JsonPrimitive
+        assertEquals(SessionRepository.SwitchCheck.Refused(lapsed.content), repo.switchCheck("alice-uid", "orgA"))
     }
 
     @Test fun aLapsedSubscriptionBlocksAdminsToo() = runTest(timeout = 60.seconds) {
