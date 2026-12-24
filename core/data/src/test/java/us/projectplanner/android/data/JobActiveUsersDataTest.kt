@@ -82,7 +82,7 @@ class JobActiveUsersDataTest {
     private val whole = DownloadStart.From(null)
 
     private fun inputs() = JobActiveUsersInputs(
-        jobs = live(jobs), managers = live(managers), users = live(users), operatives = live(operatives), subcontractors = live(firms),
+        jobs = live(jobs.take(1)).copy(twinSmallWorks = jobs.drop(1)), managers = live(managers), users = live(users), operatives = live(operatives), subcontractors = live(firms),
         bookings = live(bookings, whole), managerBookings = live(managerBookings, whole), subcontractorBookings = live(firmBookings, whole),
         organizationDocument = live(rows("""[{"name":"TEST"}]""")), now = now, downloadUnanswered = false, formerPeople = former,
     )

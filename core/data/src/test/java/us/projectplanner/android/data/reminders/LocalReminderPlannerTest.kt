@@ -188,6 +188,16 @@ class LocalReminderPlannerTest {
         assertEquals(json("""["u-pat","old-pat"]"""), asked.last { it.first == "deadlineAssignedProjectIds" }.second[1])
     }
 
+    /** A job stored in both collections has deadlines under each; both are the person's (iOS and web: each on its own page). */
+    @Test fun theDeadlinesOfASmallWorkWhoseIdAProjectHasAreTheirsToo() = runTest {
+        stored.value += document + "deadlines_smallWorks_j-1" to rows(StoredDocument("d", obj("""{"items":[{"id":"D3","title":"Snags","assigneeUserIds":["u-pat"]}]}""")))
+        jobs.value = live("""{"id":"j-1","collection":"projects","siteName":"Lancelot Place"}""")
+            .copy(twinSmallWorks = listOf(obj("""{"id":"j-1","collection":"smallWorks","siteName":"Lancelot Place, small"}""")))
+        val got = plan().getValue(ReminderKind.DEADLINE)
+        assertEquals(setOf("deadline_reminder/D1", "deadline_due/D1", "deadline_reminder/D3", "deadline_due/D3"), got.map { it.key }.toSet())
+        assertTrue("Lancelot Place, small: Snags" in got.map { it.body })
+    }
+
     @Test fun aChangedDeadlineIsPlannedAgain() = runTest {
         val plans = plan()
         listener.heard.getValue(document + "deadlines_projects_j-1").value = rows(StoredDocument("d", obj("""{"items":[]}""")))

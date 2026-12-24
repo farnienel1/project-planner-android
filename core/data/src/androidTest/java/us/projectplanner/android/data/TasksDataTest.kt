@@ -187,6 +187,24 @@ class TasksDataTest {
         assertEquals("https://www.google.com/maps/search/?api=1&query=1%20High%20Street", state.mapsUrl)
     }
 
+    /** The two pages of a job stored in both collections: each its own document, one set of tasks (web, iOS `ProjectDetailView`). */
+    @Test fun aSmallWorkWhoseIdAProjectHasOpensItsOwnPage() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin", stored + ("smallWorks" to listOf(
+            doc("p-booked", "jobNumber" to "S9", "siteName" to "Booked, small", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
+        )))
+        suspend fun page(kind: String) =
+            JobDetailData(engine, w.org, tasks(w), w.session, "p-booked", kind, w.scope, nowMs = now).state.first { it !is JobDetailState.Loading } as JobDetailState.Ready
+        assertEquals("S9", page("smallWorks").job.text("jobNumber"))
+        val project = page("projects")
+        assertEquals("projects", project.job.text("collection"))
+        assertEquals(2, project.badges["openTasks"])
+        val job = tasks(w).job("p-booked").first { it !is JobTasksState.Loading } as JobTasksState.Ready
+        assertEquals("the job's Tasks list is not emptied by the second document", mapOf("active" to 2, "overdue" to 1, "completed" to 1), job.slice.counts)
+        val deadlines = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "smallWorks", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        assertEquals("S9", (deadlines as DeadlinesState.Ready).job.text("jobNumber"))
+        assertTrue("the project's deadlines are not the small work's", deadlines.rows.isEmpty())
+    }
+
     @Test fun anOperativesJobPageHasTheirTiles() = runTest(timeout = 120.seconds) {
         suspend fun page(w: World) =
             JobDetailData(engine, w.org, tasks(w), w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is JobDetailState.Loading } as JobDetailState.Ready

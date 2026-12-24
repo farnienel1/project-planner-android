@@ -74,7 +74,7 @@ class JobVisibilityData(
             is Live.RulesUnavailable -> JobSlice.RulesUnavailable
             !is Live.Rows -> JobSlice.Loading
             else -> {
-                val ofKind = jobs.items.filter { it.text("collection") == kind }
+                val ofKind = jobs.jobsOfKind(kind)
                 JobSlice.Rows(
                     job = ofKind.firstOrNull { it.text("id") == jobId },
                     siteJob = SiteJob.find(ofKind, jobId, kind),

@@ -61,6 +61,8 @@ sealed interface DailyOverviewState {
         val subcontractors: List<JsonObject> = emptyList(),
         /** The jobs as their reader gives them (a row's job for `canWriteBooking`). */
         val jobs: List<JsonObject> = emptyList(),
+        /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): Book labour's two lists of jobs. */
+        val everyJob: List<JsonObject> = jobs,
         /** The managers list rows (`canWriteBooking`). */
         val managers: List<JsonObject> = emptyList(),
         /** The viewer as the read plans take them (`JobAccessViewer`); null only in tests. */
@@ -193,6 +195,7 @@ class DailyOverviewData(
             subcontractorDocuments = subcontractorBookings.stored.associate { it.id to it.data },
             subcontractors = subcontractors.items,
             jobs = jobs.items,
+            everyJob = jobs.everyJob,
             managers = managers,
             viewer = viewer.viewer.viewer,
             organization = orgData,

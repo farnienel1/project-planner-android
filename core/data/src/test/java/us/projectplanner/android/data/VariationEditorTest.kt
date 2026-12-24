@@ -760,6 +760,22 @@ class VariationEditorTest {
         assertEquals(listOf(row("N1", "u2"), row("N2", "u3")), written.single())
     }
 
+    /** A job stored in both collections: a small work's variation is told to the small work's managers, not the project's. */
+    @Test fun aSmallWorkWhoseIdAProjectHasTellsItsOwnManagers() = runTest {
+        // Named apart from the recorded job, whose own answer is canned.
+        val project = JsonObject(ref("job").jsonObject + ("siteName" to JsonPrimitive("Station Road")))
+        val small = JsonObject(project + ("collection" to JsonPrimitive("smallWorks")))
+        val asked = mutableListOf<JsonElement>()
+        val engine = Canned(also = mapOf("jobManagerUserIds" to { a -> asked += a[0]; JsonArray(emptyList()) }))
+        val context = ReplaySessionContext().apply {
+            opened(Open(ReplayBookingAccess(JsonObject(emptyMap()), listOf(project), emptyList(), twinSmallWorks = listOf(small))))
+        }
+        val notifier = VariationNotifier(engine, context, { roster }, Reader(emptyMap()), { _, _, _, _ -> NoticeReport() }, CoroutineScope(Dispatchers.Unconfined), newId = { "N" })
+        notifier.sendAdded(session, job.copy(kind = "smallWorks"), ref("added").jsonObject)
+        notifier.sendAdded(session, job, ref("added").jsonObject)
+        assertEquals(listOf<JsonElement>(small, project), asked)
+    }
+
     @Test fun changedNumbersTellTheSamePeopleNamingTheOneWhoChangedThem() = runTest {
         var given: JsonObject? = null
         val renumbered = Json.parseToJsonElement(

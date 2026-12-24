@@ -183,6 +183,8 @@ sealed interface TaskBoardState {
         val allTasks: List<JsonObject> = emptyList(),
         /** The tasks could not be read and the phone holds none, so "no tasks" is not known (iOS `TaskVisibilityState.failed`). */
         val tasksFailed: Boolean = false,
+        /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): the filters' locations (iOS `allJobs`). */
+        val everyJob: List<JsonObject> = jobs.values.toList(),
     ) : TaskBoardState
 }
 
@@ -295,7 +297,8 @@ class TasksData(
         val input = JsonObject(mapOf(
             "viewer" to levelViewer,
             "tasks" to JsonArray(tasks.items),
-            "jobs" to JsonArray(jobs.items),
+            // iOS `TaskViewingRulebook.allJobs`, web `[...projects, ...smallWorks]`: a manager of either document sees its tasks.
+            "jobs" to JsonArray(jobs.everyJob),
             "roster" to JsonArray(users.items),
             "operatives" to JsonArray(operativeRows),
             "managers" to JsonArray(managerRows),
@@ -330,6 +333,7 @@ class TasksData(
             words = words,
             people = people,
             jobs = jobs.items.associateBy { it.text("id").orEmpty() },
+            everyJob = jobs.everyJob,
             nowMs = now,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
