@@ -13,6 +13,11 @@ import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.activePaymentRunSummary
 import us.projectplanner.android.rulebook.bankHolidayCountryTitle
+import us.projectplanner.android.rulebook.bankHolidayRegionsForCountry
+import us.projectplanner.android.rulebook.defaultBankHolidayRegionForCountry
+import us.projectplanner.android.rulebook.materialCutOffClockMinutes
+import us.projectplanner.android.rulebook.normalizeBankHolidayRegionId
+import us.projectplanner.android.rulebook.suggestedMaxCarryOverDays
 import us.projectplanner.android.rulebook.bankHolidayRegionLabel
 import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.currencyOption
@@ -155,10 +160,10 @@ data class OrgSettingsEditBase(
     val policy: JsonObject,
     /** `scheduleOptionsWriteFields(settings.myScheduleOptions)` read back. */
     val scheduleOptions: ScheduleOptionsDraft,
-    /** `resolveMaterialCutOffClock(settings)`: the parsed cut-off, whose time is written back unchanged (Q43). */
+    /** `resolveMaterialCutOffClock(settings)`: the parsed cut-off, whose time is written back when no other was chosen. */
     val cutOffClock: JsonObject,
     val cutOff: CutOffDraft,
-    /** The payment runs draft, or null when the server has no `invoicing` map (P111 (d)) or a starting value had no rulebook answer: the page stays read only. */
+    /** The payment runs draft (the rulebook's defaults with no `invoicing` map stored), or null when a starting value had no rulebook answer: the page stays read only. */
     val payRuns: PayRunsDraft?,
     /**
      * The warning settings draft (`parseWarningDetection` of the top-level `warningDetection`), or null when the
@@ -167,6 +172,8 @@ data class OrgSettingsEditBase(
      * read such an organisation as they do and the page stays read only rather than save over the nested values.
      */
     val warnings: WarningsDraft? = null,
+    /** The Annual leave editor's starting values, or null when one had no rulebook answer (the page stays read only). */
+    val leave: LeaveDefaultsBase? = null,
 )
 
 /** The organisation settings hub and its read-only pages (iOS `OrganisationSettingsHubView` and the pages it opens). */
@@ -361,6 +368,21 @@ class OrganisationSettingsData(
                 timesheetSubmission = invoicing["timesheetSubmission"] as? JsonArray ?: return null,
             )
         }
+        // iOS `OrganisationAnnualLeaveDefaultsView.onAppear`: the saved region, its aliases resolved, else the country's default.
+        suspend fun leaveBase(): LeaveDefaultsBase? {
+            val countryCode = details.text("countryCode").orEmpty()
+            val shownRegion = if (regionId != null) (engine.normalizeBankHolidayRegionId(regionId) ?: return null).value ?: regionId
+            else (engine.defaultBankHolidayRegionForCountry(countryCode) ?: return null).value
+            return LeaveDefaultsBase(
+                draft = LeaveDefaultsDraft(
+                    days = typedDays(leave.daysPerYear), startMonth = leave.startMonth, endMonth = leave.endMonth, carriesOver = leave.carriesOver,
+                    maxCarry = leave.maxCarryOverDays?.let(::typedDays).orEmpty(), regionId = shownRegion.orEmpty(),
+                ),
+                regions = engine.bankHolidayRegionsForCountry(countryCode)?.map { OrgChoice(it.text("id") ?: return null, it.text("title") ?: return null) } ?: return null,
+                savedRegionTitle = shownRegion?.let { engine.bankHolidayRegionLabel(it) ?: return null },
+                suggestedMaxCarry = typedDays(engine.suggestedMaxCarryOverDays() ?: return null),
+            )
+        }
         val edit = engine.scheduleOptionsWriteFields(settings?.obj("myScheduleOptions") ?: JsonObject(emptyMap()))
             ?.let(ScheduleOptionsDraft::of)
             ?.let { scheduleOptions ->
@@ -383,8 +405,9 @@ class OrganisationSettingsData(
                     policy = policy,
                     scheduleOptions = scheduleOptions,
                     cutOffClock = clock,
-                    cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday),
-                    payRuns = invoicingRaw?.let { payRunsDraft(it) },
+                    cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday, minutes = engine.materialCutOffClockMinutes(clock)),
+                    leave = leaveBase(),
+                    payRuns = payRunsDraft(invoicingRaw ?: JsonObject(emptyMap())),
                     warnings = if (settings?.obj("warningDetection") != null) null
                     else WarningsDraft.of(detection, coverageSaved = org.obj("warningDetection")?.containsKey("weekendCoverage") == true),
                 )

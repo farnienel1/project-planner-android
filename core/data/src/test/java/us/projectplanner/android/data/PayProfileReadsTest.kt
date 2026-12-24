@@ -120,6 +120,6 @@ class PayProfileReadsTest {
         val states = PlannedSourceStates(1)
         states.failed(0)
         states.refused(0)
-        assertEquals(none.copy(serverAnswered = true), states.rows())
+        assertEquals(none.copy(serverAnswered = true, sources = listOf(SourceAnswer.Refused)), states.rows())
     }
 }

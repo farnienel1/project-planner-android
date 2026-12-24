@@ -13,6 +13,8 @@ import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.TeamDayEntry
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.rulebook.LeavePageList
+import us.projectplanner.android.rulebook.LeavePersonPageLists
 import us.projectplanner.android.rulebook.LeavePersonRows
 import us.projectplanner.android.rulebook.TeamLeaveSoon
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
@@ -91,7 +93,7 @@ class WeekendShadingPresentTest {
             failedSources = 0,
             weekendDayKeys = canned,
             dayColours = colours,
-            lists = noLists,
+            lists = LeavePageList("", "", emptyList()).let { LeavePersonPageLists(it, it, it) },
             recordWords = emptyMap(),
         )
         val page = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
