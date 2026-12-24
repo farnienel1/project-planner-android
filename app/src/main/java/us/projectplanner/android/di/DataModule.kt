@@ -13,6 +13,7 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
@@ -216,6 +217,11 @@ object DataModule {
         currentUid = { Firebase.auth.currentUser?.uid },
     )
 
+    /** Whether a push that arrives while the app is open is shown (parity A15). */
+    @Provides @Singleton
+    fun provideOpenAppPush(engine: RulebookEngine, reader: DocumentReader): OpenAppPush =
+        OpenAppPush(engine, reader) { Firebase.auth.currentUser?.uid }
+
     @Provides @Singleton
     fun provideDocumentReader(): DocumentReader = FirestoreDocumentReader(Firebase.firestore)
 
@@ -228,7 +234,8 @@ object DataModule {
         reader: DocumentReader,
         store: SessionStore,
         legalPack: LegalPack,
-    ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version)
+        memberships: OrganizationMemberships,
+    ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version, companies = { uid, id -> memberships.load(uid, id, null) })
 
     /** The reads that find a person's companies (iOS `fetchOrganizationsForCurrentUser`). */
     @Provides @Singleton

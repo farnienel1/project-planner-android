@@ -32,8 +32,6 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsText
-import java.math.BigDecimal
-import java.math.RoundingMode
 
 /** The page a figure row opens: web `MyProfileFigures.tsx` / iOS `MyProfileFiguresCard.Destination`. The line manager row opens nothing. */
 enum class FigureDestination { AnnualLeave, MySchedule, Tasks, Qualifications }
@@ -64,7 +62,7 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
             val s = state.summary
             GroupTitle(stringResource(R.string.figures_title))
             SettingsCard(tag = "myProfileFigures.card") {
-                FigureRow(stringResource(R.string.figures_leave), leaveValue(s), leaveDetail(s), "myProfileFigures.leave") { onFigure(FigureDestination.AnnualLeave) }
+                FigureRow(stringResource(R.string.figures_leave), leaveValue(s, state.leave), leaveDetail(s, state.leave), "myProfileFigures.leave") { onFigure(FigureDestination.AnnualLeave) }
                 CardDivider()
                 FigureRow(
                     stringResource(R.string.figures_hours),
@@ -91,24 +89,16 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
 }
 
 @Composable
-private fun leaveValue(s: MyProfileSummary): String {
-    val remaining = s.leave.remaining
-    return if (s.leave.hasAllowance && remaining != null) {
-        stringResource(R.string.figures_leave_left, daysText(remaining))
+private fun leaveValue(s: MyProfileSummary, words: MyProfileFiguresState.LeaveWords): String =
+    if (s.leave.hasAllowance && s.leave.remaining != null) {
+        stringResource(R.string.figures_leave_left, words.remaining)
     } else {
-        stringResource(R.string.figures_leave_taken, figureDays(s.leave.usedThisYear))
+        stringResource(R.string.figures_leave_taken, words.used)
     }
-}
 
 @Composable
-private fun leaveDetail(s: MyProfileSummary): String? =
-    if (s.leave.hasAllowance && s.leave.pending > 0) stringResource(R.string.figures_leave_pending, daysText(s.leave.pending)) else null
-
-@Composable
-private fun daysText(days: Double): String {
-    val number = figureDays(days)
-    return if (number == "1") stringResource(R.string.figures_day, number) else stringResource(R.string.figures_days, number)
-}
+private fun leaveDetail(s: MyProfileSummary, words: MyProfileFiguresState.LeaveWords): String? =
+    if (s.leave.hasAllowance && s.leave.pending > 0) stringResource(R.string.figures_leave_pending, words.pending) else null
 
 @Composable
 private fun qualificationsValue(s: MyProfileSummary): String {
@@ -117,15 +107,6 @@ private fun qualificationsValue(s: MyProfileSummary): String {
     val expiring = stringResource(R.string.figures_qualifications_expiring, s.qualificationsExpiringSoon)
     return listOfNotNull(expired.takeIf { s.qualificationsExpired > 0 }, expiring.takeIf { s.qualificationsExpiringSoon > 0 }).joinToString(" · ")
 }
-
-/**
- * iOS `MyProfileFiguresCard.daysText`'s number: the rulebook's days to one decimal, "2" not "2.0". Display only, as
- * the leave report's "0.#" (a rulebook export for it is proposal P160).
- */
-fun figureDays(days: Double): String =
-    BigDecimal.valueOf(days).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().let {
-        if (it.signum() == 0) "0" else it.toPlainString()
-    }
 
 /** iOS `figureRowContent`: title on the left, value (and a caption) on the right, a chevron; the whole row opens a page. */
 @Composable

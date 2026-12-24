@@ -173,6 +173,13 @@ fun AnnualLeaveScreen(
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
+    val teamAsked by AnnualLeaveDeepLink.team.collectAsStateWithLifecycle()
+    LaunchedEffect(teamAsked) {
+        if (teamAsked) {
+            viewModel.show(LeavePage.Team)
+            AnnualLeaveDeepLink.take()
+        }
+    }
     val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // Which decisions each waiting record offers (`leaveDecisionQueue` and the reader's status), asked when they change.

@@ -61,6 +61,7 @@ import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.ui.booking.BookingDeleteWarning
@@ -227,9 +228,10 @@ class JobSchedulingViewModel @Inject constructor(
 
     /**
      * Opens [jobId]'s grid for the page visit [visit] (a token the page keeps with `rememberSaveable`). The same visit
-     * again (rotation, back from a page above) keeps the week shown; a new visit or another job starts on this week.
+     * again (rotation, back from a page above) keeps the week shown; a new visit or another job starts on this week,
+     * or on [startDay]'s (a booking notice's day; iOS `applyCatalogueDeepLinkFocus`).
      */
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String) {
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String, startDay: String? = null) {
         val started = visits.start(visit) {
             gate.value = Gate.Asking
             data.value = null
@@ -261,7 +263,7 @@ class JobSchedulingViewModel @Inject constructor(
             )
             need = { days -> shared.need("jobScheduling", days) }
             askUntilAnswered({ gate.value = Gate.Unanswered }) {
-                engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { show(it); true }
+                (engine.pageDayKey(startDay) ?: engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone))?.let { show(it); true }
             }
             gate.value = Gate.Open
         }

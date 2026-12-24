@@ -107,8 +107,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.PROFILE_PHOTO_UPLOAD_KIND
 import us.projectplanner.android.data.ProfilePhotoOutcome
@@ -214,6 +216,26 @@ class MyProfileViewModel @Inject constructor(
         }
     }
 
+    /** A photo was picked or taken and copied to [file]: its square is chosen first (iOS `allowsEditing = true`). */
+    fun cropPhoto(file: File) {
+        photoState.value.cropping?.delete()
+        photoState.update { it.copy(cropping = file) }
+    }
+
+    /** "Choose" on the square: the photo is prepared and sent. */
+    internal fun photoCropped(square: PhotoSquare) {
+        val file = photoState.value.cropping ?: return
+        photoState.update { it.copy(cropping = null) }
+        photoPicked(file, square)
+    }
+
+    /** "Cancel" on the square (or a photo that cannot be shown): nothing is sent and the copy is deleted. */
+    fun cancelCrop(unreadable: Boolean = false) {
+        photoState.value.cropping?.delete()
+        photoState.update { it.copy(cropping = null) }
+        if (unreadable) photoUnreadable()
+    }
+
     /** The "Profile photo" alert's OK. */
     fun dismissPhotoAlert() = photoState.update { it.copy(alert = null) }
 
@@ -225,7 +247,7 @@ class MyProfileViewModel @Inject constructor(
      * then [ProfilePhotoSaver.save] (upload, then `users/{uid}`). The alert then says "Profile photo updated." or "Could
      * not upload profile photo: …", as iOS.
      */
-    fun photoPicked(file: File) {
+    internal fun photoPicked(file: File, square: PhotoSquare? = null) {
         val s = session
         val e = engine
         if (s == null || e == null || photoState.value.uploading) {
@@ -246,7 +268,7 @@ class MyProfileViewModel @Inject constructor(
                     val maxBytes = e.uploadMaxBytes(PROFILE_PHOTO_UPLOAD_KIND) ?: return@run PhotoAlert.RulesUnavailable
                     val tooLarge = e.profilePhotoTooLargeMessage() ?: return@run PhotoAlert.RulesUnavailable
                     val failed = e.profilePhotoProcessFailedMessage() ?: return@run PhotoAlert.RulesUnavailable
-                    val bytes = when (val fit = withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes) }) {
+                    val bytes = when (val fit = withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, square) }) {
                         is ProfilePhotoFit.Result.Fits -> fit.bytes
                         ProfilePhotoFit.Result.TooLarge -> return@run PhotoAlert.CouldNotUpload(tooLarge)
                         ProfilePhotoFit.Result.EncodeFailed -> return@run PhotoAlert.CouldNotUpload(failed)
@@ -278,6 +300,9 @@ class MyProfileViewModel @Inject constructor(
         is ProfilePhotoOutcome.Refused -> PhotoAlert.CouldNotUpload(outcome.message)
         is ProfilePhotoOutcome.Failed -> PhotoAlert.CouldNotUpload(outcome.message)
     }
+
+    /** The Operatives row's copy after a late confirmation: it finishes even when the page has gone, as iOS's does. */
+    private val lateCopies = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private var visit: String? = null
 
@@ -334,7 +359,14 @@ class MyProfileViewModel @Inject constructor(
             try {
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
-                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile)
+                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile) {
+                        // Pending sync, and the server confirms it later: the same copy then (known issue #47).
+                        val row = p.linkedRow ?: return@saveMobileNumber
+                        lateCopies.launch {
+                            val note = rowCopier.copyOwnMobile(s, row, next).rowCopyNote() ?: return@launch
+                            if (generation == discards) editState.update { it.copy(mobileNote = note) }
+                        }
+                    }
                     results += result
                     mobileNote = note(e, result)
                     // iOS `saveOwnProfileThenCopy` / web My Profile: once the server has the number, the copy onto the
@@ -457,7 +489,13 @@ sealed interface PhotoAlert {
 }
 
 /** The photo row's state: the source dialog is open ([choosing]), a photo is being prepared and sent ([uploading]), the alert. */
-data class ProfilePhotoUi(val choosing: Boolean = false, val uploading: Boolean = false, val alert: PhotoAlert? = null)
+data class ProfilePhotoUi(
+    val choosing: Boolean = false,
+    val uploading: Boolean = false,
+    val alert: PhotoAlert? = null,
+    /** The picked photo whose square is being chosen ([ProfilePhotoCropDialog]). */
+    val cropping: File? = null,
+)
 
 @Composable
 fun MyProfileScreen(
@@ -484,13 +522,13 @@ fun MyProfileScreen(
         val shot = cameraPath?.let(::File)
         cameraPath = null
         if (shot == null) return@rememberLauncherForActivityResult
-        if (taken && shot.length() > 0) viewModel.photoPicked(shot) else shot.delete()
+        if (taken && shot.length() > 0) viewModel.cropPhoto(shot) else shot.delete()
     }
     val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             val copied = copyPicked(context, uri, { File(context.cacheDir, PHOTO_FOLDER).apply { mkdirs() } }, "profile", "")
-            if (copied != null) viewModel.photoPicked(copied) else viewModel.photoUnreadable()
+            if (copied != null) viewModel.cropPhoto(copied) else viewModel.photoUnreadable()
         }
     }
     // iOS offers "Take Photo" only when `UIImagePickerController.isSourceTypeAvailable(.camera)`.
@@ -541,6 +579,9 @@ fun MyProfileScreen(
         figures,
         photo,
     )
+    photo.cropping?.let { file ->
+        ProfilePhotoCropDialog(file, onCancel = viewModel::cancelCrop, onUnreadable = { viewModel.cancelCrop(unreadable = true) }, onChoose = viewModel::photoCropped)
+    }
 }
 
 /** The cache folder a picked profile photo is copied into before it is redrawn (deleted once sent). */

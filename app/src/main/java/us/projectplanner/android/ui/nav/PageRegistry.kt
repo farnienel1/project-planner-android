@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.people.AddUserScreen
+import us.projectplanner.android.ui.notifications.NoticeJobPage
 import us.projectplanner.android.ui.people.AddUserViewModel
 import us.projectplanner.android.ui.people.EditUserScreen
 import us.projectplanner.android.ui.people.EditUserViewModel
@@ -265,7 +266,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
             val jobId = page.arg("id").orEmpty()
             JobSchedulingScreen(
-                session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back,
+                session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), startDay = page.arg("dayKey"), onClose = nav::back,
                 onBookPeople = { nav.open(Routes.SCHEDULE_BOOKING, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
                 onBookSub = { nav.open(Routes.SCHEDULE_SUBCONTRACTOR, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
             )
@@ -349,7 +350,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 onBack = nav::back,
                 onOpenTile = { tile ->
                     when (tile) {
-                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind)
+                        // A booking notice's day (iOS `WorkCatalogueDeepLink.pendingDayKey`).
+                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind, "dayKey" to page.arg("dayKey"))
                         JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
                         JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
                         JobTile.Variations -> nav.open(Routes.JOB_VARIATIONS, "id" to id, "kind" to kind)
@@ -361,10 +363,12 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                         else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
                     }
                 },
+                startTile = JobTile.entries.firstOrNull { it.name == page.arg("section") },
                 onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
                 onEdit = { nav.open(Routes.JOB_EDIT, "id" to id, "kind" to kind) },
             )
         }
+        Routes.NOTICE_JOB -> NoticeJobPage(page, session, shared, hiltViewModel(key = page.encode()))
         Routes.JOB_CREATE -> JobFormScreen(
             session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
             onClose = nav::back,

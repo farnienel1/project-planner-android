@@ -105,6 +105,12 @@ class SwitchOrganisationContentTest {
         rule.onNodeWithText(text(R.string.switch_org_not_a_member)).assertIsDisplayed()
     }
 
+    @Test fun aRefusedSwitchSaysTheRulebooksWords() {
+        show(SwitchOrganisationUi(rows = listOf(home), text = words, refusal = "Email info@projectplanner.us to unlock this organisation."))
+        scrollTo("switchOrganisation.error")
+        rule.onNodeWithText("Email info@projectplanner.us to unlock this organisation.").assertIsDisplayed()
+    }
+
     @Test fun fromAGateItClosesWithClose() {
         show(SwitchOrganisationUi(rows = listOf(home), text = words), close = true)
         // iOS `.cancellationAction`: Close at the start of the bar, where Back would be (there is none).
