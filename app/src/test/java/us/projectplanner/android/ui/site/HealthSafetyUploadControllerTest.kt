@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,7 +83,7 @@ class HealthSafetyUploadControllerTest {
     private fun file(name: String) = UploadSource(File(name), name, "application/pdf", photo = false)
 
     private fun TestScope.controller(engine: RulebookEngine = Canned()): HealthSafetyUploadController {
-        val scope = TestScope(UnconfinedTestDispatcher(testScheduler) + backgroundScope.coroutineContext.minusKey(kotlinx.coroutines.CoroutineDispatcher))
+        val scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
         val controller = HealthSafetyUploadController(
             engine, "Europe/London", scope, uploads, stripLocation = { _, _ -> strip }, discard = { discarded += it }, nowMs = { 0L }, newId = { "ID-${++ids}" },
         )

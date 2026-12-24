@@ -44,9 +44,13 @@ class ToolboxRecipientRemoverTest {
             json("""{"title":"Scheduled","emptyText":"None","rows":[${rows.joinToString(",")}]}""")
         },
         "healthSafetyIssueStatus" to { a ->
-            val signed = a[1].jsonArray.isNotEmpty() && a[1].jsonArray.all { it.jsonObject["status"]!!.jsonPrimitive.content == "signed" }
             asked += a
-            JsonPrimitive(if (signed) "complete" else status)
+            // recordsDocuments.ts: this issue's rows only, ids compared without case; complete when everybody has signed.
+            val issue = a[0].jsonObject
+            val own = a[1].jsonArray.map { it.jsonObject }.filter { it["issueId"]!!.key() == issue["id"]!!.key() }
+            val signed = own.filter { it["status"]!!.key() == "signed" }.map { it["userId"]!!.key() }.toSet()
+            val wanted = (issue["recipientUserIds"]!!.jsonArray.map { it.key() } + own.map { it["userId"]!!.key() }).toSet()
+            JsonPrimitive(if (wanted.isNotEmpty() && signed.containsAll(wanted)) "complete" else status)
         },
         "healthSafetyDocumentWriteFields" to { a -> JsonObject(mapOf("set" to a[1], "remove" to JsonArray(emptyList()))) },
         "healthSafetySignatureRemovalWrites" to { a ->

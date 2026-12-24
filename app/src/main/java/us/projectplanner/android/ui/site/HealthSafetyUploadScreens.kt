@@ -384,7 +384,7 @@ private fun HsPickProblem.words(): String = when (this) {
  * the page was cancelled when the save could no longer be stopped.
  */
 @Composable
-internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, onClose: () -> Unit, closed: Boolean = false) {
+internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, closed: Boolean = false, onClose: () -> Unit) {
     val message = when (outcome) {
         HsUploadOutcome.Saved -> if (closed) stringResource(R.string.hsu_saved_after_cancel) else return
         HsUploadOutcome.AlreadySaved -> stringResource(R.string.hsu_already_saved)
