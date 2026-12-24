@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -109,6 +110,9 @@ class SiteAuditCreateContentTest {
         scroll("siteAuditCreate", "siteAuditCreate.customTitle")
         rule.onNodeWithTag("siteAuditCreate.customTitle").performTextInput("Plant room")
         assertEquals("Plant room", r.ui.draft!!.customTitle)
+        scroll("siteAuditCreate", "siteAuditCreate.author")
+        rule.onNodeWithTag("siteAuditCreate.author").performTextReplacement("Sam Site")
+        assertEquals("Sam Site", r.ui.draft!!.authorName)
         rule.onNodeWithText("J-1", substring = true).assertExists()
         rule.onNodeWithTag("siteAuditCreate.next").assertIsEnabled().performClick()
         assertEquals(listOf("next"), r.asked)

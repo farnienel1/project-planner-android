@@ -37,7 +37,9 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.qualificationsFiltered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.uploadAllowedHint
@@ -62,11 +64,17 @@ data class QualificationsForm(
     val waiting: Boolean = false,
     /** The company has no library entries at all, so there is nothing to add. */
     val libraryEmpty: Boolean = false,
+    /** `canManageOrganisationQualifications`: with an empty library this person is told where to fill it, not whom to ask. */
+    val keepsLibrary: Boolean = false,
     /** `uploadAllowedHint` for a certificate. */
     val hint: String? = null,
     val gate: ActionGate = ActionGate.Enabled,
     /** The red line above the list: what the last Save or picked file came to. */
     val problem: String? = null,
+    /** What is typed in "Filter list" (iOS `qualificationSearchText`): [rows] holds only what it finds. */
+    val filter: String = "",
+    /** The `operatives` row these are kept on: the parent of a reported certificate. */
+    val operativeId: String = "",
 ) {
     /** iOS `canEditAssignments`: not while it saves, and only when the rulebook lets a change be made now. */
     val canEdit: Boolean get() = !saving && gate == ActionGate.Enabled
@@ -79,7 +87,7 @@ sealed interface QualificationsFormUi {
 }
 
 /** The picker: the library less what the person already has, and what was picked this time. */
-data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: Set<String>, val query: String)
+data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: Set<String>, val query: String, val keepsLibrary: Boolean = false)
 
 /**
  * One person's qualifications and the changes to them (iOS `OperativeQualificationsEditorView`): My Qualifications, or,
@@ -107,10 +115,14 @@ class QualificationsEditorViewModel @Inject constructor(
         val problem: String? = null,
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
+        val keepsLibrary: Boolean = false,
     )
 
     private val working = MutableStateFlow(Working())
     private val search = MutableStateFlow("" to null as String?)
+
+    /** "Filter list" (iOS `qualificationSearchText`): it narrows what the form shows, never what is saved. */
+    private val listFilter = MutableStateFlow("")
 
     /** Set once a save is all done: the page from Edit user closes (iOS). */
     private val mutableSaved = MutableStateFlow(0)
@@ -119,7 +131,7 @@ class QualificationsEditorViewModel @Inject constructor(
     private val everything = library.filterNotNull().flatMapLatest { it.state("", null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
-    val ui: StateFlow<PageState<QualificationsFormUi>> = combine(stored, working, everything) { state, now, templates ->
+    val ui: StateFlow<PageState<QualificationsFormUi>> = combine(stored, working, everything, listFilter) { state, now, templates, filter ->
         when (state) {
             ReadState.Loading -> PageState.Loading
             ReadState.RulesUnavailable -> PageState.RulesUnavailable
@@ -128,9 +140,10 @@ class QualificationsEditorViewModel @Inject constructor(
                     MyQualifications.NotLinked -> QualificationsFormUi.NotLinked
                     is MyQualifications.Listed -> QualificationsFormUi.Listed(
                         QualificationsForm(
-                            now.draft.rows(value.items), now.draft.hasChanges, now.saving, now.waiting,
+                            engine?.qualificationsFiltered(now.draft.rows(value.items), filter) ?: return@combine PageState.RulesUnavailable,
+                            now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
-                            hint = now.hint, gate = now.gate, problem = now.problem,
+                            keepsLibrary = now.keepsLibrary, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
                         ),
                     )
                 },
@@ -146,7 +159,7 @@ class QualificationsEditorViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
     val picker: StateFlow<QualificationPickerUi> = combine(shown, working, search) { state, now, (query, _) ->
-        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query)
+        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query, now.keepsLibrary)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QualificationPickerUi(PageState.Loading, emptySet(), ""))
 
     /** [personId] null: the signed-in person. */
@@ -160,12 +173,21 @@ class QualificationsEditorViewModel @Inject constructor(
             val hint = shared.engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
             working.update { it.copy(hint = hint) }
         }
+        viewModelScope.launch {
+            val keeps = shared.engine.canManageOrganisationQualifications(session.userDocument) == true
+            working.update { it.copy(keepsLibrary = keeps) }
+        }
         viewModelScope.launch { editor.online.collect { val gate = editor.gate(QUALIFICATIONS_SAVE_ACTION); working.update { it.copy(gate = gate) } } }
         viewModelScope.launch(Dispatchers.IO) {
             // Copies a crash or a killed process left behind.
             val cutoff = System.currentTimeMillis() - PICK_COPY_MAX_AGE_MS
             pickFolder().listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
         }
+    }
+
+    /** What is typed in "Filter list". */
+    fun filterList(text: String) {
+        listFilter.value = text
     }
 
     // MARK: - The form

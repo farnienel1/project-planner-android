@@ -63,12 +63,19 @@ class InboxTargetTest {
 
     /** iOS `InvoicingView.captureTimesheetDeepLink`: Timesheets, with the surface on top of it. */
     @Test fun timesheetAndOvertimeNoticesOpenTheirPageOverTimesheets() {
-        fun over(kind: String, vararg more: Pair<String, String>) = (inboxTarget(destination("kind" to kind, *more)) as InboxTarget.Open).also { assertEquals(Routes.TIMESHEETS, it.route) }.over
+        fun over(kind: String, vararg more: Pair<String, String>, week: Long? = null) = (inboxTarget(destination("kind" to kind, *more), week) as InboxTarget.Open).also { assertEquals(Routes.TIMESHEETS, it.route) }.over
         assertEquals(listOf(Page(Routes.MY_TIMESHEETS)), over("timesheetMine"))
-        assertEquals(listOf(Page(Routes.USER_TIMESHEETS)), over("timesheetTeamAwaiting"))
-        assertEquals(listOf(Page(Routes.USER_TIMESHEETS)), over("timesheetTeamSigned"))
-        assertEquals("the signed-in person's own", listOf(Page(Routes.OVERTIME_PERSON)), over("overtimeMine"))
-        assertEquals(listOf(Page(Routes.OVERTIME_PERSON, mapOf("person" to "u2"))), over("overtimeUser", "userId" to "u2"))
+        assertEquals(listOf(Page(Routes.USER_TIMESHEETS, mapOf("list" to "Awaiting"))), over("timesheetTeamAwaiting"))
+        // The person and the week it names travel with it, and a signed sheet opens the signed list (iOS `postTimesheetTeam`).
+        assertEquals(
+            listOf(Page(Routes.USER_TIMESHEETS, mapOf("list" to "Signed", "person" to "u2", "week" to "1796601600000", "dayKey" to "2026-12-07"))),
+            over("timesheetTeamSigned", "userId" to "u2", "dayKey" to "2026-12-07", week = 1_796_601_600_000),
+        )
+        assertEquals("the signed-in person's own", listOf(Page(Routes.NOTICE_OVERTIME)), over("overtimeMine"))
+        assertEquals(
+            listOf(Page(Routes.NOTICE_OVERTIME, mapOf("person" to "u2", "request" to "r1", "dayKey" to "2026-12-07"))),
+            over("overtimeUser", "userId" to "u2", "relatedId" to "r1", "dayKey" to "2026-12-07"),
+        )
         assertEquals("nobody named: Timesheets only", emptyList<Page>(), over("overtimeUser"))
     }
 

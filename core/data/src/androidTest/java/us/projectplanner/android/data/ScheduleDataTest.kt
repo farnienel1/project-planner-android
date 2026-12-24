@@ -133,6 +133,9 @@ class ScheduleDataTest {
         assertTrue(ready.days.all { it.attendance.isEmpty() })
         // Every booking has the rulebook's hours text and a place.
         assertTrue(tuesday.onSite.all { it.hoursLabel.isNotBlank() && !ready.places[it.booking.text("id")].isNullOrBlank() })
+        // "Total hours" (`personDayHours`): his two full days of 8 on Tuesday, none on the cancelled Thursday.
+        assertEquals("16", tuesday.hours?.totalText)
+        assertEquals("0", ready.days.first { it.dayKey == "2026-12-10" }.hours?.totalText)
     }
 
     @Test fun aManagersOfficeDayIsTheirAttendance() = runTest(timeout = 120.seconds) {
@@ -196,6 +199,7 @@ class ScheduleDataTest {
         assertEquals(week, ready.dayKeys)
         val row = ready.people.single()
         assertEquals("Ollie Op", row.name)
+        assertEquals("operatives", row.listKind)
         val tuesday = row.cells.first { it.dayKey == "2026-12-08" }
         assertNotNull(tuesday.cell)
         // The tile keeps its booking and the stored document Edit booking opens (slice 3C2).

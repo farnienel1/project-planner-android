@@ -154,6 +154,8 @@ fun JobFormScreen(
 /** iOS `ProjectWorksRevampColors` on Android's tokens, and the small works rust accent (`CreateSmallWorksView`). */
 private object FormInk {
     val Rust: Color get() = ppDynamic(Color(0xFF993C1D), Color(0xFFF08A5D))
+    /** The filled "Create small works" button, white words on it: the iPhone's one rust, light and dark. */
+    val RustFill = Color(0xFF993C1D)
     val RustTint: Color get() = ppDynamic(Color(0xFFFFF0E0), Color(0xFF3A2216))
     val Amber: Color get() = ppDynamic(Color(0xFFD97805), Color(0xFFF5B93A))
     val Remove: Color get() = ppDynamic(Color(0xFFBD3333), Color(0xFFFF6369))
@@ -528,18 +530,18 @@ private fun DurationBanner(ui: JobFormUi.Ready) {
     }
 }
 
-/** iOS Edit "Project duration: m months, d days" (`EditProjectView.durationBanner`), the words `jobDurationText`'s. */
+/** iOS Edit "Project duration: m months, d days" (`EditProjectView.durationBanner`: blue for a small work too), the words `jobDurationText`'s. */
 @Composable
 private fun EditDurationBanner(ui: JobFormUi.Ready) {
     if (ui.durationText.isEmpty()) return
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(accentTint(ui.smallWorks)).padding(10.dp).testTag("jobForm.editDuration"),
+            .background(PPInk.BlueTint).padding(10.dp).testTag("jobForm.editDuration"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = accent(ui.smallWorks), modifier = Modifier.size(14.dp))
+        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.job_form_project_duration, ui.durationText), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = accent(ui.smallWorks))
+        Text(stringResource(R.string.job_form_project_duration, ui.durationText), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.Blue)
     }
 }
 
@@ -666,7 +668,7 @@ private fun CreateBar(ui: JobFormUi.Ready, onCreate: () -> Unit) {
             enabled = ui.canSave,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = PPInk.BrandFill, contentColor = Color.White,
+                containerColor = if (ui.smallWorks) FormInk.RustFill else PPInk.BrandFill, contentColor = Color.White,
                 disabledContainerColor = PPInk.Slate, disabledContentColor = Color.White,
             ),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("jobForm.create"),

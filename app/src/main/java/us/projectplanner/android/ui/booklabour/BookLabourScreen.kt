@@ -141,9 +141,11 @@ fun BookLabourScreen(
     selfBooking: Boolean = false,
     /** Book yourself in: every day to book ("Book more than one day"), sorted; [dayKey] is the first. */
     dayKeys: List<String> = listOf(dayKey),
+    /** The people a warning named, listed first. */
+    focusedUserIds: List<String> = emptyList(),
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys) }
+    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys, focusedUserIds) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
@@ -680,7 +682,7 @@ private fun BookToCell(column: BookToColumn, selected: BookToColumn?, enabled: B
  * (large text on a small phone) stacked full width, so a word is never split. As [TextThenControls]. Look only, no rule.
  */
 @Composable
-private fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
+internal fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
     Layout(content) { tiles, constraints ->
         val width = constraints.maxWidth
         val gapPx = gap.roundToPx()

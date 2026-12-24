@@ -23,6 +23,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -360,6 +361,22 @@ class OperativeSheetReadsTest {
         assertFalse(settled(pages("pia", pia, on, second).work.page("pia", FROM, TO)).offline)
         assertFalse(settled(pages("pia", pia, on, second).pay.overtimeLines("pia", FROM, TO)).offline)
         assertEquals(listOf("pia", "pia-old", "pia-row"), pia.askedFor("bookings").sorted())
+    }
+
+    /** Signed, then a booking changed: the page's status is the rulebook's "sign again", never the list's "Pending". */
+    @Test fun aSignedSheetWhoseBookingsChangedSaysToSignAgain() = runTest(UnconfinedTestDispatcher()) {
+        fun signed(change: JsonElement, again: Boolean) = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "isTimesheetOperativeSigned" to { JsonPrimitive(true) },
+            "timesheetListBucket" to { JsonPrimitive("awaiting") },
+            "signedTimesheetChangeForPeriod" to { change },
+            "signedTimesheetActions" to { json("""{"personMaySignAgain":$again,"lineManagerMayCounterSign":${!again},"mayExport":${!again},"mayGenerateInvoice":${!again},"rebuildSnapshot":$again}""") },
+            "SIGNED_TIMESHEET_CHANGED_MESSAGE" to { JsonPrimitive("Changed since you signed.") },
+            "SIGNED_TIMESHEET_CHANGED_STATUS" to { JsonPrimitive("Bookings changed — sign again") },
+        )
+        val changed = json("""{"changed":true,"exported":false,"reopened":true,"waitingFor":"person","bookingsChanged":true,"message":null}""")
+        val sheet = ownSheet(pages("sam", Rules("sam", true), true, signed(changed, again = true)), "sam").value
+        assertEquals("awaiting" to "Bookings changed — sign again", sheet.bucket to sheet.signAgain)
+        assertNull(ownSheet(pages("sam", Rules("sam", true), true, signed(JsonNull, again = false)), "sam").value.signAgain)
     }
 
     // MARK: - Reviewing somebody's timesheet (A67)

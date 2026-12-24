@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.theme
 
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -11,9 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.settings.ThemeChoice
 
@@ -253,6 +256,31 @@ internal val DarkColors = darkColorScheme(
 )
 
 /**
+ * iOS's text styles at its default text size (Apple's Dynamic Type "Large" table), so a page drawn with a theme style
+ * has the iPhone's size and line height: `.body` 17 on 22, `.subheadline` 15 on 20, `.footnote` 13 on 18 and so on, with
+ * no extra space between letters. They grow with the phone's text size, as Dynamic Type. [Typography.displaySmall] keeps
+ * Material's 36: iOS draws those big counts at fixed sizes of its own (known issue #471).
+ */
+internal val PPTypography: Typography = Typography().run {
+    fun TextStyle.ios(size: Int, line: Int, weight: FontWeight? = fontWeight) =
+        copy(fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp, fontWeight = weight)
+    copy(
+        headlineLarge = headlineLarge.ios(34, 41), // .largeTitle
+        headlineMedium = headlineMedium.ios(28, 34), // .title
+        headlineSmall = headlineSmall.ios(22, 28), // .title2
+        titleLarge = titleLarge.ios(20, 25), // .title3
+        titleMedium = titleMedium.ios(17, 22, FontWeight.SemiBold), // .headline
+        titleSmall = titleSmall.ios(15, 20), // .subheadline
+        bodyLarge = bodyLarge.ios(17, 22), // .body
+        bodyMedium = bodyMedium.ios(15, 20), // .subheadline
+        bodySmall = bodySmall.ios(13, 18), // .footnote
+        labelLarge = labelLarge.ios(15, 20), // .subheadline
+        labelMedium = labelMedium.ios(12, 16), // .caption
+        labelSmall = labelSmall.ios(11, 13), // .caption2
+    )
+}
+
+/**
  * The app's Material theme in the mode [PPAppearance] says (Settings → Appearance). Text with no colour of its own
  * outside a Material surface (most pages are plain columns on the page colour) takes iOS `.label`: black in light mode
  * (as before), white in dark mode.
@@ -260,7 +288,7 @@ internal val DarkColors = darkColorScheme(
 @Composable
 fun ProjectPlannerTheme(content: @Composable () -> Unit) {
     val dark = PPAppearance.isDark
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
+    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = PPTypography) {
         CompositionLocalProvider(LocalContentColor provides if (dark) Color.White else Color.Black, content = content)
     }
 }

@@ -9,6 +9,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,10 +23,14 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FirestoreJson
+import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.HealthSafetyJobDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.healthSafetyDocumentIds
+import us.projectplanner.android.rulebook.healthSafetyIssueJob
 import us.projectplanner.android.rulebook.parseVariationDocuments
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPPage
@@ -59,7 +66,8 @@ internal class NoticeJobFinder(
     /** The jobs this person's reads returned; null without a rulebook answer. */
     private val jobs: suspend () -> List<JsonObject>?,
 ) {
-    suspend fun find(organizationId: String, jobId: String?, variationId: String?, kind: String?): NoticeJob {
+    /** [talk]: a toolbox talk notice, whose id is the talk's when it was written before RULEBOOK 1.79.0. */
+    suspend fun find(organizationId: String, jobId: String?, variationId: String?, kind: String?, talk: Boolean = false): NoticeJob {
         val id = jobId ?: variationId?.takeIf { '/' !in it }?.let { variation ->
             when (val parent = parentOf(organizationId, variation)) {
                 null -> return NoticeJob.RulesUnavailable
@@ -68,10 +76,38 @@ internal class NoticeJobFinder(
             }
         } ?: return NoticeJob.None(kind)
         val rows = jobs() ?: return NoticeJob.RulesUnavailable
-        val row = rows.firstOrNull { it.text("id").equals(id, ignoreCase = true) } ?: return NoticeJob.None(kind)
+        val row = rows.firstOrNull { it.text("id").equals(id, ignoreCase = true) }
+            ?: return if (talk) jobOfTalk(organizationId, id, rows, kind) else NoticeJob.None(kind)
         val collection = row.text("collection") ?: return NoticeJob.None(kind)
         return NoticeJob.Found(row.text("id") ?: id, collection)
     }
+
+    /**
+     * The job whose health & safety documents hold the talk [issueId] (`healthSafetyIssueJob`), looked for as iOS
+     * `FirebaseBackend.toolboxNoticeJob`: ten jobs at a time, each ten's documents read together, 300 jobs at most.
+     */
+    private suspend fun jobOfTalk(organizationId: String, issueId: String, rows: List<JsonObject>, kind: String?): NoticeJob {
+        for (batch in rows.take(MOST_JOBS).chunked(JOBS_AT_ONCE)) {
+            val candidates = batch.mapNotNull { row ->
+                val job = row.text("id") ?: return@mapNotNull null
+                val collection = row.text("collection") ?: return@mapNotNull null
+                val shared = engine.healthSafetyDocumentIds(job, isSmallWorks = collection == "smallWorks") ?: return NoticeJob.RulesUnavailable
+                Triple(job, collection, shared.map { "settings/$it" } + "$collection/$job/healthSafety/data")
+            }
+            val read = coroutineScope {
+                candidates.map { (job, collection, paths) ->
+                    async { HealthSafetyJobDocuments(job, collection, paths.map { async { issuesOf("organizations/$organizationId/$it") } }.awaitAll()) }
+                }.awaitAll()
+            }
+            val found = (engine.healthSafetyIssueJob(issueId, read) ?: return NoticeJob.RulesUnavailable).value ?: continue
+            return NoticeJob.Found(found.jobId, found.collection)
+        }
+        return NoticeJob.None(kind)
+    }
+
+    /** One stored health & safety document, only its talks (the rest is not asked about); null when it can't be read. */
+    private suspend fun issuesOf(path: String): JsonObject? =
+        (reader.serverThenCache(path) as? DocumentRead.Found)?.let { read -> JsonObject(FirestoreJson.document(read.data).filterKeys { it == "issues" }) }
 
     /** The job id stored on the variation; "" when no copy of it names one (or none can be read), null without a rulebook answer. */
     private suspend fun parentOf(organizationId: String, variationId: String): String? {
@@ -81,6 +117,11 @@ internal class NoticeJobFinder(
             rows.firstOrNull()?.text("parentId")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         return ""
+    }
+
+    private companion object {
+        const val JOBS_AT_ONCE = 10
+        const val MOST_JOBS = 300
     }
 }
 
@@ -94,7 +135,8 @@ class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine,
         if (asking != null) return
         val org = shared.organization(session)
         val finder = NoticeJobFinder(engine, reader) { (org.jobs.filterNotNull().first() as? Live.Rows)?.items }
-        asking = viewModelScope.launch { result.value = finder.find(session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind")) }
+        val talk = page.arg("section") == JobTile.HealthSafety.name
+        asking = viewModelScope.launch { result.value = finder.find(session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind"), talk) }
     }
 }
 

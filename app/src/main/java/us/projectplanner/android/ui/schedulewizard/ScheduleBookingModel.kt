@@ -1,5 +1,12 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.ui.booking.breakdownOf
+import us.projectplanner.android.ui.booking.Timeline
+import us.projectplanner.android.ui.booking.Segment
+import us.projectplanner.android.ui.booking.Breakdown
+import us.projectplanner.android.rulebook.staffTradeTypes
+import us.projectplanner.android.rulebook.StaffTradeType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -225,6 +232,10 @@ sealed interface ScheduleBookingUi {
         val firstDayOnSite: String? = null,
         /** No `bookingOnSiteHours` answer: the green line says "Couldn't load the rules — try again" in its place. */
         val firstDayOnSiteUnavailable: Boolean = false,
+        /** The first day drawn from 00 to 24 (iOS `PPDayTimelineBar`): its segments and its unpaid break. */
+        val timeline: Timeline? = null,
+        /** "How the hours add up" when a weekend day is picked, in place of the green line, as iOS. */
+        val breakdowns: List<Breakdown> = emptyList(),
     ) : ScheduleBookingUi {
         val readyToReview: Boolean get() = selectedDays.isNotEmpty() && people.isNotEmpty()
     }
@@ -262,6 +273,10 @@ data class PickerUi(
     val planUnavailable: Boolean,
     /** iOS `canSave`: days chosen, nobody blocked, every row decided. */
     val canSave: Boolean,
+    /** `STAFF_TRADE_TYPES`, iOS's "Trade" picker; empty (and no picker) with no answer. */
+    val trades: List<StaffTradeType> = emptyList(),
+    /** The trade picked; "" for all. */
+    val trade: String = "",
 )
 
 /**
@@ -301,7 +316,7 @@ class ScheduleBookingModel(
         val saving: Boolean = false,
     )
 
-    private data class Picking(val selected: List<String>, val search: String = "", val filter: PeopleFilter = PeopleFilter.ALL)
+    private data class Picking(val selected: List<String>, val search: String = "", val filter: PeopleFilter = PeopleFilter.ALL, val trade: String = "")
 
     private val draft = MutableStateFlow(Draft())
     private val picking = MutableStateFlow<Picking?>(null)
@@ -366,6 +381,7 @@ class ScheduleBookingModel(
         val shared = shared(d)
         val hours = if (shared == null) emptyList() else source.hours(snap, d.days, shared) ?: return unavailable
         val first = hours.firstOrNull()
+        val breakdowns = if (shared == null || d.days.isEmpty()) emptyList() else source.weekendBreakdown(snap, d.days, shared) ?: return unavailable
         // The working-hours state (`PayrollTimePolicyState`): each rule reads the hours in effect on each day from it.
         val policyState = source.settings(snap, listOf(refDay))?.get(refDay)?.let(::workingHours) ?: return unavailable
         // Full day may be booked when the rulebook says so for every chosen day (`canBookStandardDayWindow`, 1.125.0 P195).
@@ -520,6 +536,8 @@ class ScheduleBookingModel(
             offline = snap.failedSources > 0,
             firstDayOnSite = firstDayOnSite,
             firstDayOnSiteUnavailable = firstDayOnSiteUnavailable,
+            timeline = first?.let(::timelineOf),
+            breakdowns = breakdowns.mapNotNull(::breakdownOf),
         )
     }
 
@@ -565,7 +583,9 @@ class ScheduleBookingModel(
                 return@launch
             }
             val hours = slotFor(next, d) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            draft.update { it.copy(days = next, quick = null, decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
+            // The calendar stays on the month shown when a faded day of the next month is picked, as iOS's `currentMonth`.
+            val month = d.month ?: (_ui.value as? ScheduleBookingUi.Ready)?.month?.firstKey
+            draft.update { it.copy(days = next, month = month, quick = null, decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
         }
     }
 
@@ -751,6 +771,9 @@ class ScheduleBookingModel(
 
     fun filter(filter: PeopleFilter) = picking.update { it?.copy(filter = filter) }
 
+    /** A trade picked on Select people; "" for "All trades". */
+    fun trade(trade: String) = picking.update { it?.copy(trade = trade) }
+
     /** A person ticked or unticked on Select people. */
     fun togglePicked(key: String) = picking.update { p ->
         p?.copy(selected = if (key in p.selected) p.selected - key else p.selected + key)
@@ -771,6 +794,7 @@ class ScheduleBookingModel(
 
     private suspend fun presentPicker(state: ScheduleBookingState, d: Draft, p: Picking): PickerUi? {
         val snap = (state as? ScheduleBookingState.Ready)?.snapshot ?: return PickerUi(p.search, p.filter, true, emptyList(), null, false, false)
+        val trades = engine.staffTradeTypes().orEmpty()
         val labels = d.days.associateWith { engine.timesheetChangeDayLabel(it) ?: return null }
         // Every listed person on the chosen days (their rows), and the ticked ones (the blocks and Save).
         val everyone = snap.people
@@ -794,7 +818,9 @@ class ScheduleBookingModel(
         val shown = everyone.filter { person ->
             val theirs = rows.filter { it.personKey == person.key }
             val matches = needle.isEmpty() || listOfNotNull(person.name, person.email, person.trade).any { it.lowercase().contains(needle) }
-            matches && when (p.filter) {
+            // iOS `tradeLabel == fp || tradeLabel.contains(fp)`.
+            val trade = p.trade.isEmpty() || person.trade?.contains(p.trade) == true
+            matches && trade && when (p.filter) {
                 PeopleFilter.ALL -> true
                 // Free only when the rulebook said so: with no clash answer nobody is listed as available.
                 PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && theirs.isEmpty()
@@ -807,7 +833,7 @@ class ScheduleBookingModel(
         }
         val blocks = chosen?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return null }, b.message) }
         val canSave = d.days.isNotEmpty() && !unavailable && !loading && (chosen == null || (chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty()))
-        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave)
+        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave, trades, p.trade)
     }
 
     // MARK: - Save
@@ -947,4 +973,17 @@ internal suspend fun planRows(
         replaceOffered = row.replaceOffered,
         resolved = row.resolved,
     )
+}
+
+/** The first day for its drawing: the rulebook's segments and its unpaid break, as minutes from midnight (display only). */
+private fun timelineOf(day: ScheduleDayHours): Timeline? {
+    fun minutes(clock: String?): Int? = clock?.split(":")?.takeIf { it.size == 2 }?.let { (h, m) -> (h.toIntOrNull() ?: return null) * 60 + (m.toIntOrNull() ?: return null) }
+    fun at(name: String): Int? = (day.dayBreak?.get(name) as? JsonPrimitive)?.doubleOrNull?.toInt()
+    val segments = day.segments.mapNotNull { s ->
+        val start = minutes(s.text("clockStart")) ?: return@mapNotNull null
+        val end = minutes(s.text("clockEnd")) ?: return@mapNotNull null
+        // Past midnight the rulebook tells the next day's clock: this day's drawing ends at 24:00.
+        Segment(start, if (end <= start) 24 * 60 else end, overtime = s.text("kind") != "standardWindow")
+    }
+    return if (segments.isEmpty()) null else Timeline(segments, at("start"), at("end"))
 }

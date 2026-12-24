@@ -85,7 +85,7 @@ import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
 import us.projectplanner.android.ui.qualifications.PersonQualificationsScreen
-import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
+import us.projectplanner.android.ui.qualifications.QualificationsHubScreen
 import us.projectplanner.android.ui.report.PayrunSnapshotScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
 import us.projectplanner.android.ui.schedule.JobSchedulingScreen
@@ -134,7 +134,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
-        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.PAYE_PAST_PAYRUNS, Routes.PAYE_CUSTOM_RANGE, Routes.OVERTIME_LINES,
+        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.PAYE_PAST_PAYRUNS, Routes.PAYE_CUSTOM_RANGE, Routes.OVERTIME_LINES, Routes.NOTICE_OVERTIME,
         Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
         // People and sub contractors (read only). One view model per page (`key`), so two pages of the same
         // kind on the stack (Operatives, then a person) never share their state.
@@ -284,7 +284,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
         )
         Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
-        Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationsHubScreen(session, shared, hiltViewModel(key = page.encode()), hiltViewModel(key = "${page.encode()}.mine"), onBack = nav::back)
         Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_SCHEDULE -> MyScheduleScreen(
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
@@ -311,8 +311,12 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             )
         }
         Routes.BOOK_LABOUR -> {
-            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
-            BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
+            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there; a warning's, with
+            // the people it names first (`focusedUserIds`).
+            BookLabourScreen(
+                session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back,
+                focusedUserIds = page.arg("focus")?.split(",")?.filter(String::isNotBlank).orEmpty(),
+            )
         }
         Routes.BOOK_YOURSELF -> {
             // My Schedule's "+ Add booking" (iOS `ManagerSelfBookingLocationPickerSheet`): the day shown there, or the days

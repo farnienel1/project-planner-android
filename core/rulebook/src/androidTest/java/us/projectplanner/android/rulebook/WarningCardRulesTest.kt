@@ -54,6 +54,26 @@ class WarningCardRulesTest {
         samples("managerClashCards").forEach { assertEquals(it.name(), it["expected"], engine.managerClashCards(it.input())?.let(::JsonArray)) }
     }
 
+    /** The drawing of the day: each card's own entries, with the overlap its words give, and "All day" where its row says so. */
+    @Test fun aClashIsDrawnFromItsCardsOwnEntries() = runTest {
+        val cards = (samples("operativeClashCards").flatMap { engine.operativeClashCards(it.input())!! } + samples("managerClashCards").flatMap { engine.managerClashCards(it.input())!! })
+        val entries = cards.map { card -> card.getValue("entries").jsonArray.map { it.jsonObject } }
+        val drawn = engine.clashTimelines(entries)!!
+        assertEquals(cards.size, drawn.size)
+        cards.forEachIndexed { i, card ->
+            val times = card.getValue("card").jsonObject.getValue("entries").jsonArray.map { it.jsonObject.getValue("time").jsonPrimitive.content }
+            assertEquals(times.map { it == "All day" }, drawn[i].lanes.map { it.allDay })
+            assertTrue("a clash overlaps somewhere", drawn[i].regions.isNotEmpty() && drawn[i].regions.all { it.endMinutes > it.startMinutes })
+        }
+        val hours = engine.wholeHourLabels()!!
+        assertEquals("00:00" to "24:00", hours[0] to hours[1440])
+        assertEquals("07:00", hours[420])
+    }
+
+    @Test fun theCardsButtonsHaveTheRulebooksWords() = runTest {
+        assertEquals(WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline"), engine.warningCardActionLabels())
+    }
+
     /** P598 (owner, 23 Dec): a person whose account was erased is never a warning; the same bookings of a kept person are. */
     @Test fun anErasedPersonsDoubleBookingIsNoCard() = runTest {
         val sample = samples("operativeClashCards").first().input()

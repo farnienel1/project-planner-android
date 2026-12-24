@@ -84,7 +84,7 @@ class EditUserViewModel @Inject constructor(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources),
         )
         leave.value = PersonLeaveData(
-            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,
         ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }
     }
 }

@@ -202,13 +202,13 @@ class ComplianceDataTest {
 
     // MARK: A job's View page
 
-    private suspend fun visibility(uid: String, jobId: String = "p1"): SiteState<JobVisibilityPage> {
+    private suspend fun visibility(uid: String, jobId: String = "p1", claimed: List<String>? = null): SiteState<JobVisibilityPage> {
         val docs = stored()
         val listener = Listener(docs)
         val scope = CoroutineScope(Dispatchers.Default)
         val session = session(uid, docs)
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
-        return withContext(Dispatchers.Default) { JobVisibilityData(engine, org, jobId, "projects", scope).page.first { it !is SiteState.Loading } }
+        return withContext(Dispatchers.Default) { JobVisibilityData(engine, org, jobId, "projects", scope, flowOf(claimed)).page.first { it !is SiteState.Loading } }
     }
 
     @Test fun theViewPageListsOperativesWithTheirSegmentAndTheHideList() = runTest(timeout = 120.seconds) {
@@ -222,6 +222,12 @@ class ComplianceDataTest {
         assertEquals(listOf(true, false, true), page.people.map { it.canSee })
         // Every id each goes by (`personIdSet`), what `jobHiddenFromPerson` and a tick get (1.132.0, P31).
         assertEquals(listOf(listOf("olga"), listOf("ollie"), listOf("pip")), page.people.map { it.ids })
+    }
+
+    /** iOS `GhostRulebook.listed(claimedEmails:)`: an invite's row whose email the organisation no longer holds is a leftover. */
+    @Test fun anInviteNoLongerHeldIsNotListed() = runTest(timeout = 120.seconds) {
+        assertEquals(listOf("Olga Gone", "Ollie Op", "Pip Pending"), ready(visibility("ada", claimed = listOf("pip@example.test"))).people.map { it.name })
+        assertEquals(listOf("Olga Gone", "Ollie Op"), ready(visibility("ada", claimed = listOf("ollie@example.test"))).people.map { it.name })
     }
 
     @Test fun aJobThatIsNotThereIsNotFound() = runTest(timeout = 120.seconds) {

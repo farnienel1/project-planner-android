@@ -147,9 +147,9 @@ data class JobMaterials(
     /** The viewer's role `isOperativeMode` (`taskViewerRole`): the operative panel, else the admin/manager panel. */
     val operativeMode: Boolean,
     /**
-     * Outside operative mode, when a line of the job is not sent yet (`partitionMaterialsForResend`'s `fresh`): the day
-     * whose Send list "Draft ready to send" opens, the selected one or the nearest with such a line
-     * (`materialsNearestDayWithLines`). Null: no banner.
+     * Outside operative mode, when a line of the job is not sent yet on any day (`partitionMaterialsForResend`'s `fresh`):
+     * the day whose Send list "Draft ready to send" opens. It is the day on screen, with or without a line, as on web
+     * (`ProjectMaterialsSection` `dayMaterials`) and the iPhone (`materialsForSend`). Null: no banner.
      */
     val draftDay: String? = null,
     /** The banner's "Cut-off 16:00 today" (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`); null leaves the line out, as iOS. */
@@ -294,8 +294,7 @@ class JobMaterialsData(
             }
         val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, day.map { it.row }) ?: return unavailable
         val operativeMode = role.flag("isOperativeMode") == true
-        val draftDays = if (operativeMode) emptyList() else daysNotSent(lines.items) ?: return unavailable
-        val draftDay = if (draftDays.isEmpty()) null else (engine.materialsNearestDayWithLines(draftDays, selected) ?: return unavailable).value
+        val draftDay = selected.takeIf { !operativeMode && (anyNotSent(lines.items) ?: return unavailable) }
         return lines.ready(
             JobMaterials(
                 todayKey = today,
@@ -312,11 +311,9 @@ class JobMaterialsData(
         )
     }
 
-    /** The days of the job's lines no quote or order was sent for yet. Null without an answer. */
-    private suspend fun daysNotSent(lines: List<JsonObject>): List<String>? {
-        val fresh = engine.partitionMaterialsForResend(lines.map { ResendLine(it.text("id").orEmpty(), it.text("status")) }, "order")?.fresh?.toSet() ?: return null
-        return lines.filter { it.text("id").orEmpty() in fresh }.mapNotNull { it.text("dayKey")?.takeIf(String::isNotBlank) }.distinct()
-    }
+    /** Whether a line of the job has no quote or order sent yet. Null without an answer. */
+    private suspend fun anyNotSent(lines: List<JsonObject>): Boolean? =
+        engine.partitionMaterialsForResend(lines.map { ResendLine(it.text("id").orEmpty(), it.text("status")) }, "order")?.fresh?.isNotEmpty()
 }
 
 // MARK: - A job's quote & order history (iOS `MaterialsOrderHistorySheet`)

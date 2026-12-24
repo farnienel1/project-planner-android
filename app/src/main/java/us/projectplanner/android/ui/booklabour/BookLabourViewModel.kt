@@ -60,6 +60,7 @@ class BookLabourViewModel @Inject constructor(
         visit: String,
         selfBooking: Boolean = false,
         dayKeys: List<String> = listOf(dayKey),
+        focusedUserIds: List<String> = emptyList(),
     ) {
         val started = visits.start(visit) {
             _model.value = null
@@ -71,7 +72,7 @@ class BookLabourViewModel @Inject constructor(
         val sources = ScheduleSources(engine, org, shared.listener, session, scope)
         val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope)
         val days = if (selfBooking) (dayKeys + dayKey).distinct().sorted() else listOf(dayKey)
-        val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days)
+        val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days, focusedUserIds = focusedUserIds)
         need = { keys -> shared.need(NEED_OWNER, keys) }
         val model = BookLabourModel(
             engine = engine,

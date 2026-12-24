@@ -74,19 +74,6 @@ suspend fun RulebookEngine.leaveHalfDayLabel(timeSlot: String, policy: JsonEleme
         ?.takeIf { it.isString }?.content
 
 /**
- * [leaveHalfDayLabel] for many leave slots under the same [policy], in one engine trip and in the order given (the same
- * JSON per slot as the single call). Null when any answer is missing or not text, or the engine gives back a different
- * number of answers: never a partial list. No slots, no trip. iOS has no batch form: it calls
- * `CanonicalBusinessEngine.leaveHalfDayLabel` once per leave row.
- */
-suspend fun RulebookEngine.leaveHalfDayLabelEach(timeSlots: List<String>, policy: JsonElement): List<String>? {
-    if (timeSlots.isEmpty()) return emptyList()
-    val answers = batch(timeSlots.map { RuleCall("leaveHalfDayLabel", args(JsonPrimitive(it), policy)) })
-    if (answers.size != timeSlots.size) return null
-    return answers.map { answer -> (answer.valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }
-}
-
-/**
  * `siteMapLeaveSummary({ records, dayKey, timeZone, nonWorkingDayKeys, roster, operatives }).people`: who is on leave on
  * the day, each with the name the rulebook found and the leave record ids. iOS: `siteMapLeaveSummary`.
  */
