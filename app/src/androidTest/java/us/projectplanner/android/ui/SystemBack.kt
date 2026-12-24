@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui
 
+import android.view.WindowManager
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -40,4 +41,13 @@ fun AndroidComposeTestRule<*, *>.hideKeyboard() {
         WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
     }
     waitForIdle()
+}
+
+/**
+ * No on-screen keyboard in this test: the window asks for none (`FLAG_ALT_FOCUSABLE_IM`), while typing works as before.
+ * For a page that makes room for the keyboard (`imePadding`): it slides in and out while the test goes on, so a tap could
+ * land beside its button (seen on GitHub, 24 Dec 2026). `SignInContentTest` and `KeyboardRoomTest` check the page with one.
+ */
+fun AndroidComposeTestRule<*, *>.keepKeyboardDown() {
+    runOnUiThread { activity.window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) }
 }

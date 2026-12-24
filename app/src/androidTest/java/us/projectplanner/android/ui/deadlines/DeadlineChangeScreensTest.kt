@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +31,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -37,6 +39,8 @@ import us.projectplanner.android.ui.textOf
 @RunWith(AndroidJUnit4::class)
 class DeadlineChangeScreensTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val open = DeadlineCardUi(
         id = "d1", title = "1st fix", statusLabel = "Behind pace", tone = "amber", group = "thisWeek", dueText = "Due in 2 days", pill = "2d", progressPercent = 25, paceText = "25% · expected 95%",

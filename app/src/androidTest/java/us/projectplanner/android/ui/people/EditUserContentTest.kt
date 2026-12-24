@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertHasNoClickAction
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.profile.PhotoAlert
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -58,6 +60,8 @@ import us.projectplanner.android.ui.textOf
 @RunWith(AndroidJUnit4::class)
 class EditUserContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     // A roster row as the rulebook's user reader gives it: `displayName` is what the page names the person by

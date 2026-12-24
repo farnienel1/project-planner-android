@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,12 +25,15 @@ import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Delete my account (A22) for fixed states: iOS `DeleteMyAccountView`'s fields, messages and button. */
 @RunWith(AndroidJUnit4::class)
 class DeleteMyAccountContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private fun text(id: Int) = rule.activity.getString(id)
     private val ready = DeleteAccountForm().withStart(DeletionStart.Delete)

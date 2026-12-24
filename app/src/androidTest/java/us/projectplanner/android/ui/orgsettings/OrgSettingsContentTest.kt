@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import us.projectplanner.android.data.PayRunsDraft
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +53,7 @@ import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.CoverDraft
 import us.projectplanner.android.data.ExcludablePerson
@@ -66,6 +68,8 @@ import us.projectplanner.android.ui.showUnderEachCondition
 @RunWith(AndroidJUnit4::class)
 class OrgSettingsContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val settings = OrganisationSettings(
         name = "Acme Build", countryTitle = "United Kingdom", logoUrl = null,

@@ -34,6 +34,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +53,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.gates.AccountDeactivatedGate
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.tabs.MainTab
@@ -63,6 +65,8 @@ import us.projectplanner.android.ui.tabs.MainTab
 @RunWith(AndroidJUnit4::class)
 class SessionAccessScreensTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private fun person(role: String, vararg extra: Pair<String, JsonElement>) = JsonObject(
         mapOf("organizationId" to JsonPrimitive("o1"), "role" to JsonPrimitive(role), "isActive" to JsonPrimitive(true)) + extra,
