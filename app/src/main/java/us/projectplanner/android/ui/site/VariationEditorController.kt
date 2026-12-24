@@ -352,9 +352,10 @@ class VariationEditorController(
 
     /**
      * The form again as [filled] left it when Android closed the app, once the page is read. An edit is saved over what it was
-     * opened on, as a form left open that long is. A picked file gone from the phone is left out. An open form stays.
+     * opened on, as a form left open that long is. A picked file gone from the phone is left out, and [unreadable] said. An
+     * open form stays.
      */
-    fun reopen(filled: String) {
+    fun reopen(filled: String, unreadable: String? = null) {
         val page = page ?: return
         if (_editor.value != null || !page.allowed) return
         val before = readFilled<Filled>(filled) ?: return
@@ -392,6 +393,7 @@ class VariationEditorController(
             before = before,
             files = files,
         )
+        if (gone.isNotEmpty()) unreadable?.let(::evidenceFailed)
         if (before.editingId == null) checkName()
     }
 

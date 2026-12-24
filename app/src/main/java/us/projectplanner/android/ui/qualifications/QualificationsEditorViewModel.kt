@@ -243,10 +243,11 @@ class QualificationsEditorViewModel @Inject constructor(
      */
     fun filled(): String? = working.value.takeIf { !it.saving && it.draft.hasChanges }?.let { FilledQualifications.of(it.draft).asFilled() }
 
-    /** [filled] back after Android closed the app. */
+    /** [filled] back after Android closed the app; a certificate whose copy has gone from the phone is said to be missing. */
     fun reopen(filled: String) {
-        val draft = readFilled<FilledQualifications>(filled)?.back() ?: return
-        working.update { if (it.saving || it.draft.hasChanges) it else it.copy(draft = draft) }
+        val before = readFilled<FilledQualifications>(filled) ?: return
+        val gone = if (before.someGone) context.getString(R.string.qualifications_edit_unreadable) else null
+        working.update { if (it.saving || it.draft.hasChanges) it else it.copy(draft = before.back(), problem = gone) }
     }
 
     /**

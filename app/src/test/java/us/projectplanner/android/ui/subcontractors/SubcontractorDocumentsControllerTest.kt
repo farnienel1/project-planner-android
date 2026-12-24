@@ -409,8 +409,9 @@ class SubcontractorDocumentsControllerTest {
 
         old.source.file.delete()
         val one = rig()
-        one.controller.reopen(kept)
+        one.controller.reopen(kept, "This file could not be read.")
         assertEquals(PendingUpload("rams", "RAMS", listOf(cover)), one.controller.state.value.pending)
+        assertEquals("Old.pdf: This file could not be read.", one.controller.state.value.message)
         cover.source.file.delete()
         val none = rig()
         none.controller.reopen(kept)

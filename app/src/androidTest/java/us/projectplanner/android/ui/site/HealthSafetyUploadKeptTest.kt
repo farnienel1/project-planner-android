@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -46,13 +49,14 @@ class HealthSafetyUploadKeptTest {
 
     private fun controller() = HealthSafetyUploadController(Silent, "Europe/London", MainScope(), Unused, stripLocation = { _, _ -> LocationStrip.Clean })
 
-    @Test fun theFormComesBackAndACancelledOneDoesNot() {
+    @Test fun theFormComesBackOnceThePageOffersUploadsAndACancelledOneDoesNot() {
+        var mayUpload by mutableStateOf(true)
         lateinit var now: HealthSafetyUploadController
         val tester = StateRestorationTester(rule)
         tester.setContent {
             // A new one when the page is drawn anew, as in an app that was closed.
             val uploading = remember { controller().also { now = it } }
-            HealthSafetyUploading(uploading, onPicked = {})
+            HealthSafetyUploading(uploading, mayUpload, onPicked = {})
         }
         rule.runOnIdle {
             now.open(HsUploadKind.Talk)
@@ -60,7 +64,11 @@ class HealthSafetyUploadKeptTest {
         }
         rule.waitForIdle()
         val left = now.form.value
+        mayUpload = false
         tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertNull("the page is not read yet, or offers them no uploads", now.form.value)
+        mayUpload = true
         rule.waitForIdle()
         assertEquals(left, now.form.value)
         rule.onNodeWithTag("hsUpload.page").assertIsDisplayed()

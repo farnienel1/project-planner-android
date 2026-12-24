@@ -333,14 +333,15 @@ class OrgSettingsEditController(
         return FilledCompany(now.company, companyFollower.from, logo?.let { FilledFile.of(it.source) }, logo?.contentType.orEmpty(), now.logo == CompanyLogoChange.Remove).asFilled()
     }
 
-    /** [filledCompany] back after Android closed the app; a logo whose copy is gone from the phone is left out. Changes already here stay. */
+    /** [filledCompany] back after Android closed the app; a logo whose copy is gone from the phone is left out, and said. Changes already here stay. */
     fun reopenCompany(filled: String) {
         val before = readFilled<FilledCompany>(filled) ?: return
         val now = mutable.value
         if (now.saving != null || now.company != null || now.logo != null) return
         val logo = if (before.logoRemoved) CompanyLogoChange.Remove else before.logo?.source()?.let { CompanyLogoChange.Upload(it, before.logoType) }
         if (before.draft != null) companyFollower.startedFrom(before.from)
-        mutable.update { it.copy(company = before.draft, logo = logo) }
+        val gone = LogoProblem.Unreadable.takeIf { before.logo != null && logo == null }
+        mutable.update { it.copy(company = before.draft, logo = logo, logoProblem = gone) }
         base?.let { b -> mutable.update { companyFollower.baseChanged(it, b) } }
         refreshCompanyChoices()
     }

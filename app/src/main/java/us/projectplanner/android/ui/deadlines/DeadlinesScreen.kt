@@ -121,7 +121,8 @@ private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) 
 @Composable
 internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
     // Before the form's picker: a file picked behind it needs the form open (known issue #810).
-    if (c != null) KeepFilledForm(now = c::kept, reopen = c::bringBack)
+    val unreadable = stringResource(R.string.pay_claims_file_unreadable)
+    if (c != null) KeepFilledForm(now = c::kept, reopen = { c.bringBack(it, unreadable) })
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val move = c?.reschedule?.collectAsStateWithLifecycle()?.value
     val alert = c?.alert?.collectAsStateWithLifecycle()?.value

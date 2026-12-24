@@ -829,7 +829,7 @@ class VariationEditorControllerTest {
     /** The form of a new app opened as [before] left it, or null. */
     private fun TestScope.again(before: VariationEditorController, page: VariationsPage = this@VariationEditorControllerTest.page): VariationEditorController {
         val kept = before.filled()
-        return controller(page).apply { kept?.let(::reopen) }
+        return controller(page).apply { kept?.let { reopen(it, "This file could not be read.") } }
     }
 
     @Test fun aNewVariationComesBackAsItWasLeft() = test {
@@ -857,9 +857,11 @@ class VariationEditorControllerTest {
         val back = again(c)
         assertEquals("every box, line and file", c.ui.copy(suggestions = emptyList(), toast = null), back.ui.copy(suggestions = emptyList(), toast = null))
         assertEquals(listOf("Scaffolder", "Electrician", "Plumber"), back.ui.trades)
-        // One of the photos is gone from the phone: only that one is left out.
+        // One of the photos is gone from the phone: only that one is left out, and the form says so.
         roof.file.delete()
-        assertEquals(listOf("wall.jpg" to true), again(c).names)
+        val without = again(c)
+        assertEquals(listOf("wall.jpg" to true), without.names)
+        assertEquals(VariationEditorError.Words("This file could not be read."), without.ui.error)
         back.save()
         assertEquals("the id it had, so a save whose reply was lost is not made twice", "NEW-1", saving.added.single().id)
         assertEquals("EX-9", saving.added.single().form.voNumber)

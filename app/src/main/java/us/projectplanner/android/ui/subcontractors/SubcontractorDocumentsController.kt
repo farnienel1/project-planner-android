@@ -162,11 +162,16 @@ class SubcontractorDocumentsController(
     /** The files waiting on the upload sheet, for `KeepFilledForm`; null while there are none, and while they upload. */
     fun filled(): String? = mutable.value.takeIf { !it.uploading }?.pending?.run { Filled(kind, label, files.map { FilledFile.of(it.source) }).asFilled() }
 
-    /** [filled] back after Android closed the app, without the files gone from the phone. Files already waiting stay. */
-    fun reopen(filled: String) {
+    /** [filled] back after Android closed the app, without the files gone from the phone: [unreadable] is said of each. Files already waiting stay. */
+    fun reopen(filled: String, unreadable: String? = null) {
         val before = readFilled<Filled>(filled) ?: return
-        val files = before.files.mapNotNull { it.source() }.map { PendingFile(it, it.fileName) }.ifEmpty { return }
-        mutable.update { if (it.pending != null || it.uploading) it else it.copy(pending = PendingUpload(before.kind, before.label, files)) }
+        val (here, gone) = before.files.map { it to it.source() }.partition { it.second != null }
+        val files = here.mapNotNull { it.second }.map { PendingFile(it, it.fileName) }
+        val said = unreadable?.takeIf { gone.isNotEmpty() }?.let { words -> gone.joinToString(" · ") { line(it.first.name, words) } }
+        mutable.update {
+            if (it.pending != null || it.uploading) it
+            else it.copy(pending = if (files.isEmpty()) null else PendingUpload(before.kind, before.label, files), message = said ?: it.message)
+        }
     }
 
     /** "name: reason", or the reason alone for a file the picker gave no name. */
