@@ -34,7 +34,8 @@ class WarningDismissModelTest {
     )
     private val ada = NoticeRow("unbooked-1-ada", NoticeRow.UNBOOKED, "2026-12-15", "", "Ada is missing 8h.")
     private val bob = NoticeRow("unbooked-1-bob", NoticeRow.UNBOOKED, "2026-12-15", "", "Bob is missing 8h.")
-    private val clash = ClashCard("b1|b2", "operative", "2026-12-08", "Ollie Op", emptyList())
+    private val clashAsk = NoticeDismiss.Ask(JsonObject(emptyMap()), listOf("b1|b2", "b2|b3"), "Operative booking clash", "Ollie Op on Tue 8 Dec 2026: Operative booking clash.")
+    private val clash = ClashCard("b1|b2", "operative", "2026-12-08", "Ollie Op", emptyList(), dismiss = clashAsk)
     private val ask = NoticeDismiss.Ask(JsonObject(emptyMap()), listOf(ada.key, bob.key), "Unbooked labour", "Ada and Bob are not booked.")
     private val qualification = NoticeDismiss.Qualification("op1", "cscs", "2026-12-05")
     private fun card(key: String, dismiss: NoticeDismiss?, vararg rows: String) =
@@ -93,6 +94,24 @@ class WarningDismissModelTest {
         // The clash is still active; both of the card's people are not.
         assertEquals(listOf<Pair<ClashApprovalResult, Int>>(ClashApprovalResult.Saved to 1), played)
         assertTrue(shown.isEmpty())
+    }
+
+    /** A double booking's own question (P544): each overlapping pair's key is written, and only that card is gone. */
+    @Test fun aClashAsksFirstAndDismissesEachOfItsPairs() = runTest {
+        assertNull(model.press(state, clash.key))
+        assertEquals(DismissQuestion("Operative booking clash", "Ollie Op on Tue 8 Dec 2026: Operative booking clash.", copy), model.question.first())
+        model.confirm(session) { state }
+        assertEquals(listOf<Pair<NoticeDismiss, List<String>>>(clashAsk to listOf("b8|b9", "leave-1")), sent)
+        assertNull(model.question.first())
+        // Ada and Bob are still active.
+        assertEquals(listOf<Pair<ClashApprovalResult, Int>>(ClashApprovalResult.Saved to 2), played)
+    }
+
+    /** With no question's words, or an approved clash, there is nothing to press. */
+    @Test fun aClashThatCannotBeAskedAboutDoesNothing() = runTest {
+        assertNull(model.press(state.copy(cards = state.cards.copy(copy = null)), clash.key))
+        assertNull(model.press(state.copy(active = listOf(ada, bob), approved = listOf(clash)), clash.key))
+        assertNull(model.question.first())
     }
 
     @Test fun whileItRunsTheQuestionStaysAndASecondTapDoesNothing() = runTest {
@@ -201,7 +220,7 @@ class WarningDismissModelTest {
         assertEquals(listOf(WarningsMessage(1, WarningsMessageKind.DISMISS_FAILED, copy.failed)), shown)
     }
 
-    /** As above, with a question asked again by then: that question is left alone. */
+    /** As [aFailureAfterANewVisitIsSaidOnThePage], with a question asked again by then: that question is left alone. */
     @Test fun aLateFailureLeavesTheNextQuestionAlone() = runTest {
         hold = CompletableDeferred()
         result = ClashApprovalResult.Failed("x", null)

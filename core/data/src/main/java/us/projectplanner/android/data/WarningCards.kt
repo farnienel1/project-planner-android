@@ -31,7 +31,7 @@ sealed interface NoticeDismiss {
 }
 
 /**
- * One card of the Warnings page other than a clash, every word the rulebook's (`warningCard`, 1.149.0, P64). [rowKeys]
+ * One card of the Warnings page other than a clash ([ClashCard]), every word the rulebook's (`warningCard`, 1.149.0, P64). [rowKeys]
  * are the keys of the rows it stands for: all of a day's unbooked people, else the one row.
  */
 data class NoticeCard(
@@ -70,13 +70,13 @@ data class NoticeCards(
  *
  * The figures and chips still count rows, as iOS (`filterCounts`). A family with no answer keeps its plain rows
  * ([NoticeRow.title] and [NoticeRow.message], the rulebook's too) with "Couldn't load the rules — try again" where
- * Dismiss would be, never one with made-up words. Clash cards are not here: their card and Dismiss need
- * `clashCardEntry` (P544).
+ * Dismiss would be, never one with made-up words. A clash brings its own card and Dismiss
+ * ([ClashWarningRows]); only the question's words are asked for here.
  */
 internal object WarningCards {
     suspend fun of(engine: RulebookEngine, active: List<WarningRow>): NoticeCards {
         val rows = active.filterIsInstance<NoticeRow>().filter { it.rule != null }
-        if (rows.isEmpty()) return NoticeCards()
+        if (rows.isEmpty() && active.none { it is ClashCard }) return NoticeCards()
         val (unbooked, single) = rows.partition { it.kind == NoticeRow.UNBOOKED }
         val cards = (unbookedDays(engine, unbooked) ?: emptyList()) + singles(engine, single)
         return NoticeCards(cards.flatMap { card -> card.rowKeys.map { it to card } }.toMap(), engine.warningDismissCopy())
@@ -131,7 +131,7 @@ internal object WarningCards {
     }
 
     /** `warningDismissRequest`'s answer; null when a word or its keys are missing. */
-    private fun ask(request: JsonObject): NoticeDismiss.Ask? {
+    fun ask(request: JsonObject): NoticeDismiss.Ask? {
         val keys = (request["keys"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
         if (keys.isNullOrEmpty()) return null
         return NoticeDismiss.Ask(request, keys, request.text("title") ?: return null, request.text("detail") ?: return null)
@@ -155,7 +155,7 @@ internal object WarningCards {
             dismiss = dismiss,
         )
 
-    private fun words(value: kotlinx.serialization.json.JsonElement?): List<CardWords>? = (value as? JsonArray)?.map { run ->
+    fun words(value: kotlinx.serialization.json.JsonElement?): List<CardWords>? = (value as? JsonArray)?.map { run ->
         run as? JsonObject ?: return null
         CardWords(run.text("text") ?: return null, (run["strong"] as? JsonPrimitive)?.booleanOrNull == true)
     }

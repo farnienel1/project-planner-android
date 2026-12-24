@@ -1,0 +1,2277 @@
+{
+ "_about": "The packed canonical-business.js undefined asked with node for these stored rows (default working hours, Europe/London), read by ClashWarningRowsTest.kt.",
+ "stored": {
+  "users": [
+   {
+    "id": "ollie",
+    "firstName": "Ollie",
+    "surname": "Op",
+    "email": "ollie@site.test",
+    "role": "operative",
+    "isActive": true,
+    "permissions": {},
+    "formerUserIds": []
+   },
+   {
+    "id": "mia",
+    "firstName": "Mia",
+    "surname": "Manager",
+    "email": "mia@site.test",
+    "role": "manager",
+    "isActive": true,
+    "permissions": {
+     "manager": true
+    },
+    "formerUserIds": []
+   },
+   {
+    "id": "gone",
+    "firstName": "Deleted",
+    "surname": "User",
+    "email": "",
+    "role": "operative",
+    "isActive": false,
+    "permissions": {},
+    "formerUserIds": []
+   }
+  ],
+  "operatives": [],
+  "jobs": [
+   {
+    "id": "job-1",
+    "jobNumber": "C1",
+    "siteName": "One",
+    "jobType": null,
+    "collection": "projects",
+    "status": "live",
+    "client": "Not sent"
+   },
+   {
+    "id": "job-2",
+    "jobNumber": "C2",
+    "siteName": "Two",
+    "jobType": null,
+    "collection": "smallWorks",
+    "status": "live"
+   }
+  ],
+  "labour": [
+   {
+    "id": "b1",
+    "operativeId": "ollie",
+    "projectId": "job-1",
+    "dateMs": 1796688000000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b2",
+    "operativeId": "ollie",
+    "projectId": "job-2",
+    "dateMs": 1796688000000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b3",
+    "operativeId": "ollie",
+    "projectId": "job-1",
+    "dateMs": 1796774400000,
+    "status": "Confirmed",
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "07:30",
+    "workEndTime": "12:00",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b4",
+    "operativeId": "ollie",
+    "projectId": "job-2",
+    "dateMs": 1796774400000,
+    "status": "Confirmed",
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "10:00",
+    "workEndTime": "16:00",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b5",
+    "operativeId": "ollie",
+    "projectId": "job-1",
+    "dateMs": 1796774400000,
+    "status": "Confirmed",
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "11:00",
+    "workEndTime": "14:00",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b6",
+    "operativeId": "ollie",
+    "projectId": "job-1",
+    "dateMs": 1798502400000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b7",
+    "operativeId": "ollie",
+    "projectId": "job-2",
+    "dateMs": 1798502400000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b8",
+    "operativeId": "gone",
+    "projectId": "job-1",
+    "dateMs": 1796688000000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b9",
+    "operativeId": "gone",
+    "projectId": "job-2",
+    "dateMs": 1796688000000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   },
+   {
+    "id": "b10",
+    "operativeId": "mia",
+    "projectId": "job-1",
+    "dateMs": 1796860800000,
+    "status": "Confirmed",
+    "timeSlot": "FULL DAY",
+    "isBreakRemoved": false
+   }
+  ],
+  "managerBookings": [
+   {
+    "id": "m1",
+    "userId": "mia",
+    "locationId": "office",
+    "locationType": "office",
+    "locationName": "Office",
+    "dateMs": 1796860800000,
+    "timeSlot": "AM",
+    "isBreakRemoved": false
+   }
+  ]
+ },
+ "decisions": {
+  "none": {
+   "resolvedKeys": [],
+   "approvedKeys": [],
+   "acceptedClashes": []
+  },
+  "approved": {
+   "resolvedKeys": [
+    "b1|b2",
+    "mgr-clash-mia-2026-12-10-0"
+   ],
+   "approvedKeys": [
+    "b1|b2",
+    "mgr-clash-mia-2026-12-10-0"
+   ],
+   "acceptedClashes": []
+  },
+  "dismissed": {
+   "resolvedKeys": [
+    "b1|b2",
+    "mgr-clash-mia-2026-12-10-0"
+   ],
+   "approvedKeys": [],
+   "acceptedClashes": []
+  }
+ },
+ "scopes": {
+  "all": {
+   "kind": "all"
+  },
+  "miaOnly": {
+   "kind": "jobs",
+   "jobIds": [],
+   "personIds": [
+    "mia"
+   ],
+   "personEmails": [],
+   "unbookedLabour": true
+  }
+ },
+ "calls": [
+  {
+   "function": "rosterPeople",
+   "args": [
+    [
+     {
+      "id": "ollie",
+      "firstName": "Ollie",
+      "surname": "Op",
+      "email": "ollie@site.test",
+      "role": "operative",
+      "isActive": true,
+      "permissions": {},
+      "formerUserIds": []
+     },
+     {
+      "id": "mia",
+      "firstName": "Mia",
+      "surname": "Manager",
+      "email": "mia@site.test",
+      "role": "manager",
+      "isActive": true,
+      "permissions": {
+       "manager": true
+      },
+      "formerUserIds": []
+     },
+     {
+      "id": "gone",
+      "firstName": "Deleted",
+      "surname": "User",
+      "email": "",
+      "role": "operative",
+      "isActive": false,
+      "permissions": {},
+      "formerUserIds": []
+     }
+    ]
+   ],
+   "answer": {
+    "people": [
+     {
+      "id": "ollie",
+      "firstName": "Ollie",
+      "surname": "Op",
+      "email": "ollie@site.test",
+      "role": "operative",
+      "isActive": true,
+      "permissions": {},
+      "formerUserIds": [],
+      "sameEmailUserIds": []
+     },
+     {
+      "id": "mia",
+      "firstName": "Mia",
+      "surname": "Manager",
+      "email": "mia@site.test",
+      "role": "manager",
+      "isActive": true,
+      "permissions": {
+       "manager": true
+      },
+      "formerUserIds": [],
+      "sameEmailUserIds": []
+     },
+     {
+      "id": "gone",
+      "firstName": "Deleted",
+      "surname": "User",
+      "email": "",
+      "role": "operative",
+      "isActive": false,
+      "permissions": {},
+      "formerUserIds": [],
+      "sameEmailUserIds": []
+     }
+    ],
+    "userIdAliases": {}
+   }
+  },
+  {
+   "function": "operativeClashCards",
+   "args": [
+    {
+     "bookings": [
+      {
+       "id": "b1",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b2",
+       "operativeId": "ollie",
+       "projectId": "job-2",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b3",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1796774400000,
+       "status": "Confirmed",
+       "timeSlot": "CUSTOM_HOURS",
+       "workStartTime": "07:30",
+       "workEndTime": "12:00",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b4",
+       "operativeId": "ollie",
+       "projectId": "job-2",
+       "dateMs": 1796774400000,
+       "status": "Confirmed",
+       "timeSlot": "CUSTOM_HOURS",
+       "workStartTime": "10:00",
+       "workEndTime": "16:00",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b5",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1796774400000,
+       "status": "Confirmed",
+       "timeSlot": "CUSTOM_HOURS",
+       "workStartTime": "11:00",
+       "workEndTime": "14:00",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b6",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1798502400000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b7",
+       "operativeId": "ollie",
+       "projectId": "job-2",
+       "dateMs": 1798502400000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b8",
+       "operativeId": "gone",
+       "projectId": "job-1",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b9",
+       "operativeId": "gone",
+       "projectId": "job-2",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b10",
+       "operativeId": "mia",
+       "projectId": "job-1",
+       "dateMs": 1796860800000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      }
+     ],
+     "operatives": [],
+     "users": [
+      {
+       "id": "ollie",
+       "firstName": "Ollie",
+       "surname": "Op",
+       "email": "ollie@site.test",
+       "role": "operative",
+       "isActive": true,
+       "permissions": {},
+       "formerUserIds": [],
+       "sameEmailUserIds": []
+      },
+      {
+       "id": "mia",
+       "firstName": "Mia",
+       "surname": "Manager",
+       "email": "mia@site.test",
+       "role": "manager",
+       "isActive": true,
+       "permissions": {
+        "manager": true
+       },
+       "formerUserIds": [],
+       "sameEmailUserIds": []
+      },
+      {
+       "id": "gone",
+       "firstName": "Deleted",
+       "surname": "User",
+       "email": "",
+       "role": "operative",
+       "isActive": false,
+       "permissions": {},
+       "formerUserIds": [],
+       "sameEmailUserIds": []
+      }
+     ],
+     "userIdAliases": {},
+     "jobs": [
+      {
+       "id": "job-1",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "jobType": null,
+       "collection": "projects"
+      },
+      {
+       "id": "job-2",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "jobType": null,
+       "collection": "smallWorks"
+      }
+     ],
+     "day": null,
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": [
+    {
+     "group": {
+      "personKey": "account:ollie",
+      "operativeId": "ollie",
+      "dayKey": "2026-12-08",
+      "items": [
+       {
+        "bookingId": "b1",
+        "index": 0,
+        "interval": {
+         "start": 450,
+         "end": 960
+        }
+       },
+       {
+        "bookingId": "b2",
+        "index": 1,
+        "interval": {
+         "start": 450,
+         "end": 960
+        }
+       }
+      ],
+      "bookingIds": [
+       "b1",
+       "b2"
+      ],
+      "pairKey": "b1|b2",
+      "bookingAId": "b1",
+      "bookingBId": "b2",
+      "resolutionKey": "b1|b2",
+      "pairs": [
+       {
+        "bookingAId": "b1",
+        "bookingBId": "b2",
+        "clashPairKey": "b1|b2",
+        "clashResolutionKey": "b1|b2"
+       }
+      ],
+      "severity": "high"
+     },
+     "name": "Ollie Op",
+     "dayKey": "2026-12-08",
+     "places": [
+      {
+       "kind": "operative",
+       "index": 0,
+       "label": "C1 One",
+       "time": "FULL DAY"
+      },
+      {
+       "kind": "operative",
+       "index": 1,
+       "label": "C2 Two",
+       "time": "FULL DAY"
+      }
+     ],
+     "entries": [
+      {
+       "bookingId": "b1",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "isSmallWorks": false,
+       "locationLabel": "C1 One",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 450,
+       "endMinutes": 960,
+       "hoursLabel": "8h"
+      },
+      {
+       "bookingId": "b2",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "isSmallWorks": true,
+       "locationLabel": "C2 Two",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 450,
+       "endMinutes": 960,
+       "hoursLabel": "8h"
+      }
+     ],
+     "card": {
+      "kind": "operativeClash",
+      "title": "Operative booking clash",
+      "severity": "high",
+      "severityLabel": "HIGH",
+      "sentence": [
+       {
+        "text": "Ollie Op",
+        "strong": true
+       },
+       {
+        "text": " is booked in two places on Tue 8 Dec.",
+        "strong": false
+       }
+      ],
+      "sentenceText": "Ollie Op is booked in two places on Tue 8 Dec.",
+      "dayText": "Tue 8 Dec",
+      "people": [
+       {
+        "id": null,
+        "name": "Ollie Op",
+        "subtitle": "Tue 8 Dec",
+        "badge": null
+       }
+      ],
+      "overlap": {
+       "text": "8.5h overlap",
+       "window": "07:30–16:00",
+       "peak": null
+      },
+      "entries": [
+       {
+        "bookingId": "b1",
+        "jobNumber": "C1",
+        "title": "One",
+        "time": "All day",
+        "clashing": "8.5h clashing"
+       },
+       {
+        "bookingId": "b2",
+        "jobNumber": "C2",
+        "title": "Two",
+        "time": "All day",
+        "clashing": "8.5h clashing"
+       }
+      ],
+      "lines": [],
+      "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+      "bookLabel": null,
+      "dismissible": true
+     },
+     "dismiss": {
+      "kind": "operativeClash",
+      "label": "Operative booking clash",
+      "keys": [
+       "b1|b2"
+      ],
+      "title": "Operative booking clash",
+      "detail": "Ollie Op on Tue 8 Dec 2026: Operative booking clash. C1 (One) · C2 (Two). 8.5h overlap."
+     }
+    },
+    {
+     "group": {
+      "personKey": "account:ollie",
+      "operativeId": "ollie",
+      "dayKey": "2026-12-09",
+      "items": [
+       {
+        "bookingId": "b3",
+        "index": 2,
+        "interval": {
+         "start": 450,
+         "end": 720
+        }
+       },
+       {
+        "bookingId": "b4",
+        "index": 3,
+        "interval": {
+         "start": 600,
+         "end": 960
+        }
+       },
+       {
+        "bookingId": "b5",
+        "index": 4,
+        "interval": {
+         "start": 660,
+         "end": 840
+        }
+       }
+      ],
+      "bookingIds": [
+       "b3",
+       "b4",
+       "b5"
+      ],
+      "pairKey": "b3|b4|b5",
+      "bookingAId": "b3",
+      "bookingBId": "b4",
+      "resolutionKey": "b3|b4",
+      "pairs": [
+       {
+        "bookingAId": "b3",
+        "bookingBId": "b4",
+        "clashPairKey": "b3|b4",
+        "clashResolutionKey": "b3|b4"
+       },
+       {
+        "bookingAId": "b3",
+        "bookingBId": "b5",
+        "clashPairKey": "b3|b5",
+        "clashResolutionKey": "b3|b5"
+       },
+       {
+        "bookingAId": "b4",
+        "bookingBId": "b5",
+        "clashPairKey": "b4|b5",
+        "clashResolutionKey": "b4|b5"
+       }
+      ],
+      "severity": "high"
+     },
+     "name": "Ollie Op",
+     "dayKey": "2026-12-09",
+     "places": [
+      {
+       "kind": "operative",
+       "index": 2,
+       "label": "C1 One",
+       "time": "07:30–12:00"
+      },
+      {
+       "kind": "operative",
+       "index": 3,
+       "label": "C2 Two",
+       "time": "10:00–16:00"
+      },
+      {
+       "kind": "operative",
+       "index": 4,
+       "label": "C1 One",
+       "time": "11:00–14:00"
+      }
+     ],
+     "entries": [
+      {
+       "bookingId": "b3",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "isSmallWorks": false,
+       "locationLabel": "C1 One",
+       "timeLabel": "07:30–12:00",
+       "startMinutes": 450,
+       "endMinutes": 720,
+       "hoursLabel": "4.5h"
+      },
+      {
+       "bookingId": "b4",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "isSmallWorks": true,
+       "locationLabel": "C2 Two",
+       "timeLabel": "10:00–16:00",
+       "startMinutes": 600,
+       "endMinutes": 960,
+       "hoursLabel": "5.5h"
+      },
+      {
+       "bookingId": "b5",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "isSmallWorks": false,
+       "locationLabel": "C1 One",
+       "timeLabel": "11:00–14:00",
+       "startMinutes": 660,
+       "endMinutes": 840,
+       "hoursLabel": "2.5h"
+      }
+     ],
+     "card": {
+      "kind": "operativeClash",
+      "title": "Operative booking clash",
+      "severity": "high",
+      "severityLabel": "HIGH",
+      "sentence": [
+       {
+        "text": "Ollie Op",
+        "strong": true
+       },
+       {
+        "text": " is booked in three places on Wed 9 Dec.",
+        "strong": false
+       }
+      ],
+      "sentenceText": "Ollie Op is booked in three places on Wed 9 Dec.",
+      "dayText": "Wed 9 Dec",
+      "people": [
+       {
+        "id": null,
+        "name": "Ollie Op",
+        "subtitle": "Wed 9 Dec",
+        "badge": null
+       }
+      ],
+      "overlap": {
+       "text": "4h overlap",
+       "window": "10:00–14:00",
+       "peak": "up to 3 at once"
+      },
+      "entries": [
+       {
+        "bookingId": "b3",
+        "jobNumber": "C1",
+        "title": "One",
+        "time": "07:30–12:00",
+        "clashing": "2h clashing"
+       },
+       {
+        "bookingId": "b4",
+        "jobNumber": "C2",
+        "title": "Two",
+        "time": "10:00–16:00",
+        "clashing": "4h clashing"
+       },
+       {
+        "bookingId": "b5",
+        "jobNumber": "C1",
+        "title": "One",
+        "time": "11:00–14:00",
+        "clashing": "3h clashing"
+       }
+      ],
+      "lines": [],
+      "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+      "bookLabel": null,
+      "dismissible": true
+     },
+     "dismiss": {
+      "kind": "operativeClash",
+      "label": "Operative booking clash",
+      "keys": [
+       "b3|b4",
+       "b3|b5",
+       "b4|b5"
+      ],
+      "title": "Operative booking clash",
+      "detail": "Ollie Op on Wed 9 Dec 2026: Operative booking clash. C1 (One) · C2 (Two) · C1 (One). 4h overlap."
+     }
+    },
+    {
+     "group": {
+      "personKey": "account:ollie",
+      "operativeId": "ollie",
+      "dayKey": "2026-12-29",
+      "items": [
+       {
+        "bookingId": "b6",
+        "index": 5,
+        "interval": {
+         "start": 450,
+         "end": 960
+        }
+       },
+       {
+        "bookingId": "b7",
+        "index": 6,
+        "interval": {
+         "start": 450,
+         "end": 960
+        }
+       }
+      ],
+      "bookingIds": [
+       "b6",
+       "b7"
+      ],
+      "pairKey": "b6|b7",
+      "bookingAId": "b6",
+      "bookingBId": "b7",
+      "resolutionKey": "b6|b7",
+      "pairs": [
+       {
+        "bookingAId": "b6",
+        "bookingBId": "b7",
+        "clashPairKey": "b6|b7",
+        "clashResolutionKey": "b6|b7"
+       }
+      ],
+      "severity": "high"
+     },
+     "name": "Ollie Op",
+     "dayKey": "2026-12-29",
+     "places": [
+      {
+       "kind": "operative",
+       "index": 5,
+       "label": "C1 One",
+       "time": "FULL DAY"
+      },
+      {
+       "kind": "operative",
+       "index": 6,
+       "label": "C2 Two",
+       "time": "FULL DAY"
+      }
+     ],
+     "entries": [
+      {
+       "bookingId": "b6",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "isSmallWorks": false,
+       "locationLabel": "C1 One",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 450,
+       "endMinutes": 960,
+       "hoursLabel": "8h"
+      },
+      {
+       "bookingId": "b7",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "isSmallWorks": true,
+       "locationLabel": "C2 Two",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 450,
+       "endMinutes": 960,
+       "hoursLabel": "8h"
+      }
+     ],
+     "card": {
+      "kind": "operativeClash",
+      "title": "Operative booking clash",
+      "severity": "high",
+      "severityLabel": "HIGH",
+      "sentence": [
+       {
+        "text": "Ollie Op",
+        "strong": true
+       },
+       {
+        "text": " is booked in two places on Tue 29 Dec.",
+        "strong": false
+       }
+      ],
+      "sentenceText": "Ollie Op is booked in two places on Tue 29 Dec.",
+      "dayText": "Tue 29 Dec",
+      "people": [
+       {
+        "id": null,
+        "name": "Ollie Op",
+        "subtitle": "Tue 29 Dec",
+        "badge": null
+       }
+      ],
+      "overlap": {
+       "text": "8.5h overlap",
+       "window": "07:30–16:00",
+       "peak": null
+      },
+      "entries": [
+       {
+        "bookingId": "b6",
+        "jobNumber": "C1",
+        "title": "One",
+        "time": "All day",
+        "clashing": "8.5h clashing"
+       },
+       {
+        "bookingId": "b7",
+        "jobNumber": "C2",
+        "title": "Two",
+        "time": "All day",
+        "clashing": "8.5h clashing"
+       }
+      ],
+      "lines": [],
+      "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+      "bookLabel": null,
+      "dismissible": true
+     },
+     "dismiss": {
+      "kind": "operativeClash",
+      "label": "Operative booking clash",
+      "keys": [
+       "b6|b7"
+      ],
+      "title": "Operative booking clash",
+      "detail": "Ollie Op on Tue 29 Dec 2026: Operative booking clash. C1 (One) · C2 (Two). 8.5h overlap."
+     }
+    }
+   ]
+  },
+  {
+   "function": "managerClashCards",
+   "args": [
+    {
+     "bookings": [
+      {
+       "id": "b1",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b2",
+       "operativeId": "ollie",
+       "projectId": "job-2",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b3",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1796774400000,
+       "status": "Confirmed",
+       "timeSlot": "CUSTOM_HOURS",
+       "workStartTime": "07:30",
+       "workEndTime": "12:00",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b4",
+       "operativeId": "ollie",
+       "projectId": "job-2",
+       "dateMs": 1796774400000,
+       "status": "Confirmed",
+       "timeSlot": "CUSTOM_HOURS",
+       "workStartTime": "10:00",
+       "workEndTime": "16:00",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b5",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1796774400000,
+       "status": "Confirmed",
+       "timeSlot": "CUSTOM_HOURS",
+       "workStartTime": "11:00",
+       "workEndTime": "14:00",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b6",
+       "operativeId": "ollie",
+       "projectId": "job-1",
+       "dateMs": 1798502400000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b7",
+       "operativeId": "ollie",
+       "projectId": "job-2",
+       "dateMs": 1798502400000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b8",
+       "operativeId": "gone",
+       "projectId": "job-1",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b9",
+       "operativeId": "gone",
+       "projectId": "job-2",
+       "dateMs": 1796688000000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      },
+      {
+       "id": "b10",
+       "operativeId": "mia",
+       "projectId": "job-1",
+       "dateMs": 1796860800000,
+       "status": "Confirmed",
+       "timeSlot": "FULL DAY",
+       "isBreakRemoved": false
+      }
+     ],
+     "operatives": [],
+     "users": [
+      {
+       "id": "ollie",
+       "firstName": "Ollie",
+       "surname": "Op",
+       "email": "ollie@site.test",
+       "role": "operative",
+       "isActive": true,
+       "permissions": {},
+       "formerUserIds": [],
+       "sameEmailUserIds": []
+      },
+      {
+       "id": "mia",
+       "firstName": "Mia",
+       "surname": "Manager",
+       "email": "mia@site.test",
+       "role": "manager",
+       "isActive": true,
+       "permissions": {
+        "manager": true
+       },
+       "formerUserIds": [],
+       "sameEmailUserIds": []
+      },
+      {
+       "id": "gone",
+       "firstName": "Deleted",
+       "surname": "User",
+       "email": "",
+       "role": "operative",
+       "isActive": false,
+       "permissions": {},
+       "formerUserIds": [],
+       "sameEmailUserIds": []
+      }
+     ],
+     "userIdAliases": {},
+     "jobs": [
+      {
+       "id": "job-1",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "jobType": null,
+       "collection": "projects"
+      },
+      {
+       "id": "job-2",
+       "jobNumber": "C2",
+       "siteName": "Two",
+       "jobType": null,
+       "collection": "smallWorks"
+      }
+     ],
+     "day": null,
+     "timeZone": "Europe/London",
+     "managerBookings": [
+      {
+       "id": "m1",
+       "userId": "mia",
+       "locationId": "office",
+       "locationType": "office",
+       "locationName": "Office",
+       "dateMs": 1796860800000,
+       "timeSlot": "AM",
+       "isBreakRemoved": false
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "group": {
+      "userId": "mia",
+      "dayKey": "2026-12-10",
+      "items": [
+       {
+        "kind": "manager",
+        "bookingId": "m1",
+        "pairId": "m-m1",
+        "index": 0,
+        "interval": {
+         "start": 450,
+         "end": 720
+        }
+       },
+       {
+        "kind": "operative",
+        "bookingId": "b10",
+        "pairId": "o-b10",
+        "index": 9,
+        "interval": {
+         "start": 450,
+         "end": 960
+        }
+       }
+      ],
+      "pairKey": "m-m1|o-b10",
+      "bookingAId": "m1",
+      "bookingBId": "b10",
+      "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+      "severity": "medium"
+     },
+     "name": "Mia Manager",
+     "personLevel": "manager",
+     "dayKey": "2026-12-10",
+     "places": [
+      {
+       "kind": "manager",
+       "index": 0,
+       "label": "Office",
+       "time": "AM"
+      },
+      {
+       "kind": "operative",
+       "index": 9,
+       "label": "C1 One",
+       "time": "FULL DAY"
+      }
+     ],
+     "entries": [
+      {
+       "bookingId": "m1",
+       "managerBookingId": "m1",
+       "isSmallWorks": false,
+       "locationLabel": "Office",
+       "timeLabel": "AM",
+       "startMinutes": 450,
+       "endMinutes": 720,
+       "hoursLabel": "4h"
+      },
+      {
+       "bookingId": "b10",
+       "jobNumber": "C1",
+       "siteName": "One",
+       "isSmallWorks": false,
+       "locationLabel": "C1 One",
+       "timeLabel": "FULL DAY",
+       "startMinutes": 450,
+       "endMinutes": 960,
+       "hoursLabel": "8h"
+      }
+     ],
+     "card": {
+      "kind": "managerClash",
+      "title": "Manager booking clash",
+      "severity": "medium",
+      "severityLabel": "MEDIUM",
+      "sentence": [
+       {
+        "text": "Mia Manager",
+        "strong": true
+       },
+       {
+        "text": " is booked in two places on Thu 10 Dec.",
+        "strong": false
+       }
+      ],
+      "sentenceText": "Mia Manager is booked in two places on Thu 10 Dec.",
+      "dayText": "Thu 10 Dec",
+      "people": [
+       {
+        "id": null,
+        "name": "Mia Manager",
+        "subtitle": "Thu 10 Dec",
+        "badge": null
+       }
+      ],
+      "overlap": {
+       "text": "4.5h overlap",
+       "window": "07:30–12:00",
+       "peak": null
+      },
+      "entries": [
+       {
+        "bookingId": "m1",
+        "jobNumber": null,
+        "title": "Office",
+        "time": "07:30–12:00",
+        "clashing": "4.5h clashing"
+       },
+       {
+        "bookingId": "b10",
+        "jobNumber": "C1",
+        "title": "One",
+        "time": "All day",
+        "clashing": "4.5h clashing"
+       }
+      ],
+      "lines": [],
+      "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+      "bookLabel": null,
+      "dismissible": true
+     },
+     "dismiss": {
+      "kind": "managerClash",
+      "label": "Manager booking clash",
+      "keys": [
+       "mgr-clash-mia-2026-12-10-0"
+      ],
+      "title": "Manager booking clash",
+      "detail": "Mia Manager on Thu 10 Dec 2026: Manager booking clash. Office · C1 (One). 4.5h overlap."
+     }
+    }
+   ]
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "all"
+    },
+    {
+     "jobIds": [
+      "job-1",
+      "job-2"
+     ],
+     "personIds": [
+      "account:ollie",
+      "ollie",
+      "ollie"
+     ]
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "all"
+    },
+    {
+     "jobIds": [
+      "job-1",
+      "job-2",
+      "job-1"
+     ],
+     "personIds": [
+      "account:ollie",
+      "ollie",
+      "ollie",
+      "ollie"
+     ]
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "all"
+    },
+    {
+     "jobIds": [
+      "job-1"
+     ],
+     "personIds": [
+      "mia"
+     ]
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "jobs",
+     "jobIds": [],
+     "personIds": [
+      "mia"
+     ],
+     "personEmails": [],
+     "unbookedLabour": true
+    },
+    {
+     "jobIds": [
+      "job-1",
+      "job-2"
+     ],
+     "personIds": [
+      "account:ollie",
+      "ollie",
+      "ollie"
+     ]
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "jobs",
+     "jobIds": [],
+     "personIds": [
+      "mia"
+     ],
+     "personEmails": [],
+     "unbookedLabour": true
+    },
+    {
+     "jobIds": [
+      "job-1",
+      "job-2",
+      "job-1"
+     ],
+     "personIds": [
+      "account:ollie",
+      "ollie",
+      "ollie",
+      "ollie"
+     ]
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isWarningRowInScope",
+   "args": [
+    {
+     "kind": "jobs",
+     "jobIds": [],
+     "personIds": [
+      "mia"
+     ],
+     "personEmails": [],
+     "unbookedLabour": true
+    },
+    {
+     "jobIds": [
+      "job-1"
+     ],
+     "personIds": [
+      "mia"
+     ]
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "bookingId": "b1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b2",
+       "index": 1,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "bookingIds": [
+      "b1",
+      "b2"
+     ],
+     "pairKey": "b1|b2",
+     "bookingAId": "b1",
+     "bookingBId": "b2",
+     "resolutionKey": "b1|b2",
+     "pairs": [
+      {
+       "bookingAId": "b1",
+       "bookingBId": "b2",
+       "clashPairKey": "b1|b2",
+       "clashResolutionKey": "b1|b2"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "bookingId": "b1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b2",
+       "index": 1,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "bookingIds": [
+      "b1",
+      "b2"
+     ],
+     "pairKey": "b1|b2",
+     "bookingAId": "b1",
+     "bookingBId": "b2",
+     "resolutionKey": "b1|b2",
+     "pairs": [
+      {
+       "bookingAId": "b1",
+       "bookingBId": "b2",
+       "clashPairKey": "b1|b2",
+       "clashResolutionKey": "b1|b2"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-09",
+     "items": [
+      {
+       "bookingId": "b3",
+       "index": 2,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "bookingId": "b4",
+       "index": 3,
+       "interval": {
+        "start": 600,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b5",
+       "index": 4,
+       "interval": {
+        "start": 660,
+        "end": 840
+       }
+      }
+     ],
+     "bookingIds": [
+      "b3",
+      "b4",
+      "b5"
+     ],
+     "pairKey": "b3|b4|b5",
+     "bookingAId": "b3",
+     "bookingBId": "b4",
+     "resolutionKey": "b3|b4",
+     "pairs": [
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b4",
+       "clashPairKey": "b3|b4",
+       "clashResolutionKey": "b3|b4"
+      },
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b5",
+       "clashPairKey": "b3|b5",
+       "clashResolutionKey": "b3|b5"
+      },
+      {
+       "bookingAId": "b4",
+       "bookingBId": "b5",
+       "clashPairKey": "b4|b5",
+       "clashResolutionKey": "b4|b5"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-09",
+     "items": [
+      {
+       "bookingId": "b3",
+       "index": 2,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "bookingId": "b4",
+       "index": 3,
+       "interval": {
+        "start": 600,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b5",
+       "index": 4,
+       "interval": {
+        "start": 660,
+        "end": 840
+       }
+      }
+     ],
+     "bookingIds": [
+      "b3",
+      "b4",
+      "b5"
+     ],
+     "pairKey": "b3|b4|b5",
+     "bookingAId": "b3",
+     "bookingBId": "b4",
+     "resolutionKey": "b3|b4",
+     "pairs": [
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b4",
+       "clashPairKey": "b3|b4",
+       "clashResolutionKey": "b3|b4"
+      },
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b5",
+       "clashPairKey": "b3|b5",
+       "clashResolutionKey": "b3|b5"
+      },
+      {
+       "bookingAId": "b4",
+       "bookingBId": "b5",
+       "clashPairKey": "b4|b5",
+       "clashResolutionKey": "b4|b5"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashApproved",
+   "args": [
+    {
+     "userId": "mia",
+     "dayKey": "2026-12-10",
+     "items": [
+      {
+       "kind": "manager",
+       "bookingId": "m1",
+       "pairId": "m-m1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b10",
+       "pairId": "o-b10",
+       "index": 9,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "pairKey": "m-m1|o-b10",
+     "bookingAId": "m1",
+     "bookingBId": "b10",
+     "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isWarningActive",
+   "args": [
+    {
+     "userId": "mia",
+     "dayKey": "2026-12-10",
+     "items": [
+      {
+       "kind": "manager",
+       "bookingId": "m1",
+       "pairId": "m-m1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b10",
+       "pairId": "o-b10",
+       "index": 9,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "pairKey": "m-m1|o-b10",
+     "bookingAId": "m1",
+     "bookingBId": "b10",
+     "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "bookingId": "b1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b2",
+       "index": 1,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "bookingIds": [
+      "b1",
+      "b2"
+     ],
+     "pairKey": "b1|b2",
+     "bookingAId": "b1",
+     "bookingBId": "b2",
+     "resolutionKey": "b1|b2",
+     "pairs": [
+      {
+       "bookingAId": "b1",
+       "bookingBId": "b2",
+       "clashPairKey": "b1|b2",
+       "clashResolutionKey": "b1|b2"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "bookingId": "b1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b2",
+       "index": 1,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "bookingIds": [
+      "b1",
+      "b2"
+     ],
+     "pairKey": "b1|b2",
+     "bookingAId": "b1",
+     "bookingBId": "b2",
+     "resolutionKey": "b1|b2",
+     "pairs": [
+      {
+       "bookingAId": "b1",
+       "bookingBId": "b2",
+       "clashPairKey": "b1|b2",
+       "clashResolutionKey": "b1|b2"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-09",
+     "items": [
+      {
+       "bookingId": "b3",
+       "index": 2,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "bookingId": "b4",
+       "index": 3,
+       "interval": {
+        "start": 600,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b5",
+       "index": 4,
+       "interval": {
+        "start": 660,
+        "end": 840
+       }
+      }
+     ],
+     "bookingIds": [
+      "b3",
+      "b4",
+      "b5"
+     ],
+     "pairKey": "b3|b4|b5",
+     "bookingAId": "b3",
+     "bookingBId": "b4",
+     "resolutionKey": "b3|b4",
+     "pairs": [
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b4",
+       "clashPairKey": "b3|b4",
+       "clashResolutionKey": "b3|b4"
+      },
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b5",
+       "clashPairKey": "b3|b5",
+       "clashResolutionKey": "b3|b5"
+      },
+      {
+       "bookingAId": "b4",
+       "bookingBId": "b5",
+       "clashPairKey": "b4|b5",
+       "clashResolutionKey": "b4|b5"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-09",
+     "items": [
+      {
+       "bookingId": "b3",
+       "index": 2,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "bookingId": "b4",
+       "index": 3,
+       "interval": {
+        "start": 600,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b5",
+       "index": 4,
+       "interval": {
+        "start": 660,
+        "end": 840
+       }
+      }
+     ],
+     "bookingIds": [
+      "b3",
+      "b4",
+      "b5"
+     ],
+     "pairKey": "b3|b4|b5",
+     "bookingAId": "b3",
+     "bookingBId": "b4",
+     "resolutionKey": "b3|b4",
+     "pairs": [
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b4",
+       "clashPairKey": "b3|b4",
+       "clashResolutionKey": "b3|b4"
+      },
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b5",
+       "clashPairKey": "b3|b5",
+       "clashResolutionKey": "b3|b5"
+      },
+      {
+       "bookingAId": "b4",
+       "bookingBId": "b5",
+       "clashPairKey": "b4|b5",
+       "clashResolutionKey": "b4|b5"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashApproved",
+   "args": [
+    {
+     "userId": "mia",
+     "dayKey": "2026-12-10",
+     "items": [
+      {
+       "kind": "manager",
+       "bookingId": "m1",
+       "pairId": "m-m1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b10",
+       "pairId": "o-b10",
+       "index": 9,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "pairKey": "m-m1|o-b10",
+     "bookingAId": "m1",
+     "bookingBId": "b10",
+     "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "isWarningActive",
+   "args": [
+    {
+     "userId": "mia",
+     "dayKey": "2026-12-10",
+     "items": [
+      {
+       "kind": "manager",
+       "bookingId": "m1",
+       "pairId": "m-m1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b10",
+       "pairId": "o-b10",
+       "index": 9,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "pairKey": "m-m1|o-b10",
+     "bookingAId": "m1",
+     "bookingBId": "b10",
+     "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-08",
+     "items": [
+      {
+       "bookingId": "b1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b2",
+       "index": 1,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "bookingIds": [
+      "b1",
+      "b2"
+     ],
+     "pairKey": "b1|b2",
+     "bookingAId": "b1",
+     "bookingBId": "b2",
+     "resolutionKey": "b1|b2",
+     "pairs": [
+      {
+       "bookingAId": "b1",
+       "bookingBId": "b2",
+       "clashPairKey": "b1|b2",
+       "clashResolutionKey": "b1|b2"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashGroupApproved",
+   "args": [
+    {
+     "personKey": "account:ollie",
+     "operativeId": "ollie",
+     "dayKey": "2026-12-09",
+     "items": [
+      {
+       "bookingId": "b3",
+       "index": 2,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "bookingId": "b4",
+       "index": 3,
+       "interval": {
+        "start": 600,
+        "end": 960
+       }
+      },
+      {
+       "bookingId": "b5",
+       "index": 4,
+       "interval": {
+        "start": 660,
+        "end": 840
+       }
+      }
+     ],
+     "bookingIds": [
+      "b3",
+      "b4",
+      "b5"
+     ],
+     "pairKey": "b3|b4|b5",
+     "bookingAId": "b3",
+     "bookingBId": "b4",
+     "resolutionKey": "b3|b4",
+     "pairs": [
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b4",
+       "clashPairKey": "b3|b4",
+       "clashResolutionKey": "b3|b4"
+      },
+      {
+       "bookingAId": "b3",
+       "bookingBId": "b5",
+       "clashPairKey": "b3|b5",
+       "clashResolutionKey": "b3|b5"
+      },
+      {
+       "bookingAId": "b4",
+       "bookingBId": "b5",
+       "clashPairKey": "b4|b5",
+       "clashResolutionKey": "b4|b5"
+      }
+     ],
+     "severity": "high"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isClashApproved",
+   "args": [
+    {
+     "userId": "mia",
+     "dayKey": "2026-12-10",
+     "items": [
+      {
+       "kind": "manager",
+       "bookingId": "m1",
+       "pairId": "m-m1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b10",
+       "pairId": "o-b10",
+       "index": 9,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "pairKey": "m-m1|o-b10",
+     "bookingAId": "m1",
+     "bookingBId": "b10",
+     "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "isWarningActive",
+   "args": [
+    {
+     "userId": "mia",
+     "dayKey": "2026-12-10",
+     "items": [
+      {
+       "kind": "manager",
+       "bookingId": "m1",
+       "pairId": "m-m1",
+       "index": 0,
+       "interval": {
+        "start": 450,
+        "end": 720
+       }
+      },
+      {
+       "kind": "operative",
+       "bookingId": "b10",
+       "pairId": "o-b10",
+       "index": 9,
+       "interval": {
+        "start": 450,
+        "end": 960
+       }
+      }
+     ],
+     "pairKey": "m-m1|o-b10",
+     "bookingAId": "m1",
+     "bookingBId": "b10",
+     "resolutionKey": "mgr-clash-mia-2026-12-10-0",
+     "severity": "medium"
+    },
+    {
+     "resolvedKeys": [
+      "b1|b2",
+      "mgr-clash-mia-2026-12-10-0"
+     ],
+     "approvedKeys": [],
+     "acceptedClashes": []
+    }
+   ],
+   "answer": false
+  }
+ ]
+}

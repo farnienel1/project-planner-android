@@ -25,14 +25,9 @@ import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.withoutDismissedQualificationRows
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingOccupiesDay
-import us.projectplanner.android.rulebook.clashManagerIds
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
-import us.projectplanner.android.rulebook.isClashApproved
-import us.projectplanner.android.rulebook.isClashGroupApproved
 import us.projectplanner.android.rulebook.isWarningActive
-import us.projectplanner.android.rulebook.isWarningRowInScope
-import us.projectplanner.android.rulebook.managerClashGroups
 import us.projectplanner.android.rulebook.materialCutOffWarningRows
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.normalizeDocumentIds
@@ -40,9 +35,7 @@ import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.unverifiedOperativeRows
-import us.projectplanner.android.rulebook.operativeClashGroups
 import us.projectplanner.android.rulebook.parseWarningDetection
-import us.projectplanner.android.rulebook.scheduleRowPerson
 import us.projectplanner.android.rulebook.sortWarningsByDate
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
@@ -53,14 +46,21 @@ import us.projectplanner.android.rulebook.warningsEmptyPriorityText
 import us.projectplanner.android.rulebook.warningsEmptyTitle
 import us.projectplanner.android.rulebook.warningsPriorityLegendText
 
-/** One booking in a clash card. [start] and [end] are null when the rulebook gives the slot no times that day. */
+/** One booking on a clash card, in the rulebook's words (`WarningCard.entries`). */
 data class ClashBooking(
     val id: String,
-    val place: String,
-    val start: String?,
-    val end: String?,
-    val hoursLabel: String,
+    /** The job's number; null off a job (Office, a custom place) or when the job is gone. */
+    val jobNumber: String?,
+    /** The job's site name, else the place. */
+    val title: String,
+    /** "All day" or "07:30–16:00". */
+    val time: String,
+    /** "3h clashing". */
+    val clashing: String,
 )
+
+/** How long the bookings overlap (`WarningCard.overlap`): "2.5h overlap", "07:30–10:00", and "up to 3 at once" above two. */
+data class ClashOverlap(val text: String, val window: String?, val peak: String?)
 
 /** One overlapping pair of a clash: what an approval writes and an un-approve deletes. */
 data class ClashPair(
@@ -84,7 +84,10 @@ sealed interface WarningRow {
     val severity: String?
 }
 
-/** One clash warning: an operative cluster (`operativeClashGroups`) or a manager / admin clash (`managerClashGroups`). */
+/**
+ * One clash warning: an operative cluster (`operativeClashCards`) or a manager / admin clash (`managerClashCards`), every
+ * word the rulebook's (`warningCard`; [ClashWarningRows]).
+ */
 data class ClashCard(
     /** The group's `resolutionKey`. */
     override val key: String,
@@ -102,6 +105,17 @@ data class ClashCard(
     val ownKey: String? = null,
     /** The group's `severity` (`operativeClashGroups` "high", `managerClashGroups` "medium"). */
     override val severity: String? = null,
+    /** `clashWarningTitle`: "Operative booking clash", "Manager booking clash" or "Admin booking clash". */
+    val title: String = "",
+    /** "Pat Lee is booked in two places on Tue 17 Nov." */
+    val sentence: List<CardWords> = emptyList(),
+    /** The clash's day as the rulebook words it: "Tue 17 Nov". */
+    val dayText: String? = null,
+    val overlap: ClashOverlap? = null,
+    /** "Approve if it's intentional and it'll be noted on the weekly report." */
+    val note: String? = null,
+    /** The Dismiss question and the keys it writes; [ClashWarningRows] gives every card one. */
+    val dismiss: NoticeDismiss.Ask? = null,
 ) : WarningRow
 
 /**
@@ -218,11 +232,9 @@ data class WarningsWords(
  * `WarningsComputation` (operative and manager clash rows) and `WarningResolutionStore`.
  *
  * The days are today's Warnings clash days (`clashScanDays` over the organisation's warning detection and invoicing
- * settings and the booked days). Operative clusters: `operativeClashGroups`, hidden once every pair is approved,
- * dismissed or accepted (`isClashGroupApproved` over the resolved keys), approved with `isClashGroupApproved` over the
- * approved keys. Manager / admin clashes: `managerClashGroups` with `clashManagerIds`, `isWarningActive` and
- * `isClashApproved`. A manager sees the rows in their scope (`warningScopeFor`, `isWarningRowInScope`). Rows are sorted
- * with `sortWarningsByDate`. People are named from `scheduleRowPerson` (the account's or catalogue row's name).
+ * settings and the booked days). The clashes, their words and their Dismiss are `operativeClashCards` and
+ * `managerClashCards` ([ClashWarningRows]). A manager sees the rows in their scope (`warningScopeFor`,
+ * `isWarningRowInScope`). Rows are sorted with `sortWarningsByDate`.
  *
  * Qualification rows (wave 4 slice 2): each operatives row's `assignedQualificationExpiries`, then
  * `qualificationExpiryRows` in the viewer's scope, without the expired rows dismissed in `dismissedWarnings`
@@ -589,7 +601,19 @@ class WarningsData(
         val active = ArrayList<Pair<WarningRow, WarningRow>>()
         val approved = ArrayList<Pair<ClashCard, ClashCard>>()
         notices.forEach { active += it to it }
-        val clashes = clashRows(labourRows, scheduleRows, scanDays, today, orgData, now, people, scope, all, users.items, operatives.items, managers.items, jobs.items)
+        val hours = sources.settings(orgData, listOf(today), now)?.get(today)
+        val clashes = if (hours == null) ClashWarningRows.Families(null, null) else ClashWarningRows(engine, zone).rows(
+            scanDays = scanDays,
+            day = hours["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: hours["payrollPolicy"] ?: JsonNull,
+            users = users.items,
+            operatives = operatives.items,
+            jobs = jobs.items,
+            labour = labourRows,
+            managerBookings = scheduleRows,
+            scope = scope,
+            decisions = all,
+            jobIdOf = sources::jobIdOf,
+        )
         if (clashes.operative == null) skipped += CHECK_OPERATIVE_CLASHES
         if (clashes.manager == null) skipped += CHECK_MANAGER_CLASHES
         for (family in listOfNotNull(clashes.operative, clashes.manager)) {
@@ -725,130 +749,6 @@ class WarningsData(
         return RowFamily.Rows(rows)
     }
 
-    /** One family of clash rows: the active cards and the approved ones. */
-    private class ClashFamily(val active: List<ClashCard>, val approved: List<ClashCard>)
-
-    /** The operative and manager clash families; null: that family's rules had no answer (left out, as iOS). */
-    private class Clashes(val operative: ClashFamily?, val manager: ClashFamily?)
-
-    /**
-     * Booking clashes, each family on its own. Operative clusters: `operativeClashGroups`, hidden once every pair is
-     * approved, dismissed or accepted, approved with `isClashGroupApproved`. Manager / admin clashes: `managerClashGroups`
-     * with `clashManagerIds`, `isWarningActive` and `isClashApproved`. A family with any unanswered rule is null: iOS
-     * adds no rows for a family whose script gave no answer ("No Swift fallback").
-     */
-    private suspend fun clashRows(
-        labourRows: List<JsonObject>,
-        scheduleRows: List<JsonObject>,
-        scanDays: Set<String>,
-        today: String,
-        orgData: JsonObject,
-        now: Long,
-        people: JsonObject,
-        scope: JsonObject,
-        all: JsonObject,
-        users: List<JsonObject>,
-        operatives: List<JsonObject>,
-        managers: List<JsonObject>,
-        jobs: List<JsonObject>,
-    ): Clashes {
-        val none = Clashes(null, null)
-        val settings = sources.settings(orgData, listOf(today) + scanDays.toList(), now) ?: return none
-        val state = settings.getValue(today)["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: settings.getValue(today)["payrollPolicy"] ?: JsonNull
-        fun policyOn(key: String) = settings[key]?.get("payrollPolicy") ?: settings.getValue(today)["payrollPolicy"] ?: JsonNull
-
-        val managerIds = engine.clashManagerIds(users) ?: return none
-
-        fun clock(b: JsonObject) = buildMap {
-            put("id", b["id"] ?: JsonNull)
-            put("dayKey", b["dayKey"] ?: JsonNull)
-            put("timeSlot", b["timeSlot"] ?: JsonNull)
-            put("workStartTime", b["workStartTime"] ?: JsonNull)
-            put("workEndTime", b["workEndTime"] ?: JsonNull)
-        }
-        val operativeInput = labourRows.map { b -> JsonObject(clock(b) + mapOf("operativeId" to (b["operativeId"] ?: JsonNull), "status" to (b["status"] ?: JsonNull))) }
-        val managerInput = scheduleRows.map { b -> JsonObject(clock(b) + ("userId" to (b["userId"] ?: JsonNull))) }
-        val groupInput = JsonObject(mapOf(
-            "operativeBookings" to JsonArray(operativeInput),
-            "managerBookings" to JsonArray(managerInput),
-            "people" to people,
-            "managerIds" to JsonArray(managerIds.map(::JsonPrimitive)),
-            "day" to state,
-        ))
-        val hiding = JsonObject(mapOf("resolvedKeys" to (all["resolvedKeys"] ?: JsonArray(emptyList())), "acceptedClashes" to (all["acceptedClashes"] ?: JsonArray(emptyList()))))
-        val labourById = labourRows.associateBy { it.text("id") }
-        val scheduleById = scheduleRows.associateBy { it.text("id") }
-
-        suspend fun operativeFamily(): ClashFamily? {
-            val groups = engine.operativeClashGroups(groupInput) ?: return null
-            val active = ArrayList<ClashCard>()
-            val approved = ArrayList<ClashCard>()
-            for (group in groups) {
-                val dayKey = group.text("dayKey") ?: continue
-                if (dayKey !in scanDays) continue
-                val ids = group.strings("bookingIds")
-                val bookings = ids.mapNotNull { labourById[it] }
-                val jobIds = bookings.map { b -> (sources.jobIdOf(b, "bookings") ?: return null).value?.let(::JsonPrimitive) ?: JsonNull }
-                val personIds = listOfNotNull(group.text("personKey")) + bookings.mapNotNull { it.text("operativeId") }
-                if (!(engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(personIds.map(::JsonPrimitive))))) ?: return null)) continue
-                val pairs = (group["pairs"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.mapNotNull { pair ->
-                    val a = pair.text("bookingAId") ?: return@mapNotNull null
-                    val b = pair.text("bookingBId") ?: return@mapNotNull null
-                    ClashPair(a, b, pair.text("clashResolutionKey")?.takeIf { it.isNotEmpty() })
-                }.orEmpty()
-                val card = card(group, "operative", dayKey, group.text("operativeId").orEmpty(), bookings, "bookings", people, users, operatives, managers, jobs, ::policyOn)
-                    ?.copy(pairs = pairs)
-                    ?: return null
-                val isApproved = engine.isClashGroupApproved(group, all) ?: return null
-                val hidden = engine.isClashGroupApproved(group, hiding) ?: return null
-                when {
-                    isApproved -> approved += card
-                    !hidden -> active += card
-                }
-            }
-            return ClashFamily(active, approved)
-        }
-
-        suspend fun managerFamily(): ClashFamily? {
-            val groups = engine.managerClashGroups(groupInput) ?: return null
-            val active = ArrayList<ClashCard>()
-            val approved = ArrayList<ClashCard>()
-            for (group in groups) {
-                val dayKey = group.text("dayKey") ?: continue
-                if (dayKey.isNotEmpty() && dayKey !in scanDays) continue
-                val items = (group["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: continue
-                if (items.size < 2) continue
-                val bookings = items.mapNotNull { item ->
-                    val id = item.text("bookingId")
-                    if (item.text("kind") == "manager") scheduleById[id] else labourById[id]
-                }
-                val jobIds = items.mapNotNull { item ->
-                    val id = item.text("bookingId")
-                    val manager = item.text("kind") == "manager"
-                    val booking = (if (manager) scheduleById[id] else labourById[id]) ?: return@mapNotNull null
-                    (sources.jobIdOf(booking, if (manager) "managerSiteBookings" else "bookings") ?: return null).value?.let(::JsonPrimitive)
-                }
-                val userId = group.text("userId").orEmpty()
-                if (!(engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(listOf(JsonPrimitive(userId)))))) ?: return null)) continue
-                val own = group.text("resolutionKey")
-                val pair = listOfNotNull(group.text("bookingAId"), group.text("bookingBId"))
-                    .takeIf { it.size == 2 }?.let { (a, b) -> ClashPair(a, b, null) }
-                val card = card(group, "manager", dayKey, userId, bookings, null, people, users, operatives, managers, jobs, ::policyOn)
-                    ?.copy(pairs = listOfNotNull(pair), ownKey = own)
-                    ?: return null
-                val isApproved = engine.isClashApproved(group, all) ?: return null
-                val isActive = engine.isWarningActive(group, all) ?: return null
-                when {
-                    isApproved -> approved += card
-                    isActive -> active += card
-                }
-            }
-            return ClashFamily(active, approved)
-        }
-
-        return Clashes(operativeFamily(), managerFamily())
-    }
-
     /**
      * iOS `WarningsComputation.unverifiedRows`: `unverifiedOperativeRows` over the `operatives` and `users` rows as their
      * readers give them ([WarningNoticeInputs.unverified]), at now, in the organisation's zone and the viewer's scope,
@@ -939,39 +839,6 @@ class WarningsData(
         val tagged = rows.mapIndexed { i, (row, _) -> JsonObject(mapOf("dayKey" to JsonPrimitive(row.dayKey), "index" to JsonPrimitive(i))) }
         val order = engine.sortWarningsByDate(tagged, direction) ?: return null
         return order.map { rows[(it["index"] as JsonPrimitive).content.toInt()].second }
-    }
-
-    private suspend fun card(
-        group: JsonObject,
-        kind: String,
-        dayKey: String,
-        personId: String,
-        bookings: List<JsonObject>,
-        collection: String?,
-        people: JsonObject,
-        users: List<JsonObject>,
-        operatives: List<JsonObject>,
-        managers: List<JsonObject>,
-        jobs: List<JsonObject>,
-        policyOn: (String) -> kotlinx.serialization.json.JsonElement,
-    ): ClashCard? {
-        val person = engine.scheduleRowPerson(personId, people) ?: return null
-        val name = person.text("accountId")?.let { id -> users.firstOrNull { it.text("id") == id }?.text("displayName") }
-            ?: person.text("operativeId")?.let { id -> operatives.firstOrNull { it.text("id") == id }?.text("name") }
-            ?: person.text("managerId")?.let { id -> managers.firstOrNull { it.text("id") == id }?.text("name") }
-            ?: person.text("label")
-            ?: personId
-        val rows = bookings.map { b ->
-            // Labour rows carry `operativeId`; manager schedule rows `userId`.
-            val isSchedule = collection == null && !b.containsKey("operativeId")
-            val coll = if (isSchedule) "managerSiteBookings" else "bookings"
-            val priced = sources.price(b, b.text("dayKey") ?: dayKey, policyOn(b.text("dayKey") ?: dayKey)) ?: return null
-            val jobId = (sources.jobIdOf(b, coll) ?: return null).value
-            val job = jobId?.let { id -> jobs.firstOrNull { sources.sameId(it.text("id"), id) ?: return null } }
-            val place = job?.let(MyScheduleData::jobLabel) ?: if (isSchedule) MyScheduleData.locationLabel(b) else MyScheduleData.PROJECT_BOOKING
-            ClashBooking(b.text("id").orEmpty(), place, priced.start, priced.end, priced.hoursLabel)
-        }
-        return ClashCard(group.text("resolutionKey").orEmpty(), kind, dayKey, name, rows, severity = group.text("severity"))
     }
 
     companion object {
@@ -1087,6 +954,3 @@ class WarningsData(
         }
     }
 }
-
-private fun JsonObject.strings(name: String): List<String> =
-    (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()

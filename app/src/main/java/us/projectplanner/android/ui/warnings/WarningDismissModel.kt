@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.ClashApprovalResult
+import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.NoticeCard
 import us.projectplanner.android.data.NoticeDismiss
 import us.projectplanner.android.data.Session
@@ -46,11 +47,12 @@ class WarningDismissModel(
 
     /** Dismiss pressed on the card [key] of [state]: opens its question, or returns the qualification to dismiss now. */
     fun press(state: WarningsState.Ready, key: String): Pair<NoticeCard, NoticeDismiss.Qualification>? {
-        val card = state.cards.byRow.values.firstOrNull { it.key == key } ?: return null
         val copy = state.cards.copy ?: return null
-        when (val dismiss = card.dismiss) {
+        val clash = state.active.firstOrNull { it.key == key } as? ClashCard
+        val card = state.cards.byRow.values.firstOrNull { it.key == key }
+        when (val dismiss = clash?.dismiss ?: card?.dismiss) {
             null -> return null
-            is NoticeDismiss.Qualification -> return card to dismiss
+            is NoticeDismiss.Qualification -> return card?.to(dismiss)
             is NoticeDismiss.Ask -> asked.compareAndSet(null, Asked(dismiss, state, DismissQuestion(dismiss.title, dismiss.detail, copy)))
         }
         return null

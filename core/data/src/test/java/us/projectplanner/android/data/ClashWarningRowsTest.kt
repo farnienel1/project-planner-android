@@ -1,0 +1,147 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.text
+
+/**
+ * Warnings' double bookings ([ClashWarningRows]) over stored rows. `clash-cards-canned.json` holds what the packed
+ * script answered in node for each call, with the call's exact arguments: anything else asked fails the test. The real
+ * engine is checked on the emulator (`WarningCardRulesTest`, `ScheduleDataTest`).
+ */
+class ClashWarningRowsTest {
+    private val canned = Json.parseToJsonElement(javaClass.getResource("/clash-cards-canned.json")!!.readText()).jsonObject
+    private val stored = canned.getValue("stored").jsonObject
+    private fun rows(name: String) = stored.getValue(name).jsonArray.map { it.jsonObject }
+
+    private val recorded: Map<Pair<String, JsonArray>, JsonElement> = canned.getValue("calls").jsonArray.map { it.jsonObject }
+        .associate { (it.getValue("function").jsonPrimitive.content to it.getValue("args").jsonArray) to it.getValue("answer") }
+    private val answers: Map<String, (JsonArray) -> JsonElement> = recorded.keys.map { it.first }.distinct().associateWith { name ->
+        { args -> recorded[name to args] ?: error("$name was not recorded for $args") }
+    }
+
+    /** The answers with [change] made to each card of [function]. */
+    private fun changed(function: String, change: (JsonObject) -> JsonObject): Map<String, (JsonArray) -> JsonElement> =
+        answers + (function to { args -> JsonArray(answers.getValue(function)(args).jsonArray.map { change(it.jsonObject) }) })
+
+    private suspend fun families(
+        decisions: String = "none",
+        scope: String = "all",
+        scanDays: Set<String> = setOf("2026-12-08", "2026-12-09", "2026-12-10"),
+        answers: Map<String, (JsonArray) -> JsonElement> = this.answers,
+        jobIdOf: suspend (JsonObject, String) -> Maybe<String>? = { booking, collection -> Maybe(booking.text("projectId").takeIf { collection == "bookings" }) },
+    ) = ClashWarningRows(CannedEngine(answers), "Europe/London").rows(
+        scanDays, JsonNull, rows("users"), rows("operatives"), rows("jobs"), rows("labour"), rows("managerBookings"),
+        canned.getValue("scopes").jsonObject.getValue(scope).jsonObject, canned.getValue("decisions").jsonObject.getValue(decisions).jsonObject, jobIdOf,
+    )
+
+    /** An operative's two clashes in the scanned days: the third (29 Dec) and the erased person's are not there. */
+    @Test fun anOperativesClashesAreTheRulebooksCards() = runTest {
+        val family = families().operative!!
+        assertEquals(listOf("b1|b2", "b3|b4"), family.active.map { it.key })
+        assertEquals(emptyList<ClashCard>(), family.approved)
+        val three = family.active.last()
+        assertEquals("operative", three.kind)
+        assertEquals("2026-12-09", three.dayKey)
+        assertEquals("Ollie Op", three.personName)
+        assertEquals("high", three.severity)
+        assertEquals("Operative booking clash", three.title)
+        assertEquals(listOf(CardWords("Ollie Op", true), CardWords(" is booked in three places on Wed 9 Dec.", false)), three.sentence)
+        assertEquals("Wed 9 Dec", three.dayText)
+        assertEquals(ClashOverlap("4h overlap", "10:00–14:00", "up to 3 at once"), three.overlap)
+        assertEquals("Approve if it's intentional and it'll be noted on the weekly report.", three.note)
+        assertEquals(listOf(
+            ClashBooking("b3", "C1", "One", "07:30–12:00", "2h clashing"),
+            ClashBooking("b4", "C2", "Two", "10:00–16:00", "4h clashing"),
+            ClashBooking("b5", "C1", "One", "11:00–14:00", "3h clashing"),
+        ), three.bookings)
+        // What Approve writes: each overlapping pair, and no key of the cluster's own.
+        assertEquals(listOf(ClashPair("b3", "b4", "b3|b4"), ClashPair("b3", "b5", "b3|b5"), ClashPair("b4", "b5", "b4|b5")), three.pairs)
+        assertNull(three.ownKey)
+        // What Dismiss asks and writes: the same pairs.
+        assertEquals(listOf("b3|b4", "b3|b5", "b4|b5"), three.dismiss!!.keys)
+        assertEquals("Operative booking clash", three.dismiss!!.title)
+        assertEquals("Ollie Op on Wed 9 Dec 2026: Operative booking clash. C1 (One) · C2 (Two) · C1 (One). 4h overlap.", three.dismiss!!.detail)
+        assertEquals("All day", family.active.first().bookings.first().time)
+    }
+
+    /** A manager's clash is approved and dismissed under its own key; the office booking has no job number. */
+    @Test fun aManagersClashHasItsOwnKey() = runTest {
+        val card = families().manager!!.active.single()
+        val own = "mgr-clash-mia-2026-12-10-0"
+        assertEquals(own to own, card.key to card.ownKey)
+        assertEquals("manager", card.kind)
+        assertEquals("medium", card.severity)
+        assertEquals("Manager booking clash", card.title)
+        assertEquals(listOf(ClashBooking("m1", null, "Office", "07:30–12:00", "4.5h clashing"), ClashBooking("b10", "C1", "One", "All day", "4.5h clashing")), card.bookings)
+        assertEquals(listOf(ClashPair("m1", "b10", null)), card.pairs)
+        assertEquals(listOf(own), card.dismiss!!.keys)
+    }
+
+    @Test fun anApprovedClashMovesToApprovedAndADismissedOneIsGone() = runTest {
+        val approved = families(decisions = "approved")
+        assertEquals(listOf("b3|b4"), approved.operative!!.active.map { it.key })
+        assertEquals(listOf("b1|b2"), approved.operative!!.approved.map { it.key })
+        assertEquals(0 to 1, approved.manager!!.active.size to approved.manager!!.approved.size)
+        val dismissed = families(decisions = "dismissed")
+        assertEquals(listOf("b3|b4"), dismissed.operative!!.active.map { it.key })
+        assertEquals(emptyList<ClashCard>(), dismissed.operative!!.approved)
+        assertEquals(0 to 0, dismissed.manager!!.active.size to dismissed.manager!!.approved.size)
+    }
+
+    /** A manager who looks after Mia only (`isWarningRowInScope`). */
+    @Test fun onlyTheClashesInTheViewersScopeAreListed() = runTest {
+        val scoped = families(scope = "miaOnly")
+        assertEquals(emptyList<ClashCard>(), scoped.operative!!.active)
+        assertEquals("Mia Manager", scoped.manager!!.active.single().personName)
+    }
+
+    @Test fun aDayNotScannedHasNoClash() = runTest {
+        val tuesday = families(scanDays = setOf("2026-12-08"))
+        assertEquals(listOf("b1|b2"), tuesday.operative!!.active.map { it.key })
+        assertEquals(emptyList<ClashCard>(), tuesday.manager!!.active)
+    }
+
+    /** A family whose rules gave no answer is null, never an empty list; the other family stays. */
+    @Test fun aFamilyWithNoAnswerIsLeftOutAndTheOtherStays() = runTest {
+        val noOperatives = families(answers = answers - "operativeClashCards")
+        assertNull(noOperatives.operative)
+        assertNotNull(noOperatives.manager)
+        val noManagers = families(answers = answers - "managerClashCards")
+        assertNotNull(noManagers.operative)
+        assertNull(noManagers.manager)
+        assertNull(families(answers = answers - "isClashGroupApproved").operative)
+        assertNull(families(answers = answers - "isClashApproved").manager)
+        assertNull(families(answers = answers - "isWarningActive").manager)
+        for (missing in listOf("rosterPeople", "isWarningRowInScope")) {
+            val none = families(answers = answers - missing)
+            assertNull(missing, none.operative)
+            assertNull(missing, none.manager)
+        }
+        assertNull(families(jobIdOf = { _, _ -> null }).operative)
+    }
+
+    /** A card without its words, or without what its Dismiss writes, is no answer: never one with made-up words. */
+    @Test fun aCardMissingAWordOrItsDismissIsNoAnswer() = runTest {
+        val noTitle = changed("operativeClashCards") { row -> JsonObject(row + ("card" to JsonObject(row.getValue("card").jsonObject - "title"))) }
+        assertNull(families(answers = noTitle).operative)
+        val noKeys = changed("managerClashCards") { row -> JsonObject(row + ("dismiss" to JsonObject(row.getValue("dismiss").jsonObject + ("keys" to JsonArray(emptyList()))))) }
+        assertNull(families(answers = noKeys).manager)
+        val noDismiss = changed("operativeClashCards") { row -> JsonObject(row + ("dismiss" to JsonPrimitive("x"))) }
+        assertNull(families(answers = noDismiss).operative)
+    }
+}

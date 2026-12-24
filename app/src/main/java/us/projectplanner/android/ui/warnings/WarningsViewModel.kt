@@ -96,7 +96,7 @@ sealed interface WarningsUi {
 /**
  * Warnings (wave 4 slice 2, parity A34): clash cards and the rulebook's unbooked, leave, material, qualification and
  * unverified-account cards from [WarningsData], with "Approve for weekly report" and "Un-approve" ([ClashApprovals]) and
- * Dismiss on every card but a clash's ([WarningDismissModel]; a clash's waits for P544). No trash on a clash row yet: the booking delete and
+ * Dismiss on every card ([WarningDismissModel]). No trash on a clash row yet: the booking delete and
  * its notices are ready ([us.projectplanner.android.data.BookingEditor.delete]); the button is not built (known issue
  * #67). Gate:
  * `taskViewerRole` → `canViewStaffWarnings`. The sort is this person's ([WarningsSortPreference], iOS
@@ -111,7 +111,7 @@ class WarningsViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     sortStore: WarningsSortStore,
-) : ViewModel() {
+) : ViewModel(), WarningsCommands {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
     private val gate = MutableStateFlow(Gate.Asking)
@@ -213,13 +213,13 @@ class WarningsViewModel @Inject constructor(
      * Oldest / Newest, kept for this person: the page shows the direction once it is saved (iOS shows what
      * `WarningsSortPreference.save` stored). No answer from the rulebook: the order stays as it was.
      */
-    fun sort(next: String) {
+    override fun sort(next: String) {
         val uid = session?.uid ?: return
         viewModelScope.launch { sortPreference.save(uid, next)?.let { direction.value = it } }
     }
 
     /** "Approve for weekly report" on the active clash [key] (iOS `approveClash`). */
-    fun approve(key: String) {
+    override fun approve(key: String) {
         val session = session ?: return
         val card = shown?.active?.firstOrNull { it.key == key } as? ClashCard ?: return
         // One approve per clash at a time (the button spins meanwhile).
@@ -242,7 +242,7 @@ class WarningsViewModel @Inject constructor(
     }
 
     /** "Un-approve" on the approved clash [key] (iOS `unapproveClash`): one at a time. */
-    fun unapprove(key: String) {
+    override fun unapprove(key: String) {
         val session = session ?: return
         val state = shown ?: return
         val card = state.approved.firstOrNull { it.key == key } ?: return
@@ -261,7 +261,7 @@ class WarningsViewModel @Inject constructor(
     }
 
     /** Dismiss on the card [key]: asks first, or dismisses an expired qualification straight away (iOS). */
-    fun dismiss(key: String) {
+    override fun dismiss(key: String) {
         val session = session ?: return
         val state = shown ?: return
         val (card, qualification) = dismissModel.press(state, key) ?: return
@@ -269,16 +269,16 @@ class WarningsViewModel @Inject constructor(
     }
 
     /** "Keep warning". */
-    fun keepWarning() = dismissModel.keep()
+    override fun keepWarning() = dismissModel.keep()
 
     /** "Dismiss permanently". */
-    fun confirmDismiss() {
+    override fun confirmDismiss() {
         val session = session ?: return
         viewModelScope.launch { dismissModel.confirm(session) { shown } }
     }
 
     /** The screen has shown the message [id] (a newer one stays). */
-    fun messageShown(id: Long) {
+    override fun messageShown(id: Long) {
         _message.update { if (it?.id == id) null else it }
     }
 

@@ -11,8 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 // `NotificationService.notifyWarningRemoved`); the 1.149.0 notes move it to these exports. Kotlin only passes inputs
 // and returns answers; a null return means the engine had no answer ("Couldn't load the rules — try again").
 //
-// Not wrapped for use yet: a clash's card and Dismiss need its entries (`ClashCardEntry`), which neither the rulebook
-// nor Android builds (web and iOS build them in their own code, with their own fallback and hours text): proposal P544.
+// A clash's card and Dismiss come whole, with its bookings' rows, from [operativeClashCards] and [managerClashCards]
+// (1.159.0, P544, web lib/canonical/clashCardEntries.ts).
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 
@@ -59,6 +59,26 @@ suspend fun RulebookEngine.warningDismissRequests(inputs: List<JsonObject>): Lis
  */
 suspend fun RulebookEngine.unbookedWarningDays(rows: List<JsonObject>): List<JsonObject>? =
     (call("unbookedWarningDays", args(JsonArray(rows))).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/**
+ * `operativeClashCards(input)` (1.159.0, P544): the operatives' double bookings, oldest day first, each whole: `{ group
+ * (the `operativeClashGroups` group: `resolutionKey`, `pairs`, `bookingIds`, `severity`…), name, dayKey, places, entries,
+ * card (a [warningCard]), dismiss (a [warningDismissRequest]) }`. [input] is `{ bookings (`parseBookingDocument` rows),
+ * operatives, users (the folded roster), jobs, day (the working-hours state, or one policy), userIdAliases, timeZone }`.
+ * A person whose account was erased is left out (P598). Null: no answer. iOS: none yet
+ * (`WarningsComputation.operativeTimelineEntry`, Swift).
+ */
+suspend fun RulebookEngine.operativeClashCards(input: JsonObject): List<JsonObject>? = clashCards("operativeClashCards", input)
+
+/**
+ * `managerClashCards(input)` (1.159.0, P544): the managers' and admins' double bookings, as [operativeClashCards] with
+ * the person's `personLevel`; [input] takes `managerBookings` (`parseManagerSiteBookingDocument` rows) too. iOS: none yet
+ * (`WarningsComputation.managerTimelineEntry`, Swift).
+ */
+suspend fun RulebookEngine.managerClashCards(input: JsonObject): List<JsonObject>? = clashCards("managerClashCards", input)
+
+private suspend fun RulebookEngine.clashCards(function: String, input: JsonObject): List<JsonObject>? =
+    (call(function, args(input)).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
 
 /**
  * `warningDismissWrites({ keys, resolvedKeys, dismissedByUserId, platform })`: the `warningResolutions` documents one
