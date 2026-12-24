@@ -154,7 +154,7 @@ class TaskFilesController(
     /** [Filled] of the page that is open; null: none is. */
     fun filled(): Filled? = open?.let { o ->
         Filled(
-            o.taskId, o.picks.map { FilledPick(FilledFile(it.file.source), it.file.contentType) },
+            o.taskId, o.picks.map { FilledPick(FilledFile.of(it.file.source), it.file.contentType) },
             removedImages = o.opened.images.map { it.second } - o.kept.images.map { it.second }.toSet(),
             documentRemoved = o.opened.document != null && o.kept.document == null,
             auditChanged = o.kept.audit != o.opened.audit, audit = o.kept.audit,

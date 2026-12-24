@@ -139,7 +139,7 @@ class PersonalAuditFormController(
     fun filled(): String? = _ui.value?.takeIf { it.canEdit }?.draft?.let { draft ->
         Filled(
             draft.jobNumber, draft.jobName, draft.customTitle, draft.date, draft.type,
-            draft.photos.map { FilledPhoto(it.id, FilledFile(it.source), it.title, it.location, it.comments, it.takenAtMs) },
+            draft.photos.map { FilledPhoto(it.id, FilledFile.of(it.source), it.title, it.location, it.comments, it.takenAtMs) },
         ).asFilled()
     }
 

@@ -319,7 +319,7 @@ fun SiteAuditCreateScreen(
             },
             many = { many.launch(images) },
         ),
-        sending = draft?.let { states[it.id] },
+        sending = ui.sending(states),
         send = SiteAuditSendActions(
             retry = { draft?.let { viewModel.retry(session, it.id) } },
             discard = { draft?.let { viewModel.discard(session, it.id, onClose) } },

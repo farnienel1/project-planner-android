@@ -18,6 +18,7 @@ import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
 import us.projectplanner.android.data.SiteAuditDraftOwner
 import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditSendState
 import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.SiteAuditSending
 import us.projectplanner.android.data.SiteAuditSubmit
@@ -36,6 +37,7 @@ import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.keepForPage
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 
@@ -87,7 +89,12 @@ data class SiteAuditCreateUi(
     /** The rulebook did not answer: "Couldn't load the rules — try again". */
     val retry: (() -> Unit)? = null,
     val submitting: Boolean = false,
+    /** Submitted before Android closed the app, and not on this phone any more: it is saved ([SiteAuditSender] keeps it until then). */
+    val sent: Boolean = false,
 ) {
+    /** Where the submitted audit is, from the sender's [states] (those since the app started). */
+    fun sending(states: Map<String, SiteAuditSendState>): SiteAuditSendState? = draft?.let { states[it.id] } ?: SiteAuditSendState.Saved.takeIf { sent }
+
     /** iOS `canGoNext`. */
     val canGoToItems: Boolean get() = draft?.job != null && draft.authorName.isNotBlank()
     val canPreview: Boolean get() = draft?.items.orEmpty().isNotEmpty() && adding == 0
@@ -141,14 +148,18 @@ internal class SiteAuditCreateController(
     /** The last Multi-add: the next one waits for it. */
     private var adding: Job? = null
 
-    /** The page as it stood: the audit, where the person was in it, and the item open in the editor. */
+    /** The page as it stood: which audit, where the person was in it, and the item open in the editor. [draft] only when the phone has none. */
     @Serializable
-    private data class Filled(val draft: SiteAuditDraft, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean)
+    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean)
 
     /** What the page keeps for when Android closes the app; null before the form is open and while it is being submitted. */
     fun filled(): String? {
         val ui = _ui.value
-        return ui.draft?.takeIf { !ui.submitting }?.let { Filled(it, ui.step, ui.jobLocked, ui.item, ui.itemIsNew).asFilled() }
+        val draft = ui.draft?.takeIf { !ui.submitting } ?: return null
+        ui.item?.photo?.takeIf { it.isNotEmpty() && !onDisk }?.let { store.photo(owner, draft.id, it).parentFile?.keepForPage() }
+        // An audit can be long and Android keeps little with a page. Once sent it goes from the phone: its page needs the job.
+        val kept = if (submitted) draft.copy(items = emptyList()) else draft.takeIf { !onDisk }
+        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew).asFilled()
     }
 
     /** Starts a new audit, on [job] when opened from one, opens the kept draft [draftId], or goes on from [filled]. Once. */
@@ -169,26 +180,28 @@ internal class SiteAuditCreateController(
                 _ui.update { it.copy(retry = { clearRetry(); load(job, draftId, filled) }) }
                 return@launch
             }
-            val kept = (filled?.draft?.id ?: draftId)?.let {
+            val kept = (filled?.id ?: draftId)?.let {
                 store.waitForAdding(it)
                 store.load(owner, it)
             }
             onDisk = kept != null
-            submitted = kept?.submitted == true
+            val sent = kept == null && filled?.step == SiteAuditStep.Submitted
+            submitted = sent || kept?.submitted == true
             // Opened from the hub's list and deleted meanwhile, or a new one: an empty audit.
-            val draft = kept ?: filled?.takeIf { it.step != SiteAuditStep.Submitted }?.draft
+            val draft = kept ?: filled?.draft
                 ?: SiteAuditDraft(id = newId(), type = general, date = today, authorName = author, job = job)
             // The item that was open in the editor, with its photo unless that is gone from the phone.
-            val item = filled?.takeIf { !submitted && it.draft.id == draft.id }?.item
+            val item = filled?.takeIf { !submitted && it.id == draft.id }?.item
                 ?.let { if (it.photo.isEmpty() || store.photo(owner, draft.id, it.photo).length() > 0) it else it.copy(photo = "") }
             item?.photo?.takeIf { it.isNotEmpty() && draft.items.none { saved -> saved.photo == it } }?.let(unsavedPhotos::add)
             _ui.update {
                 it.copy(
-                    draft = draft, types = types, labels = labels, retry = null,
-                    jobLocked = filled?.jobLocked ?: (kept == null && job != null), item = item, itemIsNew = item != null && filled?.itemIsNew == true,
+                    draft = draft, types = types, labels = labels, retry = null, sent = sent,
+                    // Never without a job: they could not pick one.
+                    jobLocked = draft.job != null && (filled?.jobLocked ?: (kept == null)), item = item, itemIsNew = item != null && filled?.itemIsNew == true,
                     step = when {
-                        draft.submitted -> SiteAuditStep.Submitted
-                        filled != null && filled.draft.id == draft.id && filled.step != SiteAuditStep.Submitted -> filled.step
+                        submitted -> SiteAuditStep.Submitted
+                        filled != null && filled.id == draft.id && filled.step != SiteAuditStep.Submitted -> filled.step
                         draft.job != null && draft.items.isNotEmpty() -> SiteAuditStep.Items
                         else -> SiteAuditStep.Details
                     },
@@ -241,7 +254,7 @@ internal class SiteAuditCreateController(
     /** The draft's job is not one of theirs any more: they pick another first. Too late once it is submitted. */
     fun jobGone() {
         if (_ui.value.submitting || submitted) return
-        _ui.update { it.copy(step = SiteAuditStep.Details, item = null) }
+        _ui.update { it.copy(step = SiteAuditStep.Details, item = null, jobLocked = false) }
         edit { it.copy(job = null) }
     }
 

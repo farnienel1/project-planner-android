@@ -328,7 +328,7 @@ class ClaimFormController(
 
     /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
     fun filled(): String? = _ui.value?.takeIf { it.saving == null && !it.waitingForServer && !it.done }?.let { ui ->
-        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile(it.source), it.label, it.kind, it.audit) }).asFilled()
+        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }).asFilled()
     }
 
     /**

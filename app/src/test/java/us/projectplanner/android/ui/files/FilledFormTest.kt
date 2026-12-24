@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.files
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.UploadSource
 
@@ -20,7 +21,8 @@ class FilledFormTest {
     @Test fun aPickedFileComesBackUnlessItIsGoneFromThePhone() {
         val file = File.createTempFile("pick", ".jpg").apply { deleteOnExit(); writeBytes(ByteArray(3)) }
         val source = UploadSource(file, "camera.jpg", null, photo = true)
-        val kept = FilledFile(source).asFilled()
+        val kept = FilledFile.of(source).asFilled()
+        assertTrue("a clean-up of picks a day old, weeks later, leaves it", file.lastModified() > System.currentTimeMillis() + 20 * DAY_MS)
         assertEquals(source, readFilled<FilledFile>(kept)!!.source())
         file.delete()
         assertNull(readFilled<FilledFile>(kept)!!.source())
@@ -30,5 +32,9 @@ class FilledFormTest {
         assertNull(readFilled<FilledFile>(null))
         assertNull(readFilled<FilledFile>("{}"))
         assertNull(readFilled<FilledFile>("not json"))
+    }
+
+    private companion object {
+        const val DAY_MS = 24 * 60 * 60 * 1000L
     }
 }

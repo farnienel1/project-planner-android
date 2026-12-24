@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import us.projectplanner.android.data.UploadSource
 
 /**
@@ -41,16 +42,21 @@ fun rememberFilledForm(vararg inputs: Any?, now: () -> String?): FilledForm {
 
 internal val filledJson = Json { ignoreUnknownKeys = true }
 
-internal inline fun <reified T> T.asFilled(): String = filledJson.encodeToString(this)
+internal inline fun <reified T> T.asFilled(): String = filledJson.encodeToString(serializer<T>(), this)
 
 /** Null when it cannot be read (kept by an older version of the app): the form then opens as new. */
-internal inline fun <reified T> readFilled(text: String?): T? = text?.let { runCatching { filledJson.decodeFromString<T>(it) }.getOrNull() }
+internal inline fun <reified T> readFilled(text: String?): T? = text?.let { runCatching { filledJson.decodeFromString(serializer<T>(), it) }.getOrNull() }
+
+/** Android can bring a page back days later, so the clean-ups of picks a day old leave this file or folder alone for a month. */
+internal fun File.keepForPage(): File = apply { setLastModified(System.currentTimeMillis() + 30 * 24 * 60 * 60 * 1000L) }
 
 /** The app's own copy of a picked file, by where it is. */
 @Serializable
 data class FilledFile(val path: String, val name: String, val type: String? = null, val photo: Boolean = false) {
-    constructor(source: UploadSource) : this(source.file.path, source.fileName, source.declaredType, source.photo)
-
     /** Null when the copy is gone from the phone. */
     fun source(): UploadSource? = File(path).takeIf { it.length() > 0 }?.let { UploadSource(it, name, type, photo) }
+
+    companion object {
+        fun of(source: UploadSource) = FilledFile(source.file.keepForPage().path, source.fileName, source.declaredType, source.photo)
+    }
 }
