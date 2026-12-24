@@ -628,10 +628,12 @@ class TaskEditController(
     }
 
     /** What [result] says once the page has closed: the rulebook's own message in place of "Changes saved", else `TASK_COPY.toasts` [key]. */
-    private suspend fun toast(result: TaskSave, key: String) = when (result) {
-        TaskSave.NothingToSave -> Unit
-        is TaskSave.SavedWith -> _toast.value = result.message
-        else -> toast(key)
+    private suspend fun toast(result: TaskSave, key: String) {
+        when (result) {
+            TaskSave.NothingToSave -> Unit
+            is TaskSave.SavedWith -> _toast.value = result.message
+            else -> toast(key)
+        }
     }
 
     private suspend fun toast(key: String) {
