@@ -704,7 +704,7 @@ internal fun ClaimFormDialog(
                 if (ui.reviewed && timesheet == null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink2) }
                 // A timesheet's entry says what is missing under each field instead.
                 if (timesheet == null) item { CardError(ui, words, null) }
-                if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check") { form.edit { it } } }
+                if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check", onRetry = { form.edit { it } }) }
                 ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink2) } }
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 item {

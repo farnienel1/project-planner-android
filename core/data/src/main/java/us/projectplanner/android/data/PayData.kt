@@ -1669,6 +1669,8 @@ class PayData(
             val parsedRates = engine.parsePayRateHistoryDocuments(rates.documents, zone) ?: return@combine unavailable
             val fromServer = listOf(labour, site).all { !it.fromCache && it.failedSources == 0 } && lists.loaded
             val failed = listOf(labour, site).any { it.failedSources > 0 } || lists.failed
+            // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
+            val loaded = fromServer && jobRows != null && jobsAnswered
             OwnLabourRead.Ready(
                 OwnLabourInputs(
                     person = person,
@@ -1681,16 +1683,16 @@ class PayData(
                     jobs = jobRows.orEmpty(),
                     payRateHistory = parsedRates,
                     organization = b.organization,
-                    // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
-                    bookingsLoaded = fromServer && jobRows != null && jobsAnswered,
+                    bookingsLoaded = loaded,
                     bookingsFailed = failed,
                     bookingsFromServer = fromServer,
                     payProfileLoaded = pay.loaded,
                     rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
                     payFailed = if (rates.failedSources > 0) PayInputFailed.HISTORY else if (pay.refused) PayInputFailed.PROFILE else null,
                 ),
-                // The pay inputs count as well: with the bookings in and the signal gone, the page said "Loading…" for ever.
-                offline = failed || rates.failedSources > 0 || (waited && (!fromServer || rates.fromCache || !pay.loaded)),
+                // The jobs and the pay inputs count as well: with the bookings in and the signal gone, the page said
+                // "Loading…" for ever. Pay the server refused is an answer, with a signal ([PayInputFailed.PROFILE] says it).
+                offline = failed || rates.failedSources > 0 || (waited && (!loaded || rates.fromCache || !pay.loaded && !pay.refused)),
             )
         }.distinctUntilChanged()
     }

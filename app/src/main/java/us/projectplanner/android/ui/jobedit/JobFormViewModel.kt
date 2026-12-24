@@ -35,6 +35,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.officePin
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -227,21 +228,25 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         val org = shared.organization(session)
         val catalogue = WorkCatalogueData(shared.engine, org, shared.listener, session, viewModelScope)
         val data = JobFormData(shared.engine, org, catalogue, session, kind, jobId, viewModelScope)
-        readWhile(pageOpen, data.state, shared.engine)
+        readWhile(pageOpen, data.state, shared.engine, asked = org.asked)
     }
 
     /** Reads [states] for as long as [pageOpen] is true; a New client left open on a form that closed goes with it. */
-    internal fun readWhile(pageOpen: Flow<Boolean>, states: Flow<JobFormState>, engine: RulebookEngine) {
+    internal fun readWhile(pageOpen: Flow<Boolean>, states: Flow<JobFormState>, engine: RulebookEngine, asked: Flow<Unit>? = null) {
         viewModelScope.launch {
-            pageOpen.collectLatest { open -> if (open) read(states, engine) else _clientEditor.value?.cancel() }
+            pageOpen.collectLatest { open -> if (open) read(states, engine, asked) else _clientEditor.value?.cancel() }
         }
     }
 
     /** Fills the form from [states] and keeps its permissions and lookups up to date; ends only when it is stopped. */
-    private suspend fun read(states: Flow<JobFormState>, engine: RulebookEngine) {
-        states.collect { next ->
+    private suspend fun read(states: Flow<JobFormState>, engine: RulebookEngine, asked: Flow<Unit>?) {
+        fun starts(next: JobFormState) = next is JobFormState.Ready && input.value == null
+        // What the form opens with has no answer: Try again asks for it again, as for the rest of the page ([startedAgain]).
+        val started = states.map { next -> next to if (next is JobFormState.Ready && starts(next)) initialInput(engine, next.context) else null }
+            .startedAgain(asked) { (next, start) -> starts(next) && start == null }
+        started.collect { (next, start) ->
             if (next is JobFormState.Ready && input.value == null) {
-                val start = initialInput(engine, next.context) ?: run { state.value = JobFormState.RulesUnavailable; return@collect }
+                if (start == null) { state.value = JobFormState.RulesUnavailable; return@collect }
                 opened = next.context
                 baseline = start
                 input.value = start

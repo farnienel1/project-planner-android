@@ -131,7 +131,9 @@ sealed interface SheetLabour {
         /**
          * Worked out from the last bookings the phone has, because no signal brought the server's (RULEBOOK §2 "Read-only
          * offline"; the iPhone draws them too): what is still waited for. They are only shown: nothing is signed, saved,
-         * corrected or judged "changed since signed" from them (`timesheetSnapshotReady`, §8). Null: the server's own.
+         * corrected or judged "changed since signed" from them (`timesheetSnapshotReady`, §8). [totals] are not even shown:
+         * the phone may hold only some days of the pay run, or one of the two kinds of booking, and nothing tells which.
+         * Null: the server's own.
          */
         val held: Waiting? = null,
         /** The signed copy was frozen with no labour lines ([signedCopyNeedsRebuild]): the totals are the live bookings'. */

@@ -1088,7 +1088,7 @@ internal fun SheetLabourCard(
             else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
-                // The last bookings the phone has: the iPhone's banner over them, with Retry.
+                // The last bookings the phone has, without a subtotal or Total: the iPhone's banner over them, with Retry.
                 if (labour.held != null) SheetFailureBanner(failure ?: labour.held?.message.orEmpty(), "pay.sheet.labour.waiting", refresh)
                 if (labour.lines.isEmpty() && leave.isEmpty()) {
                     Text(
@@ -1104,7 +1104,8 @@ internal fun SheetLabourCard(
                 }
                 SheetLeaveRows(leave, divider = labour.lines.isNotEmpty())
                 if (leaveNotLoaded) SheetLeaveNotLoaded(divider = labour.lines.isNotEmpty() || leave.isNotEmpty())
-                SheetLabourTotalsRows(labour.totals)
+                // Nothing says whether the phone holds every booking of the pay run, and a total short of some reads as the pay.
+                if (labour.held == null) SheetLabourTotalsRows(labour.totals)
             }
         }
     }

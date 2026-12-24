@@ -279,9 +279,9 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
                 .collectLatest { creator ->
                     if (creator !is OrganizationCreator.Known) return@collectLatest
                     coroutineScope {
-                        launch { ask(clientsGate) { mayOpen(engine, session, creator.id, CataloguePage.Clients) } }
-                        launch { ask(_deleteGate) { permissionSubject(engine, session, creator.id)?.let { engine.canDeleteClient(it) } } }
-                        launch { ask(jobTypesGate) { mayOpen(engine, session, creator.id, CataloguePage.JobTypes) } }
+                        launch { ask(clientsGate, listener.retryAsks) { mayOpen(engine, session, creator.id, CataloguePage.Clients) } }
+                        launch { ask(_deleteGate, listener.retryAsks) { permissionSubject(engine, session, creator.id)?.let { engine.canDeleteClient(it) } } }
+                        launch { ask(jobTypesGate, listener.retryAsks) { mayOpen(engine, session, creator.id, CataloguePage.JobTypes) } }
                     }
                 }
         }
@@ -293,8 +293,8 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
         _jobTypesEditing.value?.closeAdd()
     }
 
-    private suspend fun ask(gate: MutableStateFlow<PageGate>, may: suspend () -> Boolean?) {
-        val open = askUntilAnswered({ gate.value = PageGate.Unanswered }) { may() }
+    private suspend fun ask(gate: MutableStateFlow<PageGate>, asked: Flow<Unit>?, may: suspend () -> Boolean?) {
+        val open = askUntilAnswered({ gate.value = PageGate.Unanswered }, asked) { may() }
         gate.value = if (open) PageGate.Open else PageGate.Locked
     }
 

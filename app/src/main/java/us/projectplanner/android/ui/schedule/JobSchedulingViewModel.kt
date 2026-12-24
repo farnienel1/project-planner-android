@@ -278,7 +278,7 @@ class JobSchedulingViewModel @Inject constructor(
         smallWorks = kind == "smallWorks"
         val scope = visits.scope
         scope.launch {
-            val may = askUntilAnswered({ gate.value = Gate.Unanswered }) { engine.canScheduleOperatives(session.userDocument) }
+            val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { engine.canScheduleOperatives(session.userDocument) }
             if (!may) {
                 gate.value = Gate.Locked
                 return@launch
@@ -289,7 +289,7 @@ class JobSchedulingViewModel @Inject constructor(
                 quick = ScheduleQuickAddData(engine, sources, ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)),
             )
             need = { days -> shared.need("jobScheduling", days) }
-            askUntilAnswered({ gate.value = Gate.Unanswered }) {
+            askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) {
                 (engine.pageDayKey(startDay) ?: engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone))?.let { show(it); true }
             }
             gate.value = Gate.Open

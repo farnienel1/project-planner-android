@@ -172,7 +172,8 @@ class OwnTimesheetLabourContentTest {
         assertEquals(1, asked)
         onSheet("pay.sheet.line.a").assertExists()
         onSheet("pay.sheet.leave.notLoaded").assertExists()
-        onSheet("pay.sheet.grandTotal").assertExists()
+        // The phone may not hold every booking of the pay run: no figure of the period, which could be short.
+        for (tag in listOf("labourTotal", "extrasTotal", "grandTotal")) rule.onNodeWithTag("pay.sheet.$tag").assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.sign").assertDoesNotExist()
         // None on the phone: the banner alone, never "no bookings".
         shown = sheet(held).copy(noSignal = SheetNoSignal.BOOKINGS)

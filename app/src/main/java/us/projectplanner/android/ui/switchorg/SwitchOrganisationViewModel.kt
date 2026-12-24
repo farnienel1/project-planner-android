@@ -50,12 +50,16 @@ data class SwitchOrganisationUi(
  * draws them.
  */
 @HiltViewModel
-class SwitchOrganisationViewModel @Inject constructor(
+class SwitchOrganisationViewModel internal constructor(
     private val memberships: OrganizationMemberships,
-    private val switcher: OrganizationSwitcher,
+    /** [OrganizationSwitcher.request]. */
+    private val request: suspend (uid: String, organizationId: String) -> SwitchCheck,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
 ) : ViewModel() {
+    @Inject constructor(memberships: OrganizationMemberships, switcher: OrganizationSwitcher, offlineGate: OfflineGate, connectivity: Connectivity) :
+        this(memberships, switcher::request, offlineGate, connectivity)
+
     private val state = MutableStateFlow(SwitchOrganisationUi())
     val ui: StateFlow<SwitchOrganisationUi> = state.asStateFlow()
 
@@ -141,7 +145,7 @@ class SwitchOrganisationViewModel @Inject constructor(
         if (s.switchingId != null || s.offlineMessage != null || !online || !row.canBeChosen()) return
         state.value = s.copy(switchingId = row.id, error = null, refusal = null)
         viewModelScope.launch {
-            val check = switcher.request(uid, row.id)
+            val check = request(uid, row.id)
             state.value = state.value.copy(
                 // Allowed: the app root reopens the session and this page leaves the screen; the spinner stays.
                 switchingId = if (check is SwitchCheck.Allowed) row.id else null,
