@@ -21,6 +21,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
@@ -66,6 +70,26 @@ class SiteAuditContentTest {
     @Test fun noAudits() {
         rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList())), onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("siteAudits.empty").assertIsDisplayed()
+        // iOS `SiteAuditRevampViews.swift:103`.
+        rule.assertLiftedTile("siteAudits.empty", PPFamily.System, 56.dp, on = PPInk.Card)
+        rule.onNodeWithText("Create your first audit for this project.").assertDoesNotExist()
+    }
+
+    @Test fun noAuditsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList())), onBack = {}, onOpen = {}, onAdd = {}) }) {
+            rule.onNodeWithTag("siteAudits.page").performScrollToNode(hasTestTag("siteAudits.empty"))
+            rule.onNodeWithText("Create your first audit for this project.").assertExists()
+            rule.assertTextsNotCut("siteAudits.empty")
+        }
+    }
+
+    /** iOS `emptyStateView` (SiteAuditView.swift:647–656): a green folder for projects, an amber tool for small works. */
+    @Test fun noJobsToAudit() {
+        var kind by mutableStateOf("projects")
+        rule.setContent { SiteAuditJobsContent(PageState.Ready(emptyList()), kind, onBack = {}, onOpen = {}) }
+        rule.assertLiftedTile("siteAuditJobs.empty", PPFamily.Sites, 56.dp, on = PPInk.Card)
+        rule.runOnIdle { kind = "smallWorks" }
+        rule.assertLiftedTile("siteAuditJobs.empty", PPFamily.Trade, 56.dp, on = PPInk.Card)
     }
 
     @Test fun anOperativeWithoutTheRuleSeesNoRules() {

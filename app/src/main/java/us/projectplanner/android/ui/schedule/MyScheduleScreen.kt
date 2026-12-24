@@ -258,10 +258,10 @@ internal fun MyScheduleContent(
                 if (ui is MyScheduleUi.Locked) {
                     item {
                         PPCard(tag = "schedule.locked") {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconTile(Icons.Rounded.Lock, PPFamily.System)
-                                Spacer(Modifier.width(12.dp))
-                                Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                            // iOS `MyScheduleView.swift:768–779`: the big lock over the words, in the middle.
+                            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                IconTile(Icons.Rounded.Lock, PPFamily.System, size = 58.dp, lifted = true)
+                                Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
                             }
                         }
                     }
@@ -330,7 +330,8 @@ internal fun MyScheduleContent(
         AlertDialog(
             onDismissRequest = { marker = null },
             modifier = Modifier.testTag("schedule.marker.sheet"),
-            icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) },
+            // iOS's tile: grey once the clash is approved, red until then (MyScheduleClashMarkerViews.swift:62–67).
+            icon = { Box(Modifier.testTag("schedule.marker.icon")) { IconTile(Icons.Rounded.Warning, if (m.approved) PPFamily.System else PPFamily.Alert, size = 44.dp, lifted = true) } },
             // iOS clash marker sheet title: `.title2` rounded bold (MyScheduleClashMarkerViews.swift:68–70).
             title = { Text(m.title, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded) },
             text = { Text(m.message) },

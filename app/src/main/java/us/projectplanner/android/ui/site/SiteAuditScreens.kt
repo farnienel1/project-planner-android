@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
@@ -42,12 +43,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -95,6 +98,7 @@ import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.OvertimeTile
@@ -115,6 +119,7 @@ import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.PdfPages
 import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
@@ -362,7 +367,11 @@ internal fun SiteAuditJobsContent(state: PageState<List<SiteAuditJob>>, kind: St
     val title = stringResource(if (kind == "smallWorks") R.string.site_audit_small_works else R.string.site_audit_projects)
     PPPage(title = title, tag = "siteAuditJobs", onBack = onBack, subtitle = stringResource(R.string.site_audits_title)) {
         stateItems(state, "siteAuditJobs") { jobs ->
-            if (jobs.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_jobs_empty), "siteAuditJobs.empty") }
+            if (jobs.isEmpty()) item {
+                // iOS `emptyStateView` (SiteAuditView.swift:647–673).
+                if (kind == "smallWorks") EmptyAudits(Icons.Rounded.Construction, PPFamily.Trade, stringResource(R.string.site_audit_jobs_empty), null, "siteAuditJobs.empty")
+                else EmptyAudits(Icons.Rounded.Folder, PPFamily.Sites, stringResource(R.string.site_audit_jobs_empty), null, "siteAuditJobs.empty")
+            }
             else item {
                 PPCard {
                     jobs.forEachIndexed { index, job ->
@@ -418,9 +427,27 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
             }
             val shown = page.audits.filter { chosen == null || it.chip == chosen }
             if (shown.isEmpty()) item {
-                val none = stringResource(R.string.site_audits_empty)
-                EmptyCard(if (onAdd != null && page.audits.isEmpty()) "$none. ${stringResource(R.string.site_audits_empty_note)}" else none, "siteAudits.empty")
+                EmptyAudits(
+                    Icons.Rounded.FindInPage, PPFamily.System, stringResource(R.string.site_audits_empty),
+                    if (onAdd != null && page.audits.isEmpty()) stringResource(R.string.site_audits_empty_note) else null, "siteAudits.empty",
+                )
             } else itemsIndexed(shown, key = { index, audit -> "$index-${audit.id}" }) { _, audit -> AuditCard(audit) { onOpen(audit.id) } }
+        }
+    }
+}
+
+/** An empty list of audits or jobs, as iOS draws it (SiteAuditRevampViews.swift:101–116): the big icon, then the words, in a card. */
+@Composable
+private fun EmptyAudits(icon: ImageVector, family: PPFamily, title: String, note: String?, tag: String) {
+    PPCard(tag = tag) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconTile(icon, family, size = 56.dp, lifted = true)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center) }
         }
     }
 }
