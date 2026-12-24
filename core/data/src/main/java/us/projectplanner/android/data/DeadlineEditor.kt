@@ -107,18 +107,18 @@ sealed interface DeadlineSave {
 
     /**
      * The rulebook refused it in its own [message]: something is missing, or somebody else changed or deleted that deadline
-     * meanwhile. [newer]: the deadline as stored now, when it was changed.
+     * meanwhile. [newer]: the deadline as stored now, when it was changed; [deleted]: it is gone.
      */
-    data class Refused(val message: String, val newer: DeadlineCopy? = null) : DeadlineSave
+    data class Refused(val message: String, val newer: DeadlineCopy? = null, val deleted: Boolean = false) : DeadlineSave
 
     /** The server refused it, or it was never sent; [code] is Firestore's. Nothing was written. */
     data class Failed(val code: String?) : DeadlineSave
 
     /**
      * It was sent and no answer came back: it may or may not be saved. Pressing again is safe ([DeadlineEditor]).
-     * [newer]: the deadline as stored now, when somebody else has changed it since.
+     * [newer]: the deadline as stored now, when somebody else has changed it since; [deleted]: they deleted it.
      */
-    data class Unconfirmed(val newer: DeadlineCopy? = null) : DeadlineSave
+    data class Unconfirmed(val newer: DeadlineCopy? = null, val deleted: Boolean = false) : DeadlineSave
 }
 
 /** The deadline screens' view of [DeadlineEditor], so they are tested with a fake. */
@@ -341,7 +341,8 @@ class DeadlineEditor(
                 is Laid.Refused -> {
                     val newer = laid.stored?.let { read(attempt, it) }
                     // Sent before with no answer: that one may have been saved before theirs, so this is no "not saved".
-                    if (again || runs.sent > 0) DeadlineSave.Unconfirmed(newer) else DeadlineSave.Refused(laid.message, newer)
+                    val deleted = laid.stored == null
+                    if (again || runs.sent > 0) DeadlineSave.Unconfirmed(newer, deleted) else DeadlineSave.Refused(laid.message, newer, deleted)
                 }
                 is Laid.Saved -> {
                     confirmed(attempt, laid)
