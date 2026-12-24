@@ -4,12 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,7 +23,10 @@ import us.projectplanner.android.data.JobDetailData
 import us.projectplanner.android.data.JobDetailState
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.data.VariationsData
+import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.jobedit.JobEditFlags
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -28,7 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
 
-/** One Manage tile: its badge (`jobTileBadges`), red for Scheduling as on the iPhone. */
+/** One Manage tile: its badge (`jobTileBadges`; Variations: `openVariationCount`), red for Scheduling as on the iPhone. */
 data class JobTileUi(val tile: JobTile, val badge: Int?, val danger: Boolean)
 
 /** What a job's page shows. Display only: every answer is the rulebook's ([JobDetailData]). */
@@ -40,7 +47,7 @@ sealed interface JobUi {
         val smallWorks: Boolean,
         val jobNumber: String,
         val siteName: String,
-        /** Hidden from operatives, as on the lists. */
+        /** Shown to everyone, as the iPhone and the website (only the iPhone's list cards leave it out for operatives). */
         val client: String?,
         /** `active`, `upcoming`, `completed` or `inactive`. */
         val status: String,
@@ -52,7 +59,6 @@ sealed interface JobUi {
         val daysLeft: Int?,
         /** `worksCardDeadline`'s label under "—" ("Completed", "Inactive"); null shows "Days left". */
         val daysCaption: String?,
-        val operativeMode: Boolean,
         val tiles: List<JobTileUi>,
         val managers: String?,
         val timeline: String?,
@@ -71,18 +77,26 @@ sealed interface JobUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class JobDetailViewModel @Inject constructor() : ViewModel() {
-    private val data = MutableStateFlow<JobDetailData?>(null)
+    /** The job, and how many of its variations are open (null until known, so the page never waits for it). */
+    private class Sources(val job: JobDetailData, val openVariations: Flow<Int?>)
+
+    private val data = MutableStateFlow<Sources?>(null)
 
     val ui: StateFlow<JobUi> = data
-        .flatMapLatest { it?.state ?: flowOf(JobDetailState.Loading) }
-        .map(::present)
+        .flatMapLatest { sources ->
+            if (sources == null) flowOf(JobUi.Loading) else combine(sources.job.state, sources.openVariations) { state, open -> present(state, open) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobUi.Loading)
 
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
+    /** [withTiles]: the page with the Manage tiles, whose Variations tile shows a number; the Location page has none. */
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String, withTiles: Boolean = true) {
         if (data.value != null) return
         val org = shared.organization(session)
         val tasks = TasksData(shared.engine, org, session, viewModelScope)
-        data.value = JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope)
+        // Asks `canSeeVariations` before it reads anything, so an operative's page reads no variations.
+        val openCount: Flow<Int?> = if (!withTiles) flowOf(null) else VariationsData(shared.engine, org, shared.listener, session, jobId, kind, viewModelScope)
+            .page.map(::openVariations).onStart { emit(null) }.distinctUntilChanged()
+        data.value = Sources(JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope), openCount)
     }
 
     companion object {
@@ -104,7 +118,10 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
             return String.format(Locale.UK, "%.5f, %.5f", lat, lng)
         }
 
-        internal fun present(state: JobDetailState): JobUi = when (state) {
+        /** The rulebook's `openVariationCount` (iOS `countOpenVariations`); null when it isn't known or they may not be seen. */
+        internal fun openVariations(state: SiteState<VariationsPage>): Int? = (state as? SiteState.Ready)?.value?.takeIf { it.allowed }?.openCount
+
+        internal fun present(state: JobDetailState, openVariations: Int? = null): JobUi = when (state) {
             JobDetailState.Loading -> JobUi.Loading
             JobDetailState.RulesUnavailable -> JobUi.RulesUnavailable
             JobDetailState.NotFound -> JobUi.NotFound
@@ -116,7 +133,7 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                     smallWorks = state.collection == "smallWorks",
                     jobNumber = job.text("jobNumber").orEmpty(),
                     siteName = job.text("siteName").orEmpty(),
-                    client = if (state.operativeMode) null else (job["client"] as? JsonObject)?.text("name")?.takeIf { it.isNotBlank() },
+                    client = (job["client"] as? JsonObject)?.text("name")?.takeIf { it.isNotBlank() },
                     status = state.status,
                     typeLabel = state.typeLabel,
                     openTasks = state.badges["openTasks"] ?: 0,
@@ -124,12 +141,12 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                     // Display only: the stat shows the rulebook's day count when it gives one, else its label.
                     daysLeft = if (state.deadline.text("kind") == "remaining") (state.deadline["days"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull else null,
                     daysCaption = state.deadline.text("label")?.takeIf { it.isNotBlank() && state.deadline.text("kind") != "remaining" },
-                    operativeMode = state.operativeMode,
                     tiles = state.tiles.map { tile ->
                         when (tile) {
                             JobTile.Scheduling -> JobTileUi(tile, state.badges["tentativeBookings"], danger = true)
                             JobTile.Tasks -> JobTileUi(tile, state.badges["openTasks"], danger = false)
                             JobTile.ActiveUsers -> JobTileUi(tile, state.badges["activeUsers"], danger = false)
+                            JobTile.Variations -> JobTileUi(tile, openVariations, danger = false)
                             else -> JobTileUi(tile, null, danger = false)
                         }
                     },

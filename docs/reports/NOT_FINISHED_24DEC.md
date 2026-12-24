@@ -40,9 +40,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The small map on a job's Location page: use the Maps button there (171).
 
 ## Jobs and tasks
-- "Create manager" inside the job form: use Add user, as on the website; once they accept the invite they can be picked for the job (781).
+- "Create manager" inside the job form: use Add user; once they accept the invite they can be picked for the job, as on the website (781).
 - Searching tasks: use the iPhone or web app (87).
 - Adding or changing a task without a signal: wait for a signal (154).
+- A "Me" button when choosing who a task is for: pick your own name (782).
 - New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
 ## Deadlines

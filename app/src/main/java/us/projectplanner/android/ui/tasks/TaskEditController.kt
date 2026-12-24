@@ -24,6 +24,7 @@ import us.projectplanner.android.rulebook.jobTaskLimitError
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskActionLabels
 import us.projectplanner.android.rulebook.taskActions
+import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.taskAssigneeCandidates
 import us.projectplanner.android.rulebook.taskAssigneeDisplay
 import us.projectplanner.android.rulebook.taskCompleteStep
@@ -40,8 +41,30 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import java.util.UUID
 
-/** One person the assignee picker offers: the stored `managers` / `operatives` row id and the name to show. */
-data class PersonChoice(val id: String, val name: String)
+/**
+ * One person the assignee picker offers: the stored `managers` / `operatives` row id, the name to show, and the email and
+ * trade (`staffTradeLabel`; empty for none) its search and Trade filter look at.
+ */
+data class PersonChoice(val id: String, val name: String, val email: String = "", val trade: String = "")
+
+/**
+ * The people the picker shows for what was typed and the trade picked, as iOS `TaskPeoplePickerSheet` (name, email or trade;
+ * a display filter of the people offered, not a rule). Whoever is [picked] always stays, so they can be taken off.
+ */
+internal fun List<PersonChoice>.shownFor(search: String, trade: String?, picked: List<String>): List<PersonChoice> =
+    filter { person -> person.matches(search, trade) || picked.any { it.equals(person.id, ignoreCase = true) } }
+
+internal fun PersonChoice.matches(search: String, trade: String?): Boolean {
+    val needle = search.trim()
+    return (trade == null || this.trade == trade) &&
+        (needle.isEmpty() || listOf(name, email, this.trade).any { it.contains(needle, ignoreCase = true) })
+}
+
+/** The Trade filter's choices: each trade of the people offered, once, in alphabetical order (iOS `tradeChoices`). */
+internal fun tradeChoices(people: List<PersonChoice>): List<String> = people.map { it.trade }.filter { it.isNotEmpty() }.distinct().sorted()
+
+/** `staffTradeLabel`'s answer for somebody with no trade. */
+private const val NO_TRADE = "\u2014"
 
 /**
  * The New task / Edit task page (iOS `AddProjectTaskView` / `EditProjectTaskView`; RULEBOOK §34 "Form"). Every word
@@ -223,14 +246,18 @@ class TaskEditController(
         )
     }
 
-    /** The picker's people: `taskAssigneeCandidates` plus anyone already on the task, named by `taskAssigneeDisplay`. */
+    /** The picker's people: `taskAssigneeCandidates` plus anyone already on the task, named by `taskAssigneeDisplay`, with their trade (`staffTradeLabel`). */
     private suspend fun people(board: TaskBoardState.Ready, draft: TaskDraft): Pair<List<PersonChoice>, List<PersonChoice>>? {
         val candidates = engine.taskAssigneeCandidates(board.managerRows, board.operativeRows, board.roster) ?: return null
         suspend fun choices(rows: List<JsonObject>, offered: List<String>, picked: List<String>): List<PersonChoice>? {
             val byId = rows.associateBy { it.text("id")?.lowercase() }
             val ids = offered + picked.filter { p -> offered.none { it.equals(p, ignoreCase = true) } }
-            val names = engine.taskAssigneeDisplay(ids.map { byId[it.lowercase()] }) ?: return null
-            return ids.zip(names).map { (id, name) -> PersonChoice(id, name.first) }
+            val people = ids.map { byId[it.lowercase()] }
+            val names = engine.taskAssigneeDisplay(people) ?: return null
+            val trades = engine.staffTradeLabels(people.map { it ?: JsonObject(emptyMap()) }) ?: return null
+            return ids.mapIndexed { i, id ->
+                PersonChoice(id, names[i].first, people[i]?.text("email").orEmpty().trim(), trades[i].takeUnless { it == NO_TRADE }.orEmpty())
+            }
         }
         val managers = choices(board.managerRows, candidates.managerIds, draft.managerIds) ?: return null
         val operatives = choices(board.operativeRows, candidates.operativeIds, draft.operativeIds) ?: return null
