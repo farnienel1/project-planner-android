@@ -138,10 +138,13 @@ class ManagerReviewContentTest {
         reviewOpen = rememberReviewOpen("timesheet_ollie_1", ui)
         var editing by reviewOpen.editing
         var signOpen by reviewOpen.signOpen
-        SheetContent(PageState.Ready(sheet), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(
+        var makingOn by reviewOpen.makingOn
+        SheetContent(PageState.Ready(sheet).making(makingOn), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(
             editing = editing, onEditing = { if (it != null) ui = ui.opened("timesheet_ollie_1"); editing = it },
             signOpen = signOpen, onSignOpen = { if (it) ui = ui.opened("timesheet_ollie_1"); signOpen = it },
             onSave = { request, key, action -> saves += key to action; ui = onSave(request, key) },
+            onMakeChanges = { if (it != null) ui = ui.opened("timesheet_ollie_1"); makingOn = it },
+            onCancelChanges = { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = CANCEL_KEY) },
         ))
     }
 
@@ -299,6 +302,27 @@ class ManagerReviewContentTest {
         rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = CANCEL_KEY) }
         onSheet("pay.manager.cancelChanges").assertIsNotEnabled()
         onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
+    }
+
+    /** Known issue 858: the phone is turned while Cancel changes runs. The answer ends Make changes on the new screen too; pressed again, it stays on. */
+    @Test fun cancelChangesAnsweredOnATurnedPhoneEndsMakeChanges() {
+        val changed = sheet(signedOff.copy(cancelChanges = cancelling.cancelChanges), managerSigned = true)
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { Page(changed) { _, key -> closed(key) } }
+        onSheet("pay.manager.correct.button").performClick()
+        onSheet("pay.manager.cancelChanges").performClick()
+        rule.onNodeWithTag("pay.manager.cancelChanges.confirm").performClick()
+        onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
+
+        restoration.emulateSavedInstanceStateRestore()
+        onSheet("pay.manager.correct.stop").assertIsNotEnabled()
+        rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", closed = CANCEL_KEY) }
+        onSheet("pay.manager.correct.button").assertIsEnabled()
+        rule.onNodeWithTag("pay.manager.correct.stop").assertDoesNotExist()
+
+        onSheet("pay.manager.correct.button").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        onSheet("pay.manager.correct.stop").assertIsEnabled()
     }
 
     /** RULEBOOK §8 1.167.0: declined, then changed by its owner. It pays nothing, and neither ✓ nor ✕ is chosen. */

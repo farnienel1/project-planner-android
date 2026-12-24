@@ -154,8 +154,11 @@ internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
     }
 }
 
-/** What is open over Review Timesheet: the entry whose ⚙ box is ([SheetReviewUi.key]; null: none), and whether the Sign Off page is. */
-internal data class ReviewOpen(val editing: MutableState<String?>, val signOpen: MutableState<Boolean>)
+/**
+ * What is open on Review Timesheet: the entry whose ⚙ box is ([SheetReviewUi.key]; null: none), whether the Sign Off page is,
+ * and the sign-off Make changes was pressed on (null: not making changes; a new sign-off ends it, [making]).
+ */
+internal data class ReviewOpen(val editing: MutableState<String?>, val signOpen: MutableState<Boolean>, val makingOn: MutableState<String?>)
 
 /**
  * [ReviewOpen] of the sheet [doc]. A save that closes what it was pressed in ([SheetReviewUi.closed]) closes it on the screen
@@ -165,11 +168,13 @@ internal data class ReviewOpen(val editing: MutableState<String?>, val signOpen:
 internal fun rememberReviewOpen(doc: String, ui: SheetReviewUi): ReviewOpen {
     val editing = rememberSaveable(doc) { mutableStateOf<String?>(null) }
     val signOpen = rememberSaveable(doc) { mutableStateOf(false) }
+    val makingOn = rememberSaveable(doc) { mutableStateOf<String?>(null) }
     LaunchedEffect(doc, ui.closed) {
         if (ui.closed == SIGN_KEY) signOpen.value = false
+        if (ui.closed == CANCEL_KEY) makingOn.value = null
         if (ui.closed == editing.value) editing.value = null
     }
-    return ReviewOpen(editing, signOpen)
+    return ReviewOpen(editing, signOpen, makingOn)
 }
 
 /**

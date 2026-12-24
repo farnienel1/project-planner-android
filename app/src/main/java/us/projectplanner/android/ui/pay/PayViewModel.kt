@@ -437,17 +437,17 @@ class PayViewModel @Inject constructor(
         }
     }
 
-    /** Cancel changes, agreed to ([ReviewerChangesUndo]); [onDone] runs once everything is back as it was. */
-    fun cancelChanges(request: ManagerSheetRequest, onDone: () -> Unit = {}) {
+    /** Cancel changes, agreed to ([ReviewerChangesUndo]). Make changes ends ([SheetReviewUi.closed]) once everything is back as it was. */
+    fun cancelChanges(request: ManagerSheetRequest) {
         val session = session ?: return
         if (reviewSaves.busy(request.documentId)) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = CANCEL_KEY)
         viewModelScope.launch {
             val outcome = changesUndo.cancel(session, request)
             Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))
-            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            val undone = outcome is ManagerSaveOutcome.BookingChanged && outcome.complete
+            reviewState.value = SheetReviewUi(documentId = request.documentId, closed = CANCEL_KEY.takeIf { undone })
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
-            if (outcome is ManagerSaveOutcome.BookingChanged && outcome.complete) onDone()
         }
     }
 
@@ -701,13 +701,13 @@ data class SheetReviewUi(
     val entryKey: String? = null,
     /** [message] says the last save may or may not have been made: it stays until the next one. */
     val asksWhetherSaved: Boolean = false,
-    /** What the last save closed ([rememberReviewOpen]): the box of this entry ([key]), or the Sign Off page ([SIGN_KEY]). */
+    /** What the last save closed ([rememberReviewOpen]): the box of this entry ([key]), the Sign Off page ([SIGN_KEY]), or Make changes ([CANCEL_KEY]). */
     val closed: String? = null,
 ) {
     /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
     fun forSheet(sheetId: String): SheetReviewUi = if (documentId == sheetId) this else SheetReviewUi()
 
-    /** A ⚙ box or the Sign Off page of the sheet [sheetId] is opened (again): the last refusal is answered, as [SheetSignUi.opened]. */
+    /** A ⚙ box, the Sign Off page or Make changes of the sheet [sheetId] is opened (again): the last refusal is answered, as [SheetSignUi.opened]. */
     fun opened(sheetId: String): SheetReviewUi = if (documentId == sheetId && busy == null && !asksWhetherSaved) SheetReviewUi() else this
 
     companion object {

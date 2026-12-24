@@ -225,12 +225,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
             val hoursSheet by vm.hoursSheet.collectAsStateWithLifecycle()
-            // The sign-off Make changes was pressed on: a new one ends it.
-            var makingOn by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSignPageOpen(doc, signing.forSheet(doc))
             val reviewOpen = rememberReviewOpen(doc, review.forSheet(doc))
             var editing by reviewOpen.editing
             var managerSignOpen by reviewOpen.signOpen
+            var makingOn by reviewOpen.makingOn
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val state = remember(read, makingOn) { read.making(makingOn) }
             // Another version of this pay run takes this page's place, unless they have left the page meanwhile.
@@ -284,8 +283,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onRemove = vm::removeBooking,
                     onCloseRemoval = vm::closeRemoval,
                     onEditHours = vm::editHours,
-                    onMakeChanges = { makingOn = it },
-                    onCancelChanges = { request -> vm.cancelChanges(request) { makingOn = null } },
+                    onMakeChanges = { if (it != null) vm.reviewOpened(doc); makingOn = it },
+                    onCancelChanges = vm::cancelChanges,
                     onCreateRevision = { request -> vm.createRevision(request, openVersion) },
                     onSendRevision = vm::sendRevision,
                     onCancelRevision = { request, previousId -> vm.cancelRevision(request, previousId, openVersion) },
