@@ -1,5 +1,8 @@
 # Web prompt: P667, what a talk's row in the library shows (24 Dec 2026)
 
+**Not needed any more (24 Dec 2026): do not paste this.** The rulebook's `toolboxTalksForJob` already gives all of it, and
+Android now shows it (known issue #650).
+
 Written 24 Dec 2026 from the Android chat, against rulebook 1.164.0.
 
 **Why:** the iPhone's Library tab shows, on every talk, its purpose line, its trade and "Approved" or "Draft". The

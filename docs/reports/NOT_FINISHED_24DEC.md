@@ -29,6 +29,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Health & Safety
 - Sending a new RAMS out to be signed: use the iPhone (706).
+- Searching the RAMS and Other H&S lists: scroll, or use the iPhone (757).
 
 ## Site audits and the map
 - Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).

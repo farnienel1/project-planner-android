@@ -24,8 +24,8 @@ import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
-import us.projectplanner.android.ui.theme.PPInk
 
 @RunWith(AndroidJUnit4::class)
 class JobFormContentTest {

@@ -108,7 +108,7 @@ private fun UploadAction(kind: HsUploadKind, icon: ImageVector, tint: Color, til
 internal fun UploadButton(label: Int, tag: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = UploadBlue, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = HS.BlueButton, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 48.dp).testTag(tag),
     ) {
         Icon(Icons.Rounded.UploadFile, contentDescription = null)
@@ -361,7 +361,7 @@ private fun SaveButton(form: HsUploadForm, saving: Boolean, actions: HsUploadAct
     Button(
         onClick = actions::save,
         enabled = form.complete && !saving,
-        colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else UploadBlue, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else HS.BlueButton, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsUpload.save"),
     ) {
         if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CheckCircle, contentDescription = null)
@@ -409,6 +409,3 @@ internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, 
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("hsUpload.outcome.ok")) { Text(stringResource(R.string.ok)) } },
     )
 }
-
-/** iOS `HSFilledButton(tone: .blue)` behind white text, darkened to 4.5:1 in both modes. */
-private val UploadBlue = Color(0xFF1E4FD8)
