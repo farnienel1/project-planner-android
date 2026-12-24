@@ -18,6 +18,7 @@ import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
 import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.ui.applock.AppLockService
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.ui.push.PushTapInbox
@@ -44,6 +45,7 @@ class SessionViewModel @Inject constructor(
     private val pushTaps: PushTapInbox,
     private val appLock: AppLockService,
     private val iconNumber: AppIconNumber,
+    private val reminders: LocalReminderSchedule,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -95,6 +97,11 @@ class SessionViewModel @Inject constructor(
                     emit(if (switching) SessionUi.Switching else SessionUi.Checking)
                     val gate = sessions.open(user, pending?.organizationId)
                     if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
+                    when (gate) {
+                        // The company may not be opened any more: its reminders stop on this phone too (A77).
+                        is SessionGate.Deactivated, is SessionGate.OrganizationDeleted, is SessionGate.SubscriptionLapsed, SessionGate.NoOrganization -> reminders.clear()
+                        else -> Unit
+                    }
                     emit(SessionUi.SignedIn(user, gate))
                 }
             }

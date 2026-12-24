@@ -23,6 +23,7 @@ APP_ID="us.projectplanner.android"
 # Permission → why it is there. Keep in step with docs/release/RELEASE_GUIDE.md, section "Release checks in CI".
 APPROVED=(
   "android.permission.POST_NOTIFICATIONS"   # app: showing pushes on Android 13+ (wave 1 slice 6)
+  "android.permission.RECEIVE_BOOT_COMPLETED" # app: the phone's own reminders are set again after a restart (A77); no prompt
   "android.permission.ACCESS_NETWORK_STATE" # core/data: the offline banner; also Firebase
   "android.permission.INTERNET"             # Firebase (Auth, Firestore, Storage, Messaging, App Check)
   "android.permission.WAKE_LOCK"            # Firebase Messaging: receiving a push while the phone sleeps

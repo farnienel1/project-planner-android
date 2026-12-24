@@ -115,6 +115,9 @@ import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
+import us.projectplanner.android.data.reminders.LocalReminderSchedule
+import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
+import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
@@ -539,6 +542,15 @@ object DataModule {
     @Provides @Singleton
     fun provideAppIconNumber(@ApplicationContext context: Context): AppIconNumber =
         AppIconNumber(AndroidPostedNotifications(context))
+
+    /** The reminders this phone sets on itself (parity A77), kept in the app's private files across restarts. */
+    @Provides @Singleton
+    fun provideLocalReminderSchedule(@ApplicationContext context: Context, iconNumber: AppIconNumber): LocalReminderSchedule =
+        LocalReminderSchedule(
+            AtomicOutboxFile(File(context.filesDir, "phone-reminders.json")),
+            AndroidReminderAlarm(context),
+            AndroidReminderPoster(context, iconNumber),
+        )
 
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton
