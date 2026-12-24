@@ -128,6 +128,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
@@ -139,6 +140,7 @@ import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
@@ -200,6 +202,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         }
         Routes.TIMESHEET -> {
             val doc = page.arg("doc").orEmpty()
+            val refresher: ConnectionRefreshViewModel = hiltViewModel(key = "pay.sheet.refresh")
+            val asking by refresher.refreshing.collectAsStateWithLifecycle()
             val read by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
@@ -225,6 +229,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             SheetContent(
                 state,
                 onBack = nav::back,
+                refresh = PageRefresh(asking) { refresher.refresh() },
                 sign = SheetSignActions(
                     ui = signing.forSheet(doc),
                     open = signOpen,
@@ -793,7 +798,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
  */
 @Composable
 internal fun SheetContent(
-    state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
+    state: PageState<SheetDetail>, onBack: () -> Unit, refresh: PageRefresh? = null, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
     manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(), note: OwnNoteActions = OwnNoteActions(),
 ) {
@@ -813,7 +818,7 @@ internal fun SheetContent(
         onBack = onBack,
         subtitle = ready?.personName,
         header = {
-            if (ready != null) {
+            if (ready != null && !ready.unread) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // On the page (iOS has the system bar here, InvoicingView.swift:3850–3851), not the navy.
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
@@ -833,8 +838,12 @@ internal fun SheetContent(
         },
     ) {
         stateItems(state, "pay.sheet") { sheet ->
+            if (sheet.unread) {
+                item { SheetUnread(refresh) }
+                return@stateItems
+            }
             sheet.manager?.let { managed ->
-                managerReviewItems(sheet, managed, reviewing, manager)
+                managerReviewItems(sheet, managed, reviewing, manager, refresh)
                 return@stateItems
             }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
@@ -843,7 +852,12 @@ internal fun SheetContent(
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
                 ownSheetTopCards(sheet, correct) { kind -> ask = EntryAsk.Add(kind, late = true) }
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
-                item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true) }
+                item {
+                    SheetLabourCard(
+                        labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true,
+                        failure = sheetFailure(sheet)?.words(sheet), refresh = refresh,
+                    )
+                }
                 sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
             } else {
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
@@ -942,17 +956,17 @@ internal fun SheetNoticesCard(notices: List<SheetNotice>) {
  * iOS `MyTimesheetView` "This period" card (InvoicingView.swift:3318–3455): each labour line (day, title, times, hours
  * and rate, overlap chip, amount), then Hours subtotal, extras and Total. A line manager's change shows the new amount in
  * the decision's colour under the old one, struck through ([AdjustedAmount]). While the
- * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
+ * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead; [failure]: their
+ * read failed, and [refresh] asks again.
  */
 @Composable
-internal fun SheetLabourCard(labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false) {
+internal fun SheetLabourCard(
+    labour: SheetLabour, leave: List<SheetLeaveLine> = emptyList(), leaveNotLoaded: Boolean = false, failure: String? = null, refresh: PageRefresh? = null,
+) {
     PPCard(tag = "pay.sheet.labourCard") {
         when (labour) {
-            is SheetLabour.Waiting -> Text(
-                labour.message,
-                color = if (labour.failed) PPInk.RedText else PPInk.Ink2,
-                modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"),
-            )
+            is SheetLabour.Waiting -> if (failure != null) SheetFailureBanner(failure, "pay.sheet.labour.waiting", refresh)
+            else Text(labour.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"))
             is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
             is SheetLabour.Ready -> {
                 if (labour.lines.isEmpty() && leave.isEmpty()) {

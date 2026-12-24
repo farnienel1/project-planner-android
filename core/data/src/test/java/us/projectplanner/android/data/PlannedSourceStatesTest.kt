@@ -185,6 +185,28 @@ class PlannedSourceStatesTest {
         assertFalse(s.rows().serverAnswered)
     }
 
+    /** Retry with no signal. Fails without the fix: the phone's own empty copy read as "none", so Tasks said "No active tasks". */
+    @Test
+    fun aFailedSourceThatHoldsNothingStaysFailedOnThePhonesEmptyCopy() {
+        for (list in listOf(true, false)) {
+            val s = PlannedSourceStates(1)
+            s.attached(0)
+            s.failed(0, denied = true)
+            s.attached(0)
+            s.snapshot(0, emptyList(), fromCache = true, pendingWrites = false, liveMerge = list)
+            assertEquals(listOf(1, true, true, SourceAnswer.Failed), s.rows().let { listOf(it.failedSources, it.refused, it.fromCache, it.source(0)) })
+            assertTrue("a Retry still waits for it", s.isFailed(0))
+            s.snapshot(0, emptyList(), fromCache = false, pendingWrites = false, liveMerge = list)
+            assertEquals("the server says there is nothing", listOf(0, false, SourceAnswer.Server), s.rows().let { listOf(it.failedSources, it.refused, it.source(0)) })
+        }
+        // A copy with something in it is shown, and an empty copy of a source that never failed is still being waited for.
+        val s = PlannedSourceStates(2)
+        s.failed(0)
+        s.snapshot(0, docs("a"), fromCache = true, pendingWrites = false)
+        s.snapshot(1, emptyList(), fromCache = true, pendingWrites = false)
+        assertEquals(listOf(0, listOf(SourceAnswer.Waiting, SourceAnswer.Waiting)), s.rows().let { listOf(it.failedSources, it.sources) })
+    }
+
     @Test
     fun aDocumentThatIsNotAListReplacesWhateverTheSource() {
         val s = PlannedSourceStates(1)
