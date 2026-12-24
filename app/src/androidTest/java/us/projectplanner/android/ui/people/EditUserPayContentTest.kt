@@ -43,7 +43,7 @@ class EditUserPayContentTest {
     private val required = "Set a day rate or hourly rate — self-employed people are paid from it."
     private val pay = EditPayUi(
         employmentType = "self_employed", employmentDate = "Effective immediately", hourly = false, rateText = "200.00", currencySymbol = "£",
-        canChange = true, canChangeType = true, saveNote = "Pay is a day rate or an hourly rate, not both.", rateError = null,
+        canChange = true, saveNote = "Pay is a day rate or an hourly rate, not both.", rateError = null,
         previousRates = listOf(PreviousRate("1 Dec 2026", null), PreviousRate("11 May 2026", "£180.00")),
     )
     private val calls = mutableListOf<String>()
@@ -90,7 +90,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun anHourlyPersonsRateIsNamedSoAndATypeNotTheirsToChangeIsReadOnly() {
-        rule.setContent { Rows(pay.copy(hourly = true, canChangeType = false)) }
+        rule.setContent { Rows(pay.copy(hourly = true, canChange = false)) }
         rule.onNodeWithText("Hourly rate").assertExists()
         rule.onNodeWithTag("editUser.detail.employment").assertHasNoClickAction()
     }
@@ -120,7 +120,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun itsDayIsTodayTomorrowOrPicked() {
-        rule.setContent { PayQuestionDialog(PayQuestion.EmploymentStart("paye", "2026-12-31"), actions, "editUser") }
+        rule.setContent { PayQuestionDialog(PayQuestion.EmploymentStart("paye", StartDays("2026-12-31", "2027-01-01")), actions, "editUser") }
         rule.onNodeWithTag("editUser.employmentStart.today").performScrollTo().performClick()
         rule.onNodeWithTag("editUser.employmentStart.tomorrow").performScrollTo().performClick()
         rule.onNodeWithTag("editUser.employmentStart.pick").performScrollTo().performClick()
@@ -129,7 +129,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun aRateStartsTodayOrTomorrowOnly() {
-        rule.setContent { PayQuestionDialog(PayQuestion.RateStart("2026-12-24"), actions, "editUser") }
+        rule.setContent { PayQuestionDialog(PayQuestion.RateStart(StartDays("2026-12-24", "2026-12-25")), actions, "editUser") }
         rule.onNodeWithText("Day rate change").assertExists()
         rule.onAllNodesWithTag("editUser.employmentStart.pick").assertCountEquals(0)
         rule.onNodeWithTag("editUser.rateStart.tomorrow").performScrollTo().performClick()
@@ -158,7 +158,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun theLongestQuestionStaysUsable() {
-        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.EmploymentStart("self_employed", "2026-12-24"), actions, "editUser") }) { _ ->
+        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.EmploymentStart("self_employed", StartDays("2026-12-24", "2026-12-25")), actions, "editUser") }) { _ ->
             for (tag in listOf("today", "tomorrow", "pick")) rule.onNodeWithTag("editUser.employmentStart.$tag").performScrollTo().assertUsable()
             rule.onNodeWithTag("editUser.payQuestion.cancel").assertUsable()
         }

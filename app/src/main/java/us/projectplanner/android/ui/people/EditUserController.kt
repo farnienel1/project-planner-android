@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.ProfileSaveStep
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
+import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.leaveYearFrom
@@ -62,7 +63,6 @@ import us.projectplanner.android.ui.feedback.person
 import us.projectplanner.android.ui.feedback.personDelete
 import us.projectplanner.android.ui.profile.SensitiveDraft
 import java.time.Instant
-import java.time.LocalDate
 import java.util.Locale
 
 /*
@@ -104,22 +104,18 @@ sealed interface PayQuestion {
     /** "Change Employment Type?" to [type]. */
     data class ConfirmEmployment(val type: String) : PayQuestion
 
-    /** "When should … start?": Today, Tomorrow or a day picked, the organisation's [today] first. */
-    data class EmploymentStart(val type: String, val today: String) : PayQuestion {
-        val tomorrow: String get() = dayAfter(today)
-    }
+    /** "When should … start?": Today, Tomorrow or a day picked. */
+    data class EmploymentStart(val type: String, val days: StartDays) : PayQuestion
 
-    /** "Day rate change": Today or Tomorrow, from the organisation's [today]. */
-    data class RateStart(val today: String) : PayQuestion {
-        val tomorrow: String get() = dayAfter(today)
-    }
+    /** "Day rate change": Today or Tomorrow. */
+    data class RateStart(val days: StartDays) : PayQuestion
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
     data object PayeRate : PayQuestion
 }
 
-/** The calendar day after [dayKey] (an organisation day, `YYYY-MM-DD`). */
-private fun dayAfter(dayKey: String): String = LocalDate.parse(dayKey).plusDays(1).toString()
+/** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
+data class StartDays(val today: String, val tomorrow: String)
 
 /** The pay rows as shown (iOS `ManageUserDayRateEditRow`, "Employment type", "Employment date", "Previous day rates"). */
 data class EditPayUi(
@@ -130,8 +126,6 @@ data class EditPayUi(
     val rateText: String,
     val currencySymbol: String,
     val canChange: Boolean,
-    /** iOS offers the type's menu only where the permissions may be edited as well. */
-    val canChangeType: Boolean,
     val saveNote: String,
     /** Red under the rate: `payRateRequiredError` from the last Save. */
     val rateError: String?,
@@ -211,6 +205,9 @@ interface EditUserRules {
     /** The organisation's today (`dayKeyInOrganizationZone`), never the phone's. */
     suspend fun todayKey(timeZone: String): String? = null
 
+    /** The organisation's today and tomorrow (`dayKeyInOrganizationZone`, `addCalendarDayKeys`). */
+    suspend fun startDays(timeZone: String): StartDays? = null
+
     /** `payRateRequiredError` for the person as [change] would leave them ([payRateRequired]). */
     suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = Answered(null)
 }
@@ -243,6 +240,10 @@ class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs:
     override suspend fun leaveYearError(startMonth: Int, endMonth: Int): Answered<String>? = engine.validateLeaveYearMonths(startMonth, endMonth)
     override suspend fun dayText(dayKey: String): String? = engine.englishDayKeyText(dayKey, "dayShortMonthYear")
     override suspend fun todayKey(timeZone: String): String? = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), timeZone)
+    override suspend fun startDays(timeZone: String): StartDays? {
+        val today = todayKey(timeZone) ?: return null
+        return StartDays(today, engine.addCalendarDayKeys(today, 1) ?: return null)
+    }
     override suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = payRateRequired(engine, pay, change)
 }
 
@@ -466,20 +467,19 @@ class EditUserController(
             tradeLabel = tradeLabel,
             tradeCustomShown = tradeCustomShown,
             entitlement = entitlement,
-            pay = loaded.pay?.let { payUi(it, d, c.pay.rateError, mayType = loaded.sections.permissions) },
+            pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
             name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
             question = c.pay.question,
         )
     }
 
-    private fun payUi(pay: EditPay, d: EditUserDraft, rateError: String?, mayType: Boolean) = EditPayUi(
+    private fun payUi(pay: EditPay, d: EditUserDraft, rateError: String?) = EditPayUi(
         employmentType = d.employmentType ?: pay.terms.type,
         employmentDate = pay.employmentDate,
         hourly = pay.amount.basis == HOURLY,
         rateText = d.rateText ?: rateField(pay.amount.amount),
         currencySymbol = pay.currencySymbol,
         canChange = pay.canChange,
-        canChangeType = pay.canChange && mayType,
         saveNote = pay.saveNote,
         rateError = rateError,
         previousRates = pay.previousRates,
@@ -533,7 +533,7 @@ class EditUserController(
             retryRow = d.rowLeft != null,
             pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
                 EditPayChange(
-                    employmentType = d.employmentType?.takeIf { sections.permissions && it != pay.terms.type },
+                    employmentType = d.employmentType?.takeIf { it != pay.terms.type },
                     rate = rateChange(pay, d.rateText),
                 ).takeIf { it.any }
             },
@@ -636,13 +636,13 @@ class EditUserController(
         scope.launch {
             val required = rules.rateRequired(loaded.pay, change)
             val refused = required?.value
-            val today = if (change != null) rules.todayKey(session.timeZone) else null
+            val days = if (change != null) rules.startDays(session.timeZone) else null
             saving.value = false
             when {
-                required == null || (change != null && today == null) -> refusal.value = RULES_UNAVAILABLE
+                required == null || (change != null && days == null) -> refusal.value = RULES_UNAVAILABLE
                 refused != null -> refuseRate(refused)
                 newType != null -> asking.update { it.copy(question = PayQuestion.ConfirmEmployment(newType)) }
-                today != null -> asking.update { it.copy(question = PayQuestion.RateStart(today)) }
+                days != null -> asking.update { it.copy(question = PayQuestion.RateStart(days)) }
                 else -> run(edit, closeOnSave = true)
             }
         }
@@ -658,9 +658,9 @@ class EditUserController(
     override fun confirmEmployment() {
         val question = asking.value.question as? PayQuestion.ConfirmEmployment ?: return
         scope.launch {
-            val today = rules.todayKey(session.timeZone)
-            if (today == null) refusal.value = RULES_UNAVAILABLE
-            asking.update { it.copy(question = today?.let { day -> PayQuestion.EmploymentStart(question.type, day) }) }
+            val days = rules.startDays(session.timeZone)
+            if (days == null) refusal.value = RULES_UNAVAILABLE
+            asking.update { it.copy(question = days?.let { d -> PayQuestion.EmploymentStart(question.type, d) }) }
         }
     }
 

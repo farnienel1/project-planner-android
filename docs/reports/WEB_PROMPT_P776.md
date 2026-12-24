@@ -1,0 +1,19 @@
+# Web prompt: P776, changing somebody else's email, mobile and name on Edit user
+
+Paste into a web session. Android's Edit user changes a person's name, pay and employment type through the rulebook (1.167.0). It leaves their email and mobile read only, because what else changes with them is decided in web's and the iPhone's own code, not in `lib/canonical`.
+
+Where each app decides it today:
+
+- **Web:** `lib/stores/userStore.ts` (`prepareSaveUser`: the same-email copies, the `userEmails` claim, the Operatives and Managers rows and the `operativeProfiles` copy).
+- **iPhone:** `Core/UserStore.swift` (`updateUserIdentityProfile`, `updateGhostIdentity`).
+
+Please move the decision into `lib/canonical`, so all three apps make the same writes:
+
+1. **What a change writes.** From the person, the new name, email and mobile, the organisation's roster, its `userEmails` claims and its Operatives and Managers rows: every document that changes and its fields (their own record, other accounts with the same email, the old and the new email claim, their Operatives and Managers rows). `linkedRosterRowFor` already covers their own Operatives row.
+2. **What refuses it, with the words:** no email, an address that is not one, an address somebody else in the organisation already has, and an email typed for a person with no app login (the iPhone says "A ghost has no email. Use “Give app access” to invite them.").
+3. **Changing your own email there.** The iPhone sends the "confirm your new address" email first and keeps the old address until then (`selfEmailChangeAction` is packed). Should Edit user on your own page do the same on web and Android?
+4. **`timesheetsEnabled` when the employment type changes.** The iPhone also writes it (on for self-employed, off for PAYE, by the type in force that day). Web's employment change leaves it alone. Which is right? If the iPhone's, please give the fields from one function (`applyEmploymentTypeChange` could answer them).
+
+Needed: the functions, contract samples for each case above, and the rulebook version.
+
+Until then Android shows the email and mobile as they are, and a new name goes on the person's record, this company's own entry for them and their Operatives row only.

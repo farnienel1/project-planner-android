@@ -74,7 +74,7 @@ internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: St
 /** "Employment type" (a menu for whoever may change it) and "Employment date". */
 @Composable
 internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserActions, tag: String) {
-    if (pay.canChangeType) {
+    if (pay.canChange) {
         var open by remember { mutableStateOf(false) }
         Box {
             ChevronRow(
@@ -153,7 +153,7 @@ private fun TypedField(
     LaunchedEffect(value, edited) { if (!edited) typed = value }
     Column(Modifier.fillMaxWidth()) {
         Text(label, fontSize = 11.sp, color = PPInk.Ink2)
-        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             val style = MaterialTheme.typography.bodyMedium
             if (sign.isNotEmpty()) {
                 Text(sign, style = style, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
@@ -204,26 +204,26 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
             var picking by rememberSaveable { mutableStateOf(false) }
             StartDialog(
                 stringResource(R.string.edit_user_employment_type), stringResource(R.string.edit_user_employment_start_message, employmentTitle(question.type)),
-                question.today, question.tomorrow, actions, "$tag.employmentStart", cancel,
+                question.days, actions, "$tag.employmentStart", cancel,
             ) {
                 TextButton(onClick = { picking = true }, modifier = Modifier.testTag("$tag.employmentStart.pick")) { Text(stringResource(R.string.edit_user_employment_pick)) }
             }
             if (picking) OrganizationDayPickerDialog(
-                initialKey = question.today, okText = stringResource(R.string.edit_user_employment_use_date), cancelText = stringResource(R.string.edit_user_cancel),
+                initialKey = question.days.today, okText = stringResource(R.string.edit_user_employment_use_date), cancelText = stringResource(R.string.edit_user_cancel),
                 onDismiss = { picking = false }, onPicked = { picking = false; actions.startPayChange(it) },
                 okTag = "$tag.employmentStart.useDate", cancelTag = "$tag.employmentStart.pickCancel", tag = "$tag.employmentStart.picker",
             )
         }
         is PayQuestion.RateStart -> StartDialog(
             stringResource(R.string.edit_user_rate_change_title), stringResource(R.string.edit_user_rate_change_message),
-            question.today, question.tomorrow, actions, "$tag.rateStart", cancel,
+            question.days, actions, "$tag.rateStart", cancel,
         )
     }
 }
 
 @Composable
 private fun StartDialog(
-    title: String, message: String, today: String, tomorrow: String, actions: EditUserActions, tag: String, cancel: @Composable () -> Unit,
+    title: String, message: String, days: StartDays, actions: EditUserActions, tag: String, cancel: @Composable () -> Unit,
     more: @Composable () -> Unit = {},
 ) = AlertDialog(
     onDismissRequest = actions::closeQuestion,
@@ -231,8 +231,8 @@ private fun StartDialog(
     text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(message, Modifier.testTag(tag))
-            TextButton(onClick = { actions.startPayChange(today) }, modifier = Modifier.testTag("$tag.today")) { Text(stringResource(R.string.edit_user_start_today)) }
-            TextButton(onClick = { actions.startPayChange(tomorrow) }, modifier = Modifier.testTag("$tag.tomorrow")) { Text(stringResource(R.string.edit_user_start_tomorrow)) }
+            TextButton(onClick = { actions.startPayChange(days.today) }, modifier = Modifier.testTag("$tag.today")) { Text(stringResource(R.string.edit_user_start_today)) }
+            TextButton(onClick = { actions.startPayChange(days.tomorrow) }, modifier = Modifier.testTag("$tag.tomorrow")) { Text(stringResource(R.string.edit_user_start_tomorrow)) }
             more()
         }
     },

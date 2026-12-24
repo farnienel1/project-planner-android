@@ -33,6 +33,10 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
 
 /** Edit user's password reset, app access and leave report rows (parity A56) with canned rulebook answers. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -134,6 +138,38 @@ class AccountActionsControllerTest {
         offline.controller.sendPasswordReset()
         runCurrent()
         assertEquals("ONLINE ONLY", offline.ui.note)
+    }
+
+    private class Spy : FeedbackPlaying {
+        val played = mutableListOf<String>()
+        override fun play(event: FeedbackEvent) { played += event.name }
+        override fun playHaptic(haptic: FeedbackHaptic) { played += haptic.name }
+        override fun soundsEnabled(): Boolean = false
+    }
+
+    /** iOS `sendResetPasswordEmail` and `giveAppAccess` end with `Feedback.saved`: the saved haptic, or refused. */
+    @Test
+    fun theResetAndAppAccessPlayWhatCameOfThem() = runTest {
+        val before = Feedback.player
+        val spy = Spy()
+        Feedback.player = spy
+        try {
+            for (reset in listOf(AuthResult.Done, AuthResult.Failed("too many tries"), AuthResult.Offline)) {
+                start(ready(), reset = reset).controller.sendPasswordReset()
+                runCurrent()
+            }
+            assertEquals(listOf("SUCCESS", "ACTION_REFUSED", "ACTION_REFUSED"), spy.played)
+            spy.played.clear()
+            for (answer in listOf(given, given.copy(emailProblem = "500"), AppAccessResult.Refused("NOT AN EMAIL"))) {
+                val run = start(ready(ghost = true), answer = answer)
+                run.controller.openAppAccess()
+                run.controller.giveAppAccess()
+                runCurrent()
+            }
+            assertEquals(listOf("SUCCESS", "ACTION_REFUSED", "ACTION_REFUSED"), spy.played)
+        } finally {
+            Feedback.player = before
+        }
     }
 
     @Test

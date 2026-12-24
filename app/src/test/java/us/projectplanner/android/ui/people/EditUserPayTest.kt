@@ -50,13 +50,13 @@ class EditUserPayTest {
         history = emptyList(),
     )
 
-    private fun ready(pay: EditPay? = pay(), permissions: Boolean = true, canEdit: Boolean = true, canWriteName: Boolean = true): EditUserState.Ready {
+    private fun ready(pay: EditPay? = pay(), canEdit: Boolean = true, canWriteName: Boolean = true): EditUserState.Ready {
         val person = json("""{"id":"o1","firstName":"Olly","surname":"Op"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
             level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = canEdit,
-            sections = EditUserSections(true, true, true, permissions, true, true, true), canChangeLineManager = true, canWriteName = canWriteName,
+            sections = EditUserSections(true, true, true, true, true, true, true), canChangeLineManager = true, canWriteName = canWriteName,
             permissionRows = emptyList(), candidates = emptyList(), selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("Annual leave allowance", "d", "n", on = true),
@@ -72,7 +72,7 @@ class EditUserPayTest {
         override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave = UserEditSave.Saved()
     }
 
-    private inner class FakeRules(val today: String? = "2026-12-31") : EditUserRules {
+    private inner class FakeRules(val days: StartDays? = StartDays("2026-12-31", "2027-01-01")) : EditUserRules {
         override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String = "Mia Manager"
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String> = Answered(null)
         override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow> = emptyList()
@@ -80,7 +80,7 @@ class EditUserPayTest {
         override suspend fun tradeLabel(preset: String, custom: String): String = "—"
         override suspend fun tradeNeedsWords(preset: String): Boolean = false
         override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String = "ROW LEFT"
-        override suspend fun todayKey(timeZone: String): String? = if (timeZone == "Europe/London") today else "WRONG ZONE"
+        override suspend fun startDays(timeZone: String): StartDays? = if (timeZone == "Europe/London") days else StartDays("WRONG", "ZONE")
 
         // `payRateRequiredError` as the packed rulebook answers it for these people.
         override suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String> {
@@ -113,7 +113,7 @@ class EditUserPayTest {
         assertEquals("self_employed", pay.employmentType)
         assertEquals("200.00", pay.rateText)
         assertEquals("£", pay.currencySymbol)
-        assertTrue(pay.canChange && pay.canChangeType && !pay.hourly)
+        assertTrue(pay.canChange && !pay.hourly)
         assertEquals(listOf(PreviousRate("11 May 2026", "£200.00")), pay.previousRates)
         assertEquals(NameEdit("Olly", "Op"), run.ui.name)
         assertFalse(run.ui.canSave)
@@ -124,12 +124,8 @@ class EditUserPayTest {
         assertFalse(start(ready(pay(canChange = false))).ui.pay!!.canChange)
         assertNull(start(ready(canWriteName = false)).ui.name)
         assertNull(start(ready(canEdit = false)).ui.name)
-        val noMatrix = start(ready(permissions = false))
-        assertTrue("the rate is theirs to change, the type is not", noMatrix.ui.pay!!.canChange && !noMatrix.ui.pay!!.canChangeType)
-        act(noMatrix) { setEmploymentType("paye") }
-        assertFalse(noMatrix.ui.canSave)
         val readOnly = start(ready(pay(canChange = false)))
-        act(readOnly) { setRate("300") }
+        act(readOnly) { setRate("300"); setEmploymentType("paye"); setFirstName("Olly") }
         assertFalse(readOnly.ui.canSave)
     }
 
@@ -147,8 +143,8 @@ class EditUserPayTest {
         act(run) { save() }
         assertTrue("nothing is saved before the day is chosen", run.editing.saves.isEmpty())
         val question = run.ui.question as PayQuestion.RateStart
-        assertEquals("the organisation's today, and the next day over a year end", "2026-12-31" to "2027-01-01", question.today to question.tomorrow)
-        act(run) { startPayChange(question.tomorrow) }
+        assertEquals(StartDays("2026-12-31", "2027-01-01"), question.days)
+        act(run) { startPayChange(question.days.tomorrow) }
         val saved = run.editing.saves.single()
         assertEquals(EditPayChange(rate = Answered(220.0), rateStartDay = "2027-01-01"), saved.pay)
         assertTrue(saved.checksRate)
@@ -163,7 +159,7 @@ class EditUserPayTest {
         act(run) { save() }
         assertEquals(PayQuestion.ConfirmEmployment("paye"), run.ui.question)
         act(run) { confirmEmployment() }
-        assertEquals(PayQuestion.EmploymentStart("paye", "2026-12-31"), run.ui.question)
+        assertEquals(PayQuestion.EmploymentStart("paye", StartDays("2026-12-31", "2027-01-01")), run.ui.question)
         act(run) { startPayChange("2027-01-04") }
         // iOS: with both changed only the type's day is asked for; the rate starts today.
         assertEquals(EditPayChange("paye", "2027-01-04", Answered(220.0), null), run.editing.saves.single().pay)
@@ -224,7 +220,7 @@ class EditUserPayTest {
     }
 
     @Test fun withNoTodayFromTheRulesNothingIsAskedOrSaved() = runTest {
-        val run = start(rules = FakeRules(today = null))
+        val run = start(rules = FakeRules(days = null))
         act(run) { setRate("220") }
         act(run) { save() }
         assertEquals("Couldn't load the rules — try again", run.ui.blockingMessage)
