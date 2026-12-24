@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
@@ -128,7 +127,7 @@ data class PayRunsView(
     val runMode: String,
     /** "1st – 15th" per range (`monthDayOrdinal`). */
     val ranges: List<String>,
-    /** The ranges' start and end days as parsed ("1-15" on the hub, as iOS). */
+    /** The ranges' start and end days as parsed: what the editor starts from. */
     val rangeDays: List<Pair<Int, Int>>,
     /** Recurring run start and end days ("Monday"), from `capitalizeTimesheetWeekday`. */
     val recurringStart: String,
@@ -147,7 +146,26 @@ data class PayRunsView(
     val payeHelp: String,
     /** `payePaydayBanner` as an admin sees it while no PAYE payday is set, else null (the page's editor is an admin's). */
     val payeBanner: String? = null,
+    /** [rangeDays] without the runs that have a day not set yet ([PaymentRunRange.hasDays]): the hub's "1-15 · 16-31", as iOS. */
+    val listedDays: List<Pair<Int, Int>> = rangeDays,
 )
+
+/** One run of `parseInvoicing`'s `paymentRunDateRanges`: its days, "1st – 15th", and whether the rulebook has words for both. */
+internal data class PaymentRunRange(val days: Pair<Int, Int>, val words: String, val hasDays: Boolean)
+
+/** The runs of [invoicing], each day worded by `monthDayOrdinal`, which is blank for a day not set yet. Null: no answer. */
+internal suspend fun RulebookEngine.paymentRunRanges(invoicing: JsonObject): List<PaymentRunRange>? {
+    val stored = invoicing["paymentRunDateRanges"] as? JsonArray ?: return null
+    return stored.map { range ->
+        val run = range as? JsonObject ?: return null
+        val start = run["startDay"] ?: return null
+        val end = run["endDay"] ?: return null
+        val startWords = monthDayOrdinal(start) ?: return null
+        val endWords = monthDayOrdinal(end) ?: return null
+        val (first, last) = listOf(start, end).map { day -> (day as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt() ?: 0 }
+        PaymentRunRange(first to last, "$startWords – $endWords", hasDays = startWords.isNotBlank() && endWords.isNotBlank())
+    }
+}
 
 /**
  * What the saving pages start from (wave 6 slice 1): the stored values as the rulebook's parsers read them, the base of
@@ -324,21 +342,14 @@ class OrganisationSettingsData(
         )
 
         val invoicing = engine.parseInvoicing(invoicingRaw) ?: return unavailable
-        suspend fun ordinal(value: JsonElement?): String? = value?.let { engine.monthDayOrdinal(it) }
-        val ranges = (invoicing["paymentRunDateRanges"] as? JsonArray)?.map { range ->
-            val r = range as? JsonObject ?: return unavailable
-            "${ordinal(r["startDay"]) ?: return unavailable} – ${ordinal(r["endDay"]) ?: return unavailable}"
-        } ?: return unavailable
-        val payDates = (invoicing["paymentDates"] as? JsonArray)?.map { ordinal(it) ?: return unavailable } ?: return unavailable
+        val runs = engine.paymentRunRanges(invoicing) ?: return unavailable
+        val payDates = (invoicing["paymentDates"] as? JsonArray)?.map { engine.monthDayOrdinal(it) ?: return unavailable } ?: return unavailable
         val payePeriod = engine.payePayrunPeriod(org, today) ?: return unavailable
         val payRuns = PayRunsView(
             current = runLabel,
             runMode = invoicing.text("paymentRunMode") ?: return unavailable,
-            ranges = ranges,
-            rangeDays = (invoicing["paymentRunDateRanges"] as JsonArray).map { range ->
-                val r = range as JsonObject
-                (r.number("startDay")?.toInt() ?: 0) to (r.number("endDay")?.toInt() ?: 0)
-            },
+            ranges = runs.map { it.words },
+            rangeDays = runs.map { it.days },
             recurringStart = engine.capitalizeTimesheetWeekday(invoicing.text("recurringRunStartDay").orEmpty()) ?: return unavailable,
             recurringEnd = engine.capitalizeTimesheetWeekday(invoicing.text("recurringRunEndDay").orEmpty()) ?: return unavailable,
             payDateMode = invoicing.text("paymentDateMode") ?: return unavailable,
@@ -349,6 +360,7 @@ class OrganisationSettingsData(
             paye = payePeriod.value?.let { engine.payePayrunLabel(it) ?: return unavailable },
             payeHelp = engine.payePaydayHelp() ?: return unavailable,
             payeBanner = (engine.payePaydayBanner(org, loaded = true, viewerIsAdmin = true) ?: return unavailable).value,
+            listedDays = runs.filter { it.hasDays }.map { it.days },
         )
 
         // The editors' starting values. One with no rulebook answer holds back only its editor (null), never the
