@@ -615,8 +615,8 @@ class PayData(
                 RosterPayProfiles.Off -> emit(keep(PayRead.Known(null, off = true)))
                 RosterPayProfiles.SwitchLoading -> emit(lastPay[key] ?: PayRead.Loading)
                 RosterPayProfiles.Loading -> {
-                    // Private pay is on now: "it was off" says nothing about them any more.
-                    if (lastPay[key]?.off == true) lastPay.remove(key)
+                    // Private pay is on now: "it was off" says nothing about anybody any more.
+                    lastPay.values.removeAll { it.off }
                     emit(lastPay[key] ?: PayRead.Loading)
                 }
                 is RosterPayProfiles.Unavailable -> {

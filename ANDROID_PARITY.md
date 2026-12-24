@@ -12,8 +12,8 @@ phone by the owner. Nothing from 24 Dec has been tried on a real phone yet.
 
 | Status | Rows |
 |---|---|
-| Done | 28 (11 of them not device-tested) |
-| Partial | 69 |
+| Done | 31 (11 of them not device-tested) |
+| Partial | 66 |
 | Missing | 6 |
 | N/A | 6 |
 | **Total** | **109** |
@@ -175,7 +175,7 @@ Columns: iOS / Web = the platform has it (Y), does not (—), or partly (part). 
 | Feature | iOS | Web | Android status | Priority | Evidence | What's missing / blocker |
 |---|---|---|---|---|---|---|
 | Timesheets landing, My timesheets, one sheet | Y | Y | Partial | P0 | `ui/pay/PayScreens.kt` | Hours, pay and totals show. Price work and expenses on your own sheet are entered on the iPhone or web app (#400); fewer cards than the iPhone (#401, #403) |
-| Sign and submit own timesheet | Y | Y | Done (not device-tested) | P0 | `ui/pay/OwnSheetSignParts.kt`; branch `own-timesheet-sign` (#405) | **Core flow, built,** online only, with the notice to the line manager (#574). A sheet kept under an older login can't be signed here (#575) |
+| Sign and submit own timesheet | Y | Y | Done (not device-tested) | P0 | `ui/pay/OwnSheetSignParts.kt`; branch `own-timesheet-sign` (#405) | **Core flow, built,** online only, with the notice to the line manager (#574). A sheet kept under an older login is signed from My Timesheets (#575) |
 | Review timesheet ✓/✕ on price work & expenses | Y | Y | Partial | P0 | `ui/pay/SheetReviewParts.kt` | Price work and expenses, amounts included, before sign-off; not the labour lines (#152) |
 | Manager "Sign off & finalise" | Y | Y | Missing | P0 | string `pay_review_sign_off_not_ready` | The button is hidden and a line says to use the iPhone or web app (#152, #630) |
 | User / operative timesheets queues | Y | Y | Partial | P0 | `ui/pay/TimesheetExportParts.kt`; branch `timesheet-export-send` (#406) | **Core flow, built:** Email and export on Signed off, Download PDF on Exported. No list of earlier versions and no search or filter on Exported (#623) |

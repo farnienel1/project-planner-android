@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -380,6 +382,17 @@ class OwnPayTypeTest {
         val seen = during(pages("pia", store = store, configs = config).pay.landing) { config.value = switch(true) }
         assertEquals(OwnPayWait(failed = false, "Loading pay details…"), (seen.last() as PayLoad.Ready).value.ownPay)
         assertFalse(seen.any { (it as? PayLoad.Ready)?.value?.showsMine == true })
+    }
+
+    /** It is forgotten for everybody, not only for the person whose page was open when it was switched on. */
+    @Test fun privatePayTurnedOnForgetsThatItWasOffForEverybody() = runTest(UnconfinedTestDispatcher()) {
+        var source: Flow<PlatformConfigSnapshot> = flowOf(switch(false))
+        val mia = pages("mia", store = Store(privatePay = true), configs = flow { emitAll(source) })
+        assertNull(ready(mia.pay.ranges("pia")).payFailed)
+        source = flowOf(switch(true))
+        assertNull(ready(mia.pay.ranges("sam")).payFailed)
+        source = flow { awaitCancellation() }
+        assertNotNull("the switch cannot be read, so Pia's pay type is not known", ready(mia.pay.ranges("pia")).payFailed)
     }
 
     /** The iPhone's two sentences: offline with no copy asks for the internet; a refusal does not. */
