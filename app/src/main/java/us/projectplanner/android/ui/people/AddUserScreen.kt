@@ -174,7 +174,8 @@ private fun WizardPage(ui: PageState<AddUserUi>, actions: AddUserActions, onClos
                 Text(
                     stringResource(R.string.add_user_step_of, ready.step, AddUserForm.STEPS), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.78f), maxLines = 1,
-                    modifier = Modifier.padding(end = 12.dp).clearAndSetSemantics { testTag = "$TAG.stepOf" },
+                    // The gap iOS's `Spacer`s keep beside the title.
+                    modifier = Modifier.padding(horizontal = 12.dp).clearAndSetSemantics { testTag = "$TAG.stepOf" },
                 )
             }
         },
