@@ -41,6 +41,9 @@
     <string name="catalogue_title">Material catalogue</string>
     <string name="catalogue_eyebrow">Catalogue</string>
     <string name="catalogue_items">items</string>
+    <string name="catalogue_brands">Brands</string>
+    <string name="catalogue_categories">Categories</string>
+    <string name="catalogue_added_today">Added today</string>
     <string name="catalogue_search">Search by name, brand or code</string>
     <string name="catalogue_matches">%1$d matches</string>
     <string name="catalogue_no_match">No items match</string>

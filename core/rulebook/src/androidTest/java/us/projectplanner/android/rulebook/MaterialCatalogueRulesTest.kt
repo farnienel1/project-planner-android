@@ -67,6 +67,22 @@ class MaterialCatalogueRulesTest {
         assertEquals(listOf("Each", "Box", "Pack", "Drum", "Reel", "Coil", "Pallet", "Length", "Metre"), engine.materialOrderUnits())
     }
 
+    /** The header's figures (P691): 23:30 UTC on 11 June is already 12 June in London, so "today" is the company's day. */
+    @Test fun theThreeFigures() = runTest {
+        val lateOn11th = 1_781_220_600_000L
+        fun item(brand: String, category: String, createdAtMs: Long?) =
+            JsonObject(mapOf("id" to JsonPrimitive("x"), "brand" to JsonPrimitive(brand), "category" to JsonPrimitive(category), "createdAtMs" to JsonPrimitive(createdAtMs)))
+        val items = listOf(
+            item("Wago", "Electrical", lateOn11th),
+            item("WAGO", "Electrical", lateOn11th - 60 * 60_000L),
+            item("", "", lateOn11th - 29 * 60_000L),
+            item("", "Other", null),
+        )
+        assertEquals(MaterialCatalogueCounts(brands = 2, categories = 2, addedToday = 2), engine.materialCatalogueCounts(items, lateOn11th, "Europe/London"))
+        assertEquals("a day later nothing is new", 0, engine.materialCatalogueCounts(items, lateOn11th + 86_400_000L, "Europe/London")!!.addedToday)
+        assertEquals(MaterialCatalogueCounts(0, 0, 0), engine.materialCatalogueCounts(emptyList(), lateOn11th, "Europe/London"))
+    }
+
     @Test fun theCsvFilesChecksAndParser() = runTest {
         val header = engine.materialCatalogueCsvHeader()!!
         assertTrue(header.startsWith("Catalogue ID,Name,Category,Manufacturer/Brand,Product Code,Order unit,"))

@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.HealthSafetyPage
@@ -53,7 +54,7 @@ class HealthSafetyDocumentPagesTest {
 
     private class Reports(private val label: String?) : FileReports {
         override val online = MutableStateFlow(true)
-        override suspend fun linkLabel(target: FileReportTarget): String? = label
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?): String? = label
         override suspend fun form(): FileReportForm? = null
         override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = error("not sent here")

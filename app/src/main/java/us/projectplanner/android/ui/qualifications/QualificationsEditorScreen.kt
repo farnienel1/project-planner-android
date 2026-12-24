@@ -435,7 +435,7 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
             if (url != null) Box {
                 // iOS: a long press on somebody else's certificate offers "Report a problem with this file"; My
                 // Qualifications is the viewer's own.
-                val menu = rememberFileReportMenu(if (mine) null else FileReportTarget(CERTIFICATE_SURFACE, form.operativeId, url))
+                val menu = rememberFileReportMenu(if (mine) null else FileReportTarget(CERTIFICATE_SURFACE, form.operativeId, url), form.certificatePeople)
                 Text(
                     stringResource(R.string.qualifications_edit_view), style = small, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText,
                     modifier = Modifier.heightIn(min = 48.dp).reportableClickable(menu) { actions.view(url) }.padding(horizontal = 12.dp).wrapContentHeight().testTag("$tag.view"),
