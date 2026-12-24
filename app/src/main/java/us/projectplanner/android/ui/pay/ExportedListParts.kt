@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -168,12 +169,20 @@ private fun ExportedFilterCard(ui: ExportedListUi, runs: List<RunChoice>) {
                     .padding(horizontal = 4.dp, vertical = 6.dp).testTag("pay.users.exported.run"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.exported_run), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                Text(
-                    runs.firstOrNull { it.key == ui.filter.run }?.let { PayFormat.compactRun(it.startDayKey, it.endDayKey) } ?: stringResource(R.string.exported_run_all),
-                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText, textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1.4f).testTag("pay.users.exported.run.value"),
-                )
+                // The largest text leaves no room for both side by side: the chosen run then goes under its label.
+                val stacked = LocalDensity.current.fontScale > 1.3f
+                val label = @Composable { modifier: Modifier ->
+                    Text(stringResource(R.string.exported_run), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = modifier)
+                }
+                val value = @Composable { modifier: Modifier ->
+                    Text(
+                        runs.firstOrNull { it.key == ui.filter.run }?.let { PayFormat.compactRun(it.startDayKey, it.endDayKey) } ?: stringResource(R.string.exported_run_all),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText,
+                        textAlign = if (stacked) TextAlign.Start else TextAlign.End, modifier = modifier.testTag("pay.users.exported.run.value"),
+                    )
+                }
+                if (stacked) Column(Modifier.weight(1f)) { label(Modifier); value(Modifier) }
+                else { label(Modifier.weight(1f)); value(Modifier.weight(1.4f)) }
                 Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = PPInk.BlueText, modifier = Modifier.size(18.dp))
             }
         }

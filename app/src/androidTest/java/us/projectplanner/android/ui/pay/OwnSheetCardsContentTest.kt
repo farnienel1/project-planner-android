@@ -101,7 +101,9 @@ class OwnSheetCardsContentTest {
         none("pay.sheet.payRuns.note")
         shown = sheet(OwnSheetCards(status = OwnSheetStatus("Your turn: generate your timesheet", "action", elsewhere = true)))
         rule.waitForIdle()
-        to("pay.sheet.statusCard.elsewhere").assertTextEquals("Use the iPhone or web app for this.")
+        // The card reads as one, so the page is scrolled to the card and its line found inside.
+        to("pay.sheet.statusCard").assertExists()
+        rule.onNodeWithTag("pay.sheet.statusCard.elsewhere", useUnmergedTree = true).assertTextEquals("Use the iPhone or web app for this.")
         shown = sheet(OwnSheetCards(rulesUnavailable = true))
         rule.waitForIdle()
         to("pay.sheet.cards.failed").assertExists()
