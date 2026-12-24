@@ -287,7 +287,7 @@ internal fun LazyListScope.reviewSignatures(sheet: SheetDetail) {
 
 /** A stored signature (base64 PNG as `parseTimesheetStatusFields` gives it); nothing when there is none or it will not decode. */
 @Composable
-private fun SignatureImage(base64: String, label: String, tag: String) {
+internal fun SignatureImage(base64: String, label: String, tag: String) {
     val bitmap: ImageBitmap? = remember(base64) {
         if (base64.isEmpty()) null
         else runCatching {

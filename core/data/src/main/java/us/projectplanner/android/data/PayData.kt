@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -92,8 +93,10 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
 import us.projectplanner.android.rulebook.timesheetListBucket
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
+import us.projectplanner.android.rulebook.timesheetSheetIsRevision
 import us.projectplanner.android.rulebook.timesheetSnapshotTotals
 import us.projectplanner.android.rulebook.timesheetStoredDayKeys
 import us.projectplanner.android.rulebook.userTimesheetQueue
@@ -259,6 +262,16 @@ data class SheetDetail(
     val labour: SheetLabour? = null,
     /** The organisation's currency sign (`currencySymbol`) beside the ⚙ amount box; '' unless the reviewer may decide. */
     val currencySymbol: String = "",
+    /**
+     * Signing the person's own sheet ([OwnSheetSigning]): only the signed-in person's own `users/{uid}` sheet. Null on a
+     * reviewer's page, and on a sheet kept under an older login id of theirs (known issue #404).
+     */
+    val signing: SheetSigning? = null,
+    /** When each signature was made (`parseTimesheetStatusFields`), shown in the organisation's zone. */
+    val operativeSignedAtMs: Double? = null,
+    val managerSignedAtMs: Double? = null,
+    /** The organisation's zone, for [operativeSignedAtMs] and [managerSignedAtMs]. */
+    val timeZone: String = "",
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -752,7 +765,11 @@ class PayData(
         combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { (rows, read), offline ->
-                buildSheet(rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read, revision)
+                buildSheet(
+                    rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read, revision,
+                    // Only the signed-in person's own users id is signed for here (known issue #404: a former login id).
+                    signerIds = myIds.takeIf { own && personId == session.uid },
+                )
             }
     }.distinctUntilChanged()
 
@@ -865,6 +882,7 @@ class PayData(
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
         payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
+        signerIds: List<String>? = null,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -945,10 +963,29 @@ class PayData(
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
                         managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
+                        isRevision = engine.timesheetSheetIsRevision(
+                            JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
+                        ) ?: return unavailable,
                     ) ?: return unavailable
                 }
             }
         }
+        val signing = if (labourRead is OwnLabourRead.Ready && labour != null && signerIds != null) {
+            // What a missing date reads as: one fixed moment, so the saver's fresh copy compares with this one.
+            val readAtMs = Instant.parse(b.nowIso).toEpochMilli()
+            val request = OwnSignRequest(
+                documentId = documentId,
+                personId = session.uid,
+                ownerUserIds = signerIds,
+                startDayKey = sheetStart.orEmpty(),
+                endDayKey = sheetEnd.orEmpty(),
+                inputs = labourRead.inputs,
+                shown = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, readAtMs) ?: return unavailable,
+                stored = rows.documents.isNotEmpty(),
+                readAtMs = readAtMs,
+            )
+            OwnSheetSigning(engine, zone).build(request, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
+        } else null
         val labourOffline = (labourRead as? OwnLabourRead.Ready)?.offline == true
         return PayLoad.Ready(
             SheetDetail(
@@ -977,6 +1014,10 @@ class PayData(
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
                 labour = labour,
                 currencySymbol = symbol,
+                signing = signing,
+                operativeSignedAtMs = (fields["operativeSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
+                managerSignedAtMs = (fields["managerSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
+                timeZone = zone,
             ),
             offline = b.offline || offline || labourOffline,
         )

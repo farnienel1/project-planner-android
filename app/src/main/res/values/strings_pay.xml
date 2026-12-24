@@ -203,4 +203,28 @@
     <!-- Android only: no app can take a photo (as job_maps_unavailable; known issue #71). -->
     <string name="pay_claims_no_camera">No app on this phone can take photos.</string>
     <string name="pay_claims_ok">OK</string>
+
+    <!-- A65 signing your own timesheet: iOS MyTimesheetView and SignTimesheetView, word for word. -->
+    <string name="pay_sign_note_counter_signed">If you don\'t agree with the hours shown, contact your line manager to amend your booking schedule before signing. Agreed changes appear on a new timesheet.</string>
+    <string name="pay_sign_note_self_signed">If you don\'t agree with the hours shown, amend your booking schedule before signing. Agreed changes appear on a new timesheet.</string>
+    <string name="pay_sign_continue">Continue to sign</string>
+    <string name="pay_sign_again">Review and sign again</string>
+    <string name="pay_sign_title">Sign Timesheet</string>
+    <string name="pay_sign_approving">You\'re approving</string>
+    <string name="pay_sign_period">Period</string>
+    <string name="pay_sign_hours">Hours</string>
+    <string name="pay_sign_price_work">Price work</string>
+    <string name="pay_sign_total">Timesheet total</string>
+    <string name="pay_sign_your_signature">Your signature</string>
+    <string name="pay_sign_signing_as">Signing as %1$s</string>
+    <string name="pay_sign_signature">Signature</string>
+    <string name="pay_sign_clear">Clear</string>
+    <string name="pay_sign_above">Sign above · tap to clear</string>
+    <string name="pay_sign_statement">By signing you confirm these hours match the work you carried out.</string>
+    <string name="pay_sign_confirm_counter_signed">Confirm and send to line managers</string>
+    <string name="pay_sign_confirm_self_signed">Confirm Signature and Approve</string>
+    <string name="pay_changes_show_fewer">Show fewer</string>
+    <!-- Android only (docs/ANDROID_DECISIONS.md): the sheet on the server is not the one shown, or is already signed. -->
+    <string name="pay_sign_changed">This timesheet changed since you opened it, so it was not signed. Check it and sign again.</string>
+    <string name="pay_sign_not_now">This timesheet is not waiting for your signature, so nothing was signed.</string>
 </resources>

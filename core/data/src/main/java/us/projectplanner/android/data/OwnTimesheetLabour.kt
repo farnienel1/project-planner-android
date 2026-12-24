@@ -15,6 +15,7 @@ import us.projectplanner.android.rulebook.overlappingBookingNote
 import us.projectplanner.android.rulebook.parseMultipliedHoursTexts
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.payrollLineReviews
+import us.projectplanner.android.rulebook.signedTimesheetActions
 import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -68,6 +69,9 @@ data class SheetLabourLine(
 /** The "This period" figures (`timesheetTotals`), formatted. */
 data class SheetLabourTotals(
     val labour: String,
+    /** Price work and expenses apart, as the Sign Timesheet page lists them (iOS `SignTimesheetView`). */
+    val priceWork: String,
+    val expenses: String,
     /** Null when the rulebook's extras and submitted extras are both 0. */
     val extras: String?,
     val total: String,
@@ -90,8 +94,13 @@ sealed interface SheetLabour {
         val lines: List<SheetLabourLine>,
         val totals: SheetLabourTotals,
         val notices: List<SheetNotice>,
-        /** `signedTimesheetChangeForPeriod`: the person must review and sign again (`waitingFor` "person"). */
+        /** `signedTimesheetActions` of `signedTimesheetChangeForPeriod`: the person must review and sign again (`personMaySignAgain`). */
         val mustSignAgain: Boolean,
+        /**
+         * The rule reopened the sheet for its bookings or pay (`reopened`, and not only late extras or signed entries:
+         * `bookingsChanged`), so it is priced live and the line manager's old signature no longer stands (iOS hides it).
+         */
+        val reopened: Boolean = false,
     ) : SheetLabour
 }
 
@@ -129,7 +138,7 @@ data class OwnLabourInputs(
  *
  * - Lines: `timesheetPayrollLines` (1.136.0, P232), shown in `timesheetLineDisplayOrder`, worded by `timesheetLineDisplay`.
  * - Reviews: once the line manager signed, `payrollLineReview` and `timesheetEntryEffectiveAmount` per line.
- * - Totals: `timesheetTotals` (`decided` once the line manager signed, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
+ * - Totals: `timesheetTotals` (`decided` once the line manager signed and on a revision, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
  *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing is priced live (iOS `draftForFigures`).
  * - Changed since signed: `signedTimesheetChangeForPeriod`; overlaps: `overlappingBookingNote(false)`.
  */
@@ -137,7 +146,8 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
 
     /**
      * [sheet] is the stored sheet with its entries as `parseTimesheetEntries` reads them; [start] / [end] the pay run.
-     * [managerSigned] and [selfSigned] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`).
+     * [managerSigned], [selfSigned] and [isRevision] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`,
+     * `timesheetSheetIsRevision`).
      */
     suspend fun build(
         inputs: OwnLabourInputs,
@@ -148,6 +158,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         managerSigned: Boolean,
         operativeSigned: Boolean,
         selfSigned: Boolean,
+        isRevision: Boolean,
     ): SheetLabour? {
         val ready = engine.timesheetSnapshotReady(
             bookingsLoaded = inputs.bookingsLoaded,
@@ -180,7 +191,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 else -> null
             }
         } else null
-        val mustSignAgain = change?.text("waitingFor") == "person"
+        val mustSignAgain = change != null && (engine.signedTimesheetActions(change) ?: return null).personMaySignAgain
         // A reopened sheet whose bookings changed is priced from the live bookings, never its stale signed copy (iOS
         // `draftForFigures`, web `draftForFigures`).
         val reopened = change?.flag("reopened") == true && change.flag("bookingsChanged") != false
@@ -254,13 +265,18 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         val days = engine.timesheetDaysForPerson(timesheetPerson(inputs.person), start, end, timeZone) ?: return null
         val entries: List<JsonElement> = (sheet["priceWorkEntries"] as? JsonArray ?: JsonArray(emptyList())) + (sheet["expenseEntries"] as? JsonArray ?: JsonArray(emptyList()))
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
-        // RULEBOOK §8 "Timesheet totals": `decided` once the line manager signed (or while the viewer reviews), else `raw`.
-        val owner = totals(figuresSheet, lines, managerSigned, days, fingerprints) ?: return null
+        // RULEBOOK §8 "Timesheet totals": `decided` once the line manager signed (or while the viewer reviews), else `raw`;
+        // "A revision is priced in `decided` mode for everyone" (its copied entries carry their decisions).
+        val owner = totals(figuresSheet, lines, managerSigned || isRevision, days, fingerprints) ?: return null
         val labour = owner.number("labour") ?: return null
+        val priceWork = owner.number("priceWork") ?: return null
+        val expenses = owner.number("expenses") ?: return null
         val extras = owner.number("extras") ?: return null
         val submittedExtras = owner.number("submittedExtras") ?: return null
         val total = owner.number("total") ?: return null
         val labourSlot = slot(labour)
+        val priceWorkSlot = slot(priceWork)
+        val expensesSlot = slot(expenses)
         val extrasSlot = slot(extras)
         val totalSlot = slot(total)
         val money = engine.formatMoneyEach(amounts, currency) ?: return null
@@ -301,12 +317,15 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             lines = shownLines,
             totals = SheetLabourTotals(
                 labour = money[labourSlot],
+                priceWork = money[priceWorkSlot],
+                expenses = money[expensesSlot],
                 extras = if (extras != 0.0 || submittedExtras != 0.0) money[extrasSlot] else null,
                 total = money[totalSlot],
                 managerSigned = managerSigned,
             ),
             notices = notices,
             mustSignAgain = mustSignAgain,
+            reopened = reopened,
         )
     }
 
