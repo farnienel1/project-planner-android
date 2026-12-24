@@ -3,7 +3,7 @@ def here = System.getenv('PLAY_SCREENSHOTS_DIR')
 allprojects { p ->
     if (p.path != ':app') return
     p.plugins.withId('com.android.application') {
-        p.android.sourceSets.test.kotlin.srcDir "$here/src"
+        p.android.sourceSets.test.kotlin.srcDir "$here/src/test"
         p.android.testOptions.unitTests.all { t ->
             t.systemProperty 'playScreenshots.out', System.getenv('PLAY_SCREENSHOTS_OUT')
             // Drawn by Android's own hardware renderer, which draws the shadows too.
