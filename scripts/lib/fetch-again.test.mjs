@@ -37,3 +37,15 @@ test('a file that is not there is not asked for again', async () => {
   assert.equal((await fetchAgain('u', {}, s)).status, 404)
   assert.equal(s.calls.length, 1)
 })
+
+test('a server that never answers is given up on, not waited for', async () => {
+  let calls = 0
+  const fetchIt = (url, { signal }) => {
+    calls++
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  }
+  const alive = setInterval(() => {}, 1000)
+  await assert.rejects(fetchAgain('u', {}, { fetchIt, sleep: async () => {}, tryMs: 5, tries: 3 }), { name: 'TimeoutError' })
+  clearInterval(alive)
+  assert.equal(calls, 3)
+})
