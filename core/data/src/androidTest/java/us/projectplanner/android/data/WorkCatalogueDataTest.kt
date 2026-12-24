@@ -89,6 +89,21 @@ class WorkCatalogueDataTest {
         assertEquals("a client that is not there", null, ready(data.client("c9").first { it !is CatalogueState.Loading }))
     }
 
+    /**
+     * RULEBOOK §21 (P561): "their projects, then their small works". One id stored as a project and as a small work is both,
+     * each under its own client.
+     */
+    @Test fun aJobStoredAsAProjectAndASmallWorkIsInBothOfAClientsLists() = runTest(timeout = 120.seconds) {
+        suspend fun jobs(smallWorkOf: String, client: String): List<String> {
+            val docs = stored() + ("smallWorks" to listOf(doc("p1", "jobNumber" to "S1", "siteName" to "Mill, small", "client" to mapOf("id" to smallWorkOf, "name" to "x"))))
+            return ready(data(docs).client(client).first { it !is CatalogueState.Loading })!!.jobs.map { "${it.job.text("collection")}/${it.job.text("id")} ${it.job.text("jobNumber")}" }
+        }
+        assertEquals(listOf("projects/p1 P1", "smallWorks/p1 S1"), jobs(smallWorkOf = "c1", client = "c1"))
+        assertEquals(listOf("projects/p2 P2"), jobs(smallWorkOf = "c1", client = "c2"))
+        assertEquals(listOf("projects/p1 P1"), jobs(smallWorkOf = "c2", client = "c1"))
+        assertEquals(listOf("projects/p2 P2", "smallWorks/p1 S1"), jobs(smallWorkOf = "c2", client = "c2"))
+    }
+
     /** A client's job is the Projects list's card, each answer the rulebook's own for that job on the organisation's day. */
     @Test fun aClientsJobHasItsCard() = runTest(timeout = 120.seconds) {
         val job = ready(data().client("c1").first { it !is CatalogueState.Loading })!!.jobs.single()

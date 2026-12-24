@@ -162,6 +162,23 @@ class TaskEditControllerTest {
         assertTrue("New task has no status", ui.statuses.isEmpty())
     }
 
+    /** New task from a small work whose id a project has too: the form names the small work (its page's own collection). */
+    @Test fun newTaskOnASmallWorkStoredAsAProjectTooNamesTheSmallWork() = runTest {
+        fun job(id: String, kind: String, number: String) = JsonObject(mapOf("id" to id, "collection" to kind, "jobNumber" to number, "siteName" to "High Street").mapValues { JsonPrimitive(it.value) })
+        suspend fun line(id: String, kind: String?): String? {
+            val project = job("J1", "projects", "P-104")
+            val board = board().copy(jobs = mapOf("J1" to project), everyJob = listOf(project, job("J1", "smallWorks", "S-104"), job("j1", "smallWorks", "S-105")))
+            val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock }, jobKind = kind)
+            c.openNew(board, id)
+            advanceUntilIdle()
+            return c.form.value!!.jobLine
+        }
+        assertEquals("S-104 · High Street", line("J1", "smallWorks"))
+        assertEquals("P-104 · High Street", line("J1", "projects"))
+        assertEquals("P-104 · High Street", line("J1", null))
+        assertEquals("an id the project has in other capitals", "S-105 · High Street", line("j1", "smallWorks"))
+    }
+
     /** iOS `TaskPeoplePickerSheet`: name, email or trade, together with the Trade filter; whoever is chosen stays. */
     @Test fun theSearchAndTheTradeFilterNarrowThePeopleButKeepWhoIsChosen() {
         val olu = PersonChoice("op1", "Olu Ade", "olu@example.com", "Electrician")

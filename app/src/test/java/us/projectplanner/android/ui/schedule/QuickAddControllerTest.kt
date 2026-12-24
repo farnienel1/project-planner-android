@@ -110,6 +110,7 @@ class QuickAddControllerTest {
             "offlineAvailability" -> "\"onlineOnly\""
             "bookingClashRowText" -> """{"lines":["08:00–12:00 · C2 Two"],"detail":"Already booked · 08:00–12:00 · C2 Two"}"""
             "timesheetChangeDayLabel" -> "\"Wed 16 Dec\""
+            "normalizeDocumentId" -> "\"${first?.trim()?.lowercase()}\""
             else -> null
         }
     }

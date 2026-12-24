@@ -464,9 +464,11 @@ fun JobTasksScreen(
     jobId: String,
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
+    /** The job's collection, `projects` or `smallWorks` (a job stored in both under one id). */
+    kind: String? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "jobTasks.refresh"),
 ) {
-    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()

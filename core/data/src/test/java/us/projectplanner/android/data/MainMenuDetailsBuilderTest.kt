@@ -79,6 +79,16 @@ class MainMenuDetailsBuilderTest {
         )
     }
 
+    /** A job stored in both collections counts on both rows (iOS `MainMenuCatalog`: `projects + smallWorks`). */
+    @Test fun aSmallWorkWhoseIdAProjectHasIsStillCounted() = runTest {
+        val engine = Fake(adminAnswer)
+        val project = row("id" to "P1", "collection" to "projects")
+        val small = row("id" to "P1", "collection" to "smallWorks")
+        builder(engine).build(inputs(jobs = Live.Rows(listOf(project), fromCache = false, failedSources = 0, twinSmallWorks = listOf(small))))
+        val input = engine.asked.single { it.first == "mainMenuRowDetails" }.second[0].jsonObject
+        assertEquals(listOf(project, small), input.getValue("jobs").jsonArray.toList())
+    }
+
     @Test fun theRulesGetTheSessionsListsNowAndTheOrganisationsZone() = runTest {
         val engine = Fake(adminAnswer)
         builder(engine).build(inputs())

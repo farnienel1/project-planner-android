@@ -38,6 +38,7 @@ import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleDayHours
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.jobWithId
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingLeaveConflict
 import us.projectplanner.android.rulebook.BookingPersonHoursDay
@@ -949,8 +950,8 @@ class ScheduleBookingModel(
  * A save plan's rows worded for the inline rows and "Check these days" (shared by Schedule booking and Book labour):
  * [names] by person key (the request id's part before `|`), `timesheetChangeDayLabel` of each day ([labels] first), an
  * orange row's words (`bookingClashRowText` over the bookings it overlaps from [existing], with their job from [jobs]
- * when it is loaded, and the working-hours state [policyState]), and the first leave when nothing overlaps. Null: no
- * answer.
+ * when it is loaded ([jobWithId]: ids compared as the rulebook does), and the working-hours state [policyState]), and the
+ * first leave when nothing overlaps. Null: no answer.
  */
 internal suspend fun planRows(
     engine: RulebookEngine,
@@ -963,7 +964,7 @@ internal suspend fun planRows(
 ): List<WizardConflictRow>? = plan.rows.sortedBy { it.dayKey }.map { row ->
     val personKey = row.requestId.substringBefore('|')
     val clashing = row.clashBookingIds.mapNotNull { id -> existing.firstOrNull { it.id == id } }.map { b ->
-        val job = b.locationId?.let { loc -> jobs.firstOrNull { it.text("id") == loc } }
+        val job = b.locationId?.let { loc -> (engine.jobWithId(jobs, loc) ?: return null).value }
         ScheduleBookingModel.clashBooking(b, job)
     }
     val detail = if (row.clashBookingIds.isEmpty()) null else engine.bookingClashRowText(clashing, policyState)?.detail ?: return null

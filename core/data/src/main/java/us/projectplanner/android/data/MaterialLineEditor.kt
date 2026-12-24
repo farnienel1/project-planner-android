@@ -164,7 +164,9 @@ interface MaterialLineEditing {
 
     /** Null when a line may be saved now, else why not ([MaterialLineSave.OnlineOnly], [MaterialLineSave.RulesUnavailable]). */
     suspend fun blocked(): MaterialLineSave?
-    suspend fun create(session: Session, jobId: String, input: MaterialLineInput): MaterialLineSave
+
+    /** [kind]: the job's collection, `projects` or `smallWorks`, for whose managers are told (a job stored in both). */
+    suspend fun create(session: Session, jobId: String, input: MaterialLineInput, kind: String? = null): MaterialLineSave
 
     /**
      * [create] with the catalogue beside it: a typed material the catalogue already has asks first
@@ -172,7 +174,9 @@ interface MaterialLineEditing {
      * [catalogue] is the catalogue as the server holds it ([fromServer]), or null when it did not load: the line is
      * saved, nothing is asked and nothing is added to the catalogue.
      */
-    suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean = false): MaterialLineSave
+    suspend fun add(
+        session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean = false, kind: String? = null,
+    ): MaterialLineSave
 
     /** [opened] is the line as the sheet opened it; [openedEditor] its stored `editedBy` / `editedByUserId`; [catalogue] as [add]. */
     suspend fun update(
@@ -239,7 +243,7 @@ class MaterialLineEditor(
     }
 
     /** Add material (iOS `saveMaterialItem` for a line that is not stored yet). */
-    override suspend fun create(session: Session, jobId: String, input: MaterialLineInput): MaterialLineSave {
+    override suspend fun create(session: Session, jobId: String, input: MaterialLineInput, kind: String?): MaterialLineSave {
         blocked(SAVE_ACTION)?.let { return it }
         invalid(input, opened = null)?.let { return it }
         val id = newId()
@@ -249,7 +253,7 @@ class MaterialLineEditor(
         val write = RulebookWrite.fromAnswer(engine.materialLineWriteFields(null, fields)) ?: return MaterialLineSave.RulesUnavailable
         val (set, tokens) = timestamps(write.set) ?: return MaterialLineSave.RulesUnavailable
         val late = LateServerAnswer()
-        val tell = { notices.added(session, jobId, input.name, adder) }
+        val tell = { notices.added(session, jobId, input.name, adder, kind) }
         val result = writer.create(
             path = path(session, id),
             fields = set,
@@ -270,10 +274,12 @@ class MaterialLineEditor(
     }
 
     /** [create], asking about a duplicate first and adding a typed material to the catalogue after (iOS `save(force:)`). */
-    override suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean): MaterialLineSave {
+    override suspend fun add(
+        session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean, kind: String?,
+    ): MaterialLineSave {
         blocked(SAVE_ACTION)?.let { return it }
         if (!addAnyway) duplicate(input, catalogue)?.let { return it }
-        return create(session, jobId, input).whenSaved { joinCatalogue(session, jobId, input, catalogue) }
+        return create(session, jobId, input, kind).whenSaved { joinCatalogue(session, jobId, input, catalogue) }
     }
 
     /** Edit material (iOS `saveMaterialItem(_:organizationId:opened:)` for a stored line). */

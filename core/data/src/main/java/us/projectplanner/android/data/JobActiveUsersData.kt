@@ -90,7 +90,7 @@ class JobActiveUsersData internal constructor(
         val users = input.users
         if (jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable || users is Live.RulesUnavailable) return no
         if (jobs !is Live.Rows || managers !is Live.Rows || users !is Live.Rows) return SiteState.Loading
-        val ofKind = jobs.items.filter { it.text("collection") == kind }
+        val ofKind = jobs.jobsOfKind(kind)
         val siteJob = SiteJob.find(ofKind, jobId, kind)
         fun without(found: Boolean, offline: Boolean) =
             SiteState.Ready(JobActiveUsersPage(siteJob, found = found, allowed = false, users = null, complete = true), offline)

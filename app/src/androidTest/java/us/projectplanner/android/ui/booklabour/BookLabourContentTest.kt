@@ -403,7 +403,7 @@ class BookLabourContentTest {
         rule.setContent {
             BookLabourContent(
                 selfReady(),
-                BookLabourActions(onLocation = { tapped += it }, onManagedJob = { tapped += it }, onJobs = { tapped += "jobs$it" }),
+                BookLabourActions(onLocation = { tapped += it }, onManagedJob = { id, _ -> tapped += id }, onJobs = { tapped += "jobs$it" }),
                 selfBooking = true,
             )
         }

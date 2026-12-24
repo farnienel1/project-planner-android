@@ -136,7 +136,7 @@ class DeadlinesData(
         val no = DeadlinesState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || jobs is Live.RulesUnavailable || doc == null) return no
         if (viewer !is ViewerState.Ready || users !is Live.Rows || jobs !is Live.Rows) return DeadlinesState.Loading
-        val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == collection } ?: return DeadlinesState.NotFound
+        val job = jobs.jobsOfKind(collection).firstOrNull { it.text("id") == jobId } ?: return DeadlinesState.NotFound
         val rows = doc.second
         val zone = session.timeZone
         val stored = rows.documents.firstOrNull()?.data?.get("items") as? JsonArray ?: JsonArray(emptyList())

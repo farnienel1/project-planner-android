@@ -51,7 +51,8 @@ suspend fun RulebookEngine.clientsListOrder(clients: List<JsonObject>): List<Jso
 /**
  * `clientJobs(client, jobs, viewer, context)` (P561): the projects, then the small works, on a client's page: theirs by
  * client id, and only the ones this viewer sees in the job lists. [jobs] are `parseJobDocument` rows with `collection`,
- * [viewer] and [context] as `visibleJobs` takes them. iOS: `ClientDetailsView.clientProjects`.
+ * [viewer] and [context] as `visibleJobs` takes them. iOS does not call it: `ClientDetailsView.clientProjects` filters in
+ * Swift, over the once-each list, so it shows a job stored in both collections once (known issue #842).
  */
 suspend fun RulebookEngine.clientJobs(client: JsonObject, jobs: List<JsonObject>, viewer: JsonObject, context: JsonObject): List<JsonObject>? =
     call("clientJobs", JsonArray(listOf(client, JsonArray(jobs), viewer, context))).valueOrNull().rows()

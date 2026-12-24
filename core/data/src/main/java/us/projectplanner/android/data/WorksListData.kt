@@ -236,7 +236,7 @@ class WorksListData(
             "tasks" to JsonArray(taskRows.items),
             "deadlineJobIds" to JsonArray(deadlineJobIds),
         ))
-        val members = engine.worksListMembership(jobs.items, kind) ?: return WorksListState.RulesUnavailable
+        val members = engine.worksListMembership(jobs.everyJob, kind) ?: return WorksListState.RulesUnavailable
         val visible = engine.visibleJobs(members, who, context) ?: return WorksListState.RulesUnavailable
         answers.openOrganization(session.organizationId)
         val listTabs = engine.worksTabs(visible, now, zone, answers) ?: return WorksListState.RulesUnavailable
@@ -254,17 +254,17 @@ class WorksListData(
             engine.parseMyWorksPicks(picksDoc.items.firstOrNull()) ?: return WorksListState.RulesUnavailable
         } else null
         val mine = if (!hasMine) emptyList() else if (parsed == null) null else {
-            engine.myWorksList(jobs.items, parsed, who, context, kind) ?: return WorksListState.RulesUnavailable
+            engine.myWorksList(jobs.everyJob, parsed, who, context, kind) ?: return WorksListState.RulesUnavailable
         }
         val picker = parsed?.let {
-            val pickerRows = engine.myWorksPickerRows(jobs.items, it, who, context, kind) ?: return WorksListState.RulesUnavailable
+            val pickerRows = engine.myWorksPickerRows(jobs.everyJob, it, who, context, kind) ?: return WorksListState.RulesUnavailable
             // iOS `MyWorksPickerFilter`: the sheet's chips count and filter its own rows (`worksTabCounts`, `worksInTab`).
             val pickerJobs = pickerRows.mapNotNull { row -> row["job"] as? JsonObject }
             val pickerTabs = engine.worksTabs(pickerJobs, now, zone, answers) ?: return WorksListState.RulesUnavailable
             val pickerCounts = pickerTabs.counts
             MyWorksPicker(
                 rows = pickerRows,
-                storedIds = engine.myWorksIds(it, jobs.items, who, context, kind) ?: return WorksListState.RulesUnavailable,
+                storedIds = engine.myWorksIds(it, jobs.everyJob, who, context, kind) ?: return WorksListState.RulesUnavailable,
                 startsFromPrefill = picksDoc.fromCache && picksDoc.items.isEmpty(),
                 counts = PICKER_TABS.associateWith { key ->
                     (pickerCounts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return WorksListState.RulesUnavailable

@@ -196,7 +196,7 @@ class VariationsData(
                         is Live.RulesUnavailable -> SiteState.RulesUnavailable
                         !is Live.Rows -> SiteState.Loading
                         else -> SiteState.Ready(
-                            VariationsPage(SiteJob.find(jobs.items, jobId, kind), allowed = false, trackerEnabled = false, variations = emptyList(), openCount = 0, hours = 0.0, cost = null),
+                            VariationsPage(SiteJob.find(jobs.jobsKindFirst(kind), jobId, kind), allowed = false, trackerEnabled = false, variations = emptyList(), openCount = 0, hours = 0.0, cost = null),
                             offline = false,
                         )
                     }
@@ -236,8 +236,8 @@ class VariationsData(
         users as Live.Rows
         val (organizationRows, collectionRows, fallbackRows, itemRows, trackerRows) = sources
         var offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
-        val job = SiteJob.find(jobs.items, jobId, kind)
-        val jobStoredName = SiteJob.row(jobs.items, jobId)?.let { engine.variationParentName(job.jobNumber, job.siteName) ?: return SiteState.RulesUnavailable }
+        val job = SiteJob.find(jobs.jobsKindFirst(kind), jobId, kind)
+        val jobStoredName = SiteJob.row(jobs.jobsKindFirst(kind), jobId)?.let { engine.variationParentName(job.jobNumber, job.siteName) ?: return SiteState.RulesUnavailable }
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
 
         val fromCollection = engine.parseVariationDocuments(collectionRows.documents) ?: return SiteState.RulesUnavailable
@@ -347,7 +347,7 @@ class VariationsData(
             if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
             if (managers !is Live.Rows) return SiteState.Loading
             if (managers.failedSources > 0) offline = true
-            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals)
+            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs, managers.items, merged, live, trackerRow, listTotals)
                 ?: return SiteState.RulesUnavailable
         } else null
         return SiteState.Ready(

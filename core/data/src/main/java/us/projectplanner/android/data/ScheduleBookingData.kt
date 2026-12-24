@@ -297,7 +297,7 @@ class ScheduleBookingData(
         val labour = rows[4]; val schedule = rows[5]; val leave = rows[6]; val jobs = rows[7]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else ScheduleBookingState.Loading
-        val job = jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleBookingState.NotFound
+        val job = jobs.jobsKindFirst(jobCollection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleBookingState.NotFound
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable

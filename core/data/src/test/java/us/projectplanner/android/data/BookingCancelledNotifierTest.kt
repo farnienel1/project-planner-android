@@ -47,6 +47,13 @@ class BookingCancelledNotifierTest {
     private val engine = CannedEngine(cannedEditRules + mapOf(
         "bookingCancelledNotices" to { a -> asked += a[0].jsonObject; answer(a[0].jsonObject) },
         "normalizeDocumentId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) },
+        // As the packed reader, the collection of the booking's job is kept (`jobCollection`).
+        "parseBookingDocument" to { a ->
+            val read = cannedEditRules.getValue("parseBookingDocument")(a).jsonObject
+            val named = a[1].jsonObject["jobCollection"]
+            val booking = read["booking"] as? JsonObject
+            if (named == null || booking == null) read else JsonObject(read + ("booking" to JsonObject(booking + ("jobCollection" to named))))
+        },
         "parseJobDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0]) + ("collection" to a[2].jsonObject.getValue("kind"))) },
     ))
 
@@ -141,6 +148,17 @@ class BookingCancelledNotifierTest {
         assertEquals("J1", text(row["relatedId"]))
         assertEquals("2026-11-30", text(row["dayKey"]))
         assertEquals("projects", text(row["catalogue"]))
+    }
+
+    /** A job stored in both collections: the small work's managers hear of a booking made on the small work. */
+    @Test fun aSmallWorkWhoseIdAProjectHasIsTheOneTheBookingNames() = runTest {
+        val small = JsonObject(job + ("collection" to JsonPrimitive("smallWorks")) + ("managerUserIds" to JsonArray(listOf(JsonPrimitive("u-lou")))))
+        context.opened(Open(access = ReplayBookingAccess(JsonObject(emptyMap()), listOf(job), managers, twinSmallWorks = listOf(small))))
+        for (named in listOf("smallWorks", "projects", null)) {
+            notifier.send(removed(stored = labour(extra = named?.let { mapOf("jobCollection" to JsonPrimitive(it)) } ?: emptyMap())))
+        }
+        assertEquals(listOf(small, job, job), asked.map { it["job"] })
+        assertTrue(reads.isEmpty())
     }
 
     @Test fun aJobTheScreenDidNotLoadIsReadOnce() = runTest {

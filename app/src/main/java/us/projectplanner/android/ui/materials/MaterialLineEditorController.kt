@@ -172,6 +172,8 @@ class MaterialLineEditorController(
     private val jobId: String,
     /** A line was saved for this day (iOS posts `reloadMaterials` with it): the page goes to it. */
     private val onSaved: (String) -> Unit = {},
+    /** The collection of the job, `projects` or `smallWorks`, for whose managers are told; null when not known. */
+    private val jobKind: String? = null,
 ) {
     private val _editor = MutableStateFlow<MaterialLineEditorUi?>(null)
     /** Non-null while the sheet is open. */
@@ -397,7 +399,7 @@ class MaterialLineEditorController(
         val mine = sheet
         scope.launch {
             val opened = ui.opened
-            val result = if (opened == null) editing.add(session, jobId, ui.form.input(DRAFT), catalogue.fromServer(), addAnyway)
+            val result = if (opened == null) editing.add(session, jobId, ui.form.input(DRAFT), catalogue.fromServer(), addAnyway, jobKind)
             else editing.update(
                 session, jobId, opened.id, ui.form.input(opened.input.status), opened.input, opened.editedBy to opened.editedByUserId,
                 catalogue.fromServer(),

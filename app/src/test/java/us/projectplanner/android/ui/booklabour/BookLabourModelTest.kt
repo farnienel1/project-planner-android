@@ -49,6 +49,7 @@ import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
@@ -1120,7 +1121,7 @@ class BookLabourModelTest {
 
     private val me = BookLabourCandidate("u1", "Sam Self", emptyList(), null, labour = false, labourPersonId = null, personIds = listOf("u1", "M-1"))
 
-    private fun selfSnapshot(managed: Set<String> = setOf("job-1")) = snapshot(candidates = listOf(me)).copy(managedJobIds = managed)
+    private fun selfSnapshot(managed: Set<ManagedJob> = setOf(ManagedJob("projects", "job-1"))) = snapshot(candidates = listOf(me)).copy(managedJobs = managed)
 
     private fun CoroutineScope.selfHarness(source: Source, saver: Saver, engine: Canned = Canned()): Harness {
         val closed = mutableListOf<Boolean>()
@@ -1168,7 +1169,7 @@ class BookLabourModelTest {
         val saver = noClash()
         val h = backgroundScope.selfHarness(source, saver)
         h.model.ready()
-        h.model.pickManagedJob("job-1")
+        h.model.pickManagedJob("job-1", smallWorks = false)
         advanceUntilIdle()
         val step = h.model.ready().step as BookLabourStep.Slot
         assertEquals("C1 One", step.place.title)
@@ -1182,6 +1183,25 @@ class BookLabourModelTest {
         assertEquals("job-1", request.locationId)
         assertEquals("FULL DAY", request.timeSlot)
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** One id as a project and as a small work, and only the small work is mine: iOS `myManagedProjects` and `myManagedSmallWorks` are a list each. */
+    @Test
+    fun aJobStoredTwiceIsMineOnlyAsTheOneIManage() = runTest(UnconfinedTestDispatcher()) {
+        val small = obj("id" to "job-1", "jobNumber" to "S1", "siteName" to "One, small")
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(selfSnapshot(managed = setOf(ManagedJob("smallWorks", "job-1"))).copy(smallWorks = listOf(small))), saver)
+        assertEquals(listOf(BookYourselfJobUi("job-1", "S1 One, small", null, smallWorks = true)), h.model.ready().managedJobs)
+        h.model.pickManagedJob("job-1", smallWorks = false)
+        advanceUntilIdle()
+        assertEquals("the project is not mine", BookLabourStep.Destination, h.model.ready().step)
+        h.model.pickManagedJob("job-1", smallWorks = true)
+        advanceUntilIdle()
+        val step = h.model.ready().step as BookLabourStep.Slot
+        assertEquals("S1 One, small", step.place.title)
+        assertEquals("small_work", step.place.locationType)
+        val both = selfSnapshot(managed = setOf(ManagedJob("projects", "job-1"), ManagedJob("smallWorks", "job-1"))).copy(smallWorks = listOf(small))
+        assertEquals(listOf(false, true), backgroundScope.selfHarness(Source(both), noClash()).model.ready().managedJobs.map { it.smallWorks })
     }
 
     @Test
@@ -1204,7 +1224,7 @@ class BookLabourModelTest {
         assertFalse(ui.selfBooking)
         assertEquals(BookLabourStep.People, ui.step)
         assertTrue(ui.managedJobs.isEmpty())
-        h.model.pickManagedJob("job-1")
+        h.model.pickManagedJob("job-1", smallWorks = false)
         advanceUntilIdle()
         assertEquals(BookLabourStep.People, h.model.ready().step)
     }
@@ -1423,7 +1443,7 @@ class BookLabourModelTest {
         advanceUntilIdle()
         assertNull(h.model.hours().slot)
         h.model.back()
-        h.model.pickManagedJob("job-1")
+        h.model.pickManagedJob("job-1", smallWorks = false)
         advanceUntilIdle()
         assertEquals("FULL DAY", h.model.hours().slot)
         assertNull(h.model.hours().openField)

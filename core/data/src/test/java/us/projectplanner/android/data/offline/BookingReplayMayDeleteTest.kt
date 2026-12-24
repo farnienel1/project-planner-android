@@ -37,6 +37,13 @@ class BookingReplayMayDeleteTest {
     private val engine = CannedEngine(
         cannedEditRules + mapOf(
             "normalizeDocumentId" to { a: JsonArray -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) },
+            // As the packed reader, the collection of the booking's job is kept (`jobCollection`).
+            "parseBookingDocument" to { a: JsonArray ->
+                val read = cannedEditRules.getValue("parseBookingDocument")(a).jsonObject
+                val named = a[1].jsonObject["jobCollection"]
+                val booking = read["booking"] as? JsonObject
+                if (named == null || booking == null) read else JsonObject(read + ("booking" to JsonObject(booking + ("jobCollection" to named))))
+            },
             "offlineDeleteReplayDecision" to { a: JsonArray ->
                 decisions += a[0].jsonObject
                 cannedEditRules.getValue("offlineDeleteReplayDecision")(a)
@@ -129,6 +136,22 @@ class BookingReplayMayDeleteTest {
             "Not deleted — you can no longer delete this booking, so it is back on the schedule",
             r.refused.value.single().message,
         )
+    }
+
+    /** A small work whose id a project has too: a delete of its booking is judged by its own managers, as the security rules do. */
+    @Test fun aBookingOnASmallWorkIsJudgedByTheSmallWorksManagers() = runTest {
+        suspend fun asked(collection: String?, smallWorkOf: String, projectOf: String): JsonElement? {
+            context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf(projectOf))), emptyList(), twinSmallWorks = listOf(job("j-1", listOf(smallWorkOf))))))
+            val stored = collection?.let { JsonObject(labour() + ("jobCollection" to JsonPrimitive(it))) } ?: labour()
+            sink.docs["organizations/o1/bookings/b1"] = stored
+            store.enqueueBookingDelete(deleteEntry(id = "d-$collection-$smallWorkOf"))
+            replayer().replay("u1")
+            return mayDeletePassed()
+        }
+        assertEquals(JsonPrimitive(true), asked("smallWorks", smallWorkOf = "u1", projectOf = "someone-else"))
+        assertEquals(JsonPrimitive(false), asked("smallWorks", smallWorkOf = "someone-else", projectOf = "u1"))
+        assertEquals(JsonPrimitive(true), asked("projects", smallWorkOf = "someone-else", projectOf = "u1"))
+        assertEquals("no collection stored: the project", JsonPrimitive(true), asked(null, smallWorkOf = "someone-else", projectOf = "u1"))
     }
 
     @Test fun jobIdsCompareAsTheRulebookNormalisesThem() = runTest {

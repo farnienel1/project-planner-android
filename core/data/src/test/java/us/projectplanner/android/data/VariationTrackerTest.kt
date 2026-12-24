@@ -122,7 +122,11 @@ class VariationTrackerTest {
         who: JsonObject = viewer,
         tracker: JsonObject = lockedTracker,
         jobs: List<JsonObject> = listOf(job),
-    ) = VariationTrackerBuilder(e, "Europe/London").build("j1", "projects", who, role, jobs, emptyList(), variations, live, tracker, totals)
+        twin: List<JsonObject> = emptyList(),
+        kind: String = "projects",
+    ) = VariationTrackerBuilder(e, "Europe/London").build(
+        "j1", kind, who, role, Live.Rows(jobs, fromCache = false, failedSources = 0, twinSmallWorks = twin), emptyList(), variations, live, tracker, totals,
+    )
 
     // MARK: the page
 
@@ -187,6 +191,17 @@ class VariationTrackerTest {
         assertNull(t.base)
         assertTrue(t.rows.all { it.pinnedText == null })
         assertNull(asked["variationPinnedMoveText"])
+    }
+
+    /** A small work whose id a project has too: its own managers reorder its variations, not the project's (iOS `VariationsListView` `project`). */
+    @Test fun aSmallWorksTrackerAsksAboutTheSmallWorksManagers() = runTest {
+        val project = json("""{"id":"j1","collection":"projects","managerIds":["m2"]}""")
+        val small = json("""{"id":"j1","collection":"smallWorks","managerIds":["m1"]}""")
+        val others = json("""{"ids":["m2"]}""")
+        assertTrue(build(jobs = listOf(project), twin = listOf(small), kind = "smallWorks")!!.canReorder)
+        assertFalse(build(jobs = listOf(project), twin = listOf(small))!!.canReorder)
+        assertFalse(build(jobs = listOf(project), twin = listOf(small), kind = "smallWorks", who = others)!!.canReorder)
+        assertTrue(build(jobs = listOf(project), twin = listOf(small), who = others)!!.canReorder)
     }
 
     @Test fun withoutTheJobTheTrackerIsReadOnlyAsOnTheIphone() = runTest {

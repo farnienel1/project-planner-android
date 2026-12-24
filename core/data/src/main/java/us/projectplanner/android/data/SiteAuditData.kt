@@ -176,7 +176,7 @@ class SiteAuditData(
         if (viewer !is ViewerState.Ready || jobs !is Live.Rows || rows !is Live.Rows) return SiteState.Loading
         val operative = viewer.operativeMode() ?: return SiteState.RulesUnavailable
         val visible = engine.siteAuditsVisibleToViewer(rows.items, operative, viewer.personIds()) ?: return SiteState.RulesUnavailable
-        val job = (engine.jobWithId(jobs.items, jobId) ?: return SiteState.RulesUnavailable).value
+        val job = (engine.jobWithId(jobs.jobsKindFirst(kind), jobId) ?: return SiteState.RulesUnavailable).value
         val views = siteAuditViews(engine, visible, session.timeZone) ?: return SiteState.RulesUnavailable
         val stats = engine.siteAuditListStats(visible) ?: return SiteState.RulesUnavailable
         val newestFirst = views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }
@@ -212,7 +212,7 @@ internal fun jobSiteAudits(engine: RulebookEngine, listener: PlannedListener, se
  * The job with [id] among [jobs], whichever case it is written in (`normalizeDocumentId`); [Answered.value] null when the
  * list does not hold it. Null without an answer.
  */
-internal suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
+suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
     jobs.firstOrNull { it.text("id") == id }?.let { return Answered(it) }
     val keys = normalizeDocumentIds(jobs.map { it.text("id").orEmpty() } + id) ?: return null
     return Answered(jobs.getOrNull(keys.dropLast(1).indexOf(keys.last())))
@@ -334,7 +334,7 @@ class SiteAuditJobsData(
         return combine(list, org.jobs, written) { seen, jobs, written -> Triple(seen, jobs, written) }.mapLatest { (seen, jobs, written) ->
             if (seen is WorksListState.RulesUnavailable || jobs is Live.RulesUnavailable) return@mapLatest SiteState.RulesUnavailable
             if (seen !is WorksListState.Ready || jobs !is Live.Rows) return@mapLatest SiteState.Loading
-            val members = engine.worksListMembership(jobs.items, kind) ?: return@mapLatest SiteState.RulesUnavailable
+            val members = engine.worksListMembership(jobs.everyJob, kind) ?: return@mapLatest SiteState.RulesUnavailable
             val audits = engine.parseSiteAudits(written.documents, session.timeZone) ?: return@mapLatest SiteState.RulesUnavailable
             val authored = engine.siteAuditAuthoredJobIds(audits, ids) ?: return@mapLatest SiteState.RulesUnavailable
             // An audit may name its job in the other case (see [jobSiteAudits]).

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -132,7 +133,7 @@ class BookingCancelledNotifier(
         val operatives = reads?.let { it.operatives() ?: it.operatives() }.orEmpty()
         val managers = access?.managers.orEmpty()
         val jobId = engine.bookingJobId(bookingPermissionRef(removed.collection, row)) ?: return NoticeReport(rulesUnavailable = true)
-        val job = jobId.value?.trim()?.takeIf { it.isNotEmpty() }?.let { jobOf(org, it, row, access?.jobs.orEmpty(), removed.timeZone) ?: return NoticeReport(rulesUnavailable = true) }
+        val job = jobId.value?.trim()?.takeIf { it.isNotEmpty() }?.let { jobOf(org, it, row, access, removed.timeZone) ?: return NoticeReport(rulesUnavailable = true) }
         val actor = reads?.session?.user ?: JsonObject(mapOf("id" to JsonPrimitive(removed.actorUid)))
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now()), removed.timeZone) ?: return NoticeReport(rulesUnavailable = true)
 
@@ -188,15 +189,18 @@ class BookingCancelledNotifier(
 
     /**
      * The booking's job: the loaded one with the same id (`normalizeDocumentId`), else the stored document read once,
-     * else `{ id, collection }`. Null only without a rulebook answer.
+     * else `{ id, collection }`. A job stored in both collections is the one the booking names (iOS
+     * `NotificationService.cancelledBookingJob`: a small work's booking looks in Small works first). Null only without a
+     * rulebook answer.
      */
-    private suspend fun jobOf(org: String, jobId: String, row: JsonObject, loaded: List<JsonObject>, zone: String): JsonObject? {
+    private suspend fun jobOf(org: String, jobId: String, row: JsonObject, access: ReplayBookingAccess?, zone: String): JsonObject? {
+        val named = row.text("jobCollection")?.takeIf { it == PROJECTS || it == SMALL_WORKS }
+        val loaded = access?.jobsFor(named).orEmpty()
         val key = engine.normalizeDocumentId(jobId) ?: return null
         for (job in loaded) {
             val other = job.text("id")?.takeIf { it.isNotBlank() } ?: continue
             if ((engine.normalizeDocumentId(other) ?: return null) == key) return job
         }
-        val named = row.text("jobCollection")?.takeIf { it == PROJECTS || it == SMALL_WORKS }
         if ('/' !in jobId) {
             for (collection in named?.let(::listOf) ?: listOf(PROJECTS, SMALL_WORKS)) {
                 val found = reader.serverThenCache("organizations/$org/$collection/$jobId") as? DocumentRead.Found ?: continue

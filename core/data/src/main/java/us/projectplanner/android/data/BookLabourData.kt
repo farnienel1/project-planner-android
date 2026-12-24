@@ -90,6 +90,9 @@ data class BookLabourPlace(
     val customLocationName: String? = null,
 )
 
+/** A job the viewer manages: its [collection] (`projects` or `smallWorks`) and [id]; one id can be a job in each. */
+data class ManagedJob(val collection: String, val id: String)
+
 /** Everything Book labour reads for one day (Book yourself in: for its days), as last loaded. */
 data class BookLabourSnapshot(
     /** The day, or the first of [dayKeys]. */
@@ -122,10 +125,10 @@ data class BookLabourSnapshot(
     val fromCache: Boolean = false,
     val failedSources: Int = 0,
     /**
-     * Book yourself in only: the ids of the bookable jobs the viewer manages (`isJobManager(viewer, job, managers)`), for
-     * "My projects and small works" (iOS `myManagedProjects` / `myManagedSmallWorks`). Empty for Book labour.
+     * Book yourself in only: the bookable jobs the viewer manages (`isJobManager(viewer, job, managers)`), for "My projects
+     * and small works" (iOS `myManagedProjects` / `myManagedSmallWorks`, a list for each). Empty for Book labour.
      */
-    val managedJobIds: Set<String> = emptySet(),
+    val managedJobs: Set<ManagedJob> = emptySet(),
     /** Every day booked, sorted: [dayKey] alone, or Book yourself in's days ("Book more than one day"). */
     val dayKeys: List<String> = listOf(dayKey),
     /** `dailyOverviewSettings` of each of [dayKeys] (each day priced under its own working hours). */
@@ -327,17 +330,17 @@ class BookLabourData(
             "bookingCollection" to JsonPrimitive(if (selfBooking) BookingCollection.MANAGER_SCHEDULE else BookingCollection.LABOUR),
         ))
         val viewer = read.viewer
-        val projects = engine.bookableJobs(engine.worksListMembership(day.jobs, PROJECTS) ?: return unavailable, viewer, context) ?: return unavailable
-        val smallWorks = engine.bookableJobs(engine.worksListMembership(day.jobs, SMALL_WORKS) ?: return unavailable, viewer, context) ?: return unavailable
-        val managedJobIds = if (!selfBooking) emptySet() else {
+        val projects = engine.bookableJobs(engine.worksListMembership(day.everyJob, PROJECTS) ?: return unavailable, viewer, context) ?: return unavailable
+        val smallWorks = engine.bookableJobs(engine.worksListMembership(day.everyJob, SMALL_WORKS) ?: return unavailable, viewer, context) ?: return unavailable
+        val managedJobs = if (!selfBooking) emptySet() else {
             // `isJobManager` reads `managers` rows as `{ id, email }` (as the variation tracker passes them).
             val catalogue = day.managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
-            val ids = LinkedHashSet<String>()
-            for (job in projects + smallWorks) {
+            val managed = LinkedHashSet<ManagedJob>()
+            for ((collection, list) in listOf(PROJECTS to projects, SMALL_WORKS to smallWorks)) for (job in list) {
                 val id = job.text("id") ?: continue
-                if (engine.isJobManager(viewer, job, catalogue) ?: return unavailable) ids += id
+                if (engine.isJobManager(viewer, job, catalogue) ?: return unavailable) managed += ManagedJob(collection, id)
             }
-            ids
+            managed
         }
         return BookLabourState.Ready(BookLabourSnapshot(
             dayKey = dayKey,
@@ -362,7 +365,7 @@ class BookLabourData(
             downloadUnanswered = downloadUnanswered,
             fromCache = day.fromCache || labour.fromCache || schedule.fromCache,
             failedSources = day.failedSources + labour.failedSources + schedule.failedSources,
-            managedJobIds = managedJobIds,
+            managedJobs = managedJobs,
             dayKeys = days,
             daySettings = days.associateWith { daySettings.getValue(it) },
         ))

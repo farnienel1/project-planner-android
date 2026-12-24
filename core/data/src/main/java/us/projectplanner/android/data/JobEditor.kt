@@ -232,7 +232,7 @@ class JobFormData(
         val no = JobFormState.RulesUnavailable
         val who = viewer.viewer.viewer
         val catalogueRows = managers.items.map(::idEmail)
-        val job = jobId?.let { id -> jobs.items.firstOrNull { it.text("id") == id && it.text("collection") == collection } ?: return JobFormState.NotFound }
+        val job = jobId?.let { id -> jobs.jobsOfKind(collection).firstOrNull { it.text("id") == id } ?: return JobFormState.NotFound }
         val allowed = if (job == null) engine.canCreateJob(who, collection) else engine.canEditJob(who, job, collection, catalogueRows)
         if (allowed == null) return no
         if (!allowed) return JobFormState.NotAllowed

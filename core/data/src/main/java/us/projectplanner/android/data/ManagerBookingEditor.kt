@@ -310,7 +310,7 @@ class ManagerBookingEditor(
         val row = parsed(booking, stored, session.timeZone) ?: return null
         val asked = bookingPermissionRef(booking.collection, row)
         val jobId = (engine.bookingJobId(asked) ?: return null).value?.trim().orEmpty()
-        val job = if (jobId.isEmpty()) null else access.jobs.firstOrNull { it.text("id")?.trim().equals(jobId, ignoreCase = true) }
+        val job = if (jobId.isEmpty()) null else access.jobsFor(row.text("jobCollection")).firstOrNull { it.text("id")?.trim().equals(jobId, ignoreCase = true) }
         return engine.canWriteBooking(access.viewer, asked, job, access.managers)
     }
 
