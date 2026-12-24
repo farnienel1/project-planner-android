@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 
 /**
  * The Daily Overview screen's label wrappers answer as the rulebook does in Node (web `lib/canonical`):
- * `dailyOverviewStandardHoursLabel`, `leaveHalfDayLabel` (also behind `leaveHalfDayLabelEach`), `siteMapLeaveSummary`
+ * `overviewDayWords`, `dailyOverviewStandardHoursLabel`, `leaveHalfDayLabel` (also behind `leaveHalfDayLabelEach`), `siteMapLeaveSummary`
  * and `addCalendarDayKeysEach`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -35,6 +35,13 @@ class DailyOverviewLabelsTest {
             obj("policyOrState" to null, "dayKey" to "2026-12-08", "timeZone" to "Europe/London", "loaded" to true),
         )
         assertEquals("Standard hrs", label?.text("label"))
+    }
+
+    @Test fun theDaysOwnWords() = runTest {
+        val words = engine.overviewDayWords(listOf("Una Booked (missing 8h)", "Cher", "Una Booked (missing 8h)"))!!
+        assertEquals("Half-day unbooked", words.halfDayUnbookedTitle)
+        assertEquals(listOf("Standard", "Std + OT", "OT only", "Ann. leave", "Half day"), words.legend)
+        assertEquals(mapOf("Una Booked (missing 8h)" to "UB", "Cher" to "CH"), words.initials)
     }
 
     /** The policy as `dailyOverviewSettings` gives it, on a Saturday with a set window: the label and hint change. */

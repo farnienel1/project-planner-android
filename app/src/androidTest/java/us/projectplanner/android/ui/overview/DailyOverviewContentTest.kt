@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,15 +31,17 @@ import us.projectplanner.android.ui.assertTextNotCut
 class DailyOverviewContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val person = PersonRow("b1", "Ollie Op", "OO", "07:30–16:00", "8h", "labour")
+    private val person = PersonRow("b1", "Ollie Op", "OO", "07:30–16:00", "8h", "labour", personKey = "P1", tone = "standard")
 
     private fun view(isToday: Boolean = true, leave: List<LeaveRow>? = emptyList(), offline: Boolean = false) = OverviewView(
         dayKey = "2026-12-08", dayLabel = "Tuesday, 8 December 2026", isToday = isToday, labourHoursText = "16",
-        standardHoursText = "15.5", standardLabel = "Standard hrs", standardHint = null, overtimeText = "0.5h",
+        standardHoursText = "15.5", standardLabel = "Standard hrs", standardHint = null, overtimeText = null, overtimeHoursText = "0.5",
         peopleCount = 2, jobsCount = 1, bookedPeopleCount = 2, unbookedCount = 1, unbookedNames = listOf("Una Booked"),
         officeCount = 0, wfhCount = 0, onSiteCount = 2, leaveCover = emptyList(), leave = leave, otherGroups = emptyList(),
         siteSurvey = emptyList(), jobs = listOf(JobCard("job-1", "job-1", "J100", "High St", false, "16h booked", listOf(person))),
-        empty = false, fromCache = false, offline = offline,
+        empty = false, fromCache = false, offline = offline, halfDayUnbookedTitle = "Half-day unbooked",
+        legend = listOf("Standard", "Std + OT", "OT only", "Ann. leave", "Half day"),
+        initials = mapOf("Una Booked" to "UB", "Bea Bee" to "BB", "Ann Leave" to "AL"),
     )
 
     private var backs = 0
@@ -60,9 +63,43 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.unbooked").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Una Booked").assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.job.job-1").performScrollTo()
-        rule.onNodeWithText("J100 · High St").assertIsDisplayed()
+        rule.onNodeWithText("J100").assertIsDisplayed()
+        rule.onNodeWithText("High St").assertIsDisplayed()
+        rule.onNodeWithText("1 person · 16h booked").assertIsDisplayed()
         rule.onNodeWithText("Ollie Op").assertIsDisplayed()
         rule.onNodeWithText("8h").assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.row.b1.type", useUnmergedTree = true).assertTextEquals("Standard")
+        rule.onNodeWithTag("dailyOverview.annualLeave").assertDoesNotExist()
+    }
+
+    /** iOS `overtimeStatText`: the rulebook's sum, else its clock hours; the hint shows on a set-window weekend day. */
+    @Test fun theOvertimeAndWeekendWindowFigures() {
+        var shown by mutableStateOf(view())
+        rule.setContent { DailyOverviewContent(OverviewUi.Ready(shown), onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        rule.onNodeWithText("0.5h OT").assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.standardHint").assertDoesNotExist()
+        rule.runOnIdle { shown = view().copy(overtimeText = "4.5h OT × 1.5 = 6.75h", standardLabel = "Weekend window hrs", standardHint = "07:30–13:00 counts as a full day") }
+        rule.onNodeWithText("4.5h OT × 1.5 = 6.75h").assertIsDisplayed()
+        rule.onNodeWithText("07:30–13:00 counts as a full day").assertIsDisplayed()
+    }
+
+    /** iOS `otherScheduleRevampSection`: one card, each place under its own header, and how many different people. */
+    @Test fun otherPlacesShareACardAndCountEachPersonOnce() {
+        val office = PersonRow("m1", "Mia Man", "MM", "AM 07:30–11:45", "4h", "manager", personKey = "P2", tone = "halfDay")
+        val home = PersonRow("m2", "Mia Man", "MM", "17:00–19:00", "2h", "manager", personKey = "P2", tone = "otOnly", overtimeColour = true)
+        show(OverviewUi.Ready(view().copy(otherGroups = listOf(PlaceGroup("office", "Office", listOf(office)), PlaceGroup("working_from_home", "Working from home", listOf(home))))))
+        rule.onNodeWithTag("dailyOverview.other").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("1 person").assertExists()
+        rule.onAllNodesWithText("Managers / admins").assertCountEquals(2)
+        rule.onNodeWithTag("dailyOverview.row.m1.type", useUnmergedTree = true).assertTextEquals("Half day")
+        rule.onNodeWithTag("dailyOverview.row.m2.type", useUnmergedTree = true).assertTextEquals("OT only")
+        rule.onNodeWithTag("dailyOverview.row.m1").assertHasNoClickAction()
+    }
+
+    @Test fun aDayWithNothingSaysNoBookings() {
+        show(OverviewUi.Ready(view().copy(jobs = emptyList(), unbookedNames = emptyList(), unbookedCount = 0, empty = true)))
+        rule.onNodeWithTag("dailyOverview.empty").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No bookings").assertIsDisplayed()
     }
 
     @Test fun theDayPickerAndCloseCallBack() {
@@ -85,9 +122,9 @@ class DailyOverviewContentTest {
     }
 
     @Test fun leaveRowsShowTheSlot() {
-        show(OverviewUi.Ready(view(leave = listOf(LeaveRow("h1", "Ann Leave", "AM 07:30–11:45"), LeaveRow("h2", null, "Full day")))))
+        show(OverviewUi.Ready(view(leave = listOf(LeaveRow("h1", "Ann Leave", "AM 07:30–11:45"), LeaveRow("h2", "Unknown person", "Full day")))))
         rule.onNodeWithText("Ann Leave").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("On annual leave · AM 07:30–11:45").assertIsDisplayed()
+        rule.onNodeWithText("Annual leave · AM 07:30–11:45").assertIsDisplayed()
         rule.onNodeWithText("Unknown person").assertIsDisplayed()
     }
 
@@ -223,6 +260,7 @@ class DailyOverviewContentTest {
                 onClose = {}, onToday = {}, onBack = {}, onNext = {}, onBookLabour = { opened += it },
             )
         }
+        rule.onNodeWithText("Half-day unbooked").assertExists()
         rule.onNodeWithTag("dailyOverview.bookLabour").performScrollTo().assertUsable().performClick()
         rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").performScrollTo().assertUsable().performClick()
         assertEquals(listOf("2026-12-08", "2026-12-08"), opened)
