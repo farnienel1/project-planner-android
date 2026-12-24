@@ -4,6 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,5 +66,16 @@ class PasswordFormTest {
         assertFalse(state.value.saving)
         state.saveOnce(policy = { Answered(null) }) { sent += it }
         assertEquals(1, sent.size)
+    }
+
+    /** Left while the rules are asked: the emptied form is the next visit's, and says nothing about the last press. */
+    @Test fun aFormLeftWhileTheRulesAreAskedSaysNothingAfterwards() = runTest {
+        val state = MutableStateFlow(form)
+        launch { state.saveOnce(policy = { delay(50); Answered("Password must be at least 8 characters.") }) { } }
+        runCurrent()
+        assertTrue(state.value.saving)
+        state.value = PasswordForm()
+        advanceUntilIdle()
+        assertEquals(PasswordForm(), state.value)
     }
 }

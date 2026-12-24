@@ -126,11 +126,14 @@ internal class JobFormSaving {
     /** Runs [save]; null when it was not run. */
     suspend fun once(save: suspend () -> JobSaveOutcome): JobSaveOutcome? {
         if (_closed.value || !_busy.compareAndSet(expect = false, update = true)) return null
-        val outcome = save()
-        // Closed before Save works again, so no tap falls between the two.
-        if (outcome == JobSaveOutcome.Saved || outcome == JobSaveOutcome.NothingChanged || outcome is JobSaveOutcome.PendingSync) _closed.value = true
-        _busy.value = false
-        return outcome
+        try {
+            val outcome = save()
+            // Closed before Save works again, so no tap falls between the two.
+            if (outcome == JobSaveOutcome.Saved || outcome == JobSaveOutcome.NothingChanged || outcome is JobSaveOutcome.PendingSync) _closed.value = true
+            return outcome
+        } finally {
+            _busy.value = false
+        }
     }
 }
 

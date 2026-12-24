@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.settings
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import us.projectplanner.android.rulebook.Answered
 
 /**
@@ -47,10 +46,12 @@ data class PasswordForm(
 internal suspend fun MutableStateFlow<PasswordForm>.saveOnce(policy: suspend (String) -> Answered<String>?, send: suspend (PasswordForm) -> Unit) {
     val start = value
     if (start.saving || !start.dirty) return
-    if (!compareAndSet(start, start.copy(saving = true, problem = null, failure = null))) return
+    val pressed = start.copy(saving = true, problem = null, failure = null)
+    if (!compareAndSet(start, pressed)) return
     when (val check = start.check(if (start.new.isEmpty()) null else policy(start.new))) {
-        is PasswordCheck.Problem -> update { it.copy(saving = false, problem = check.problem) }
-        PasswordCheck.Incomplete -> update { it.copy(saving = false) }
+        // Only on the form that was pressed: left meanwhile, it is empty and has nothing to say.
+        is PasswordCheck.Problem -> compareAndSet(pressed, pressed.copy(saving = false, problem = check.problem))
+        PasswordCheck.Incomplete -> compareAndSet(pressed, pressed.copy(saving = false))
         PasswordCheck.Send -> send(start)
     }
 }

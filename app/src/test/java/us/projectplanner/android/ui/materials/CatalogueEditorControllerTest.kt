@@ -172,10 +172,6 @@ class CatalogueEditorControllerTest {
         assertNull(c.editor.value!!.input.contentMeasure)
     }
 
-    /**
-     * Known issue #128: a sheet whose save waits for the server can be cancelled and another opened and saved. The first
-     * save's late answer must not clear or close the second sheet; a late refusal of the first still says so.
-     */
     /** A new item's id is made in the save: while the server has not answered, another tap would add it again. */
     @Test fun aTapWhileTheSaveWaitsForTheServerAddsNothingMore() = runTest {
         val editing = FakeEditing()
@@ -196,6 +192,10 @@ class CatalogueEditorControllerTest {
         assertNull(c.editor.value)
     }
 
+    /**
+     * Known issue #128: a sheet whose save waits for the server can be cancelled and another opened and saved. The first
+     * save's late answer must not clear or close the second sheet; a late refusal of the first still says so.
+     */
     @Test fun aLateAnswerForAClosedSheetLeavesTheNewSheetAlone() = runTest {
         val editing = FakeEditing()
         val first = CompletableDeferred<CatalogueSave>()
