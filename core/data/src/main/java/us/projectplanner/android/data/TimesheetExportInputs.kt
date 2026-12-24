@@ -47,6 +47,11 @@ data class ExportPerson(
     val inputs: OwnLabourInputs,
     /** [ExportPayStatus]. */
     val pay: String,
+    /**
+     * Their row with the pay profile's employment laid over (`overlayPayProfile`): the days that count on their timesheet
+     * (`timesheetDaysForPerson`). Pay type is private pay, so the users row may not have it.
+     */
+    val employed: JsonObject = inputs.person,
 )
 
 /** What an export reads besides the sheets themselves. */
@@ -69,7 +74,10 @@ sealed interface ExportInputs {
 
 /** Reads an export's inputs. A fake in tests. */
 fun interface TimesheetExportSource {
-    /** The inputs of [personIds]. With [labour] false the bookings and rates are not read (a PDF drawn from its signed copy). */
+    /**
+     * The inputs of [personIds]. With [labour] false the bookings, the rates and their private pay are not read (a PDF drawn
+     * from its signed copy uses none of them); [ExportPerson.pay] then says only whether the viewer may see their pay.
+     */
     suspend fun read(personIds: List<String>, labour: Boolean): ExportInputs
 }
 
@@ -116,7 +124,7 @@ class TimesheetExportReads(
         val roster = PayrunSnapshotBuilder(engine, zone).people(b.users, null, orgId, creator, organizationAnnualLeaveDefaultsMap(b.organization))
             ?: return ExportInputs.RulesUnavailable
         val viewer = roster.firstOrNull { it.text("id") == session.uid } ?: return ExportInputs.RulesUnavailable
-        val profiles = profiles(b)
+        val profiles = if (labour) profiles(b) else RosterPayProfiles.Off
         if (profiles == RosterPayProfiles.RulesUnavailable) return ExportInputs.RulesUnavailable
         val wholeHistory = CompletableDeferred<PlannedRows?>()
         val limit = Semaphore(PEOPLE_AT_ONCE)
@@ -184,8 +192,8 @@ class TimesheetExportReads(
         val name = engine.personSignatureName(person)?.ifBlank { null } ?: person.text("email")?.ifBlank { null } ?: return none
         val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return none
         val mayPrice = engine.canViewPersonPay(session.user, person, b.users, "timesheetReview") ?: return none
-        // Their private pay, under their own id or else a login id they had before. One the server gives no answer for is
-        // never read as "no pay": it stays not loaded.
+        // Their private pay, under their own id or else a login id they had before ([OwnPayProfile]). A read the server gives
+        // no answer for is never read as "no pay": it stays not loaded.
         var noRule = false
         val own = if (!mayPrice) null else withTimeoutOrNull(waitMs) {
             OwnPayProfile(engine, listener, orgId).read(person, profiles).firstOrNull { read -> if (read == null) { noRule = true; true } else read.loaded }
@@ -212,11 +220,15 @@ class TimesheetExportReads(
             bookingsLoaded = false,
             bookingsFailed = false,
             bookingsFromServer = false,
-            payProfileLoaded = pay == ExportPayStatus.READY,
+            payProfileLoaded = labour && pay == ExportPayStatus.READY,
             rateHistoryLoaded = false,
         )
         if (!labour || pay != ExportPayStatus.READY) return PersonRead.Read(ExportPerson(id, name, owners, base, pay))
 
+        val employed = own?.profile?.let { profile ->
+            val laid = PayrunSnapshotBuilder(engine, zone).employment(person, mapOf(id to profile), organizationAnnualLeaveDefaultsMap(b.organization))
+            JsonObject(person + (laid ?: return none))
+        } ?: person
         val ids = engine.overtimePersonIds(person, b.users, b.operatives) ?: return none
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = profiles !is RosterPayProfiles.Off) ?: return none
         val rates = when (plan.text("kind")) {
@@ -241,6 +253,7 @@ class TimesheetExportReads(
                 rateHistoryLoaded = rates != null,
             ),
             pay,
+            employed,
         ))
     }
 

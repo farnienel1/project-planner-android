@@ -55,6 +55,8 @@ class TimesheetExportContentTest {
     private val own = "Your own timesheet is not in this export — nobody exports their own sheet. Your line manager or another admin exports it."
     private val open = ExportOptions(ActionGate.Enabled, "Include UTR and VAT number", own)
 
+    private val interrupted = "Your last export (Luke Baldino, Ann Wood) was interrupted before sending finished, so some PDFs or the email may not have been sent. Open Exported to download any timesheet again (PDF)."
+
     private fun show(export: () -> TimesheetExportActions?, tab: UserTimesheetsTab = UserTimesheetsTab.Signed, users: UserTimesheets = lists) = rule.setContent {
         UserTimesheetsContent(PageState.Ready(users), tab, "Europe/London", onTab = {}, onBack = {}, onOpen = {}, export = export())
     }
@@ -119,6 +121,19 @@ class TimesheetExportContentTest {
         rule.onNodeWithTag("pay.users.export.left.0").assertTextEquals("Not exported — no longer signed off. (Ann Wood)")
     }
 
+    /** An export the app was closed in is told until it is dismissed; an ordinary outcome has nothing to dismiss. */
+    @Test fun anInterruptedExportIsSaidUntilItIsDismissed() {
+        var dismissed = 0
+        var ui by mutableStateOf(TimesheetExportUi(message = interrupted, failed = true, unfinished = true))
+        show({ TimesheetExportActions(ui = ui, options = open, onDismissUnfinished = { dismissed++ }) })
+        rule.onNodeWithTag("pay.users.export.message").assertTextEquals(interrupted)
+        to("pay.users.export.dismiss").assertTextEquals("Dismiss").performClick()
+        assertEquals(1, dismissed)
+        ui = TimesheetExportUi(message = "2 exported.")
+        rule.waitForIdle()
+        none("pay.users.export.dismiss")
+    }
+
     @Test fun anExportedRowOffersItsPdf() {
         val pressed = mutableListOf<SheetRow>()
         var export by mutableStateOf(TimesheetExportActions(options = open, onDownload = { pressed += it }))
@@ -157,6 +172,17 @@ class TimesheetExportContentTest {
                 val text = to(tag).assertIsDisplayed().assertTextNotCut()
                 if (condition == PhoneCondition.Dark) text.assertStandsOutInDark()
             }
+        }
+    }
+
+    @Test fun phoneConditionsAnInterruptedExport() {
+        rule.showUnderEachCondition(content = {
+            UserTimesheetsContent(PageState.Ready(lists), UserTimesheetsTab.Signed, "Europe/London", {}, {}, {}, export = TimesheetExportActions(ui = TimesheetExportUi(message = interrupted, failed = true, unfinished = true), options = open))
+        }) { condition ->
+            val text = to("pay.users.export.message").assertIsDisplayed().assertTextNotCut()
+            if (condition == PhoneCondition.Dark) text.assertStandsOutInDark()
+            to("pay.users.export.dismiss").assertUsable()
+            rule.assertTextsNotCut("pay.users.export.dismiss")
         }
     }
 

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.exportIncludesSensitiveFields
@@ -33,15 +34,6 @@ fun interface TimesheetPdfMaker {
 /** A person's UTR and VAT number for the PDF ("" for one not stored). */
 data class ExportTaxIds(val utr: String, val vat: String)
 
-/** What [TimesheetExportPages.taxIds] came to. */
-sealed interface ExportTaxRead {
-    data object RulesUnavailable : ExportTaxRead
-    data object Failed : ExportTaxRead
-
-    /** [ids] null: this export does not carry them. */
-    data class Read(val ids: ExportTaxIds?) : ExportTaxRead
-}
-
 /** One sheet's PDF as the rulebook writes it. */
 data class ExportPage(
     val documentId: String,
@@ -50,7 +42,7 @@ data class ExportPage(
     val startDayKey: String,
     val endDayKey: String,
     val personName: String,
-    /** The person's users row; null for someone no longer in the organisation. */
+    /** [ExportPerson.employed]; null for someone no longer in the organisation. */
     val person: JsonObject?,
     val organization: JsonObject,
     val currency: String,
@@ -143,20 +135,20 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
 
     /**
      * The person's UTR and VAT number when the exporter asked for them and may see them (`canViewSensitiveProfile`,
-     * `exportIncludesSensitiveFields`), read from `sensitiveProfileDocPath` with `resolveSensitiveProfile`. iOS:
-     * `InvoicePDFGenerationSupport.taxIdsForExport`, which prints none when the read fails; here a failed read is said.
+     * `exportIncludesSensitiveFields`), read from `sensitiveProfileDocPath` with `resolveSensitiveProfile`. A value of null:
+     * the PDF goes without them, also when they could not be read (as iOS `InvoicePDFGenerationSupport.taxIdsForExport` and
+     * web `loadTaxIds`; P653 asks whether that should be said). Null: no rulebook answer.
      */
-    suspend fun taxIds(session: Session, viewerRole: JsonObject, personId: String, person: JsonObject, requested: Boolean): ExportTaxRead {
-        val none = ExportTaxRead.RulesUnavailable
-        val canView = engine.canViewSensitiveProfile(session.uid, personId, viewerRole) ?: return none
-        if (!(engine.exportIncludesSensitiveFields(requested, canView) ?: return none)) return ExportTaxRead.Read(null)
-        val path = engine.sensitiveProfileDocPath(personId) ?: return none
-        val stored = when (val read = reader.serverThenCache(path)) {
-            is DocumentRead.Found -> (if (read.fromCache) null else FirestoreJson.of(read.data) as? JsonObject) ?: return ExportTaxRead.Failed
+    suspend fun taxIds(session: Session, viewerRole: JsonObject, personId: String, person: JsonObject, requested: Boolean): Answered<ExportTaxIds>? {
+        val without = Answered<ExportTaxIds>(null)
+        val canView = engine.canViewSensitiveProfile(session.uid, personId, viewerRole) ?: return null
+        if (!(engine.exportIncludesSensitiveFields(requested, canView) ?: return null)) return without
+        val stored = when (val read = reader.serverThenCache(engine.sensitiveProfileDocPath(personId) ?: return null)) {
+            is DocumentRead.Found -> (if (read.fromCache) null else FirestoreJson.of(read.data) as? JsonObject) ?: return without
             DocumentRead.Missing -> null
-            is DocumentRead.Failed -> return ExportTaxRead.Failed
+            is DocumentRead.Failed -> return without
         }
-        val ids = engine.resolveSensitiveProfile(stored, person) ?: return none
-        return ExportTaxRead.Read(ExportTaxIds(utr = ids.text("utrNumber").orEmpty(), vat = ids.text("vatNumber").orEmpty()))
+        val ids = engine.resolveSensitiveProfile(stored, person) ?: return null
+        return Answered(ExportTaxIds(utr = ids.text("utrNumber").orEmpty(), vat = ids.text("vatNumber").orEmpty()))
     }
 }

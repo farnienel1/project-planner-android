@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetDaysForPerson
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import java.time.Instant
 
@@ -117,6 +118,13 @@ class TimesheetExportReadsTest {
         assertFalse("bookings" in listener.asked)
     }
 
+    /** Nor their private pay, which may not even be readable just then. */
+    @Test fun aDrawnCopyNeedsNoPrivatePay() = runBlocking<Unit> {
+        val listener = Listener(stored, cached = setOf("payProfiles"))
+        assertEquals(ExportPayStatus.READY, ready(listOf("ollie"), listener, privatePay, labour = false).people.getValue("ollie").pay)
+        assertFalse("payProfiles" in listener.asked)
+    }
+
     @Test fun bookingsOnlyThePhoneHasAreNotLoaded() = runBlocking<Unit> {
         val read = read(listOf("ollie"), Listener(stored, cached = setOf("bookings")), waitMs = 3_000) as ExportInputs.Ready
         val inputs = read.people.getValue("ollie").inputs
@@ -151,13 +159,20 @@ class TimesheetExportReadsTest {
         assertEquals("ollie-old", ollie.inputs.payProfile!!.text("subjectId"))
     }
 
-    /** A former login's pay the rules refuse is not "no pay": they are held back, never priced at nothing. */
-    @Test fun aFormerLoginsPayThatIsRefusedIsNotLoaded() = runBlocking<Unit> {
-        val read = read(listOf("ollie"), Listener(stored + ("users" to movedOver), refused = setOf("ollie-old")), privatePay, waitMs = 3_000) as ExportInputs.Ready
-        val ollie = read.people.getValue("ollie")
-        assertEquals(ExportPayStatus.FAILED, ollie.pay)
+    /** A former login the rules refuse has no profile, as on web and the iPhone: nobody is held back for it. */
+    @Test fun aFormerLoginTheRulesRefuseHoldsNobodyBack() = runBlocking<Unit> {
+        val ollie = ready(listOf("ollie"), Listener(stored + ("users" to movedOver), refused = setOf("ollie-old")), privatePay).people.getValue("ollie")
+        assertEquals(ExportPayStatus.READY, ollie.pay)
         assertNull(ollie.inputs.payProfile)
-        assertFalse(ollie.inputs.payProfileLoaded)
+    }
+
+    /** Pay type is private pay: the days that count follow the profile, not the users row. */
+    @Test fun theDaysThatCountFollowThePrivatePayType() = runBlocking<Unit> {
+        val profile = doc("ollie", "userId" to s("ollie"), "employmentType" to s("paye"), "employmentTypeTransitionFrom" to s("self_employed"), "employmentTypeEffectiveAt" to at("2026-12-03T00:00:00Z"))
+        val ollie = ready(listOf("ollie"), Listener(stored + ("payProfiles" to listOf(profile))), privatePay).people.getValue("ollie")
+        suspend fun days(person: JsonObject) = engine.timesheetDaysForPerson(OwnTimesheetLabour.timesheetPerson(person), "2026-12-01", "2026-12-04", zone)
+        assertEquals(listOf("2026-12-01", "2026-12-02"), days(ollie.employed))
+        assertEquals(4, days(ollie.inputs.person)!!.size)
     }
 
     /** No profile under any login, and the server says so: exported as web exports them. */

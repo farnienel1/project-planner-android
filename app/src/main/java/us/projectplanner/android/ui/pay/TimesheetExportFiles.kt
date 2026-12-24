@@ -5,7 +5,12 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
+import us.projectplanner.android.data.UnfinishedExports
 
 /**
  * An exported timesheet PDF's own FileProvider (manifest authority `{applicationId}.timesheetfiles`), reading only
@@ -13,20 +18,38 @@ import us.projectplanner.android.R
  */
 class TimesheetFileProvider : FileProvider(R.xml.timesheet_file_paths)
 
-/** Download PDF's file (parity A66): written to `cache/timesheets`, handed to the share sheet, removed later. */
+/**
+ * The timesheet PDFs that pass through the app's temporary folder (parity A66): Download PDF's file, handed to the share
+ * sheet (`cache/timesheets`), and each export's PDF while its backup copy uploads (`cache/timesheet-export`). They hold pay:
+ * what is older than ten minutes goes when User timesheets opens, everything goes when nobody is signed in.
+ */
 object TimesheetExportFiles {
     private const val CLEAN_AFTER_MS = 10 * 60 * 1000L
 
-    private fun folder(context: Context) = File(context.cacheDir, "timesheets")
+    private fun shared(cache: File) = File(cache, "timesheets")
 
-    fun write(context: Context, fileName: String, bytes: ByteArray): File {
-        val dir = folder(context).apply { mkdirs() }
+    /** Where an export writes a PDF while it uploads. */
+    fun uploads(cache: File) = File(cache, "timesheet-export")
+
+    fun write(cache: File, fileName: String, bytes: ByteArray): File {
+        val dir = shared(cache).apply { mkdirs() }
         return File(dir, File(fileName).name).apply { writeBytes(bytes) }
     }
 
-    /** Removes PDFs older than ten minutes: a share sheet may still be reading a newer one. */
-    fun clean(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        folder(context).listFiles()?.filter { nowMs - it.lastModified() > CLEAN_AFTER_MS }?.forEach { it.delete() }
+    /** Removes what is older than ten minutes: a share sheet or an upload may still be reading a newer one. */
+    fun clean(cache: File, nowMs: Long = System.currentTimeMillis()) {
+        for (folder in listOf(shared(cache), uploads(cache))) {
+            folder.listFiles()?.filter { nowMs - it.lastModified() > CLEAN_AFTER_MS }?.forEach { it.delete() }
+        }
+    }
+
+    /** Each time [uid] says nobody is signed in, also at app start: every PDF and the note of an [unfinished] export go. */
+    suspend fun clearWhenSignedOut(uid: Flow<String?>, cache: File, unfinished: UnfinishedExports) = uid.distinctUntilChanged().collect { signedIn ->
+        if (signedIn == null) withContext(Dispatchers.IO) {
+            shared(cache).deleteRecursively()
+            uploads(cache).deleteRecursively()
+            unfinished.clear()
+        }
     }
 
     /** The share sheet with a read-only copy of [file] (iOS `InvoicingShareSheet`). */

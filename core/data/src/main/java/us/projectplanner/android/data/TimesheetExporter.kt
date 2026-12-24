@@ -24,8 +24,10 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.SavePlanWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.documentInstantMs
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
@@ -71,17 +73,18 @@ class TimesheetExportWords(
     val readFailed: String,
     /** A sheet that is no longer signed off, or no longer there, when it is read again. */
     val notSignedOff: String,
-    /** The UTR and VAT number asked for could not be read. */
-    val taxIdsFailed: String,
-    /** The same for one person's PDF of a sheet that is already exported. */
-    val taxIdsUnread: (name: String) -> String,
+    /**
+     * Someone whose pay could not be read (iOS `PrivatePayOverlayReadiness.exportSkippedMessage`). The rulebook's
+     * `TIMESHEET_EXPORT_PAY_UNKNOWN_MESSAGE` names a Retry button that only web has (P654).
+     */
+    val payUnknown: String,
+    /** The same on Download PDF, in place of `timesheetExportPayRefusal`'s words (P654). */
+    val payUnread: (name: String) -> String,
     /** iOS "Couldn't export {name}'s timesheet: {reason}". Only when it is certain that nothing was written. */
     val stampFailed: (name: String, reason: String) -> String,
-    /** The stamp was sent and no answer came, inside the rulebook's "Export stopped before the rest (…)". */
-    val stampUnconfirmed: (name: String) -> String,
-    /** The same as a whole sentence, when nothing else was exported. */
-    val stoppedUnconfirmed: (name: String) -> String,
-    /** Someone's sheet was exported before, beside [stoppedUnconfirmed] (the rulebook's summary names them otherwise). */
+    /** Stamps that were sent without an answer: nobody can say whether they are exported. */
+    val unconfirmed: String,
+    /** Someone's sheet was exported before, when [unconfirmed] stands in place of the rulebook's summary, which names them. */
     val exportedAlready: String,
     /** iOS "the PDF could not be drawn", inside "{name} (…)". */
     val pdfFailed: String,
@@ -116,7 +119,7 @@ sealed interface ExportOutcome {
         val message: String?,
         val left: List<String>,
         val stamped: Int,
-        /** Every stamped sheet went in an email that was confirmed. */
+        /** Every sheet was stamped or left out by the rules, and each stamped one went in an email that was confirmed. */
         val allSent: Boolean,
     ) : ExportOutcome
 }
@@ -146,12 +149,14 @@ sealed interface ExportDownload {
  *    export fields are written (`timesheetExportWriteFields`, `writeMetadataFields`). A failed stamp stops the rest; the
  *    sheets already stamped are still sent. When the server's answer is lost, the stamp may be saved all the same: this
  *    export's own stamp, found by the transaction's next run, by a look at the server or by the next press ([Doubt]), counts
- *    as exported by it, so its PDF, backup copy and email follow, once. "Not exported" is said only when it is certain.
+ *    as exported by it, so its PDF, backup copy and email follow, once. One that nobody can confirm is said to be so, and the
+ *    others go on. "Not exported" is said only when it is certain.
  * 3. Then, for each pay run (`timesheetExportRunGroups`): the PDFs, their backup copies (`timesheetExportStoragePath`) and one
  *    email (`timesheetExportEmailData`) with one request id, tried once more unless it was refused. An email that was not
  *    confirmed is reported as not sent, never as sent.
  *
- * From the first stamp on the run finishes even if the screen closes ([NonCancellable]): a stamped sheet is always sent.
+ * From the first stamp on the run finishes even if the screen closes ([NonCancellable]): a stamped sheet is always sent. If
+ * the app itself is closed on the way, [UnfinishedExports] still holds the run, and the page says so when it opens again.
  */
 class TimesheetExporter(
     private val engine: RulebookEngine,
@@ -165,6 +170,7 @@ class TimesheetExporter(
     private val pdf: TimesheetPdfMaker,
     /** A private folder for a PDF while its backup copy uploads; each file is deleted straight after. */
     private val folder: () -> File,
+    private val unfinished: UnfinishedExports,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newRequestId: () -> String = { java.util.UUID.randomUUID().toString() },
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -201,6 +207,8 @@ class TimesheetExporter(
         val nextId: String?,
         val earlier: List<Pair<String, JsonObject>>,
         val taxIds: ExportTaxIds?,
+        /** Their name, with the pay run when the export holds several. */
+        val label: String,
     )
 
     /** What the rules say about one copy of a sheet. */
@@ -220,6 +228,7 @@ class TimesheetExporter(
     /** One exported sheet and what its PDF is drawn from. */
     private class Stamped(
         val row: ExportSheet,
+        val label: String,
         /** Null: they left the organisation since (only a sheet of an earlier press). */
         val person: ExportPerson?,
         /** `timesheetPayrollLines`; none for a sheet of an earlier press, drawn from its signed copy alone. */
@@ -229,17 +238,15 @@ class TimesheetExporter(
         val stored: JsonObject,
         /** With the signed copy it carries. */
         val sheet: JsonObject,
-        /** Why no PDF can be made of it. */
-        val problem: String? = null,
     ) {
         val name get() = person?.name ?: row.personName
     }
 
     private fun Prepared.stamped(checked: Checked.Ready) =
-        Stamped(row, person, lines, taxIds, earlier, checked.stored, JsonObject(checked.sheet + (OVERRIDE_FIELD to checked.signed.getValue("signedCopy"))))
+        Stamped(row, label, person, lines, taxIds, earlier, checked.stored, JsonObject(checked.sheet + (OVERRIDE_FIELD to checked.signed.getValue("signedCopy"))))
 
     /** As the server has it: the copy it was stamped with. */
-    private fun Prepared.stamped(checked: Checked.Mine) = Stamped(row, person, lines, taxIds, earlier, checked.stored, checked.sheet)
+    private fun Prepared.stamped(checked: Checked.Mine) = Stamped(row, label, person, lines, taxIds, earlier, checked.stored, checked.sheet)
 
     /** Who was left out, as the messages name them. */
     private class LeftOut {
@@ -291,6 +298,7 @@ class TimesheetExporter(
     ): Work {
         val found = foundSaved(session, words)
         val sheets = listed.filter { row -> found.none { (doubt, _) -> doubt.row.documentId == row.documentId } }
+        val runs = runNames(sheets + found.map { (doubt, _) -> doubt.row })
         val inputs = when (val read = source.read(sheets.map { it.personId } + found.map { (doubt, _) -> doubt.row.personId }, labour = true)) {
             is ExportInputs.Ready -> read
             ExportInputs.RulesUnavailable -> rulesGone()
@@ -300,19 +308,30 @@ class TimesheetExporter(
         val wait = engine.timesheetExportPayWait(pay) ?: rulesGone()
         if (wait.flag("wait") ?: rulesGone()) stop(wait.text("message") ?: rulesGone())
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, session.timeZone) ?: rulesGone()
-        val payUnknown = engine.textConstant("TIMESHEET_EXPORT_PAY_UNKNOWN_MESSAGE") ?: rulesGone()
         val exporter = engine.personSignatureName(session.user)?.ifBlank { null } ?: session.uid
         val prepared = sheets.mapNotNull { row ->
             val person = inputs.people[row.personId]
             if (person == null || person.pay != ExportPayStatus.READY) {
-                left.say(payUnknown, person?.name ?: row.personName)
+                left.say(words.payUnknown, person?.name ?: row.personName)
                 null
             } else {
-                prepareOne(session, row, person, inputs, policyState, exporter, includeTaxIds, words, left)
+                prepareOne(session, row, person, inputs, policyState, exporter, runs[row.documentId], includeTaxIds, words, left)
             }
         }
-        return Work(inputs, prepared, found.map { (doubt, stored) -> resume(session, doubt, stored, inputs, includeTaxIds, words) })
+        return Work(inputs, prepared, found.map { (doubt, stored) -> resume(session, doubt, stored, inputs, runs[doubt.row.documentId], includeTaxIds, words) })
     }
+
+    /** By document, its pay run (`timesheetExportRunGroups`), when [rows] are of several: web then puts it after each name. */
+    private suspend fun runNames(rows: List<ExportSheet>): Map<String, String> {
+        val groups = engine.timesheetExportRunGroups(JsonArray(rows.map(::runOf)))?.map { it as? JsonObject ?: rulesGone() } ?: rulesGone()
+        if (groups.size < 2) return emptyMap()
+        return groups.flatMap { group ->
+            val period = group.text("periodText") ?: rulesGone()
+            (group["indexes"] as? JsonArray ?: rulesGone()).map { (rows.getOrNull((it as? JsonPrimitive)?.intOrNull ?: -1) ?: rulesGone()).documentId to period }
+        }.toMap()
+    }
+
+    private fun labelled(name: String, run: String?) = if (run == null) name else "$name ($run)"
 
     /**
      * The sheets an earlier press stamped without hearing so: the server has that very stamp now. They have left Signed off
@@ -321,31 +340,19 @@ class TimesheetExporter(
     private suspend fun foundSaved(session: Session, words: TimesheetExportWords): List<Pair<Doubt, JsonObject>> =
         doubts.entries.filter { (path, doubt) -> doubt.uid == session.uid && path == path(session, doubt.row.documentId) }.mapNotNull { (_, doubt) ->
             val stored = stored(session, doubt.row, words) ?: return@mapNotNull null
-            val sheet = engine.timesheetLoadedSheet(stored, doubt.row.documentId, session.timeZone, emptyList(), nowMs()) ?: rulesGone()
-            (doubt to stored).takeIf { exportedAtMs(sheet) == doubt.at }
+            (doubt to stored).takeIf { (exportedAt(stored) ?: rulesGone()).value == doubt.at }
         }
 
     /** What such a sheet's PDF is drawn from: its signed copy, as Download PDF draws it. */
     private suspend fun resume(
-        session: Session, doubt: Doubt, stored: JsonObject, inputs: ExportInputs.Ready, includeTaxIds: Boolean, words: TimesheetExportWords,
+        session: Session, doubt: Doubt, stored: JsonObject, inputs: ExportInputs.Ready, run: String?, includeTaxIds: Boolean, words: TimesheetExportWords,
     ): Stamped {
         val row = doubt.row
         val person = inputs.people[row.personId]
         val sheet = engine.timesheetLoadedSheet(stored, row.documentId, session.timeZone, person?.ownerUserIds.orEmpty(), nowMs()) ?: rulesGone()
         val earlier = pages.earlier(session, row.documentId) ?: stop(words.readFailed)
-        var problem = person?.let { payRefusal(it) }
-        val taxIds = if (person == null || problem != null) null else when (val read = pages.taxIds(session, inputs.viewerRole, person.id, person.inputs.person, includeTaxIds)) {
-            is ExportTaxRead.Read -> read.ids
-            ExportTaxRead.Failed -> { problem = words.taxIdsUnread(person.name); null }
-            ExportTaxRead.RulesUnavailable -> rulesGone()
-        }
-        return Stamped(row, person, JsonArray(emptyList()), taxIds, earlier, stored, sheet, problem)
-    }
-
-    /** `timesheetExportPayRefusal`: why a PDF of an exported sheet cannot be made yet, or null. */
-    private suspend fun payRefusal(person: ExportPerson): String? {
-        val refusal = engine.timesheetExportPayRefusal(person.pay, person.name).valueOrNull() ?: rulesGone()
-        return if (refusal is JsonNull) null else (refusal as? JsonPrimitive)?.takeIf { it.isString }?.content ?: rulesGone()
+        val taxIds = person?.let { (pages.taxIds(session, inputs.viewerRole, it.id, it.inputs.person, includeTaxIds) ?: rulesGone()).value }
+        return Stamped(row, labelled(person?.name ?: row.personName, run), person, JsonArray(emptyList()), taxIds, earlier, stored, sheet)
     }
 
     /** The server's copy of [row]; null when it is gone. */
@@ -356,8 +363,8 @@ class TimesheetExporter(
             is DocumentRead.Failed -> stop(words.readFailed)
         }
 
-    /** When [sheet] (`timesheetLoadedSheet`) was exported. */
-    private fun exportedAtMs(sheet: JsonObject): Long? = sheet.text("exportedAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+    /** When the sheet in [stored] was exported, to the millisecond ([Doubt.at]): the read sheet's own time has lost them. Null: no answer. */
+    private suspend fun exportedAt(stored: JsonObject): Answered<Long>? = engine.documentInstantMs(stored["exportedAt"] ?: JsonNull)
 
     private suspend fun notLoaded(): String =
         engine.timesheetSnapshotReady(bookingsLoaded = false, bookingsFailed = false, payProfileLoaded = true, rateHistoryLoaded = true)
@@ -366,7 +373,7 @@ class TimesheetExporter(
     /** One sheet's inputs, with its copy on the server asked the rules once; null when it is left out (named in [left]). */
     private suspend fun prepareOne(
         session: Session, row: ExportSheet, person: ExportPerson, inputs: ExportInputs.Ready, policyState: JsonObject, exporter: String,
-        includeTaxIds: Boolean, words: TimesheetExportWords, left: LeftOut,
+        run: String?, includeTaxIds: Boolean, words: TimesheetExportWords, left: LeftOut,
     ): Prepared? {
         val labour = person.inputs
         val ready = engine.timesheetSnapshotReady(
@@ -386,11 +393,7 @@ class TimesheetExporter(
             left.say(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: rulesGone(), person.name)
             return null
         }
-        val taxIds = when (val read = pages.taxIds(session, inputs.viewerRole, person.id, labour.person, includeTaxIds)) {
-            is ExportTaxRead.Read -> read.ids
-            ExportTaxRead.Failed -> { left.say(words.taxIdsFailed, person.name); return null }
-            ExportTaxRead.RulesUnavailable -> rulesGone()
-        }
+        val taxIds = (pages.taxIds(session, inputs.viewerRole, person.id, labour.person, includeTaxIds) ?: rulesGone()).value
         val ref = engine.parseTimesheetRevisionDocId(row.documentId) ?: rulesGone()
         val revision = (ref["revision"] as? JsonPrimitive)?.intOrNull ?: rulesGone()
         val nextId = engine.timesheetRevisionDocId(ref.text("baseDocumentId") ?: rulesGone(), revision + 1) ?: rulesGone()
@@ -402,11 +405,12 @@ class TimesheetExporter(
             nextId = nextId.ifBlank { null },
             earlier = pages.earlier(session, row.documentId) ?: stop(words.readFailed),
             taxIds = taxIds,
+            label = labelled(person.name, run),
         )
         val checked = check(session, prepared, stored, nowMs()) ?: rulesGone()
         // Saved in the moment since [foundSaved] looked: the transaction finds it too.
         if (checked is Checked.Ready || checked is Checked.Mine) return prepared
-        leaveOut(checked, person.name, words, left)
+        leaveOut(checked, prepared, words, left)
         return null
     }
 
@@ -414,8 +418,8 @@ class TimesheetExporter(
      * What the rules say about the copy of the sheet in [stored]: read (`timesheetLoadedSheet`), not exported yet, signed
      * (`timesheetPersonSigned`), still what was signed against the live bookings and pay (`signedTimesheetChangeForPeriod`,
      * `signedTimesheetActions.mayExport`, `timesheetExportSkipReason`), and its signed copy (`timesheetSnapshotStep`,
-     * `timesheetSignedSnapshot`). An export time of this very press ([at]), or of an earlier press that heard no answer, is
-     * this app's own stamp. Null: a rule did not answer.
+     * `timesheetSignedSnapshot`). An export time of this very press ([at], saved by this person), or of an earlier press that
+     * heard no answer, is this app's own stamp. Null: a rule did not answer.
      */
     private suspend fun check(session: Session, p: Prepared, stored: JsonObject?, at: Long): Checked? {
         // iOS and web pass over a sheet that is gone or no longer signed; here it is named.
@@ -423,8 +427,11 @@ class TimesheetExporter(
         val sheet = engine.timesheetLoadedSheet(stored, p.row.documentId, session.timeZone, p.person.ownerUserIds, at) ?: return null
         val exportedAtStored = (sheet["exportedAtStored"] as? JsonPrimitive)?.booleanOrNull ?: return null
         if (exportedAtStored) {
-            val own = setOfNotNull(at, doubts[path(session, p.row.documentId)]?.takeIf { it.uid == session.uid }?.at)
-            return if (exportedAtMs(sheet) in own) Checked.Mine(stored, sheet) else Checked.AlreadyExported
+            val exportedAt = (exportedAt(stored) ?: return null).value
+            // Not `updatedBy` for an earlier press: anyone may have saved the sheet since.
+            val mine = exportedAt == at && stored.text("updatedBy") == session.uid ||
+                doubts[path(session, p.row.documentId)]?.let { it.uid == session.uid && it.at == exportedAt } == true
+            return if (mine) Checked.Mine(stored, sheet) else Checked.AlreadyExported
         }
         if (!(engine.timesheetPersonSigned(sheet) ?: return null)) return Checked.NotSignedOff
         val change = engine.signedTimesheetChangeForPeriod(JsonObject(p.linesInput + mapOf(
@@ -458,11 +465,11 @@ class TimesheetExporter(
         return Checked.Ready(stored, sheet, copy)
     }
 
-    private fun leaveOut(checked: Checked, name: String, words: TimesheetExportWords, left: LeftOut) {
+    private fun leaveOut(checked: Checked, p: Prepared, words: TimesheetExportWords, left: LeftOut) {
         when (checked) {
-            Checked.AlreadyExported -> left.exportedAlready += name
-            is Checked.Held -> left.reasons += name to checked.reason
-            Checked.NotSignedOff -> left.say(words.notSignedOff, name)
+            Checked.AlreadyExported -> left.exportedAlready += p.label
+            is Checked.Held -> left.reasons += p.person.name to checked.reason
+            Checked.NotSignedOff -> left.say(words.notSignedOff, p.label)
             is Checked.Ready, is Checked.Mine -> Unit
         }
     }
@@ -480,9 +487,13 @@ class TimesheetExporter(
     private suspend fun stampAndSend(
         session: Session, recipient: String, work: Work, words: TimesheetExportWords, left: LeftOut,
     ): ExportOutcome {
+        val owner = UnfinishedExports.owner(session)
+        val everyone = work.resumed.map { it.label } + work.prepared.map { it.label }
+        if (everyone.isNotEmpty()) withContext(io) { unfinished.start(owner, everyone) }
         val at = nowMs()
         val stamped = work.resumed.toMutableList()
-        var stopped: Stopped? = null
+        val unconfirmed = mutableListOf<String>()
+        var stopped: String? = null
         for (p in work.prepared) {
             val runs = Runs()
             val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { stamp(session, p, at, runs) }
@@ -490,32 +501,25 @@ class TimesheetExporter(
                 when (val checked = result.value) {
                     is Checked.Ready -> stamped += p.stamped(checked)
                     is Checked.Mine -> stamped += p.stamped(checked)
-                    else -> leaveOut(checked, p.person.name, words, left)
+                    else -> leaveOut(checked, p, words, left)
                 }
                 continue
             }
             val refused = result is TransactionResult.Failed && result.code in REFUSED
             if (runs.sent == 0 || runs.started == 1 && refused) {
-                // Never sent, or sent once and turned down: nothing was written.
-                stopped = Stopped(p.person.name, words.stampFailed(p.person.name, (result as? TransactionResult.Failed)?.message ?: words.rules), certain = true)
+                // Never sent, or sent once and turned down: nothing was written. The rest stop, as on iOS and web.
+                stopped = words.stampFailed(p.label, (result as? TransactionResult.Failed)?.message ?: words.rules)
                 break
             }
             doubts[path(session, p.row.documentId)] = Doubt(session.uid, at, p.row)
             val mine = savedAfterAll(session, p, at)
-            if (mine == null) {
-                stopped = Stopped(p.person.name, words.stampUnconfirmed(p.person.name), certain = false)
-                break
-            }
-            stamped += p.stamped(mine)
+            if (mine != null) stamped += p.stamped(mine) else unconfirmed += p.label
         }
         // Their PDFs go out now, or the summary says why not: never a second time.
         stamped.forEach { doubts.remove(path(session, it.row.documentId)) }
         val delivery = if (stamped.isEmpty()) Delivery() else deliver(session, recipient, work.inputs, stamped, words)
-        return outcome(recipient, stamped, stopped, delivery, left, words)
+        return outcome(recipient, stamped, unconfirmed, stopped, delivery, left, words).also { withContext(io) { unfinished.end(owner) } }
     }
-
-    /** The stamp that ended the run, and whether it is [certain] that nothing was written for [name]. */
-    private class Stopped(val name: String, val reason: String, val certain: Boolean)
 
     /** The answer was lost: the sheet as the server has it, when it carries this press's own stamp. */
     private suspend fun savedAfterAll(session: Session, p: Prepared, at: Long): Checked.Mine? {
@@ -630,7 +634,6 @@ class TimesheetExporter(
     ): Built? {
         val row = stamped.row
         val name = stamped.name
-        stamped.problem?.let { delivery.notSent += "$name ($it)"; return null }
         val fileName = engine.timesheetExportFileName(name, stamp)
         val document = pages.document(session, ExportPage(
             documentId = row.documentId,
@@ -638,7 +641,7 @@ class TimesheetExporter(
             startDayKey = row.startDayKey,
             endDayKey = row.endDayKey,
             personName = name,
-            person = stamped.person?.inputs?.person,
+            person = stamped.person?.employed,
             organization = inputs.organization,
             currency = inputs.currency,
             lines = stamped.lines,
@@ -646,11 +649,11 @@ class TimesheetExporter(
             versions = stamped.earlier + (row.documentId to stamped.stored),
             generatedAtMs = nowMs(),
         ))
-        if (fileName == null || document == null) { delivery.notSent += "$name (${words.rules})"; return null }
+        if (fileName == null || document == null) { delivery.notSent += "${stamped.label} (${words.rules})"; return null }
         val bytes = drawn(document)
-        if (bytes == null) { delivery.notSent += "$name (${words.pdfFailed})"; return null }
+        if (bytes == null) { delivery.notSent += "${stamped.label} (${words.pdfFailed})"; return null }
         val url = backup(session, fileName, bytes)
-        if (url == null) delivery.backupSkipped += name
+        if (url == null) delivery.backupSkipped += stamped.label
         return Built(fileName, bytes, url)
     }
 
@@ -664,7 +667,7 @@ class TimesheetExporter(
 
     private var lastStampSeconds = 0L
 
-    /** The backup copy in Storage and its download link; null when either could not be had (the email still goes). */
+    /** The backup copy in Storage and its download link; null when either could not be had in time (the email still goes). */
     private suspend fun backup(session: Session, fileName: String, bytes: ByteArray): String? {
         // Two people can have the same name: each file has its own second, so one never takes the other's place.
         lastStampSeconds = maxOf(lastStampSeconds + 1, nowMs() / 1000)
@@ -672,10 +675,12 @@ class TimesheetExporter(
         val file = File(folder(), "export-$seconds.pdf")
         return try {
             withContext(io) { file.parentFile?.mkdirs(); file.writeBytes(bytes) }
-            val outcome = uploader.upload(BACKUP_KIND, UploadSource(file, fileName, "application/pdf", photo = false), pathFor = {
-                engine.timesheetExportStoragePath(session.organizationId, fileName, seconds, session.uid)
-            })
-            (outcome as? UploadOutcome.Uploaded)?.let { withTimeoutOrNull(LINK_WAIT_MS) { links.downloadUrl(it.path) } }?.ifBlank { null }
+            withTimeoutOrNull(BACKUP_WAIT_MS) {
+                val outcome = uploader.upload(BACKUP_KIND, UploadSource(file, fileName, "application/pdf", photo = false), pathFor = {
+                    engine.timesheetExportStoragePath(session.organizationId, fileName, seconds, session.uid)
+                })
+                (outcome as? UploadOutcome.Uploaded)?.let { links.downloadUrl(it.path) }?.ifBlank { null }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -744,13 +749,14 @@ class TimesheetExporter(
     // MARK: - 4. What is said
 
     private suspend fun outcome(
-        recipient: String, stamped: List<Stamped>, stopped: Stopped?, delivery: Delivery, left: LeftOut, words: TimesheetExportWords,
+        recipient: String, stamped: List<Stamped>, unconfirmed: List<String>, stopped: String?, delivery: Delivery, left: LeftOut, words: TimesheetExportWords,
     ): ExportOutcome {
         fun texts(list: List<String>) = JsonArray(list.map(::JsonPrimitive))
-        // The rulebook's summary would say "Nothing was exported", which nobody knows.
-        val inDoubt = stopped != null && !stopped.certain && stamped.isEmpty()
-        if (inDoubt) left.exportedAlready.forEach { left.say(words.exportedAlready, it) }
-        val message = if (inDoubt) words.stoppedUnconfirmed(stopped!!.name) else engine.timesheetExportSummaryMessage(JsonObject(mapOf(
+        // With nothing else exported the rulebook's summary would say "Nothing was exported" or "Nothing to export", which
+        // nobody knows: the doubt is the message, and what the summary would have added stands under it.
+        val onlyDoubt = unconfirmed.isNotEmpty() && stamped.isEmpty()
+        if (onlyDoubt) left.exportedAlready.forEach { left.say(words.exportedAlready, it) } else unconfirmed.forEach { left.say(words.unconfirmed, it) }
+        val message = if (onlyDoubt) "${words.unconfirmed} (${unconfirmed.joinToString()})" else engine.timesheetExportSummaryMessage(JsonObject(mapOf(
             "stamped" to texts(stamped.map { it.name }),
             "notSent" to texts(delivery.notSent),
             "emailProblem" to (delivery.problem?.let(::JsonPrimitive) ?: JsonNull),
@@ -758,7 +764,7 @@ class TimesheetExporter(
             "sentCount" to JsonPrimitive(0),
             "backupSkipped" to texts(delivery.backupSkipped),
             "skipped" to texts(left.exportedAlready),
-            "stampError" to (stopped?.let { JsonPrimitive(it.reason) } ?: JsonNull),
+            "stampError" to (stopped?.let(::JsonPrimitive) ?: JsonNull),
             "emailRuns" to JsonArray(delivery.runs),
         )))
         if (message == null && stamped.isEmpty()) return ExportOutcome.RulesUnavailable
@@ -767,9 +773,9 @@ class TimesheetExporter(
         })) ?: listOf("${words.rules} (${left.reasons.joinToString { it.first }})")
         return ExportOutcome.Done(
             message = message,
-            left = reasons + left.messages.map { (said, names) -> "$said (${names.joinToString()})" },
+            left = listOfNotNull(stopped.takeIf { onlyDoubt }) + reasons + left.messages.map { (said, names) -> "$said (${names.joinToString()})" },
             stamped = stamped.size,
-            allSent = stopped == null && delivery.allSent,
+            allSent = stopped == null && unconfirmed.isEmpty() && delivery.allSent,
         )
     }
 
@@ -778,7 +784,8 @@ class TimesheetExporter(
     /**
      * An exported sheet's PDF again (iOS `downloadExportedPDF`, web `downloadExportedPdf`): from its stored signed copy,
      * never stamped or priced again. An export from before signed copies were kept (`timesheetExportIsRebuilt`) is rebuilt from
-     * today's bookings and rates, after the person says yes ([confirmedRebuild]), and says so on the page.
+     * today's bookings and rates, after the person says yes ([confirmedRebuild]), and says so on the page. Only that one needs
+     * their pay loaded; a signed copy holds its own figures (`timesheetInvoiceRows` reads nothing else).
      */
     suspend fun download(
         session: Session, row: ExportSheet, includeTaxIds: Boolean, confirmedRebuild: Boolean, source: TimesheetExportSource, words: TimesheetExportWords,
@@ -803,7 +810,7 @@ class TimesheetExporter(
         }
         val person = inputs.people[row.personId]
         if (person == null && rebuilt) stop(words.personGone)
-        person?.let { payRefusal(it) }?.let { stop(it) }
+        person?.let { payRefusal(it, words) }?.let { stop(it) }
         val sheet = engine.timesheetLoadedSheet(stored, row.documentId, session.timeZone, person?.ownerUserIds.orEmpty(), at) ?: rulesGone()
         // Un-exported meanwhile (reopened): there is no exported PDF to give.
         if ((sheet["exportedAtStored"] as? JsonPrimitive)?.booleanOrNull != true) stop(words.readFailed)
@@ -811,11 +818,7 @@ class TimesheetExporter(
             return ExportDownload.ConfirmRebuild(engine.textConstant("TIMESHEET_EXPORT_REBUILT_CONFIRM") ?: rulesGone())
         }
         val lines = if (rebuilt && person != null) liveLines(session, row, person, inputs) else JsonArray(emptyList())
-        val taxIds = if (person == null) null else when (val read = pages.taxIds(session, inputs.viewerRole, person.id, person.inputs.person, includeTaxIds)) {
-            is ExportTaxRead.Read -> read.ids
-            ExportTaxRead.Failed -> stop(words.taxIdsUnread(person.name))
-            ExportTaxRead.RulesUnavailable -> rulesGone()
-        }
+        val taxIds = person?.let { (pages.taxIds(session, inputs.viewerRole, it.id, it.inputs.person, includeTaxIds) ?: rulesGone()).value }
         val name = person?.name ?: row.personName
         val group = engine.timesheetExportRunGroups(JsonArray(listOf(runOf(row))))?.singleOrNull() as? JsonObject ?: rulesGone()
         val fileName = engine.timesheetExportFileName(name, group.text("paymentRunStamp") ?: rulesGone()) ?: rulesGone()
@@ -826,7 +829,7 @@ class TimesheetExporter(
             startDayKey = row.startDayKey,
             endDayKey = row.endDayKey,
             personName = name,
-            person = person?.inputs?.person,
+            person = person?.employed,
             organization = inputs.organization,
             currency = inputs.currency,
             lines = lines,
@@ -836,6 +839,14 @@ class TimesheetExporter(
             rebuilt = rebuilt,
         )) ?: rulesGone()
         return ExportDownload.Ready(fileName, drawn(document) ?: stop(words.downloadFailed(name)))
+    }
+
+    /** Why [person]'s PDF cannot be made yet, or null: `timesheetExportPayRefusal` decides. */
+    private suspend fun payRefusal(person: ExportPerson, words: TimesheetExportWords): String? {
+        val refusal = engine.timesheetExportPayRefusal(person.pay, person.name).valueOrNull() ?: rulesGone()
+        if (refusal is JsonNull) return null
+        val said = (refusal as? JsonPrimitive)?.takeIf { it.isString }?.content ?: rulesGone()
+        return if (person.pay == ExportPayStatus.LOADING) said else words.payUnread(person.name)
     }
 
     private suspend fun liveLines(session: Session, row: ExportSheet, person: ExportPerson, inputs: ExportInputs.Ready): JsonArray {
@@ -863,7 +874,9 @@ class TimesheetExporter(
         /** `timesheetSnapshotStep`'s action for a save that signs nothing (web `applyWeeklyReportOverride` before an export). */
         private const val SNAPSHOT_SAVE = "save"
         private const val OVERRIDE_FIELD = "weeklyReportOverride"
-        private const val LINK_WAIT_MS = 20_000L
+
+        /** One small PDF: longer than this and the email goes without its backup copy. */
+        private const val BACKUP_WAIT_MS = 30_000L
 
         /** Firestore's answers that say the commit was turned down (as [OwnTimesheetSaver]). Any other failure leaves it open. */
         private val REFUSED = setOf(

@@ -10,7 +10,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import java.io.File
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,10 +19,13 @@ import us.projectplanner.android.data.FirebaseTimesheetExportEmailTransport
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.TimesheetExporter
 import us.projectplanner.android.data.TimesheetPdfMaker
+import us.projectplanner.android.data.UnfinishedExports
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.SharedPreferencesUnfinishedExports
+import us.projectplanner.android.ui.pay.TimesheetExportFiles
 import us.projectplanner.android.ui.pay.TimesheetPdf
 import us.projectplanner.android.ui.pay.TimesheetPdfPage
 
@@ -31,6 +33,9 @@ import us.projectplanner.android.ui.pay.TimesheetPdfPage
 @Module
 @InstallIn(SingletonComponent::class)
 object TimesheetExportModule {
+    @Provides @Singleton
+    fun provideUnfinishedExports(@ApplicationContext context: Context): UnfinishedExports = SharedPreferencesUnfinishedExports(context)
+
     @Provides @Singleton
     fun provideTimesheetExporter(
         @ApplicationContext context: Context,
@@ -41,6 +46,7 @@ object TimesheetExportModule {
         reader: DocumentReader,
         uploader: StorageUploader,
         links: FileLinks,
+        unfinished: UnfinishedExports,
     ): TimesheetExporter = TimesheetExporter(
         engine = engine,
         writer = writer,
@@ -56,6 +62,7 @@ object TimesheetExportModule {
             appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
         ),
         pdf = TimesheetPdfMaker { document -> withContext(Dispatchers.Default) { TimesheetPdfPage.from(document)?.let(TimesheetPdf::bytes) } },
-        folder = { File(context.cacheDir, "timesheet-export") },
+        folder = { TimesheetExportFiles.uploads(context.cacheDir) },
+        unfinished = unfinished,
     )
 }

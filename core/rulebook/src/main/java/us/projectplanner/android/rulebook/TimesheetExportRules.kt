@@ -134,6 +134,17 @@ suspend fun RulebookEngine.timesheetExportWriteFields(exportedAtMs: Long): JsonO
     answerOf("timesheetExportWriteFields", JsonPrimitive(exportedAtMs)) as? JsonObject
 
 /**
+ * `documentInstantMs(raw)`: a stored time (`{ seconds, nanoseconds }`, epoch ms or ISO text) in epoch milliseconds, kept to
+ * the millisecond; the rule's own null when there is none. `timesheetLoadedSheet` rounds the same time down to the second.
+ * iOS: `Organization.createdAt` calls it by name.
+ */
+suspend fun RulebookEngine.documentInstantMs(raw: JsonElement): Answered<Long>? = when (val answer = answerOf("documentInstantMs", raw)) {
+    null -> null
+    is JsonNull -> Answered(null)
+    else -> (answer as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { Answered(it.toLong()) }
+}
+
+/**
  * `exportIncludesSensitiveFields({ requested, canView })`: whether an export carries the UTR and VAT number — only when
  * asked for and the exporter may see them. iOS: `CanonicalBusinessEngine.exportIncludesSensitiveFields`.
  */

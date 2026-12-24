@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,11 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parseUsers
@@ -84,8 +90,7 @@ class TimesheetExportRulesEmulatorTest {
     }
 
     private val words = TimesheetExportWords(
-        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", taxIdsFailed = "TAX", taxIdsUnread = { it }, stampUnconfirmed = { "$it unconfirmed" },
-        stoppedUnconfirmed = { "$it unconfirmed" }, exportedAlready = "EXPORTED", stampFailed = { n, why -> "$n not stamped: $why" }, pdfFailed = "NO PDF",
+        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", payUnknown = "PAY", payUnread = { it }, unconfirmed = "IN DOUBT", exportedAlready = "EXPORTED", stampFailed = { n, why -> "$n not stamped: $why" }, pdfFailed = "NO PDF",
         downloadFailed = { it }, emailUnconfirmed = "UNCONFIRMED", emailStillSending = "STILL", emailNoConnection = "OFFLINE", emailNotSignedIn = "SIGN IN",
         emailNotConfigured = "NOT SET UP", personGone = "GONE",
     )
@@ -140,18 +145,50 @@ class TimesheetExportRulesEmulatorTest {
         return ExportSheet(id, sam.uid, "Sam Tester", start, end) to inputs
     }
 
-    private suspend fun export(who: WriterRulesRig.Person, sheet: ExportSheet, inputs: OwnLabourInputs, sent: Sent): ExportOutcome {
+    /** The first commit is saved and its answer is lost: Firestore runs the transaction again ([runsAgain]), or gives up. */
+    private class LostReply(private val sink: WriteSink, private val runsAgain: Boolean, private val lost: () -> Unit) : WriteSink by sink {
+        private var losing = true
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = sink.runTransaction(body) { first ->
+            when {
+                first != null || !losing -> onComplete(first)
+                else -> {
+                    losing = false
+                    lost()
+                    if (runsAgain) sink.runTransaction(body, onComplete)
+                    else onComplete(FirebaseFirestoreException("the answer was lost", FirebaseFirestoreException.Code.UNAVAILABLE))
+                }
+            }
+        }
+    }
+
+    /** The server's documents, unless [refuses]. */
+    private class Reader(private val real: DocumentReader) : DocumentReader {
+        @Volatile var refuses = false
+        override suspend fun serverThenCache(path: String) = if (refuses) DocumentRead.Failed(IllegalStateException("no answer")) else real.serverThenCache(path)
+        override suspend fun serverOnly(path: String) = if (refuses) DocumentRead.Failed(IllegalStateException("no answer")) else real.serverOnly(path)
+    }
+
+    private fun exporter(who: WriterRulesRig.Person, sent: Sent, reader: DocumentReader = FirestoreDocumentReader(who.db), through: (WriteSink) -> WriteSink = { it }): TimesheetExporter {
         val store = object : ObjectStore {
             override suspend fun put(path: String, file: File, contentType: String) { sent.backups += path }
             override suspend fun delete(path: String) = Unit
         }
-        val exporter = TimesheetExporter(
-            engine, rig().writer(who.db), OfflineGate(engine), MutableStateFlow(true), FirestoreDocumentReader(who.db), StorageUploader(engine, store),
+        return TimesheetExporter(
+            engine, FirestoreWriter(engine, through(FirestoreWriteSink(who.db)), PendingWrites()), OfflineGate(engine), MutableStateFlow(true), reader, StorageUploader(engine, store),
             links = { "https://firebasestorage.googleapis.com/v0/b/demo/o/x" },
             email = { sent.emails += it; MaterialEmailAnswer.Sent(1, emptyList(), deduped = false) },
             pdf = { sent.pages += it; "%PDF-1.4\n%fake\n".toByteArray() },
             folder = { File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "export-rules-test") },
+            unfinished = object : UnfinishedExports {
+                override fun start(owner: String, names: List<String>) = Unit
+                override fun end(owner: String) = Unit
+                override fun names(owner: String): List<String>? = null
+                override fun clear() = Unit
+            },
         )
+    }
+
+    private suspend fun export(who: WriterRulesRig.Person, sheet: ExportSheet, inputs: OwnLabourInputs, sent: Sent, exporter: TimesheetExporter = exporter(who, sent)): ExportOutcome {
         val people = mapOf(sam.uid to ExportPerson(sam.uid, "Sam Tester", listOf(sam.uid), inputs, ExportPayStatus.READY))
         val role = engine.taskViewerRole(who.document)!!
         return exporter.export(rig().session(who), listOf(sheet), false, { _, _ -> ExportInputs.Ready(JsonObject(emptyMap()), "GBP", role, people) }, words)
@@ -186,6 +223,38 @@ class TimesheetExportRulesEmulatorTest {
         assertEquals(0, (export(pat, sheet, inputs, again) as ExportOutcome.Done).stamped)
         assertEquals(after, fields(pat, sheet.documentId))
         assertTrue(again.emails.isEmpty() && again.backups.isEmpty())
+    }
+
+    /**
+     * The server keeps the stamp but its answer is lost. Whether Firestore runs the transaction again, the server is asked, or
+     * only the next press gets an answer: the stored time is known for this export's own, to the millisecond, and the sheet is
+     * sent once.
+     */
+    @Test fun aStampWhoseAnswerWasLostIsStillSentOnce() = runBlocking<Unit> {
+        rig()
+        val runs = listOf(Triple("2026-11-01", "2026-11-15", "2026-11-03"), Triple("2026-10-01", "2026-10-15", "2026-10-02"), Triple("2026-09-16", "2026-09-30", "2026-09-17"))
+        for ((way, run) in listOf("run again", "server asked", "next press").zip(runs)) {
+            val (sheet, inputs) = signedOff(run.first, run.second, run.third)
+            val sent = Sent()
+            val reader = Reader(FirestoreDocumentReader(pat.db))
+            val exporter = exporter(pat, sent, reader) { sink -> LostReply(sink, runsAgain = way == "run again") { reader.refuses = way == "next press" } }
+            var done = export(pat, sheet, inputs, sent, exporter) as ExportOutcome.Done
+            val stamped = fields(pat, sheet.documentId)
+            assertTrue(way, stamped["exportedAt"] is Timestamp)
+            if (way == "next press") {
+                assertEquals("$way: ${done.left}", "IN DOUBT (Sam Tester)", done.message)
+                assertTrue(way, sent.emails.isEmpty())
+                reader.refuses = false
+                done = export(pat, sheet, inputs, sent, exporter) as ExportOutcome.Done
+            }
+            assertEquals("$way: ${done.message} ${done.left}", 1, done.stamped)
+            assertTrue(way, done.allSent)
+            assertEquals(way, 1, sent.emails.single().files.size)
+            assertEquals("$way: stamped once", stamped, fields(pat, sheet.documentId))
+            // And never again.
+            assertEquals(way, 0, (export(pat, sheet, inputs, sent, exporter) as ExportOutcome.Done).stamped)
+            assertEquals(way, 1, sent.emails.size)
+        }
     }
 
     /** The rules let only the person's own line manager or an admin stamp the sheet: refused, said, and nothing goes out. */

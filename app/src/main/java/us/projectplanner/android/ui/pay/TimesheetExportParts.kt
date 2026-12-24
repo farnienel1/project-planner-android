@@ -83,6 +83,7 @@ internal data class TimesheetExportActions(
     val onDownload: (SheetRow) -> Unit = {},
     val onRebuild: (ExportSheet) -> Unit = {},
     val onDismissRebuild: () -> Unit = {},
+    val onDismissUnfinished: () -> Unit = {},
 )
 
 private fun SheetRow.exportSheet() = ExportSheet(documentId, personId, name, startDayKey, endDayKey)
@@ -96,7 +97,8 @@ class TimesheetExportViewModel @Inject constructor(
     private var session: Session? = null
     private var source: ((CoroutineScope) -> TimesheetExportSource)? = null
 
-    val ui: StateFlow<TimesheetExportUi> = runner.state
+    /** By [owner]. */
+    val ui: StateFlow<Map<String, TimesheetExportUi>> = runner.state
     lateinit var options: StateFlow<ExportOptions?>
         private set
     val owner: String get() = opened.orEmpty()
@@ -113,7 +115,7 @@ class TimesheetExportViewModel @Inject constructor(
         source = { scope -> TimesheetExportReads(engine, org, listener, session, PayData(engine, org, listener, session, scope, platformConfig = config), config) }
         val pay = PayData(engine, org, listener, session, viewModelScope, platformConfig = config)
         options = TimesheetExportPage(engine, gate, session, pay, shared.isOnline).options.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-        runner.opened()
+        runner.opened(key)
     }
 
     fun export(rows: List<SheetRow>, includeTaxIds: Boolean) {
@@ -124,8 +126,9 @@ class TimesheetExportViewModel @Inject constructor(
         runner.download(session ?: return, sheet, includeTaxIds, confirmedRebuild, source ?: return)
     }
 
-    fun taken() = runner.taken()
-    fun exportedShown() = runner.exportedShown()
+    fun taken() = runner.taken(owner)
+    fun exportedShown() = runner.exportedShown(owner)
+    fun dismissUnfinished() = runner.dismiss(owner)
 }
 
 /** The export parts' state for the page: the share sheet when a PDF is ready, and [onExported] after an export. */
@@ -133,10 +136,10 @@ class TimesheetExportViewModel @Inject constructor(
 internal fun rememberTimesheetExport(session: Session, shared: SessionDataViewModel, onExported: () -> Unit): TimesheetExportActions {
     val vm: TimesheetExportViewModel = hiltViewModel()
     vm.open(session, shared)
-    val run by vm.ui.collectAsStateWithLifecycle()
+    val runs by vm.ui.collectAsStateWithLifecycle()
     val options by vm.options.collectAsStateWithLifecycle()
     var includeTaxIds by rememberSaveable { mutableStateOf(false) }
-    val ui = run.forOwner(vm.owner)
+    val ui = runs[vm.owner] ?: TimesheetExportUi()
     val context = LocalContext.current
     LaunchedEffect(ui.share) {
         ui.share?.let { file -> vm.taken(); TimesheetExportFiles.share(context, file) }
@@ -155,6 +158,7 @@ internal fun rememberTimesheetExport(session: Session, shared: SessionDataViewMo
         onDownload = { row -> vm.download(row.exportSheet(), taxIds, confirmedRebuild = false) },
         onRebuild = { sheet -> vm.taken(); vm.download(sheet, taxIds, confirmedRebuild = true) },
         onDismissRebuild = vm::taken,
+        onDismissUnfinished = vm::dismissUnfinished,
     )
 }
 
@@ -167,6 +171,11 @@ internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions
                 message, style = MaterialTheme.typography.bodySmall, color = if (ui.failed) PPInk.RedText else PPInk.GreenText,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.users.export.message"),
             )
+        }
+    }
+    if (ui.unfinished) item {
+        TextButton(onClick = export.onDismissUnfinished, modifier = Modifier.padding(horizontal = 8.dp).testTag("pay.users.export.dismiss")) {
+            Text(stringResource(R.string.timesheet_export_dismiss))
         }
     }
     ui.left.forEachIndexed { i, line ->

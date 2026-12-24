@@ -3,10 +3,12 @@ package us.projectplanner.android.data
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -62,8 +64,8 @@ class TimesheetExporterTest {
     // MARK: - Stand-ins
 
     private val words = TimesheetExportWords(
-        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", taxIdsFailed = "TAX", taxIdsUnread = { "no tax ids for $it" },
-        stampFailed = { n, why -> "$n not stamped: $why" }, stampUnconfirmed = { "$it in doubt" }, stoppedUnconfirmed = { "STOPPED, $it in doubt" }, exportedAlready = "EXPORTED",
+        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", payUnknown = "PAY UNKNOWN", payUnread = { "no pay read for $it" },
+        stampFailed = { n, why -> "$n not stamped: $why" }, unconfirmed = "IN DOUBT", exportedAlready = "EXPORTED",
         pdfFailed = "NO PDF", downloadFailed = { "$it not built" }, emailUnconfirmed = "UNCONFIRMED", emailStillSending = "STILL", emailNoConnection = "OFFLINE",
         emailNotSignedIn = "SIGN IN", emailNotConfigured = "NOT SET UP", personGone = "GONE",
     )
@@ -76,10 +78,13 @@ class TimesheetExporterTest {
     private fun input(name: String, call: Int = 0) = asked.getValue(name)[call][0].jsonObject
     private fun summary() = asked.getValue("timesheetExportSummaryMessage").last()[0].jsonObject
 
-    /** The stored fields; the export time this test's sink stored as the reader gives it, ISO text. */
+    /** The milliseconds of a time this test's sink stored. */
+    private fun storedMs(value: JsonElement?): Long? = value.str()?.let(Regex("""TIMESTAMP\((\d+)\)""")::matchEntire)?.groupValues?.get(1)?.toLong()
+
+    /** The stored fields; the export time as `timesheetLoadedSheet` gives a stored time: ISO text, rounded down to the second. */
     private fun loaded(data: JsonObject): JsonObject {
-        val ms = data["exportedAt"].str()?.let(Regex("""TIMESTAMP\((\d+)\)""")::matchEntire)?.groupValues?.get(1)?.toLong()
-        return JsonObject(data + ("exportedAtStored" to JsonPrimitive("exportedAt" in data)) + ms?.let { mapOf("exportedAt" to JsonPrimitive(Instant.ofEpochMilli(it).toString())) }.orEmpty())
+        val seconds = storedMs(data["exportedAt"])?.div(1000)
+        return JsonObject(data + ("exportedAtStored" to JsonPrimitive("exportedAt" in data)) + seconds?.let { mapOf("exportedAt" to JsonPrimitive(Instant.ofEpochSecond(it).toString())) }.orEmpty())
     }
 
     private fun signedCopyOf(sheet: JsonObject) = json("""{"lines":[{"id":"l1","from":"${sheet["mark"].str()}"}],"approvedAt":"iso"}""")
@@ -91,7 +96,6 @@ class TimesheetExporterTest {
         "timesheetExportPayWait" to { a ->
             if (a[0].jsonArray.any { it.str() == "loading" }) json("""{"wait":true,"message":"PAY LOADING"}""") else json("""{"wait":false,"message":null}""")
         },
-        "TIMESHEET_EXPORT_PAY_UNKNOWN_MESSAGE" to { _ -> JsonPrimitive("PAY UNKNOWN") },
         "TIMESHEET_LINES_FAILED_MESSAGE" to { _ -> JsonPrimitive("LINES FAILED") },
         "TIMESHEET_EXPORT_TOO_LARGE_REASON" to { _ -> JsonPrimitive("TOO LARGE") },
         "TIMESHEET_EXPORT_REBUILT_CONFIRM" to { _ -> JsonPrimitive("REBUILD?") },
@@ -117,6 +121,7 @@ class TimesheetExporterTest {
         },
         "timesheetRevisionDocId" to { a -> JsonPrimitive(a[0].str()!! + (a[1].jsonPrimitive.int.takeIf { it > 0 }?.let { "_rev$it" } ?: "")) },
         "timesheetLoadedSheet" to { a -> loaded(a[0].jsonObject) },
+        "documentInstantMs" to { a -> storedMs(a[0])?.let(::JsonPrimitive) ?: JsonNull },
         "timesheetPersonSigned" to { a -> JsonPrimitive("operativeSignedAt" in a[0].jsonObject) },
         "signedTimesheetChangeForPeriod" to { a -> if (a[0].jsonObject["sheet"]!!.jsonObject["mark"].str() == "bookings moved") json("""{"reopened":true}""") else JsonNull },
         "signedTimesheetActions" to { a ->
@@ -211,12 +216,24 @@ class TimesheetExporterTest {
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
         var fails = false
+        var hold: CompletableDeferred<Unit>? = null
         override suspend fun put(path: String, file: File, contentType: String) {
+            hold?.await()
             if (fails) throw IllegalStateException("Storage refused")
             check(file.readBytes().isNotEmpty()) { "an empty PDF" }
             puts += path
         }
         override suspend fun delete(path: String) = Unit
+    }
+
+    /** What the phone remembers of a run that has not ended, and what it was asked in order. */
+    private class Unfinished : UnfinishedExports {
+        val held = mutableMapOf<String, List<String>>()
+        val started = mutableListOf<List<String>>()
+        override fun start(owner: String, names: List<String>) { held[owner] = names; started += names }
+        override fun end(owner: String) { held.remove(owner) }
+        override fun names(owner: String) = held[owner]
+        override fun clear() = held.clear()
     }
 
     /** The server saves the first commit and its answer is lost; then the transaction [runsAgain], as Firestore does, or gives up. */
@@ -246,14 +263,15 @@ class TimesheetExporterTest {
         val sent = mutableListOf<TimesheetExportEmail>()
         val answers = ArrayDeque<MaterialEmailAnswer>()
         val drawn = mutableListOf<JsonObject>()
+        val unfinished = Unfinished()
         var cannotDraw: (JsonObject) -> Boolean = { false }
         var linkFails = false
         val exporter = TimesheetExporter(
             engine, FirestoreWriter(engine, through(sink), PendingWrites(), waitMillis = 1_000), OfflineGate(engine), MutableStateFlow(online), reader,
-            StorageUploader(engine, store), { path -> if (linkFails) throw IllegalStateException("no link") else "https://firebasestorage.googleapis.com/$path" },
+            StorageUploader(engine, store, StandardTestDispatcher(scope.testScheduler)), { path -> if (linkFails) throw IllegalStateException("no link") else "https://firebasestorage.googleapis.com/$path" },
             email = { message -> sent += message; answers.removeFirstOrNull() ?: MaterialEmailAnswer.Sent(1, emptyList(), deduped = false) },
             pdf = { document -> if (cannotDraw(document)) null else { drawn += document; "PDF ${document["personName"].str()}".toByteArray() } },
-            folder = { folder }, nowMs = { clock }, newRequestId = { "request-${sent.size}" }, io = StandardTestDispatcher(scope.testScheduler),
+            folder = { folder }, unfinished = unfinished, nowMs = { clock }, newRequestId = { "request-${sent.size}" }, io = StandardTestDispatcher(scope.testScheduler),
         )
 
         fun store(id: String, mark: String = "signed", vararg more: Pair<String, Any?>, cached: Boolean = false) {
@@ -401,7 +419,7 @@ class TimesheetExporterTest {
     /** Whichever rule has no answer, nothing is stamped, stored or sent. */
     @Test fun aRuleWithoutAnAnswerExportsNothing() = runTest {
         val beforeTheStamp = listOf(
-            "offlineAvailability", "timesheetExportRecipientCheck", "timesheetExportPayWait", "TIMESHEET_EXPORT_PAY_UNKNOWN_MESSAGE", "parsePayrollTimePolicyState",
+            "offlineAvailability", "timesheetExportRecipientCheck", "timesheetExportPayWait", "timesheetExportRunGroups", "parsePayrollTimePolicyState",
             "timesheetSnapshotReady", "timesheetPayrollLines", "timesheetSelfSigned", "canViewSensitiveProfile", "exportIncludesSensitiveFields",
             "parseTimesheetRevisionDocId", "timesheetRevisionDocId", "timesheetLoadedSheet", "timesheetPersonSigned", "signedTimesheetChangeForPeriod",
             "signedTimesheetActions", "timesheetSnapshotStep", "timesheetSignedSnapshot", "timesheetExportStampDecision", "timesheetExportWriteFields",
@@ -487,75 +505,68 @@ class TimesheetExporterTest {
         assertEquals(2, r.sink.committedUpdates.size)
     }
 
-    /** Nobody can say: it is never called "not exported", and the next press finds the stamp and sends what is still owed, once. */
+    /** Nobody can say: it is never called "not exported", the others go, and the next press finds the stamp and sends what is still owed, once. */
     @Test fun aStampNobodyCouldConfirmIsFinishedByTheNextPress() = runTest {
         for (listedAgain in listOf(true, false)) {
             val r = Rig(scope = this, through = { LostReply(it, runsAgain = false).apply { between = { onceLost() } } })
             r.reader.server = r.sink
-            // The first sheet read goes well; the look after the lost answer does not.
+            // The sheets are read well; the look after the lost answer is not.
             onceLost = { r.reader.refuses = true }
-            val first = r.export(sheets = listOf(luke, ann)) as ExportOutcome.Done
-            assertEquals(ExportOutcome.Done("STOPPED, Luke in doubt", emptyList(), 0, allSent = false), first)
-            assertEquals(listOf("organizations/org1/settings/timesheet_luke_1"), r.sink.committedUpdates.map { it.first })
-            assertEquals(emptyList<Any>(), r.sent.toList())
+            assertEquals(ExportOutcome.Done("exported 1", listOf("IN DOUBT (Luke)"), 1, allSent = false), r.export())
+            assertEquals(listOf("timesheet_luke_1", "timesheet_ann_1"), r.sink.committedUpdates.map { it.first.substringAfterLast('/') })
+            assertEquals(listOf("Ann stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
 
             // The next press: Luke's sheet has left Signed off by then, or the page has not noticed yet.
             r.reader.refuses = false
             r.clock += 60_000
-            val second = r.export(sheets = if (listedAgain) listOf(luke, ann) else listOf(ann)) as ExportOutcome.Done
+            val zoe = ExportSheet("timesheet_zoe_1", "zoe", "Zoe", luke.startDayKey, luke.endDayKey)
+            r.store(zoe.documentId)
+            // His pay cannot be read this time: his signed copy needs none.
+            val people = ready(person("luke", "Luke", pay = ExportPayStatus.FAILED), person("zoe", "Zoe"))
+            val second = r.export(people, sheets = if (listedAgain) listOf(luke, zoe) else listOf(zoe)) as ExportOutcome.Done
             assertEquals(ExportOutcome.Done("exported 2", emptyList(), 2, allSent = true), second)
-            assertEquals(2, r.sink.committedUpdates.size)
-            assertEquals(listOf("Luke stamp-2026-11-16.pdf", "Ann stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
-            assertEquals(2, r.store.puts.size)
+            assertEquals("Luke is not stamped again", 3, r.sink.committedUpdates.size)
+            assertEquals(listOf("Luke stamp-2026-11-16.pdf", "Zoe stamp-2026-11-16.pdf"), r.sent.last().files.map { it.fileName })
 
-            // And once only: a third press finds both exported.
+            // And once only: a third press finds him exported.
             r.clock += 60_000
             assertEquals(0, (r.export() as ExportOutcome.Done).stamped)
             assertEquals(list("""["Luke","Ann"]"""), summary()["skipped"])
-            assertEquals(1, r.sent.size)
+            assertEquals(2, r.sent.size)
         }
     }
 
-    /** The next press finds the stamp, but the person's pay cannot be read: said to be exported, its PDF is what is missing. */
-    @Test fun aStampFoundLaterWhosePdfCannotBeMadeIsNeverCalledNotExported() = runTest {
-        val r = Rig(scope = this, through = { LostReply(it, runsAgain = false).apply { between = { onceLost() } } })
-        r.reader.server = r.sink
-        onceLost = { r.reader.refuses = true }
-        r.export(sheets = listOf(luke))
-        r.reader.refuses = false
-        r.clock += 60_000
-        val done = r.export(ready(person("luke", "Luke", pay = ExportPayStatus.FAILED), person("ann", "Ann")), listOf(ann)) as ExportOutcome.Done
-        assertEquals(emptyList<String>(), done.left)
-        assertEquals(2, done.stamped)
-        assertFalse(done.allSent)
-        assertEquals(list("""["Luke (no pay for Luke)"]"""), summary()["notSent"])
-        assertEquals(listOf("Ann stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
-    }
-
-    /** Sent, never saved, and the server cannot be asked: still not "not exported". After others went, the rulebook's words carry the doubt. */
-    @Test fun aStampSentWithoutAnAnswerIsInDoubtWhicheverWayItFailed() = runTest {
+    /** Sent, never saved, and the server cannot be asked: still not "not exported", whichever way it failed. */
+    @Test fun aStampSentWithoutAnAnswerIsInDoubt() = runTest {
         for (code in listOf("unavailable", "deadline-exceeded", "unknown")) {
             val r = Rig(scope = this)
             r.sink.transactionErrors += listOf(null, Refusal(code))
-            val done = r.export() as ExportOutcome.Done
-            assertEquals(code, 1, done.stamped)
-            assertFalse(done.allSent)
-            assertEquals(JsonPrimitive("Ann in doubt"), summary()["stampError"])
+            assertEquals(code, ExportOutcome.Done("exported 1", listOf("IN DOUBT (Ann)"), 1, allSent = false), r.export())
+            assertEquals(JsonNull, summary()["stampError"])
             // The next press stamps it as usual.
             r.clock += 60_000
             assertEquals(1, (r.export(sheets = listOf(ann)) as ExportOutcome.Done).stamped)
             assertEquals("TIMESTAMP(${r.clock})", r.sink.committedUpdates.last().second["exportedAt"])
         }
-        // Turned down after a run whose answer was lost: the first may be saved.
-        val twice = Rig(scope = this, through = { sink ->
+    }
+
+    /** With nothing else exported the summary would say "Nothing was exported": it is not asked, and what it would add is still said. */
+    @Test fun aDoubtAloneIsTheMessage() = runTest {
+        // Turned down after a run whose answer was lost: the first may be saved. Ann's is then turned down at once.
+        val r = Rig(scope = this, through = { sink ->
             object : WriteSink by sink {
                 override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+                    if (sink.transactionRuns > 0) { sink.transactionErrors += Refusal("permission-denied"); return sink.runTransaction(body, onComplete) }
                     sink.transactionErrors += listOf(Refusal("unavailable"), Refusal("permission-denied"))
                     sink.runTransaction(body) { sink.runTransaction(body, onComplete) }
                 }
             }
         })
-        assertEquals("STOPPED, Luke in doubt", (twice.export() as ExportOutcome.Done).message)
+        val done = r.export() as ExportOutcome.Done
+        assertEquals("IN DOUBT (Luke)", done.message)
+        assertTrue(done.left.single().startsWith("Ann not stamped: "))
+        assertEquals(0, done.stamped)
+        assertFalse("timesheetExportSummaryMessage" in r.engine.calls)
     }
 
     @Test fun aStampThatWasTurnedDownOrNeverSentIsSaidNotToBeExported() = runTest {
@@ -573,13 +584,35 @@ class TimesheetExporterTest {
         neverSent.nothingHappened()
     }
 
-    /** Another person's export of the same sheet in between is theirs: named, and not sent again from here. */
+    /** Another person's export of the same sheet in between is theirs, even in the same millisecond: named, and not sent again from here. */
     @Test fun someoneElsesStampIsNeverTakenForOurs() = runTest {
+        for ((at, by) in listOf(now + 1 to "boss", now to "other")) {
+            val r = Rig(scope = this)
+            r.sink.beforeTransaction = { n ->
+                if (n == 1) r.sink.docs["organizations/org1/settings/timesheet_luke_1"] =
+                    json("""{"mark":"signed","operativeSignedAt":"iso","exportedAt":"TIMESTAMP($at)","updatedBy":"$by"}""")
+            }
+            assertEquals(1, (r.export() as ExportOutcome.Done).stamped)
+            assertEquals(list("""["Luke"]"""), summary()["skipped"])
+            assertEquals(listOf("Ann stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
+        }
+    }
+
+    // MARK: - The app closed on the way
+
+    /** The phone knows of the run from before the first stamp until it has said what it came to, by names alone. */
+    @Test fun aRunIsRememberedUntilItHasEnded() = runTest {
         val r = Rig(scope = this)
-        r.sink.beforeTransaction = { n -> if (n == 1) r.sink.docs["organizations/org1/settings/timesheet_luke_1"] = json("""{"mark":"signed","operativeSignedAt":"iso","exportedAt":"TIMESTAMP(${now + 1})"}""") }
-        assertEquals(1, (r.export() as ExportOutcome.Done).stamped)
-        assertEquals(list("""["Luke"]"""), summary()["skipped"])
-        assertEquals(listOf("Ann stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
+        val owner = UnfinishedExports.owner(session)
+        val seen = mutableListOf<List<String>?>()
+        r.sink.beforeTransaction = { _ -> seen += r.unfinished.names(owner) }
+        r.cannotDraw = { seen += r.unfinished.names(owner); false }
+        r.export()
+        assertEquals("before each stamp, and while the PDFs are made", List(4) { listOf("Luke", "Ann") }, seen)
+        assertEquals("said, so nothing is left", null, r.unfinished.names(owner))
+        // Nothing to stamp: nothing to remember.
+        r.export(ready())
+        assertEquals(1, r.unfinished.started.size)
     }
 
     // MARK: - The email
@@ -626,6 +659,37 @@ class TimesheetExporterTest {
         assertNull(r.sent.single().data["downloadLinks"])
     }
 
+    /** Storage never answers: the backup is said to be skipped, and the email goes on without its link. */
+    @Test fun aBackupThatHangsNeverHoldsTheEmail() = runTest {
+        val r = Rig(scope = this)
+        val hold = CompletableDeferred<Unit>().also { r.store.hold = it }
+        val export = async { r.export() }
+        advanceTimeBy(5 * 60_000)
+        val inTime = export.isCompleted
+        hold.complete(Unit)
+        assertTrue("ended although Storage had not answered", inTime)
+        assertEquals(ExportOutcome.Done("exported 2", emptyList(), 2, allSent = true), export.await())
+        assertEquals(list("""["Luke","Ann"]"""), summary()["backupSkipped"])
+        assertEquals(2, r.sent.single().files.size)
+        assertNull(r.sent.single().data["downloadLinks"])
+        assertEquals("no PDF stays behind", emptyList<File>(), folder.listFiles().orEmpty().toList())
+    }
+
+    /** Several pay runs in one export: the run stands after the name where web puts it, never in the file's name. */
+    @Test fun withSeveralPayRunsEachNameSaysWhich() = runTest {
+        val r = Rig(scope = this)
+        val later = luke.copy(documentId = "timesheet_luke_2", startDayKey = "2026-11-23", endDayKey = "2026-11-29")
+        r.store(later.documentId)
+        r.store(ann.documentId, "signed", "exportedAt" to "iso")
+        r.cannotDraw = { it["startDayKey"].str() == "2026-11-23" }
+        r.store.fails = true
+        r.export(sheets = listOf(luke, later, ann))
+        assertEquals(list("""["Ann (run 2026-11-16)"]"""), summary()["skipped"])
+        assertEquals(list("""["Luke (run 2026-11-23) (NO PDF)"]"""), summary()["notSent"])
+        assertEquals(list("""["Luke (run 2026-11-16)"]"""), summary()["backupSkipped"])
+        assertEquals(listOf("Luke stamp-2026-11-16.pdf"), r.sent.single().files.map { it.fileName })
+    }
+
     @Test fun tooManyFilesToAttachGoAsLinksAndTooLargeIsSaid() = runTest {
         val links = Rig(with("timesheetExportEmailData" to { a -> emailData(a[0].jsonObject, "linksOnly") }), this)
         assertTrue((links.export() as ExportOutcome.Done).allSent)
@@ -639,8 +703,13 @@ class TimesheetExporterTest {
     }
 
     @Test fun afterTheStampAMissingRuleIsSaidNeverHidden() = runTest {
-        for (name in listOf("timesheetExportRunGroups", "timesheetDocumentLines", "timesheetExportEmailData")) {
-            val r = Rig(rules - name, this)
+        // The pay runs are asked for before the stamp too: here the second answer is the one that does not come.
+        val groupsOnce = with("timesheetExportRunGroups" to { a ->
+            if (asked.getValue("timesheetExportRunGroups").size > 1) JsonPrimitive("no list") else rules.getValue("timesheetExportRunGroups")(a)
+        })
+        for ((name, broken) in listOf("timesheetExportRunGroups" to groupsOnce) + listOf("timesheetDocumentLines", "timesheetExportEmailData").map { it to rules - it }) {
+            asked.clear()
+            val r = Rig(broken, this)
             val done = r.export() as ExportOutcome.Done
             assertEquals(name, 2, done.stamped)
             assertFalse(name, done.allSent)
@@ -666,12 +735,13 @@ class TimesheetExporterTest {
         assertEquals(listOf("", ""), notAllowed.drawn.map { it["utrNumber"].str() })
     }
 
-    @Test fun taxIdsThatCannotBeReadLeaveThatPersonOut() = runTest {
+    /** As web and the iPhone: the PDF goes without them. */
+    @Test fun taxIdsThatCannotBeReadAreLeftOffThePdf() = runTest {
         val r = Rig(scope = this)
         r.reader.docs["users/luke/private/tax"] = DocumentRead.Failed(IllegalStateException("x"))
         r.reader.docs["users/ann/private/tax"] = DocumentRead.Found(mapOf("utr" to "1"), fromCache = false)
-        assertEquals(listOf("TAX (Luke)"), (r.export(taxIds = true) as ExportOutcome.Done).left)
-        assertEquals(1, r.sink.committedUpdates.size)
+        assertEquals(ExportOutcome.Done("exported 2", emptyList(), 2, allSent = true), r.export(taxIds = true))
+        assertEquals(listOf("", "1"), r.drawn.map { it["utrNumber"].str() })
     }
 
     // MARK: - One at a time
@@ -690,8 +760,10 @@ class TimesheetExporterTest {
 
     // MARK: - Download PDF
 
+    /** Whether each read asked for the person's bookings, rates and private pay. */
+    private val labourAsked = mutableListOf<Boolean>()
     private suspend fun Rig.download(confirmed: Boolean = false, inputs: ExportInputs = both) =
-        exporter.download(session, luke, false, confirmed, { _, _ -> inputs }, words)
+        exporter.download(session, luke, false, confirmed, { _, labour -> labourAsked += labour; inputs }, words)
 
     @Test fun anExportedSheetIsDrawnFromItsStoredSignedCopy() = runTest {
         val r = Rig(scope = this)
@@ -700,6 +772,7 @@ class TimesheetExporterTest {
         assertEquals("Luke stamp-2026-11-16.pdf", file.fileName)
         assertArrayEquals("PDF Luke".toByteArray(), file.bytes)
         assertEquals(json("""{"signed":{"kept":true},"live":[]}"""), r.drawn.single()["lines"]!!.jsonArray[0])
+        assertEquals("a signed copy needs no pay", listOf(false), labourAsked)
         // Never priced, stamped or sent again.
         assertFalse("timesheetPayrollLines" in r.engine.calls)
         r.nothingHappened()
@@ -710,7 +783,11 @@ class TimesheetExporterTest {
         r.store(luke.documentId, "signed", "exportedAt" to "iso")
         assertEquals(ExportDownload.ConfirmRebuild("REBUILD?"), r.download())
         assertEquals(emptyList<Any>(), r.drawn.toList())
-        assertTrue(r.download(confirmed = true) is ExportDownload.Ready)
+        // The days that count come from their private pay type, not the bare users row.
+        val employed = json("""{"id":"luke","employmentType":"paye"}""")
+        assertTrue(r.download(confirmed = true, inputs = ready(person("luke", "Luke").copy(employed = employed))) is ExportDownload.Ready)
+        assertEquals(employed, asked.getValue("timesheetDaysForPerson").last()[0])
+        assertEquals(listOf(true, true), labourAsked)
         assertEquals(list("""["Signed by both","Rebuilt on 24 Dec 2026, 10:00"]"""), r.drawn.single()["notes"])
         assertEquals(list("""[{"id":"live-luke"}]"""), r.drawn.single()["lines"]!!.jsonArray[0].jsonObject["live"])
         // Its person has left: there is nothing to rebuild it from.
@@ -721,7 +798,8 @@ class TimesheetExporterTest {
     @Test fun aDownloadWithoutItsInputsSaysWhy() = runTest {
         val r = Rig(scope = this)
         r.store(luke.documentId, "signed", "exportedAt" to "iso", "weeklyReportOverride" to mapOf("kept" to true))
-        assertEquals(ExportDownload.Stopped("no pay for Luke"), r.download(inputs = ready(person("luke", "Luke", pay = ExportPayStatus.FAILED))))
+        assertEquals(ExportDownload.Stopped("no pay read for Luke"), r.download(inputs = ready(person("luke", "Luke", pay = ExportPayStatus.FAILED))))
+        assertEquals(ExportDownload.Stopped("no pay for Luke"), r.download(inputs = ready(person("luke", "Luke", pay = ExportPayStatus.LOADING))))
         assertEquals(ExportDownload.RulesUnavailable, r.download(inputs = ExportInputs.RulesUnavailable))
         r.cannotDraw = { true }
         assertEquals(ExportDownload.Stopped("Luke not built"), r.download())

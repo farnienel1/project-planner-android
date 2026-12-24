@@ -1,0 +1,96 @@
+package us.projectplanner.android.ui.pay
+
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.UnfinishedExports
+
+/** What User timesheets shows of an export, account by account, and what of it stays on the phone. */
+class TimesheetExportStatesTest {
+    private class Unfinished : UnfinishedExports {
+        val held = mutableMapOf<String, List<String>>()
+        override fun start(owner: String, names: List<String>) { held[owner] = names }
+        override fun end(owner: String) { held.remove(owner) }
+        override fun names(owner: String) = held[owner]
+        override fun clear() = held.clear()
+    }
+
+    private val unfinished = Unfinished()
+    private val states = TimesheetExportStates(unfinished) { "interrupted: ${it.joinToString()}" }
+    private fun shown(owner: String) = states.all.value[owner] ?: TimesheetExportUi()
+    private val exporting = TimesheetExportUi(exporting = true)
+
+    @Test fun aPressDuringAnotherAccountsRunIsAnswered() {
+        assertTrue(states.begin("ada/org1", exporting) { "HELD" })
+        assertFalse(states.begin("bob/org1", exporting) { "HELD" })
+        assertEquals(TimesheetExportUi(message = "HELD", failed = true), shown("bob/org1"))
+        // The run that is going is untouched, and its own second press changes nothing: "Sending timesheets…" is on that page.
+        assertEquals(exporting, shown("ada/org1"))
+        assertFalse(states.begin("ada/org1", TimesheetExportUi(downloading = "x")) { "HELD" })
+        assertEquals(exporting, shown("ada/org1"))
+        states.changeIfIdle("ada/org1") { TimesheetExportUi() }
+        assertEquals(exporting, shown("ada/org1"))
+        // It ends on the page of the one who started it, and the other can go.
+        states.end("ada/org1", TimesheetExportUi(message = "2 exported"))
+        assertEquals("HELD", shown("bob/org1").message)
+        assertTrue(states.begin("bob/org1", exporting) { "HELD" })
+        assertEquals("2 exported", shown("ada/org1").message)
+    }
+
+    @Test fun anInterruptedExportIsToldUntilItIsDismissedOrAnotherRuns() {
+        unfinished.start("ada/org1", listOf("Luke", "Ann"))
+        states.tellInterrupted("bob/org1")
+        assertEquals(TimesheetExportUi(), shown("bob/org1"))
+        val told = TimesheetExportUi(message = "interrupted: Luke, Ann", failed = true, unfinished = true)
+        repeat(2) {
+            states.tellInterrupted("ada/org1")
+            assertEquals(told, shown("ada/org1"))
+        }
+        states.dismiss("ada/org1")
+        assertEquals(TimesheetExportUi(), shown("ada/org1"))
+        assertNull(unfinished.names("ada/org1"))
+
+        // Never while a run is going: its own entry is no interruption. Once it has ended, its outcome stays.
+        assertTrue(states.begin("ada/org1", exporting) { "HELD" })
+        unfinished.start("ada/org1", listOf("Luke"))
+        states.tellInterrupted("ada/org1")
+        assertEquals(exporting, shown("ada/org1"))
+        unfinished.end("ada/org1")
+        states.end("ada/org1", TimesheetExportUi(message = "1 exported"))
+        states.tellInterrupted("ada/org1")
+        assertEquals("1 exported", shown("ada/org1").message)
+    }
+
+    @Test fun onlyOldPdfsAreSweptAndSigningOutTakesEverything() = runTest {
+        val cache = Files.createTempDirectory("export-files").toFile()
+        val now = 1_000_000_000_000L
+        val shared = TimesheetExportFiles.write(cache, "Luke.pdf", byteArrayOf(1)).parentFile!!
+        val folders = listOf(shared, TimesheetExportFiles.uploads(cache).apply { mkdirs() })
+        val old = folders.map { File(it, "old.pdf").apply { writeText("x"); setLastModified(now - 11 * 60_000) } }
+        val new = folders.map { File(it, "new.pdf").apply { writeText("x"); setLastModified(now - 9 * 60_000) } }
+        TimesheetExportFiles.clean(cache, now)
+        assertFalse(old.any { it.exists() })
+        assertTrue(new.all { it.exists() })
+
+        unfinished.start("ada/org1", listOf("Luke"))
+        val uid = MutableStateFlow<String?>("ada")
+        val job = launch { TimesheetExportFiles.clearWhenSignedOut(uid, cache, unfinished) }
+        testScheduler.runCurrent()
+        assertTrue(new.all { it.exists() })
+        uid.value = null
+        withContext(Dispatchers.Default) { withTimeout(5_000) { while (folders.any { it.exists() } || unfinished.held.isNotEmpty()) { testScheduler.runCurrent(); delay(5) } } }
+        job.cancel()
+        cache.deleteRecursively()
+    }
+}

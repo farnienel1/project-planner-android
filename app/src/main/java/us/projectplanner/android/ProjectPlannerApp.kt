@@ -16,12 +16,14 @@ import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.UnfinishedExports
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.push.PushTokenRegistrar
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackCenter
+import us.projectplanner.android.ui.pay.TimesheetExportFiles
 import us.projectplanner.android.ui.push.PushChannel
 import javax.inject.Inject
 
@@ -36,6 +38,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var pushTokens: PushTokenRegistrar
     @Inject lateinit var lastSeen: LastSeenHeartbeat
     @Inject lateinit var foregrounds: AppForegrounds
+    @Inject lateinit var unfinishedExports: UnfinishedExports
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -90,6 +93,9 @@ class ProjectPlannerApp : Application() {
         )
         // The channel pushes arrive on (wave 1 slice 6); creating it again changes nothing.
         PushChannel.ensure(this)
+        // Exported timesheets' PDFs hold pay: they go with every sign-out, ours or Firebase's, and so does the note of an
+        // export that did not finish (A66).
+        appScope.launch { TimesheetExportFiles.clearWhenSignedOut(auth.user.map { it?.uid }, cacheDir, unfinishedExports) }
         // The in-app viewers' temporary files left by a killed process or kept after Share, older than an hour (A24).
         appScope.launch(Dispatchers.IO) { storedFiles.sweepStale() }
     }
