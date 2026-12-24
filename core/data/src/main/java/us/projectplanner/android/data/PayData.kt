@@ -475,17 +475,7 @@ class PayData(
         )
         val currency = if (organizationLoaded) engine.resolveOrganizationCurrency(organization) ?: return unavailable else null
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
-        val roles = engine.taskViewerRoles(users.items) ?: return unavailable
-        val selfSigned = engine.timesheetSelfSignedAll(users.items) ?: return unavailable
-        val roster = engine.rosterPeople(users.items)?.people ?: return unavailable
-        val sameEmail = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        val members = users.items.mapIndexed { i, row ->
-            JsonObject(row + mapOf(
-                "role" to roles[i],
-                "timesheetSelfSigned" to JsonPrimitive(selfSigned[i]),
-                "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
-            ))
-        }
+        val members = engine.payMembers(users.items) ?: return unavailable
         val ids = (viewer.viewer.viewer["ids"] as? JsonArray) ?: JsonArray(emptyList())
         val timesheetViewer = JsonObject(mapOf(
             "id" to JsonPrimitive(session.uid),
@@ -1258,4 +1248,19 @@ class PayData(
                 )
             }
     }.distinctUntilChanged()
+}
+
+/** [PayData.Base.members] of [users]: each with their `StaffAccountRole`, `timesheetSelfSigned` and `sameEmailUserIds`. Null: no answer. */
+internal suspend fun RulebookEngine.payMembers(users: List<JsonObject>): List<JsonObject>? {
+    val roles = taskViewerRoles(users) ?: return null
+    val selfSigned = timesheetSelfSignedAll(users) ?: return null
+    val roster = rosterPeople(users)?.people ?: return null
+    val sameEmail = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
+    return users.mapIndexed { i, row ->
+        JsonObject(row + mapOf(
+            "role" to roles[i],
+            "timesheetSelfSigned" to JsonPrimitive(selfSigned[i]),
+            "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
+        ))
+    }
 }

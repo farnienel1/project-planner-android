@@ -99,10 +99,17 @@ class PayrunSnapshotDataTest {
             flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
     }
 
-    /** The server's answers from [stored]; a collection in [failing], or `settings/{userId}`, cannot be read. */
+    /**
+     * The server's answers from [stored]; a collection in [failing], or `settings/{userId}` or `users/{id}`, cannot be read.
+     * `elsewhere` holds the users documents that name another company: only a read by id gives them.
+     */
     private class Server(private val stored: Map<String, List<StoredDocument>>, val failing: MutableSet<String> = mutableSetOf()) : UserDeleteReads {
         val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        override suspend fun document(path: String): ServerRead<JsonObject?> = error("not used")
+        override suspend fun document(path: String): ServerRead<JsonObject?> {
+            asked += path
+            if (path in failing) return ServerRead.Failed("permission-denied", "refused")
+            return ServerRead.Found((stored["users"].orEmpty() + stored["elsewhere"].orEmpty()).firstOrNull { "users/${it.id}" == path }?.data)
+        }
         override suspend fun query(
             collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?,
         ): ServerRead<List<StoredDocument>> {
@@ -204,6 +211,39 @@ class PayrunSnapshotDataTest {
         // Try again reads everything again.
         sheet.failing.clear()
         ready(snapshot("ada", server = sheet))
+    }
+
+    /**
+     * RULEBOOK §1 "Anchored people" (known issue #594): Vi is in this company's `members` but opened their other company,
+     * where they are an admin, last. They are on the Snapshot as this company's operative, with this company's pay; one
+     * whose account is gone is left out; one who cannot be read stops it.
+     */
+    @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheSnapshot() = runTest(timeout = 120.seconds) {
+        val organization = stored.getValue("organization").single()
+        val members = JsonObject(mapOf("ada" to s("admin"), "ollie" to s("operative"), "vi" to s("operative"), "gone" to s("operative")))
+        val vi = doc("vi", "organizationId" to s("orgB"), "email" to s("vi@example.test"), "role" to s("admin"), "adminAccess" to JsonPrimitive(true),
+            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("self_employed"))
+        val docs = stored + mapOf(
+            "organization" to listOf(StoredDocument(organization.id, JsonObject(organization.data + ("members" to members)))),
+            "elsewhere" to listOf(vi),
+            "payProfiles" to listOf(doc("vi", "userId" to s("vi"), "employmentType" to s("paye"))),
+        )
+        val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+        val server = Server(docs)
+        val data = snapshot("ada", Listener(docs), privatePay, server = server)
+        val rows = data.builder.rows(ready(data).snapshot.input, lastWeek)!!
+        val row = rows.single { it.row.personId == "vi" }.row
+        assertEquals("Operative", row.levelLabel)
+        assertEquals("paye", row.employment)
+        assertTrue(rows.none { it.row.personId == "gone" })
+        assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
+        assertTrue("settings/vi" in server.asked)
+
+        server.failing += "users/vi"
+        assertEquals(
+            PayrunSnapshotLoad.Stopped("The report could not be generated. Nothing has been changed. Check your connection and try again."),
+            snapshot("ada", Listener(docs), privatePay, server = server).load.first { it !is PayrunSnapshotLoad.Loading },
+        )
     }
 
     @Test fun anOperativeIsTurnedAway() = runTest(timeout = 120.seconds) {

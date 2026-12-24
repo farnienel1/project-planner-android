@@ -116,6 +116,90 @@ class WeeklyReportGeneratorTest {
         assertEquals(JsonPrimitive(1), off.engine.input("weeklyReportFigures").getValue("users").jsonArray[0].jsonObject["dayRate"])
     }
 
+    /**
+     * RULEBOOK §1 "Anchored people": Vi is in this company's `members`, but opened their other company last, so the list
+     * asked by `organizationId` does not hold them.
+     */
+    private fun withVi() = ReportWorld().apply {
+        organization.value = rows(figuresObj("name" to "Raccord", "creatorUserId" to "ada", "members" to figuresObj("ada" to "admin", "ollie" to "operative", "vi" to "operative")))
+        reads.documents["users/vi"] = figuresObj("email" to "vi@x.test", "firstName" to "Vi", "surname" to "Visitor", "organizationId" to "org-2", "role" to "admin", "dayRate" to 999)
+        reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile, StoredDocument("vi", figuresObj("dayRate" to 300)))
+        reads.collections["${ReportWorld.ORG}/settings?userId=vi"] = listOf(StoredDocument("timesheet_vi_1", figuresObj("userId" to "vi")))
+        // The rule's own question: everyone it is given.
+        engine.answers["weeklyReportTimesheetReads"] = { args ->
+            JsonArray(args[0].jsonObject.getValue("users").jsonArray.map { it.jsonObject.getValue("id") }.map { figuresObj("personId" to it, "userIds" to JsonArray(listOf(it)), "limit" to 80) })
+        }
+    }
+
+    @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsInTheReport() = runTest {
+        val world = withVi()
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        // Read by id, once; Ollie and Ada, whom the list holds, are not.
+        assertEquals(listOf("users/vi"), world.reads.asked.filter { it.startsWith("users/") })
+        val sheets = world.engine.input("weeklyReportTimesheetInputs")
+        assertTrue("timesheet_vi_1" in sheets.ids("storedSheets"))
+        val figures = world.engine.input("weeklyReportFigures")
+        assertEquals(listOf("ollie", "ada", "vi"), figures.ids("users"))
+        // This company's level and pay, not the other company's.
+        val vi = figures.getValue("users").jsonArray[2].jsonObject
+        assertEquals(JsonPrimitive("operative"), vi["role"])
+        assertEquals(JsonPrimitive("org-1"), vi["organizationId"])
+        assertEquals(JsonPrimitive(300), vi["dayRate"])
+        val asked = world.engine.input("organizationSessionUser")
+        assertEquals(JsonPrimitive("operative"), asked["membersRole"])
+        assertEquals(JsonPrimitive("ada"), asked["creatorUserId"])
+        // Nobody's pay goes into the question of who is on the roster.
+        assertTrue(world.engine.called("rosterMembersForOrganization").all { call -> call[0].jsonObject.getValue("users").jsonArray.all { "dayRate" !in it.jsonObject } })
+    }
+
+    @Test fun theOtherCompanysRateIsNeverUsedHere() = runTest {
+        val world = withVi()
+        world.reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(world.profile)
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(null, world.engine.input("weeklyReportFigures").getValue("users").jsonArray[2].jsonObject["dayRate"])
+    }
+
+    @Test fun aSheetOfTheirsThatCannotBeReadNamesThem() = runTest {
+        val world = withVi()
+        world.reads.failing += "${ReportWorld.ORG}/settings?userId=vi"
+        assertTrue(world.generate() is WeeklyReportResult.Stopped)
+        assertEquals(strings("Vi Visitor"), world.engine.input("reportReadsCheck")["timesheetsFailedNames"])
+    }
+
+    /** Refused or failed is never "not there": their sheets and pay would be missing without a word. */
+    @Test fun somebodyWhoCannotBeReadStopsTheReport() = runTest {
+        val world = withVi()
+        world.reads.failing += "users/vi"
+        assertEquals(WeeklyReportResult.Stopped("generate failed"), world.generate())
+        assertTrue(world.engine.called("weeklyReportFigures").isEmpty())
+    }
+
+    @Test fun somebodyWhoseAccountIsGoneIsLeftOut() = runTest {
+        val world = withVi()
+        world.reads.documents -= "users/vi"
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(strings("vi"), world.engine.input("rosterMembersForOrganization")["missingIds"])
+        assertEquals(listOf("ollie", "ada"), world.engine.input("weeklyReportFigures").ids("users"))
+    }
+
+    /**
+     * Two Operatives rows on one email: the rule keeps the newest by `updatedAt` (`operativesOnePerEmail`), so both calls
+     * must carry it; the reader gives only `updatedAtMs`.
+     */
+    @Test fun twoOperativesRowsOnOneEmailCarryWhenTheyWereSaved() = runTest {
+        world.operatives.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = listOf(
+            StoredDocument("op-old", figuresObj("email" to "kit@x.test", "dayRate" to 150, "updatedAtMs" to 1790000000000)),
+            StoredDocument("op-new", figuresObj("email" to "kit@x.test", "dayRate" to 210, "updatedAtMs" to 1795000000000)),
+        ))
+        world.generate()
+        for (function in listOf("weeklyReportTimesheetInputs", "weeklyReportFigures")) {
+            assertEquals(
+                function, listOf(JsonPrimitive(1790000000000), JsonPrimitive(1795000000000)),
+                world.engine.input(function).getValue("operatives").jsonArray.map { it.jsonObject["updatedAt"] },
+            )
+        }
+    }
+
     /** Bookings are asked for from the first pay run the range touches, and let go of afterwards. */
     @Test fun theBookingsAreHeldFromTheFirstPayRunWhileItWorks() = runTest {
         world.generate()
@@ -264,7 +348,7 @@ class WeeklyReportGeneratorTest {
     /** No answer from the rulebook, wherever it is missed, is never filled in here. */
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
         for (function in listOf(
-            "weeklyReportOrganization", "payRunsOverlapping", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
+            "weeklyReportOrganization", "payRunsOverlapping", "rosterMembersForOrganization", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
             "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "personPayProfile", "overlayPayProfile", "parsePayRateHistoryDocuments",
             "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportSheetRows", "weeklyReportGeneratedLabel", "weeklyReportFileName",
             "WEEKLY_REPORT_PDF_FAILED_MESSAGE",

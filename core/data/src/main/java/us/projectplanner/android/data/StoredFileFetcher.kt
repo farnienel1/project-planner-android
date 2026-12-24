@@ -146,12 +146,9 @@ class StoredFileFetcher(
     /**
      * Removes the viewer's temporary files older than an hour: a file someone shared (kept on close so the other app
      * can still read it) or one left by a process that was killed, and a compliance zip's own folder with what is in
-     * it. Runs at app start and before each download.
+     * it. Runs at app start, before each download and before a Weekly report's files are made.
      */
-    fun sweepStale() {
-        val cutoff = now() - STALE_MS
-        folder().listFiles()?.forEach { if (it.lastModified() < cutoff) it.deleteRecursively() }
-    }
+    fun sweepStale() = sweepStale(folder(), now())
 
     private suspend fun fromStorage(path: String): FetchOutcome {
         val link = try {
@@ -222,6 +219,11 @@ class StoredFileFetcher(
         const val LINK_TIMEOUT_MS = 15_000L
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
         private const val STALE_MS = 60 * 60 * 1000L
+
+        /** [sweepStale] for the pages that write their own files into [VIEWER_FOLDER]. */
+        fun sweepStale(folder: File, nowMs: Long) {
+            folder.listFiles()?.forEach { if (it.lastModified() < nowMs - STALE_MS) it.deleteRecursively() }
+        }
 
         /** How many first bytes are read for the content type (`UPLOAD_HEAD_BYTES` is 1024). */
         private const val HEAD_BYTES = 1024

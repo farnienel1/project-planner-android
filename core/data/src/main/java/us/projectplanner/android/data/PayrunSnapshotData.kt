@@ -20,6 +20,7 @@ import us.projectplanner.android.rulebook.PayrunSnapshotTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.WeeklyReportTimesheetRead
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
+import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.payrunSnapshotPeriods
 import us.projectplanner.android.rulebook.payrunSnapshotTexts
 import us.projectplanner.android.rulebook.personIdSets
@@ -33,10 +34,11 @@ import us.projectplanner.android.rulebook.weeklyReportPersonName
  * The Payrun Snapshot (A36, read only): Weekly report → Payrun. iOS `PayrunSnapshotView`, web
  * `components/weekly-report/PayrunSnapshot.tsx`. Opens only for `canOpenWeeklyReport` (admins). Reads once each time it
  * opens, from the server (web `loadPayrunSnapshot.ts`, [readPayrunRecords]): every overtime request, review and report,
- * every claim report, price work and expense item, and the timesheets of everyone on the roster. When any of them could
- * not be read there is no Snapshot, and `reportReadsCheck` says whose or what (RULEBOOK §7, known issue #570). While
- * `privatePay` is on the pay profiles `payProfileReadPlan` names are read too ([RosterPayOverlay]). Bookings and jobs are
- * this phone's loaded ones (`OrganizationData`), as iOS passes its stores' bookings. Writes nothing.
+ * every claim report, price work and expense item, and the timesheets of everyone on the roster, with the people whose
+ * document names another company ([AnchoredPeople]). When any of them could not be read there is no Snapshot, and
+ * `reportReadsCheck` says whose or what (RULEBOOK §7, known issue #570). While `privatePay` is on the pay profiles
+ * `payProfileReadPlan` names are read too ([RosterPayOverlay]). Bookings and jobs are this phone's loaded ones
+ * (`OrganizationData`), as iOS passes its stores' bookings. Writes nothing.
  *
  * @param reads one-off reads from the server.
  * @param platformConfig `platformConfig/app` with where it came from, for the `privatePay` switch (as [PeopleData]).
@@ -71,13 +73,41 @@ class PayrunSnapshotData(
 
     private fun open(): Flow<PayrunSnapshotLoad> = flow {
         val kept = MutableStateFlow<Kept?>(null)
+        val anchored = AnchoredPeople(engine, reads, orgId)
         emitAll(pay.base.flatMapLatest { load ->
             when (load) {
                 PayLoad.Loading -> flowOf(PayrunSnapshotLoad.Loading)
                 PayLoad.RulesUnavailable -> flowOf(PayrunSnapshotLoad.RulesUnavailable)
-                is PayLoad.Ready -> flow { emitAll(withBase(load.value, kept)) }
+                is PayLoad.Ready -> flow {
+                    if (kept.value == null) emit(PayrunSnapshotLoad.Loading)
+                    when (val roster = withRoster(load.value, anchored)) {
+                        is Roster.Whole -> emitAll(withBase(roster.base, kept))
+                        is Roster.Stopped -> emit(PayrunSnapshotLoad.Stopped(roster.message))
+                        null -> emit(PayrunSnapshotLoad.RulesUnavailable)
+                    }
+                }
             }
         })
+    }
+
+    private sealed interface Roster {
+        class Whole(val base: PayData.Base) : Roster
+        class Stopped(val message: String) : Roster
+    }
+
+    /**
+     * [b] with the people who are always on the roster though their users document names another company
+     * ([AnchoredPeople]), read as the rest of the roster is. Null: no answer.
+     */
+    private suspend fun withRoster(b: PayData.Base, anchored: AnchoredPeople): Roster? {
+        val documents = when (val answer = anchored.read(b.users, b.organization, session.uid)) {
+            is AnchoredPeopleRead.Read -> answer.documents
+            is AnchoredPeopleRead.Stopped -> return Roster.Stopped(answer.message)
+            AnchoredPeopleRead.RulesUnavailable -> return null
+        }
+        if (documents.isEmpty()) return Roster.Whole(b)
+        val users = b.users + (engine.parseUsers(documents, organizationAnnualLeaveDefaultsMap(b.organization), zone) ?: return null)
+        return Roster.Whole(b.copy(users = users, members = engine.payMembers(users) ?: return null))
     }
 
     private suspend fun withBase(b: PayData.Base, kept: MutableStateFlow<Kept?>): Flow<PayrunSnapshotLoad> {

@@ -43,6 +43,22 @@ class WeeklyReportRulesTest {
         }
     }
 
+    /**
+     * Two `operatives` rows on one email: the one saved last sets the rate, and the rule sees when only under
+     * `updatedAt`. With the reader's `updatedAtMs` alone it keeps the first row, so [weeklyReportFigures] must be given both.
+     */
+    @Test fun theNewestOperativesRowIsChosenByUpdatedAt() = runTest {
+        fun row(id: String, field: String, ms: Long) =
+            JsonObject(mapOf("id" to JsonPrimitive(id), "email" to JsonPrimitive("kit@x.test"), "isActive" to JsonPrimitive(true), field to JsonPrimitive(ms)))
+        suspend fun chosen(field: String): String {
+            val person = JsonObject(mapOf("id" to JsonPrimitive("kit"), "email" to JsonPrimitive("kit@x.test")))
+            val rows = JsonArray(listOf(row("op-old", field, 1790000000000), row("op-new", field, 1795000000000)))
+            return (engine.call("timesheetLinkedOperative", JsonArray(listOf(person, rows))).valueOrNull() as JsonObject).text("id")
+        }
+        assertEquals("op-new", chosen("updatedAt"))
+        assertEquals("op-old", chosen("updatedAtMs"))
+    }
+
     @Test fun theFiguresAreTheContractsFigures() = runTest {
         val calls = ruleCalls("weeklyReportFigures")
         assertTrue(calls.size >= 3)

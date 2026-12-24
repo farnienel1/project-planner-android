@@ -123,6 +123,19 @@ class WeeklyReportPdfTest {
         assertEquals("£180.00 stays the full size", 8f, drawn.texts.first { it.text == "£180.00" }.size)
     }
 
+    /** A title too long for one line goes on below it, whole, in a taller band; the table starts under the band. */
+    @Test fun aLongTitleWrapsInsideThePage() {
+        val title = "Self-employed people with price work and expenses waiting for their line manager to look at them ".repeat(3).trim()
+        val drawn = drawn(report(listOf(leave.copy(title = title, empty = "None"), pay)))
+        assertTrue(title in drawn.words())
+        assertTrue(drawn.texts.all { it.x + it.width <= 842f - 28f + 0.5f })
+        val lines = drawn.texts.filter { it.size == 10f && it.text.isNotEmpty() && it.text in title }
+        assertTrue(lines.size > 1)
+        assertEquals("each line on its own", lines.size, lines.map { it.baseline }.distinct().size)
+        assertTrue(drawn.texts.first { it.text == "Person" }.baseline > lines.last().baseline + 10f)
+        assertEquals("a short title keeps its place", 1, drawn.texts.count { it.text == "Pay Summary" })
+    }
+
     /** No text of one row starts before the text of the cell to its left has ended. */
     @Test fun cellsDoNotRunIntoEachOther() {
         val drawn = drawn(report(listOf(pay)))

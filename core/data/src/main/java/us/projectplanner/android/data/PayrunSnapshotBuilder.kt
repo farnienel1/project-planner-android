@@ -57,8 +57,8 @@ sealed interface PayrunSnapshotLoad {
     data class PayUnavailable(val offline: Boolean) : PayrunSnapshotLoad
 
     /**
-     * Someone's timesheets or the overtime, price work and expense records could not be read: no Snapshot, and why in
-     * `reportReadsCheck`'s words (RULEBOOK §7 "Built only from complete reads"; known issue #570).
+     * Someone on the roster, someone's timesheets or the overtime, price work and expense records could not be read: no
+     * Snapshot, and why in the rulebook's words (RULEBOOK §7 "Built only from complete reads"; known issue #570).
      */
     data class Stopped(val message: String) : PayrunSnapshotLoad
 

@@ -23,6 +23,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackCenter
 import us.projectplanner.android.ui.push.PushChannel
+import us.projectplanner.android.ui.report.CacheWeeklyReportFiles
+import java.io.File
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -92,5 +94,7 @@ class ProjectPlannerApp : Application() {
         PushChannel.ensure(this)
         // The in-app viewers' temporary files left by a killed process or kept after Share, older than an hour (A24).
         appScope.launch(Dispatchers.IO) { storedFiles.sweepStale() }
+        // A Weekly report's files hold everyone's pay: they go with every sign-out, ours or Firebase's (A35).
+        appScope.launch { CacheWeeklyReportFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
     }
 }

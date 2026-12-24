@@ -33,7 +33,7 @@ import us.projectplanner.android.rulebook.weeklyReportWords
 class WeeklyReportLists(
     /** The open organisation's document ([ScheduleSources.organizationDocument]). */
     val organization: Flow<Live>,
-    /** The stored `users` documents. */
+    /** The stored `users` documents that name the organisation; [AnchoredPeople] gives the rest of the roster. */
     val users: Flow<PlannedRows>,
     /** The Operatives list, its documents kept as stored. */
     val operatives: Flow<Live>,
@@ -132,7 +132,7 @@ class WeeklyReportGenerator(
         val operatives = async { whole(wait, lists.operatives) }
         val users = async { stored(wait, lists.users) }
         val holidayKeys = async { bankHolidays(wait, document, range) }
-        val people = people(wait, users.await(), operatives.await().stored, document, viewer)
+        val people = people(wait, roster(users.await(), document), operatives.await().stored, document, viewer)
 
         val timesheetUsers = builder.timesheetUsers(people.users) ?: rules()
         val wanted = engine.weeklyReportTimesheetReads(JsonObject(mapOf(
@@ -217,6 +217,20 @@ class WeeklyReportGenerator(
 
     private suspend fun stored(wait: Long, rows: Flow<PlannedRows>): List<StoredDocument> =
         withTimeoutOrNull(wait) { rows.firstOrNull { !it.fromCache && it.failedSources == 0 } }?.documents ?: notRead()
+
+    /**
+     * Everyone on the company's roster: the [listed] documents and the people who are always on it though their document
+     * names another company ([AnchoredPeople]). One who cannot be read stops the report: their sheets and pay would be
+     * missing from it.
+     */
+    private suspend fun roster(listed: List<StoredDocument>, organization: JsonObject): List<StoredDocument> {
+        val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        return when (val answer = AnchoredPeople(engine, reads, orgId).read(rows, organization, session.uid)) {
+            is AnchoredPeopleRead.Read -> listed + answer.documents
+            is AnchoredPeopleRead.Stopped -> throw Stop(WeeklyReportResult.Stopped(answer.message))
+            AnchoredPeopleRead.RulesUnavailable -> rules()
+        }
+    }
 
     /**
      * The region's bank holidays of the range's years, so one inside a week of leave is not counted as leave. Waited for;

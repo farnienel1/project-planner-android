@@ -153,12 +153,14 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         val users = timesheetUsers(sources.people.users) ?: return WeeklyReportResult.RulesUnavailable
         val history = JsonArray(engine.parsePayRateHistoryDocuments(sources.payRateHistory, zone) ?: return WeeklyReportResult.RulesUnavailable)
         val formerPeople = engine.parseFormerPeople(sources.formerPeople) ?: return WeeklyReportResult.RulesUnavailable
+        // Two rows on one email: the newest counts (`operativesOnePerEmail` reads `updatedAt`), so its rate does too.
+        val operatives = rows(sources.people.operatives.map { OwnTimesheetLabour.withInstants(it) })
         val bookings = rows(sources.bookings.map { OwnTimesheetLabour.withInstants(it) })
         val managerBookings = rows(sources.managerBookings.map { OwnTimesheetLabour.withInstants(it) })
 
         val timesheets = engine.weeklyReportTimesheetInputs(JsonObject(mapOf(
             "users" to rows(users),
-            "operatives" to rows(sources.people.operatives),
+            "operatives" to operatives,
             "storedSheets" to JsonArray(sources.timesheets.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) }),
             "bookings" to bookings,
             "managerSiteBookings" to managerBookings,
@@ -180,7 +182,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
             "managerSiteBookings" to managerBookings,
             "subcontractorBookings" to rows(sources.subcontractorBookings.map { OwnTimesheetLabour.withInstants(it) }),
             "subcontractors" to rows(sources.subcontractors),
-            "operatives" to rows(sources.people.operatives),
+            "operatives" to operatives,
             "users" to rows(sources.people.users),
             "projects" to rows(sources.jobs.filter { it.text("collection") == "projects" }),
             "smallWorks" to rows(sources.jobs.filter { it.text("collection") == "smallWorks" }),

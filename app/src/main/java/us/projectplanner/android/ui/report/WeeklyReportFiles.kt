@@ -2,7 +2,10 @@ package us.projectplanner.android.ui.report
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.WeeklyReport
 import us.projectplanner.android.rulebook.WeeklyReportWords
 import us.projectplanner.android.ui.xlsx.XlsxParts
@@ -27,12 +30,14 @@ fun interface WeeklyReportFileMaker {
 
 /**
  * Writes both files into a folder of their own in the viewer's temporary folder (`cache/viewer/weekly-report-{random}/`,
- * shared read-only through `ViewerFileProvider` and swept with it), so each keeps the rulebook's name in the share sheet.
- * One that cannot be made says so in the rulebook's words; the other is still offered.
+ * shared read-only through `ViewerFileProvider`), so each keeps the rulebook's name in the share sheet. One that cannot be
+ * made says so in the rulebook's words; the other is still offered. They hold pay: what is older than an hour goes before
+ * new ones are made, and all of them when nobody is signed in ([clearWhenSignedOut]).
  */
-class CacheWeeklyReportFiles(private val folder: () -> File) : WeeklyReportFileMaker {
+class CacheWeeklyReportFiles(private val nowMs: () -> Long = System::currentTimeMillis, private val folder: () -> File) : WeeklyReportFileMaker {
     override suspend fun make(report: WeeklyReport): ReportFiles = withContext(Dispatchers.IO) {
-        val dir = File(folder(), "weekly-report-${UUID.randomUUID()}")
+        StoredFileFetcher.sweepStale(folder(), nowMs())
+        val dir = File(folder(), "$PREFIX${UUID.randomUUID()}")
         fun written(name: String, mimeType: String, failed: WeeklyReportWords, write: (OutputStream) -> Unit): ReportFile {
             val file = File(dir, name)
             return try {
@@ -52,7 +57,15 @@ class CacheWeeklyReportFiles(private val folder: () -> File) : WeeklyReportFileM
         )
     }
 
-    private companion object {
-        const val PDF = "application/pdf"
+    companion object {
+        private const val PDF = "application/pdf"
+        private const val PREFIX = "weekly-report-"
+
+        /** Deletes every Weekly report file in [folder] each time [uid] says nobody is signed in, also at app start. */
+        suspend fun clearWhenSignedOut(uid: Flow<String?>, folder: () -> File) = uid.distinctUntilChanged().collect { signedIn ->
+            if (signedIn == null) withContext(Dispatchers.IO) {
+                folder().listFiles()?.forEach { if (it.name.startsWith(PREFIX)) it.deleteRecursively() }
+            }
+        }
     }
 }

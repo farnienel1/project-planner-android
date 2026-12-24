@@ -54,13 +54,17 @@ internal class ReportEngine(vararg answers: Pair<String, (JsonArray) -> JsonElem
     fun input(function: String): JsonObject = called(function).last()[0].jsonObject
 }
 
-/** Server reads a test answers by path; a path in [failing] fails, one never set is empty. */
+/** Server reads a test answers by path; a path in [failing] fails, one never set is empty (a document: not there). */
 internal class ReportServerReads : UserDeleteReads {
     val collections = mutableMapOf<String, List<StoredDocument>>()
+    val documents = mutableMapOf<String, JsonObject>()
     val failing = mutableSetOf<String>()
     val asked = mutableListOf<String>()
 
-    override suspend fun document(path: String): ServerRead<JsonObject?> = error("not used")
+    override suspend fun document(path: String): ServerRead<JsonObject?> = synchronized(asked) {
+        asked += path
+        if (path in failing) ServerRead.Failed("permission-denied", "refused") else ServerRead.Found(documents[path])
+    }
 
     /** A query by person is filed under `path?userId=id`. */
     override suspend fun query(
@@ -73,6 +77,30 @@ internal class ReportServerReads : UserDeleteReads {
 }
 
 internal fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
+
+/**
+ * What the two roster rules answer for the made-up company, in their real shapes (`OrganizationRosterRulesTest` runs the
+ * script itself): everyone in `members` and the creator are anchored; somebody else's document is given this company's id
+ * and `members` role, without the pay on it.
+ */
+internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = arrayOf(
+    "rosterMembersForOrganization" to { args ->
+        val input = args[0].jsonObject
+        val anchored = (input["members"] as? JsonObject)?.keys.orEmpty() + listOfNotNull((input["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+        val known = input.getValue("users").jsonArray.map { (it.jsonObject.getValue("id") as JsonPrimitive).content } + input.getValue("missingIds").jsonArray.map { (it as JsonPrimitive).content }
+        figuresObj("people" to emptyList<String>(), "userIdAliases" to JsonObject(emptyMap()), "anchoredIds" to anchored.toList(), "unreadIds" to (anchored - known.toSet()).toList())
+    },
+    "organizationSessionUser" to { args ->
+        val input = args[0].jsonObject
+        figuresObj(
+            "profile" to figuresObj(
+                "organizationId" to input.getValue("organizationId"), "home" to false, "level" to input.getValue("membersRole"), "isSuperAdmin" to false, "isActive" to true, "source" to "members",
+                "permissions" to JsonObject(emptyMap()), "annualLeaveSelfBook" to false, "timesheetSelfSign" to false, "assignedManagerUserIds" to emptyList<String>(), "hasNoLineManager" to false,
+            ),
+            "user" to JsonObject(input.getValue("user").jsonObject - "dayRate" + mapOf("organizationId" to input.getValue("organizationId"), "role" to input.getValue("membersRole"))),
+        )
+    },
+)
 
 /**
  * One made-up company and week, with the answers the rules give for it: Ollie (self-employed, whose pay profile is filed
@@ -91,6 +119,7 @@ internal class ReportWorld {
     val profile = StoredDocument("inv-ollie", figuresObj("dayRate" to 240))
 
     val engine = ReportEngine(
+        *rosterAnswers,
         "canOpenWeeklyReport" to { JsonPrimitive(true) },
         "weeklyReportOrganization" to { ReportContract.answer("weeklyReportOrganization", "the settings from the stored document") },
         "payRunsOverlapping" to { JsonArray(listOf(figuresObj("startDayKey" to "2026-11-15", "endDayKey" to "2026-11-30"))) },

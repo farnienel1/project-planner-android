@@ -37,6 +37,7 @@ object WeeklyReportPdf {
     private const val BANNER = 78f
     private const val ROW = 14f
     private const val LINE = 10f
+    private const val TITLE_LINE = 12f
     private const val GAP = 10f
 
     /** Lines of one row drawn together; a longer row goes on below, on the next page if it must. */
@@ -152,13 +153,15 @@ object WeeklyReportPdf {
         }
 
         private fun section(section: WeeklyReportSection) {
-            // The title is never the last thing on a page: it keeps its table header and one row with it.
-            if (y + 40 + ROW * 2 > BOTTOM) newPage()
-            y += 10
-            rect(MARGIN, y, WIDTH, 18f, BLUE)
+            // A long title takes a second line, and its band grows with it.
             val title = laid(section.title, paint(10f, true, WHITE), WIDTH - 16)
-            text(title.second.joinToString(" "), MARGIN + 8, y + 13, title.first)
-            y += 24
+            val more = TITLE_LINE * (title.second.size - 1).coerceAtLeast(0)
+            // The title is never the last thing on a page: it keeps its table header and one row with it.
+            if (y + 40 + more + ROW * 2 > BOTTOM) newPage()
+            y += 10
+            rect(MARGIN, y, WIDTH, 18f + more, BLUE)
+            title.second.forEachIndexed { i, line -> text(line, MARGIN + 8, y + 13 + TITLE_LINE * i, title.first) }
+            y += 24 + more
             val columns = section.columns.size.coerceAtLeast(1)
             val weights = section.weights?.takeIf { it.size == columns && it.sum() > 0 } ?: List(columns) { 1.0 }
             if (section.rows.isEmpty()) {
