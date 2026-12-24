@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -114,7 +115,9 @@ class JobPinRulesEmulatorTest {
         for (who in listOf(operative, outsider)) {
             val id = job("projects")
             val before = stored("projects", id)
-            assertEquals(who.key, JobSaveOutcome.Failed("permission-denied"), setPin(who, "projects", id))
+            val outcome = setPin(who, "projects", id)
+            // Firestore's own words, which name the refusal: a write that failed for another reason is not one.
+            assertTrue("${who.key}: $outcome", (outcome as? JobSaveOutcome.Failed)?.message.orEmpty().contains("PERMISSION_DENIED"))
             assertEquals(before, stored("projects", id))
         }
     }

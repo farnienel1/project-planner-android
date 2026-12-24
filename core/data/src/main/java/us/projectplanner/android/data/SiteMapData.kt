@@ -42,6 +42,12 @@ import us.projectplanner.android.rulebook.siteMapUnplacedReasonEach
 import us.projectplanner.android.rulebook.siteMapUnplacedText
 import us.projectplanner.android.rulebook.text
 
+/**
+ * What the site map's lists call a job with no site name (iOS `OrgSitesMapView`, web `useSiteMapJobs`), so its place in
+ * them goes by it. The same words as the app's `site_map_untitled`, which `SiteMapContentTest` checks.
+ */
+const val UNTITLED_SITE = "Untitled site"
+
 /** One job the site map shows on a day, with the info card's rows. */
 data class SiteMapJobView(
     val id: String,
@@ -77,7 +83,7 @@ data class SiteMapPage(
     val dayKey: String,
     /** `deadlineDayText(dayKey, withYear = true)`: "Fri 11 Dec 2026", the day label. */
     val dayText: String,
-    /** The jobs shown on the day (`siteMapJobShown`), placed or not, by site name (web `useSiteMapJobs`), as [unplaced]. */
+    /** The jobs shown on the day (`siteMapJobShown`), placed or not, by the name shown (web `useSiteMapJobs`), as [unplaced]. */
     val jobs: List<SiteMapJobView>,
     val unplaced: List<SiteMapUnplacedJob> = emptyList(),
     /** `siteMapUnplacedText`: "2 jobs could not be placed on the map."; null when every job is. */
@@ -139,14 +145,15 @@ class SiteMapData(
         .map { it.state }
         .distinctUntilChanged()
 
-    /** The day once its bookings have been waited for long enough; null before. */
-    private val waitedFor: Flow<String?> = dayKey.distinctUntilChanged().flatMapLatest { day ->
-        flow {
-            emit(null)
-            delay(WarningsData.WAIT_FOR_SERVER_MS)
-            emit(day)
+    /** The day once its bookings have been waited for long enough; null before. "Try again" waits anew, as another day does. */
+    private val waitedFor: Flow<String?> = combine(dayKey.distinctUntilChanged(), listener.askRounds()) { day, round -> day to round }
+        .flatMapLatest { (day, _) ->
+            flow {
+                emit(null)
+                delay(WarningsData.WAIT_FOR_SERVER_MS)
+                emit(day)
+            }
         }
-    }
 
     val page: Flow<SiteState<SiteMapPage>> = combine(built, online.distinctUntilChanged(), waitedFor) { state, isOnline, waited ->
         val page = (state as? SiteState.Ready)?.value
@@ -217,8 +224,8 @@ class SiteMapData(
                     point = placements[n].point,
                     peopleOnSite = (pin.siteNumber("peopleCount") ?: 0.0).toInt(),
                 )
-            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName }),
-            unplaced = unplaced.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName }),
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName.ifEmpty { UNTITLED_SITE } }),
+            unplaced = unplaced.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName.ifEmpty { UNTITLED_SITE } }),
             unplacedText = text.value,
             locating = pending.isNotEmpty(),
             office = values[9] as MapPoint?,

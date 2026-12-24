@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +63,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -160,23 +164,29 @@ private const val DEFAULT_SPAN = 0.12
 private const val CARD_FOCUS_WAIT_MS = 250L
 
 /** Moves a screen reader (or a keyboard) to the card when its job was opened from a row further down the page. */
-private class CardFocus {
+private class CardFocus(private val list: LazyListState) {
     /** One more for each job opened from its row: the name is then a new one, which can take the focus again. */
     var turn by mutableIntStateOf(0)
         private set
     private var asked = false
-    val requester = FocusRequester()
+    private val requester = FocusRequester()
+    private var place: LayoutCoordinates? = null
+
+    /** On the card's name, which takes the focus. */
+    val name: Modifier = Modifier.onPlaced { place = it }.focusRequester(requester).focusable()
 
     fun ask() {
         asked = true
         turn++
     }
 
+    /** Not once the page is being moved, or the name is out of view: the focus would pull the page back. */
     suspend fun give() {
         if (!asked) return
         asked = false
         delay(CARD_FOCUS_WAIT_MS)
-        requester.requestFocus()
+        val inView = place?.let { it.isAttached && !it.boundsInRoot().isEmpty } == true
+        if (inView && !list.isScrollInProgress) requester.requestFocus()
     }
 }
 
@@ -205,7 +215,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
     val map = if (page != null) rememberOsmMapState { openingArea(page.office) } else null
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val cardFocus = remember { CardFocus() }
+    val cardFocus = remember(list) { CardFocus(list) }
     /** A job opened from its pin or its row: the map goes to it and its card opens (iOS `didSelect`). */
     val open = { job: SiteMapJobView ->
         job.point?.let { map?.show(OsmMapState.MapArea(it, JOB_SPAN)) }
@@ -429,7 +439,7 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
                 key(focus.turn) {
                     Text(
                         job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
-                        color = PPInk.Ink, modifier = Modifier.focusRequester(focus.requester).focusable().testTag("siteMap.card.name"),
+                        color = PPInk.Ink, modifier = focus.name.testTag("siteMap.card.name"),
                     )
                 }
                 Text(

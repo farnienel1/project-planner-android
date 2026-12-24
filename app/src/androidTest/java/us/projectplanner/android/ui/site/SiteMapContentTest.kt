@@ -7,9 +7,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -39,6 +43,7 @@ import us.projectplanner.android.data.SiteMapJobView
 import us.projectplanner.android.data.SiteMapPage
 import us.projectplanner.android.data.SiteMapPerson
 import us.projectplanner.android.data.SiteMapUnplacedJob
+import us.projectplanner.android.data.UNTITLED_SITE
 import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.OnPhone
@@ -191,6 +196,47 @@ class SiteMapContentTest {
             rule.onNodeWithTag("siteMap.card.name").assertTextEquals(name).assertIsFocused().assertIsDisplayed()
             assertNotEquals("a new name each time, so the focus moves", before, rule.onNodeWithTag("siteMap.card.name").fetchSemanticsNode().id)
         }
+    }
+
+    /** A swipe just after a row was tapped: the page is the person's to move, and the focus never pulls it back. */
+    @Test fun theFocusNeverPullsThePageBack() {
+        val jobs = (1..30).map { placed.copy(id = "j$it", siteName = "Job $it") }
+        ui = SiteMapUi(PageState.Ready(page.copy(jobs = jobs)))
+        rule.setContent { OnPhone(PhoneCondition.SmallScreen) { SiteMapContent(ui, actions) } }
+        fun openThen(id: String, swipe: TouchInjectionScope.() -> Unit) {
+            scrollTo("siteMap.job.$id")
+            rule.onNodeWithTag("siteMap.job.$id").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed()
+            rule.onNodeWithTag("siteMap.page").performTouchInput(swipe)
+        }
+        // Still moving when the wait is over.
+        openThen("j30") {
+            down(bottomCenter - Offset(0f, 40f))
+            moveBy(Offset(0f, -120f))
+        }
+        val top = rule.onNodeWithTag("siteMap.card.name").getUnclippedBoundsInRoot().top
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("siteMap.card.name").assertIsNotFocused()
+        assertEquals(top, rule.onNodeWithTag("siteMap.card.name").getUnclippedBoundsInRoot().top)
+        rule.onNodeWithTag("siteMap.page").performTouchInput { up() }
+
+        // At rest again, with the card's name above the top of the page.
+        openThen("j29") {
+            down(bottomCenter - Offset(0f, 40f))
+            moveBy(Offset(0f, -700f))
+            moveBy(Offset.Zero, delayMillis = 100)
+            up()
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("siteMap.card.name").assertIsNotDisplayed().assertIsNotFocused()
+    }
+
+    /** The word a job with no name is put in order by is the word its row shows. */
+    @Test fun aJobWithNoNameReadsAsItIsSorted() {
+        show(ui.copy(page = PageState.Ready(page.copy(jobs = listOf(small.copy(siteName = ""))))))
+        scrollTo("siteMap.job.s1")
+        rule.onNodeWithTag("siteMap.job.s1").assertTextEquals(UNTITLED_SITE, "S1 · Small Works")
     }
 
     /** One id in both Projects and Small works came as two rows of one job, and two rows with one key stop the app. */

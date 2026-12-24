@@ -661,8 +661,10 @@ class SiteDataTest {
     @Test fun aJobsCardHasTheDaysFigures() = runTest(timeout = 120.seconds) {
         val w = world()
         val state = DailyOverviewData(engine, w.org, w.listener, w.session, BankHolidays(engine, FakeNagerDate(emptyList())), w.scope, nowMs = now).day("2026-12-08").first { it is DailyOverviewState.Ready || it is DailyOverviewState.RulesUnavailable }
+        // The labour and the manager bookings, each with where its download starts: an empty list would read as "all here".
+        assertEquals(listOf(true, true), (state as DailyOverviewState.Ready).bookingReads.map { it.window != null })
         val job = (w.org.jobs.first { it is Live.Rows } as Live.Rows).items.single { it.text("id") == "p-now" }
-        val day = engine.siteMapJobDay(state as DailyOverviewState.Ready, job, emptyList(), w.session)!!
+        val day = engine.siteMapJobDay(state, job, emptyList(), w.session)!!
         assertEquals("p-now" to "2026-12-08", day.jobId to day.dayKey)
         assertEquals("Pat Lee", day.manager)
         assertEquals("0" to null, day.overtimeHours to day.overtimeRate)

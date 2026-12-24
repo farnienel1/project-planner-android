@@ -89,7 +89,7 @@ class SiteMapViewModel @Inject constructor(
 
     private val source = MutableStateFlow<Source?>(null)
 
-    /** Where the tapped job's figures come from; a new one on "Try again" ([retry]), so they are worked out from the start. */
+    /** Where the tapped job's figures come from; a new one when "Try again" finds them without an answer ([retry]). */
     private val overview = MutableStateFlow<DailyOverviewData?>(null)
     private val day = MutableStateFlow<String?>(null)
     private val noDay = MutableStateFlow(false)
@@ -148,11 +148,11 @@ class SiteMapViewModel @Inject constructor(
     /**
      * "Try again": what failed is read again, and each question the rulebook had no answer for is put to it again
      * ([ReadRetries]): where the booking download starts (as My Schedule's `retryDownload`), the map's own, the card's
-     * figures, and which day today is.
+     * figures (worked out from the start; figures that did come, offline say, stay as they are), and which day today is.
      */
     fun retry() {
         retries.ask()
-        source.value?.let { overview.value = it.newOverview() }
+        if (ui.value.jobDay is PageState.RulesUnavailable) source.value?.let { overview.value = it.newOverview() }
         if (noDay.value) goToToday()
     }
 

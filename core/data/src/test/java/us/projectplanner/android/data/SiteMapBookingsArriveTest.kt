@@ -46,6 +46,9 @@ class SiteMapBookingsArriveTest {
 
     private class Engine : RulebookEngine {
         val missing = mutableSetOf<String>()
+
+        /** False: no job has a place. */
+        var placed = true
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
@@ -88,8 +91,11 @@ class SiteMapBookingsArriveTest {
             }
             "siteMapJobShown" -> JsonPrimitive(true)
             "siteMapPostcode", "siteMapUnplacedText" -> JsonNull
-            "siteMapPlacement" -> obj("kind" to "stored", "coordinates" to obj("latitude" to 51.5, "longitude" to -0.1))
-            "siteMapPlacementUnplaced" -> JsonPrimitive(false)
+            "siteMapPlacement" -> if (placed) obj("kind" to "stored", "coordinates" to obj("latitude" to 51.5, "longitude" to -0.1)) else obj("kind" to "noAddress")
+            "siteMapPlacementUnplaced" -> JsonPrimitive(!placed)
+            "siteMapUnplacedReason" -> JsonPrimitive("No address")
+            "formatSiteAddress" -> JsonPrimitive("")
+            "canEditJob" -> JsonPrimitive(true)
             "parseCompanyDetails" -> obj()
             // The card's figures.
             "formatOverviewHours" -> JsonPrimitive((a[0] as JsonPrimitive).content.removeSuffix(".0"))
@@ -132,8 +138,16 @@ class SiteMapBookingsArriveTest {
         )
         var shown: SiteState<SiteMapPage> = SiteState.Loading
 
+        /** [SiteMapPage.bookings] of each page shown. */
+        val seen = mutableListOf<WeekBookings>()
+
         init {
-            test.backgroundScope.launch { map.page.collect { shown = it } }
+            test.backgroundScope.launch {
+                map.page.collect {
+                    shown = it
+                    if (it is SiteState.Ready) seen += it.value.bookings
+                }
+            }
         }
 
         /** As the page does: the day, then its bookings with the days either side. */
@@ -229,6 +243,34 @@ class SiteMapBookingsArriveTest {
         assertEquals(WeekBookings.Arrived to 1, rig.page.bookings to rig.onSite)
     }
 
+    /** Try again on a day that has been open longer than the wait: it waits anew, never "0" while the download is on its way. */
+    @Test fun tryAgainLongAfterTheDayOpenedWaitsAnew() = runTest {
+        val rig = Rig(this)
+        rig.answer(server(), from = "2026-12-23")
+        rig.show("2026-12-24")
+        rig.engine.missing += "bookingLoadStart"
+        rig.show("2026-12-22")
+        advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS + 1_000)
+        runCurrent()
+        assertEquals(WeekBookings.RulesUnavailable, rig.page.bookings)
+
+        rig.engine.missing.clear()
+        rig.seen.clear()
+        rig.tryAgain()
+        assertEquals(WeekBookings.Loading, rig.page.bookings)
+        assertEquals("not for a moment either", false, WeekBookings.MayBeMissing in rig.seen)
+        advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS)
+        runCurrent()
+        assertEquals("and stops waiting as before", WeekBookings.MayBeMissing, rig.page.bookings)
+
+        // Offline there is nothing to wait for.
+        rig.online.value = false
+        runCurrent()
+        rig.seen.clear()
+        rig.tryAgain()
+        assertEquals(WeekBookings.MayBeMissing to false, rig.page.bookings to (WeekBookings.Loading in rig.seen))
+    }
+
     /** One of the map's own questions had no answer: "Try again" asks it again, with nothing else changed. */
     @Test fun tryAgainAsksTheMapsOwnQuestionsAgain() = runTest {
         val rig = Rig(this)
@@ -244,10 +286,16 @@ class SiteMapBookingsArriveTest {
     /** By site name, whatever its capitals, as the website and as the list of jobs with no place. */
     @Test fun theJobsAreInOrderOfTheirNames() = runTest {
         val rig = Rig(this)
-        rig.listener.projects = server(*listOf("Quay", "acorn House", "Mews", "Barn").map { StoredDocument(it, obj("siteName" to it)) }.toTypedArray())
+        rig.listener.projects = server(*listOf("Yard", "", "acorn House", "Mews", "Barn").map { StoredDocument("id$it", obj("siteName" to it)) }.toTypedArray())
         rig.answer(server(), from = "2026-12-23")
         rig.show("2026-12-24")
-        assertEquals(listOf("acorn House", "Barn", "Mews", "Quay"), rig.page.jobs.map { it.siteName })
+        // A job with no name reads "Untitled site".
+        val inOrder = listOf("acorn House", "Barn", "Mews", "", "Yard")
+        assertEquals(inOrder, rig.page.jobs.map { it.siteName })
+
+        rig.engine.placed = false
+        rig.show("2026-12-23")
+        assertEquals(inOrder, rig.page.unplaced.map { it.siteName })
     }
 
     /**
