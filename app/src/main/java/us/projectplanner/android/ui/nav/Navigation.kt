@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import us.projectplanner.android.R
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.UUID
 import us.projectplanner.android.ui.components.PPInk
 
 /**
@@ -45,6 +46,36 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
         }
     }
 }
+
+/**
+ * Pages that open new each time, as the iPhone's sheets do: each visit has its own view model.
+ *
+ * A page's view model is found again by [Page.encode] and lives until sign-out, so without this a form that ended once
+ * (saved, deleted, sent) would still be ended the next time: "New project" closed at once for the rest of the session. These
+ * are the pages that close themselves after a save or a delete, stay on a result, or keep something half typed. A save still
+ * running when its page closes goes on to its end: the old view model stays, only the next visit does not see it.
+ *
+ * Lists are not here: they read for as long as their view model lives, so one more per visit would pile up. Nor are the pages
+ * that already empty themselves for each visit (bookings, Organisation settings, profile, notifications, password, delete
+ * account). A new site audit has its own id ([openNewSiteAudit]); a kept draft is meant to be found again.
+ */
+internal val PAGES_NEW_EACH_VISIT: Set<String> = setOf(
+    Routes.ADD_USER, Routes.EDIT_USER, Routes.PERSON_LEAVE,
+    Routes.JOB_CREATE, Routes.JOB_EDIT, Routes.CLIENT, Routes.TASK, Routes.NOTICE_JOB,
+    Routes.JOB_MATERIAL_SEND_LIST, Routes.MATERIAL_CATALOGUE_ITEM, Routes.WHOLESALER,
+    Routes.PERSONAL_SITE_AUDIT_CREATE,
+)
+
+/** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT]. */
+internal const val VISIT = "visit"
+
+/**
+ * This page as it goes on the stack. The id is part of the page, so a page above it, a rotation and a saved stack keep the
+ * visit; and it is made here, not in the page, because a push tap can close a page and open the same one in one step, which
+ * the page itself never notices.
+ */
+private fun Page.forThisVisit(): Page =
+    if (route in PAGES_NEW_EACH_VISIT) copy(args = args + (VISIT to UUID.randomUUID().toString())) else this
 
 /** Opens and closes pages. Screens get it from [LocalNavigator]. */
 class Navigator internal constructor(
@@ -80,7 +111,7 @@ class Navigator internal constructor(
     val pendingTab: TabRequest? get() = asking.value
 
     fun open(page: Page) {
-        stack.add(page)
+        stack.add(page.forThisVisit())
     }
 
     fun open(route: String, vararg args: Pair<String, String?>) =
