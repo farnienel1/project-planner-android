@@ -375,7 +375,9 @@ class QualificationsContentTest {
     @Test fun thePickerAddsAndTakesBackThenDone() {
         val calls = mutableListOf<String>()
         var ui by mutableStateOf(QualificationPickerUi(library(), emptySet(), ""))
-        rule.setContent { QualificationPickerContent(ui, onSearch = { calls += "search $it" }, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
+        // The box keeps what is typed, as the page's own model does: left empty, the phone's keyboard clears it again.
+        val search = { text: String -> calls += "search $text"; ui = ui.copy(query = text) }
+        rule.setContent { QualificationPickerContent(ui, onSearch = search, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
         rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsNotSelected().performClick()
         ui = ui.copy(picked = setOf("Q1"))
         rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsSelected()
