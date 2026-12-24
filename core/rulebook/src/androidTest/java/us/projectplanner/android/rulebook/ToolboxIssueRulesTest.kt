@@ -242,6 +242,23 @@ class ToolboxIssueRulesTest {
         )
     }
 
+    /** What a Library row says besides its title comes from the same talks the picker lists, one for one. */
+    @Test fun theJobsTalksAreTheOnesThePickerLists() = runTest {
+        val rows = engine.toolboxTalksForJob(none, uploaded)!!
+        val listed = engine.toolboxTalkPicker(none, uploaded, "", null)!!.groups.flatMap { it.talks }.map { it.id }
+        assertEquals(listed.sorted(), rows.map { it.words("id").orEmpty() }.sorted())
+        assertEquals("every id once", rows.size, rows.map { it.words("id") }.toSet().size)
+        val own = rows.single { it.words("id") == "up-1" }
+        assertEquals("uploaded", own.words("source"))
+        val builtIn = rows - own
+        assertTrue(builtIn.none { it.words("source") == "uploaded" })
+        assertTrue(rows.all { it.words("status") in setOf("draft", "approved") })
+        assertTrue(builtIn.all { !it.words("purpose").isNullOrBlank() })
+        val trades = engine.toolboxTalkTradeTexts(rows)!!
+        assertEquals(rows.size, trades.size)
+        assertTrue(trades.all { it.isNotBlank() })
+    }
+
     @Test fun aTalkIsFoundByItsIdInAnyCase() = runTest {
         val id = engine.toolboxTalkPicker(none, none, "", null)!!.groups.first().talks.first().id
         val talk = engine.toolboxTalkById(none, none, id.lowercase())?.value

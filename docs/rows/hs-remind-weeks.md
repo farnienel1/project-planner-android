@@ -2,7 +2,7 @@
 
 ## docs/ANDROID_PARITY_CHECKLIST.md
 
-| P667 (new, A54 Library, known issue #650) | **What a talk's row in the library shows**: the purpose line, the trade, "Approved" / "Draft" and "Your upload" on `toolboxTalkPicker`'s rows, as the iPhone draws them (`docs/reports/WEB_PROMPT_P667.md`) | Health & Safety |
+| P667 (new, A54 Library, known issue #650) | ~~**What a talk's row in the library shows**: the purpose line, the trade, "Approved" / "Draft" and "Your upload"~~ **Not needed** (branch `hs-pdfs-rams`): `toolboxTalksForJob` gives all four already | Health & Safety |
 
 ## docs/ANDROID_KNOWN_ISSUES.md
 

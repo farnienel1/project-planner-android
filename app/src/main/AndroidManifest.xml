@@ -63,34 +63,52 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The app's FileProviders. Each names its folders here: `FileProvider.getUriForFile` (Share, the camera's photo,
+             opening a file in another app) looks nowhere else, and throws without them. -->
         <!-- Parity A24: Share from the in-app viewers hands other apps a read-only copy of the viewer's temporary file
-             (paths in res/xml/viewer_file_paths.xml, passed by ViewerFileProvider itself). -->
+             (paths in res/xml/viewer_file_paths.xml). -->
         <provider
             android:name=".ui.viewer.ViewerFileProvider"
             android:authorities="${applicationId}.viewerfiles"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/viewer_file_paths" />
+        </provider>
         <!-- Parity A50: the material catalogue's CSV download goes to the share sheet as a read-only copy of
-             cache/catalogue (paths in res/xml/catalogue_file_paths.xml, passed by CatalogueFileProvider itself). -->
+             cache/catalogue (paths in res/xml/catalogue_file_paths.xml). -->
         <provider
             android:name=".ui.materials.CatalogueFileProvider"
             android:authorities="${applicationId}.cataloguefiles"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/catalogue_file_paths" />
+        </provider>
         <!-- Parity A68: the overtime report PDF goes to the share sheet as a read-only copy of cache/overtime
-             (paths in res/xml/overtime_file_paths.xml, passed by OvertimeReportFileProvider itself). -->
+             (paths in res/xml/overtime_file_paths.xml). -->
         <provider
             android:name=".ui.pay.OvertimeReportFileProvider"
             android:authorities="${applicationId}.overtimefiles"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/overtime_file_paths" />
+        </provider>
         <!-- Parity A66: an exported timesheet's PDF goes to the share sheet as a read-only copy of cache/timesheets
-             (paths in res/xml/timesheet_file_paths.xml, passed by TimesheetFileProvider itself). -->
+             (paths in res/xml/timesheet_file_paths.xml). -->
         <provider
             android:name=".ui.pay.TimesheetFileProvider"
             android:authorities="${applicationId}.timesheetfiles"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/timesheet_file_paths" />
+        </provider>
     </application>
 
 </manifest>
