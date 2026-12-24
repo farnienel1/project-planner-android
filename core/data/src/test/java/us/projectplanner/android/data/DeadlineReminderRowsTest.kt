@@ -13,7 +13,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -51,15 +50,8 @@ class DeadlineReminderRowsTest {
     }
 
     private val sink = FakeSink()
-    private val reads = mutableListOf<String>()
-    private val stored = mutableMapOf<String, DocumentRead>()
-    private val reader = object : DocumentReader {
-        override suspend fun serverThenCache(path: String): DocumentRead = error("only the server's own copy counts")
-        override suspend fun serverOnly(path: String): DocumentRead {
-            reads += path
-            return stored[path] ?: DocumentRead.Missing
-        }
-    }
+    /** Each row a transaction created, with its fields. */
+    private val made get() = sink.committed.flatten()
     private val online = MutableStateFlow(true)
     private var signedIn: String? = "u-pat"
     private val logged = mutableListOf<String>()
@@ -67,7 +59,7 @@ class DeadlineReminderRowsTest {
 
     private fun TestScope.rows(rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + ("deadlineReminderRowPlan" to plan)): DeadlineReminderRows {
         val engine = CannedEngine(rules)
-        return DeadlineReminderRows(engine, reader, FirestoreWriter(engine, sink, PendingWrites()), online, backgroundScope, { signedIn }, refused = { it.error is Refusal }) { logged += it }
+        return DeadlineReminderRows(engine, FirestoreWriter(engine, sink, PendingWrites()), online, backgroundScope, { signedIn }, refused = { (it.error as? Refusal)?.code == "permission-denied" }) { logged += it }
     }
 
     private fun deadline(id: String, vararg people: String) =
@@ -78,12 +70,13 @@ class DeadlineReminderRowsTest {
 
     private fun path(id: String) = "organizations/o1/notifications/$id"
 
-    @Test fun eachMissingRowIsWrittenAsTheRulebookGaveIt() = runTest {
+    /** Created in a transaction, which commits or fails at once: a plain write could wait on the phone and be sent much later. */
+    @Test fun eachMissingRowIsCreatedAsTheRulebookGaveIt() = runTest {
         rows().write(session, job(deadline("D1", "u-pat", "u-mia")))
         runCurrent()
-        assertEquals(listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT", "REMINDER-D1-U-MIA", "DUE-D1-U-MIA").map(::path), sink.sets.map { it.first })
-        val (_, fields, merge) = sink.sets.first()
-        assertFalse("written whole", merge)
+        assertEquals(listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT", "REMINDER-D1-U-MIA", "DUE-D1-U-MIA").map(::path), made.map { it.first })
+        assertTrue("nothing that could be queued", sink.written.isEmpty())
+        val fields = made.first().second!!
         assertEquals("its own moment, not the server's", "TIMESTAMP(1800000000000)", fields["createdAt"])
         assertEquals("nobody caused it, and no write metadata", setOf("organizationId", "type", "title", "message", "userId", "relatedId", "isRead", "createdAt"), fields.keys)
         assertEquals("Lancelot Place · P-104: First fix", fields["message"])
@@ -95,49 +88,58 @@ class DeadlineReminderRowsTest {
     }
 
     @Test fun aStoredRowIsLeftAloneReadOrNot() = runTest {
-        stored[path("REMINDER-D1-U-PAT")] = DocumentRead.Found(mapOf("isRead" to true), fromCache = false)
+        val read = obj("""{"isRead":true}""")
+        sink.docs[path("REMINDER-D1-U-PAT")] = read
         rows().write(session, job(deadline("D1", "u-pat")))
         runCurrent()
-        assertEquals(listOf(path("DUE-D1-U-PAT")), sink.sets.map { it.first })
+        assertEquals(listOf(path("DUE-D1-U-PAT")), made.map { it.first })
+        assertEquals(read, sink.docs[path("REMINDER-D1-U-PAT")])
+        assertEquals("there already is done", emptyList<String>(), logged)
     }
 
-    /** Somebody else's row: the server does not show it. It is written, and the rules refuse that when it is there already. */
-    @Test fun aRowThePersonMayNotReadIsWrittenAndARefusalMeansItIsThere() = runTest {
-        val refused = DocumentRead.Failed(Refusal("permission-denied"))
-        listOf("REMINDER-D1-U-MIA", "DUE-D1-U-MIA").forEach { stored[path(it)] = refused }
-        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+    /** The server refuses to show a row that is not there, also this person's own. It is created. */
+    @Test fun aRowThePersonMayNotReadIsWritten() = runTest {
+        sink.refusesMissingRead = { true }
+        rows().write(session, job(deadline("D1", "u-mia")))
+        runCurrent()
+        assertEquals(listOf("REMINDER-D1-U-MIA", "DUE-D1-U-MIA").map(::path), made.map { it.first })
+    }
+
+    /** Somebody else's row that is there: neither shown nor written over, and not tried again. */
+    @Test fun aRefusedRowIsThereAlready() = runTest {
+        sink.refusesMissingRead = { true }
+        repeat(2) { sink.transactionErrors += Refusal("permission-denied") }
         val rows = rows()
-        rows.write(session, job(deadline("D1", "u-mia")))
-        runCurrent()
-        assertEquals(2, sink.sets.size)
-        rows.write(session, job(deadline("D1", "u-mia")))
-        runCurrent()
-        assertEquals("not tried again", 2, sink.sets.size)
+        repeat(2) {
+            rows.write(session, job(deadline("D1", "u-mia")))
+            runCurrent()
+        }
+        assertEquals(2, sink.transactionRuns)
+        assertTrue(made.isEmpty())
         assertEquals(emptyList<String>(), logged)
     }
 
-    /** No signal, or no answer in time: written blind, a line this person has read would be unread again. */
-    @Test fun aRowThatCouldNotBeReadWaitsForTheNextTime() = runTest {
-        stored[path("DUE-D1-U-PAT")] = DocumentRead.Failed(IllegalStateException("took too long"))
+    /** No signal: written blind, a line this person has read would be unread again. */
+    @Test fun aRowThatCouldNotBeLookedForWaitsForTheNextTime() = runTest {
+        sink.refusesMissingRead = { if (it == path("DUE-D1-U-PAT")) throw Refusal("unavailable") else false }
         val rows = rows()
         rows.write(session, job(deadline("D1", "u-pat")))
         runCurrent()
-        assertEquals(listOf(path("REMINDER-D1-U-PAT")), sink.sets.map { it.first })
+        assertEquals(listOf(path("REMINDER-D1-U-PAT")), made.map { it.first })
         assertEquals(listOf("deadline reminders: 1 not written"), logged)
-        stored.clear()
+        sink.refusesMissingRead = { false }
         rows.write(session, job(deadline("D1", "u-pat")))
         runCurrent()
-        assertEquals(listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT").map(::path), sink.sets.map { it.first })
+        assertEquals(listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT").map(::path), made.map { it.first })
     }
 
-    @Test fun eachIsReadOncePerAppRunAndSomebodyAddedGetsTheirs() = runTest {
+    @Test fun eachIsAskedForOncePerAppRunAndSomebodyAddedGetsTheirs() = runTest {
         val rows = rows()
         rows.write(session, job(deadline("D1", "u-pat")))
         rows.write(session, job(deadline("D1", "u-pat", "u-mia"), deadline("D2", "u-pat")))
         runCurrent()
-        assertEquals("one read each", reads.distinct(), reads)
-        assertEquals(6, reads.size)
-        assertEquals(6, sink.sets.size)
+        assertEquals("one transaction each", 6, sink.transactionRuns)
+        assertEquals(6, made.map { it.first }.distinct().size)
     }
 
     @Test fun offlineOrSignedOutNothingIsReadOrWritten() = runTest {
@@ -150,20 +152,19 @@ class DeadlineReminderRowsTest {
         signedIn = "u-mia"
         rows.write(session, job(deadline("D1", "u-pat")))
         runCurrent()
-        assertEquals(emptyList<String>(), reads)
-        assertTrue(sink.written.isEmpty())
+        assertEquals(0, sink.transactionRuns)
     }
 
-    @Test fun aRefusedConnectionIsTriedAgain() = runTest {
-        sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+    @Test fun aLostConnectionIsTriedAgain() = runTest {
+        repeat(2) { sink.transactionErrors += Refusal("unavailable") }
         val rows = rows()
         rows.write(session, job(deadline("D1", "u-pat")))
         runCurrent()
         assertEquals(listOf("deadline reminders: 2 not written"), logged)
-        sink.answerAtOnce = Result.success(Unit)
+        assertTrue(made.isEmpty())
         rows.write(session, job(deadline("D1", "u-pat")))
         runCurrent()
-        assertEquals(4, sink.sets.size)
+        assertEquals(2, made.size)
     }
 
     /** No answer, or one without what makes it safe to write: nothing at all, never half of a plan. */
@@ -174,7 +175,7 @@ class DeadlineReminderRowsTest {
             rows(cannedWriteRules + ("deadlineReminderRowPlan" to without)).write(session, job(deadline("D1", "u-pat")))
         }
         runCurrent()
-        assertTrue(sink.written.isEmpty())
+        assertEquals(0, sink.transactionRuns)
         assertEquals(List(6) { "deadline reminders: no rulebook answer; not written" }, logged)
     }
 }
