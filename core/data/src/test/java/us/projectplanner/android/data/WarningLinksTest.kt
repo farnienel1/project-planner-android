@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.StoredDocument
 
 /**
@@ -98,6 +99,41 @@ class WarningLinksTest {
         assertEquals(setOf("k" to "b10"), links.removable)
         assertEquals(listOf(Triple(BookingCollection.MANAGER_SCHEDULE, "m1", null), Triple(BookingCollection.LABOUR, "b10", job)), asked)
         assertEquals(emptySet<Pair<String, String>>(), links(state()).removable)
+    }
+
+    /**
+     * A job stored in both lists (known issue #842): a clash booking that names the small work is judged by the small
+     * work's managers, as Daily Overview and the security rules do; one that names the project, or none, by the project's.
+     * The place a manager booking's reader fills in is not the booking naming one. A job stored once: that one.
+     */
+    @Test fun aClashBookingIsJudgedByTheJobItNames() = runTest {
+        val labour = BookingCollection.LABOUR; val schedule = BookingCollection.MANAGER_SCHEDULE
+        fun live(vararg docs: Pair<String, String>, read: String = "") = Live.Rows(
+            docs.map { (id, data) -> JsonObject(json(data) + json("""{"id":"$id"$read}""")) }, fromCache = false, failedSources = 0,
+            stored = docs.map { (id, data) -> StoredDocument(id, json(data)) },
+        )
+        val lists = mapOf(
+            labour to live(
+                "small" to """{"projectId":"J-1","jobCollection":"smallWorks"}""", "project" to """{"projectId":"J-1","jobCollection":"projects"}""",
+                "none" to """{"projectId":"J-1"}""", "once" to """{"projectId":"s-2","jobCollection":"smallWorks"}""", "gone" to """{"projectId":"j-9"}""",
+            ),
+            schedule to live("small" to """{"locationId":"J-1","jobCollection":"smallWorks"}""", "none" to """{"locationId":"J-1"}""", read = ""","jobCollection":"smallWorks""""),
+        )
+        val project = json("""{"id":"J-1","collection":"projects"}"""); val twin = json("""{"id":"j-1","collection":"smallWorks"}"""); val once = json("""{"id":"s-2","collection":"smallWorks"}""")
+        val rows = listOf("small", "project", "none", "once", "gone", "not read").map { ClashBooking(it, null, "", "", "", labour) } +
+            listOf("small", "none").map { ClashBooking(it, null, "", "", "", schedule) }
+        val (stored, jobs) = CannedEngine(answers()).clashBookings(rows, lists, Live.Rows(listOf(project, once), fromCache = false, failedSources = 0, twinSmallWorks = listOf(twin))) { row, collection ->
+            Maybe(row[if (collection == schedule) "locationId" else "projectId"]?.jsonPrimitive?.content)
+        }
+        assertEquals(
+            mapOf((labour to "small") to twin, (labour to "project") to project, (labour to "none") to project, (labour to "once") to once, (schedule to "small") to twin, (schedule to "none") to project),
+            jobs,
+        )
+        assertEquals("as stored, never as read", json("""{"locationId":"J-1"}"""), stored[schedule to "none"])
+        assertEquals(setOf(labour to "small", labour to "project", labour to "none", labour to "once", labour to "gone", schedule to "small", schedule to "none"), stored.keys)
+        // The buttons are asked with that job.
+        val context = state().context!!.let { WarningsContext(it.viewer, it.viewerIds, it.organization, it.managers, it.users, it.operatives, it.storedOperatives, stored, jobs) }
+        assertEquals(twin, context.booking(rows.first())!!.second.job)
     }
 
     /** A booking that was not read as stored has no trash and nothing to delete. */

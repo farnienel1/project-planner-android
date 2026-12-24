@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -94,21 +95,26 @@ class TimesheetExportStatesTest {
         cache.deleteRecursively()
     }
 
-    /** A restart after an interrupted export: the sign-in arrives a moment later, and the note must still be there to show. */
+    /**
+     * A restart after an interrupted export: the sign-in arrives a moment later, and the note must still be there to show.
+     * Each `emit` comes back only when what it says has been dealt with, so nothing here waits for a clock, and "ada" is
+     * never skipped. (A `MutableStateFlow` keeps only its newest value: "ada" was lost when the PDFs were still being
+     * removed. The app's `AuthRepository.user` hands on every value.)
+     */
     @Test fun theNoteOfAnInterruptedExportOutlivesARestart() = runTest {
         val cache = Files.createTempDirectory("export-restart").toFile()
         val folder = TimesheetExportFiles.uploads(cache).apply { mkdirs() }
         unfinished.start("ada/org1", listOf("Luke"))
-        val uid = MutableStateFlow<String?>(null)
-        val job = launch { TimesheetExportFiles.clearWhenSignedOut(uid, cache, unfinished) }
-        suspend fun until(done: () -> Boolean) = withContext(Dispatchers.Default) { withTimeout(5_000) { while (!done()) { testScheduler.runCurrent(); delay(5) } } }
-        until { !folder.exists() }
-        uid.value = "ada"
-        testScheduler.runCurrent()
-        assertEquals(listOf("Luke"), unfinished.names("ada/org1"))
-        uid.value = null
-        until { unfinished.held.isEmpty() }
-        job.cancel()
+        val uid = flow {
+            emit(null)
+            assertFalse(folder.exists())
+            assertEquals("at app start", listOf("Luke"), unfinished.names("ada/org1"))
+            emit("ada")
+            assertEquals("signed in", listOf("Luke"), unfinished.names("ada/org1"))
+            emit(null)
+        }
+        TimesheetExportFiles.clearWhenSignedOut(uid, cache, unfinished)
+        assertNull("signed out", unfinished.names("ada/org1"))
         cache.deleteRecursively()
     }
 }

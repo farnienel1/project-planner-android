@@ -226,7 +226,7 @@ private fun CorrectionButton(label: String, enabled: Boolean, tag: String, destr
     }
 }
 
-/** iOS `reviewBreakdownCard`: the labour lines, then the figures, then the note to the manager. */
+/** iOS `reviewBreakdownCard`: the labour lines, the approved leave among them, then the figures, then the note to the manager. */
 @Composable
 private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions, refresh: PageRefresh?) {
     PPCard(tag = "pay.manager.breakdown") {
@@ -239,16 +239,29 @@ private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetRe
         }
         val wait = managed.wait
         val failure = sheetFailure(sheet)
+        val leave = sheet.reviewLeave
         if (failure != null) SheetFailureBanner(failure.words(sheet), "pay.manager.waiting", refresh)
         else if (wait != null) Text(
             wait.message, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.waiting"),
-        ) else if (managed.lines.isEmpty()) Text(
-            stringResource(R.string.pay_no_bookings_period), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+        ) else if (managed.lines.isEmpty() && leave?.lines.isNullOrEmpty()) Text(
+            stringResource(R.string.pay_manager_no_bookings), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
             modifier = Modifier.padding(14.dp).testTag("pay.manager.noBookings"),
         )
         managed.lines.forEachIndexed { i, line ->
             if (i > 0) RowDivider()
             LabourLineRow(line, ui, actions, managed)
+        }
+        // iOS `TimesheetLeaveInfoRows` after the lines: no hours, no pay, nothing to press.
+        if (leave != null && failure == null && wait == null) {
+            SheetLeaveRows(leave.lines, divider = managed.lines.isNotEmpty())
+            if (leave.notLoaded) SheetLeaveNotLoaded(divider = true)
+            if (leave.rulesUnavailable) {
+                RowDivider()
+                Text(
+                    stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("pay.manager.leave.noRules"),
+                )
+            }
         }
         managed.totals?.let { ManagerFigures(it, sheet) }
         sheet.managerNote?.let { note ->

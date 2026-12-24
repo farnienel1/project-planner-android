@@ -120,7 +120,6 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
-import us.projectplanner.android.ui.components.openOrSay
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -139,6 +138,10 @@ import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.PdfPages
 import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.ViewerStyle
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
 import javax.inject.Inject
@@ -563,6 +566,7 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     // iOS `SiteAuditView`: each item photo's `.fileReportContextMenu(photoReportTarget(url))` (A24 / D1).
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
+    var viewing by rememberFileViewerRequest()
     val controller by viewModel.report.collectAsStateWithLifecycle()
     val report by viewModel.reportUi.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalFileReports provides reports) {
@@ -570,11 +574,13 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
             state.asPage(),
             auditId,
             onBack,
-            onOpenPhoto = { photo -> openOrSay(context, R.string.open_no_browser) { check(openSafeLink(context, photo)) } },
+            onOpenPhoto = { viewing = it },
             onReportFile = { reporting = it },
             report = report,
             onShare = { audit, job -> controller?.share(audit, job) },
         )
+        // Before the report sheet, which opens over it from its "…" (iOS `.fileReportSheet($viewerReportTarget)`).
+        viewing?.let { FileViewerDialog(it, onReport = { target -> reporting = target }) { viewing = null } }
     }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     // iOS `ShareSheet(activityItems: [pdfURL])`: the drawn PDF, once.
@@ -591,7 +597,7 @@ internal fun SiteAuditDetailContent(
     state: PageState<SiteAuditsPage>,
     auditId: String,
     onBack: () -> Unit,
-    onOpenPhoto: (String) -> Unit,
+    onOpenPhoto: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit = {},
     report: SiteAuditReportUi = SiteAuditReportUi(),
     onShare: (JsonObject, JsonObject?) -> Unit = { _, _ -> },
@@ -681,7 +687,7 @@ private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
 }
 
 @Composable
-private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (String) -> Unit, report: FileReportTarget?, onReportFile: (FileReportTarget) -> Unit) {
+private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (FileViewerRequest) -> Unit, report: FileReportTarget?, onReportFile: (FileReportTarget) -> Unit) {
     val menu = rememberFileReportMenu(report)
     PPCard(tag = "siteAuditDetail.item.${item.id}") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -697,6 +703,8 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
             if (item.annotations.isNotEmpty()) Text(item.annotations, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             if (item.takenText.isNotEmpty()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("siteAuditDetail.item.${item.id}.taken"))
             item.photoUrl?.let { url ->
+                // iOS's own sheet (SiteAuditView.swift:2297–2326): the picture, "Close" and "…", and no title.
+                val photo = FileViewerRequest(url, title = "", style = ViewerStyle.Attachment, report = report)
                 // A text button that also takes a long press (Material's TextButton has none).
                 Box {
                     Text(
@@ -704,7 +712,7 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
                         color = PPColor.Brand,
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).reportableClickable(menu) { onOpenPhoto(url) }
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).reportableClickable(menu) { onOpenPhoto(photo) }
                             .padding(horizontal = 12.dp, vertical = 10.dp).testTag("siteAuditDetail.item.${item.id}.photo"),
                     )
                     FileReportMenu(menu, "siteAuditDetail.item.${item.id}", onReportFile)

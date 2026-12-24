@@ -49,10 +49,12 @@ import us.projectplanner.android.data.ManagerWait
 import us.projectplanner.android.data.OwnLabourInputs
 import us.projectplanner.android.data.OwnSheetStatus
 import us.projectplanner.android.data.PayInputFailed
+import us.projectplanner.android.data.ReviewLeave
 import us.projectplanner.android.data.SheetChangeRow
 import us.projectplanner.android.data.SheetChanges
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetLeaveLine
 import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetReview
 import us.projectplanner.android.data.SheetReviewer
@@ -412,6 +414,42 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.total").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.help").assertDoesNotExist()
         onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").assertIsNotEnabled()
+    }
+
+    private val halfDay = SheetLeaveLine("h1", "2026-12-02", "Annual leave (PM) · 11:45–16:00")
+
+    /** iOS `TimesheetLeaveInfoRows` after the lines (InvoicingView.swift:7462): the day, the leave, and that it is no hours and no pay. */
+    @Test fun approvedLeaveShowsAfterTheLines() {
+        show(sheet().copy(reviewLeave = ReviewLeave(listOf(halfDay))))
+        onSheet("pay.sheet.leave.h1")
+        words("pay.sheet.leave.h1", "Annual leave (PM) · 11:45–16:00")
+        words("pay.sheet.leave.h1", "No hours or pay")
+        rule.onNodeWithTag("pay.manager.noBookings").assertDoesNotExist()
+        rule.onNodeWithTag("pay.sheet.leave.notLoaded").assertDoesNotExist()
+        onSheet("pay.manager.line.op-b1-normal.approve").assertIsEnabled()
+    }
+
+    /** iOS :7465: the sentence only with no line and no leave, in the iPhone's words for a reviewer. */
+    @Test fun onlyAPeriodWithNoBookingsAndNoLeaveSaysSo() {
+        var shown by mutableStateOf(sheet(managed.copy(lines = emptyList())))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
+        onSheet("pay.manager.noBookings").assertTextEquals("No bookings found for this period.")
+        shown = shown.copy(reviewLeave = ReviewLeave(listOf(halfDay)))
+        onSheet("pay.sheet.leave.h1").assertIsDisplayed()
+        rule.onNodeWithTag("pay.manager.noBookings").assertDoesNotExist()
+        shown = shown.copy(reviewLeave = ReviewLeave(notLoaded = true))
+        onSheet("pay.sheet.leave.notLoaded").assertTextEquals("Annual leave could not be loaded, so a day off may be missing here. Check your connection, then reopen this page.")
+        shown = shown.copy(reviewLeave = ReviewLeave(rulesUnavailable = true))
+        onSheet("pay.manager.leave.noRules").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    @Test fun theLeaveRowsHoldUnderEachPhoneCondition() = rule.showUnderEachCondition(content = {
+        SheetContent(PageState.Ready(sheet().copy(reviewLeave = ReviewLeave(listOf(halfDay), notLoaded = true))), onBack = {})
+    }) {
+        for (tag in listOf("pay.sheet.leave.h1", "pay.sheet.leave.notLoaded")) {
+            onSheet(tag).assertUsable()
+            rule.assertTextsNotCut(tag)
+        }
     }
 
     /** iOS's `PayInputsFailureBanner` on Review Timesheet: the bookings to check, or the person's pay, could not be read. */

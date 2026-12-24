@@ -87,7 +87,8 @@
     <!-- iOS completionSummarySection shows the completion date as its own line, apart from "Completed by" -->
     <string name="task_completed_on">Completed</string>
     <string name="task_completion_notes">Notes</string>
-    <string name="task_photo">Photo %1$d</string>
+    <!-- iOS ProjectDetailView.swift:7120: "Image 1", "Image 2" -->
+    <string name="task_photo">Image %1$d</string>
     <string name="task_file">File</string>
     <!-- iOS CompletedTaskDetailView.completionSummarySection: the viewer's title for a proof photo -->
     <string name="task_proof_photo">Proof photo</string>

@@ -29,7 +29,8 @@
 
     <!-- A task's files (`TaskFilesController`): the website's words where the rulebook has none. -->
     <string name="task_files_not_uploaded">A file didn\'t upload. Retry it or remove it, then try again.</string>
-    <string name="task_files_photo">Photo %1$d</string>
+    <!-- The iPhone's name for a photo on the task's own page (ProjectDetailView.swift:7120); its edit form shows none. -->
+    <string name="task_files_photo">Image %1$d</string>
     <string name="task_files_document">Attached file</string>
     <string name="task_files_uploading">Uploading %1$d%%</string>
     <string name="task_files_uploaded">Uploaded</string>

@@ -711,6 +711,12 @@ class OrganizationData(
     /** Leave documents that arrived but none could be read keep the leave held (iOS HolidayStore.swift:452-460). */
     val leave: Flow<Live?> = leavePlan.rows({ true }, refuseUnread = true) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
 
+    /**
+     * Whether [leave] is everybody's (`leaveQueryPlan`): false for a viewer who may read only their own, null while that is not
+     * known. A page about somebody else then says their leave may be missing.
+     */
+    val readsEveryLeave: Flow<Boolean?> = leavePlan.map { plan -> (plan as? Planned.Ready)?.queries?.any { it is PlannedQuery.All } }.distinctUntilChanged()
+
     // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
 
     /**

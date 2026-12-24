@@ -299,13 +299,13 @@ internal fun AnnualLeaveContent(
 
 /** iOS `HolidayView`'s card over either page while the leave could not be read: what the phone holds stays below it. */
 @Composable
-private fun LeaveNotRead(onRetry: () -> Unit) {
+internal fun LeaveNotRead(onRetry: () -> Unit, tag: String = "leave") {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("leave.syncFailed"),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("$tag.syncFailed"),
     ) {
-        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.syncFailed.title"))
-        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("leave.syncFailed.note"))
-        TextButton(onClick = onRetry, modifier = Modifier.testTag("leave.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
+        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.syncFailed.title"))
+        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("$tag.syncFailed.note"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("$tag.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
     }
 }
 
@@ -974,17 +974,21 @@ internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
  * (`leaveAlsoOff`, 1.144.0 P20) in a soft box, a left stripe (amber for a request, violet for a cancellation) and the
  * decision buttons ([WaitingDecisionButtons], when [decisions] is given). The trade is the person's Team row's, and
  * "Remaining after" is `leaveRemainingAfterText`'s, there once their balance is in.
+ *
+ * [onHub]: the same card on the Tasks hub, with the first line of iOS `HolidayApprovalTaskCard` in place of the violet tag,
+ * "Operative" for somebody without a name, and the refusing button in red, as there.
  */
 @Composable
-private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBinding? = null) {
+internal fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBinding? = null, onHub: Boolean = false) {
     val cancellation = row.cancellation
-    val name = row.name.orEmpty()
+    val name = row.name ?: if (onHub) stringResource(R.string.leave_approvals_someone) else ""
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
             .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(if (cancellation) LeavePalette.Violet else LeavePalette.Amber))
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onHub) ApprovalHeading(cancellation, tag)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(38.dp).clip(CircleShape).background(LeavePalette.LeaveTint), contentAlignment = Alignment.Center) {
                     Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.LeaveText)
@@ -995,7 +999,7 @@ private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBin
                     Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.name"))
                     row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.trade")) }
                 }
-                if (cancellation) {
+                if (cancellation && !onHub) {
                     Text(
                         stringResource(R.string.leave_cancellation_tag),
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.VioletText,
@@ -1009,7 +1013,7 @@ private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBin
                 // iOS: `.footnote.weight(.semibold)`, amber.
                 row.alsoOff?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(LeavePalette.Amber), modifier = Modifier.testTag("$tag.alsoOff")) }
             }
-            decisions?.let { WaitingDecisionButtons(row, tag, it) }
+            decisions?.let { WaitingDecisionButtons(row, tag, it, redRefusal = onHub) }
         }
     }
 }

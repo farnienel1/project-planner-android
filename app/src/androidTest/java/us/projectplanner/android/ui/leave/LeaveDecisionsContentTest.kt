@@ -17,6 +17,9 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.data.LeaveDayColours
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * The decision buttons (parity A62 "Waiting for you", A63 pending-day panel) from plain UI state: what is drawn, what a
@@ -64,6 +67,18 @@ class LeaveDecisionsContentTest {
         rule.onNodeWithTag("leave.waiting.h2.decline").performClick()
         assertEquals(listOf("approve h2", "decline h2 Ollie Op Fri 18 Dec · AM · 0.5 days"), calls)
         rule.onNodeWithTag("leave.waiting.h2.keepBooking").assertDoesNotExist()
+    }
+
+    /** Launch checklist 6.7: at the largest text the two buttons go one under the other, so "Cancellation" is never split. */
+    @Test fun theCancellationButtonsStayWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val ui = LeaveDecisionsUi(offers = mapOf("h2" to LeaveDecisionKind.CANCELLATION))
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(team(waiting), onPage = {}, onMonth = {}, decisions = LeaveDecisionsBinding(ui, actions)) }) { _ ->
+            for (tag in listOf("leave.waiting.h2.keepBooking", "leave.waiting.h2.approve")) {
+                rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
     }
 
     @Test fun aCancellationRequestHasKeepBookingAndApproveCancellation() {

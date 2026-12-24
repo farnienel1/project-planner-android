@@ -419,6 +419,8 @@ data class SheetDetail(
      * late extras and the sign-off. Null on the person's own page, and where the labour is not read.
      */
     val manager: ManagerSheet? = null,
+    /** The person's approved leave on their reviewer's page; null until it is read, or on their own ([OwnSheetCards.leave]). */
+    val reviewLeave: ReviewLeave? = null,
     /** The person's own sheet: the headings over its price work and expenses (`timesheetEntryListTitles`). Else null. */
     val entryTitles: TimesheetEntryListTitles? = null,
     /** Adding, changing and deleting price work, expenses and late extras ([OwnSheetEntriesBuilder]); null where [signing] is. */
@@ -1521,7 +1523,8 @@ class PayData(
                     ),
                 )
             }
-        if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
+        if (reviewing) ReviewSheetLeaveReads(engine, org.leave, org.readsEveryLeave, zone, bankHolidays, offlineWaitMs).with(page, b.organization, b.operatives)
+        else if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
             .with(page, myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 

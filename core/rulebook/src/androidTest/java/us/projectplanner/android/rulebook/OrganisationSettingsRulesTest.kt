@@ -208,6 +208,27 @@ class OrganisationSettingsRulesTest {
         assertEquals("Sent at 08:00, 2 days before payday.", engine.lineManagerReminderSummary(JsonPrimitive(99)))
     }
 
+    /** Payment runs & timesheets' menus and words (A76): the days of a month, the PAYE payday's days, the reminder's card. */
+    @Test fun thePaymentRunsPageTakesItsChoicesAndWordsFromTheRulebook() = runTest {
+        val days = (1..31).toList()
+        val ordinals = engine.monthDayOrdinals(days)!!
+        assertEquals(31, ordinals.size)
+        assertEquals("each day's own words, in order", days.map { engine.monthDayOrdinal(JsonPrimitive(it)) }, ordinals)
+        assertEquals(emptyList<String>(), engine.monthDayOrdinals(emptyList()))
+        assertEquals(days, engine.payePaydayDays())
+        assertEquals("Set PAYE payday", engine.payePaydayControlLabel())
+        assertEquals(
+            LineManagerReminderWords(
+                label = "Line manager sign-off reminder",
+                daysLabel = "Days before payday",
+                help = "At 08:00 on this day, each line manager gets one reminder listing the timesheets of that payment run still waiting for their sign-off. " +
+                    "Admins get one for people with no line manager. Nobody is reminded when nothing is waiting.",
+                adminNote = "Admins are also reminded about people with no line manager, and about any timesheet still not signed off 24 hours before payday.",
+            ),
+            engine.lineManagerReminderWords(),
+        )
+    }
+
     @Test fun payePayrunPeriodLabelAndHelp() = runTest {
         val payday28 = objOf("""{"invoicing":{"payePayday":28}}""")
         val run = answered(answered(engine.payePayrunPeriod(payday28, "2026-12-12")).value)

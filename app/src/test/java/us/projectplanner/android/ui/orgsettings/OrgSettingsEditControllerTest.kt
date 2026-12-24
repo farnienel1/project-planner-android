@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.LineManagerReminderWords
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -93,7 +94,19 @@ class OrgSettingsEditControllerTest {
             scheduleHold?.await()
             return draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() }).takeIf { scheduleAnswer }
         }
-        override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
+        override suspend fun payRunChoices() = PayRunChoices(
+            weekdays = listOf(OrgChoice("friday", "Friday")), reminderDays = listOf(1, 2, 3), monthDays = listOf(OrgChoice("1", "1st")),
+            reminder = LineManagerReminderWords("label", "days", "help", "note"), payeLabel = "Set PAYE payday", payeDays = (1..31).toList(),
+        )
+        /** As `validateInvoicingSettings` refuses a run 2 that does not end on day 31; null: no answer. */
+        var checkAnswers = true
+        val checkAsks = mutableListOf<PayRunsDraft>()
+        var checkHold: CompletableDeferred<Unit>? = null
+        override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? {
+            checkAsks += draft
+            checkHold?.await()
+            return if (!checkAnswers) null else Answered(REFUSED.takeIf { draft.ranges.lastOrNull()?.second !in listOf(null, "31") })
+        }
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
         var glanceAnswers = true
@@ -106,8 +119,12 @@ class OrgSettingsEditControllerTest {
             if (!glanceConfigured) return Answered(null)
             return Answered(if (draft.runMode == "recurring_timeframe") "Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan" else "Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan")
         }
-        override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String) =
-            draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved")
+        /** Held until completed, when set: the rulebook still answering. */
+        var datesHold: CompletableDeferred<Unit>? = null
+        override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft {
+            datesHold?.await()
+            return draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved")
+        }
         override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String) = draft.copy(recurringPayDay = weekday)
         /** As `paymentRunSettingsAfterModeChange(...).draft`: the pair together; date ranges get the defaults when not two. */
         var modeAnswers = true
@@ -120,12 +137,17 @@ class OrgSettingsEditControllerTest {
             else draft.copy(runMode = mode, payDateMode = "specific_dates", ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("", ""))
         }
 
+        /** What each page last sent to be written. */
+        val written = mutableMapOf<OrgSettingsSave, Any>()
         private suspend fun saved(name: String): SettingsSave {
             calls += name
             hold?.await()
             return answer
         }
-        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft) = saved("company")
+        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave {
+            written[OrgSettingsSave.Company] = draft
+            return saved("company")
+        }
         override suspend fun saveCurrency(session: Session, code: String) = saved("currency:$code")
         override suspend fun applyHoursNow(session: Session, base: JsonObject, previous: JsonObject, policy: JsonObject): SettingsSave {
             hoursCalls += Triple(base, previous, policy)
@@ -135,10 +157,14 @@ class OrgSettingsEditControllerTest {
         override suspend fun cancelScheduledHours(session: Session, base: JsonObject) = saved("cancel")
         var optionsHold: CompletableDeferred<Unit>? = null
         override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave {
+            written[OrgSettingsSave.Schedule] = draft
             optionsHold?.await()
             return saved("scheduleOptions")
         }
-        override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft) = saved("cutOff")
+        override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave {
+            written[OrgSettingsSave.CutOff] = draft
+            return saved("cutOff")
+        }
         override suspend fun cutOffTimes() = listOf(OrgChoice("570", "09:30"))
         var leaveMonths = true
         override suspend fun deadlineRows(draft: PayRunsDraft) =
@@ -151,7 +177,10 @@ class OrgSettingsEditControllerTest {
         override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int) = draft.copy(timesheetSubmission = JsonArray(listOf(JsonPrimitive("reset $index")))).takeIf { leaveMonths }
         override suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month, endMonth = if (month == 1) 12 else month - 1).takeIf { leaveMonths }
         override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month % 12 + 1, endMonth = month).takeIf { leaveMonths }
-        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft) = saved("leave:${draft.days}:${draft.startMonth}-${draft.endMonth}")
+        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave {
+            written[OrgSettingsSave.Leave] = draft
+            return saved("leave:${draft.days}:${draft.startMonth}-${draft.endMonth}")
+        }
         override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
             payRunsCall = Triple(draft, reminderChanged, payeChanged)
             return saved("payRuns")
@@ -584,6 +613,181 @@ class OrgSettingsEditControllerTest {
         saves.glanceAnswers = false
         c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
         assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
+    }
+
+    private val twoRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), payePayday = "25")
+
+    /** iOS `inlineValidationError`: the check of the unsaved payment runs, never of the saved ones or of a PAYE pick alone. */
+    @Test fun thePageSaysWhatStopsASaveWhileItIsChanged() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        assertNull(c.state.value.payRunCheck)
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "28"))
+        assertEquals("the saved payment runs are not checked", emptyList<PayRunsDraft>(), saves.checkAsks)
+        c.payRuns(c.currentPayRuns()!!.copy(ranges = listOf("1" to "15", "16" to "30")))
+        assertEquals(PayRunCheck.Refused(REFUSED), c.state.value.payRunCheck)
+        c.payRuns(c.currentPayRuns()!!.copy(ranges = listOf("1" to "14", "15" to "31")))
+        assertNull("the rule has nothing against it", c.state.value.payRunCheck)
+        saves.checkAnswers = false
+        c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        assertEquals("no answer is never taken as nothing wrong", PayRunCheck.RulesUnavailable, c.state.value.payRunCheck)
+        c.payRuns(twoRuns)
+        assertNull("back to what is saved", c.state.value.payRunCheck)
+    }
+
+    @Test fun aCheckOfAnEarlierDraftIsDropped() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        val hold = CompletableDeferred<Unit>().also { saves.checkHold = it }
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "15", "16" to "30")))
+        c.payRuns(twoRuns)
+        hold.complete(Unit)
+        assertNull(c.state.value.payRunCheck)
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "15", "16" to "30")))
+        assertEquals(PayRunCheck.Refused(REFUSED), c.state.value.payRunCheck)
+        c.discard()
+        assertNull(c.state.value.payRunCheck)
+    }
+
+    /** iOS "Keep Day 25": the pick goes back to the saved payday, and there is nothing left to save. */
+    @Test fun aPickedPaydayCanBeDropped() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "28"))
+        assertTrue(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = twoRuns)))
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "25"))
+        assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = twoRuns)))
+        c.save(OrgSettingsSave.PayRuns)
+        assertNull(saves.payRunsCall)
+    }
+
+    // MARK: Somebody else saves while a page is being changed (known issue #845)
+
+    /** Fails without the fix: the old payday 25 went back over the 28 somebody else had just saved. */
+    @Test fun aPaydaySavedElsewhereIsNeverWrittenBack() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(c.currentPayRuns()!!.copy(note = "Submit price work by Thursday"))
+        val now = base(payRuns = twoRuns.copy(payePayday = "28", reminderDays = 3))
+        c.baseChanged(now)
+        assertEquals("nobody picked a payday here", "28", c.state.value.payRuns!!.payePayday)
+        assertEquals("the reminder's line follows too", "3 days before", c.state.value.reminderSummary)
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(Triple(twoRuns.copy(note = "Submit price work by Thursday", payePayday = "28", reminderDays = 3), false, false), saves.payRunsCall)
+    }
+
+    /** iOS `paydayPick`: a pick stays whatever is saved elsewhere, until the server has that very day. */
+    @Test fun aPickedPaydayStaysUntilTheServerHasIt() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(c.currentPayRuns()!!.copy(payePayday = "10"))
+        c.baseChanged(base(payRuns = twoRuns.copy(payePayday = "28", note = "New")))
+        assertEquals("10" to "New", c.currentPayRuns()!!.let { it.payePayday to it.note })
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals("10" to true, saves.payRunsCall!!.let { it.first.payePayday to it.third })
+
+        c.payRuns(twoRuns.copy(payePayday = "10", note = "New"))
+        c.baseChanged(base(payRuns = twoRuns.copy(payePayday = "10", note = "New")))
+        c.baseChanged(base(payRuns = twoRuns.copy(payePayday = "12", note = "New")))
+        assertEquals("the pick was saved elsewhere: nothing is left of it", "12", c.currentPayRuns()!!.payePayday)
+        assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = twoRuns.copy(payePayday = "12", note = "New"))))
+    }
+
+    /** iOS `draft == baseline`. Fails without the fix: after "Keep Day 25" the page held on to 25 as an unsaved change. */
+    @Test fun anUnchangedDraftFollowsTheServer() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(twoRuns.copy(payePayday = "28"))
+        c.payRuns(twoRuns)
+        val now = base(payRuns = twoRuns.copy(payePayday = "28", ranges = listOf("1" to "14", "15" to "31")))
+        c.baseChanged(now)
+        assertEquals(now.payRuns, c.currentPayRuns())
+        assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, now))
+        c.save(OrgSettingsSave.PayRuns)
+        assertNull(saves.payRunsCall)
+    }
+
+    /** The runs, payment dates and reminders are one choice, checked as a whole: changed here, they stay as chosen (as iOS). */
+    @Test fun theRunsStayWholeWhileThePartsNobodyTouchedFollow() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(twoRuns.copy(ranges = listOf("1" to "10", "11" to "31")))
+        val elsewhere = twoRuns.copy(paymentDates = listOf("25", "10"), note = "New", reminderDays = 1)
+        c.baseChanged(base(payRuns = elsewhere))
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(Triple(twoRuns.copy(ranges = listOf("1" to "10", "11" to "31"), note = "New", reminderDays = 1), false, false), saves.payRunsCall)
+        // The other way round: only the note was changed here, so the runs are the ones saved elsewhere.
+        c.payRuns(c.currentPayRuns()!!.copy(note = "Mine"))
+        val weekly = elsewhere.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", timesheetSubmission = JsonArray(listOf(JsonPrimitive("row"))))
+        c.baseChanged(base(payRuns = weekly))
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(weekly.copy(note = "Mine"), saves.payRunsCall!!.first)
+    }
+
+    @Test fun aSaveElsewhereWhileTheRulebookAnswersLosesNoChoice() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        val hold = CompletableDeferred<Unit>().also { saves.datesHold = it }
+        c.paymentDate(0, "22")
+        c.baseChanged(base(payRuns = twoRuns.copy(payePayday = "28")))
+        hold.complete(Unit)
+        assertEquals("the rulebook's answer", "moved", c.currentPayRuns()!!.note)
+        assertEquals(listOf("22", "5") to "28", c.currentPayRuns()!!.let { it.paymentDates to it.payePayday })
+    }
+
+    /** Fails without the fix: each page saves all its fields, so the ones nobody touched here went back as they were. */
+    @Test fun everyPageKeepsWhatSomebodyElseSaved() = scope {
+        val (c, saves) = controller()
+        val start = base()
+        c.company(start.company.copy(name = "Acme Build"))
+        c.schedule(start.scheduleOptions.copy(showOffice = false))
+        c.cutOff(start.cutOff.copy(saturday = true))
+        c.leave(start.leave!!.draft.copy(days = "28"))
+        c.warnings(start.warnings!!.copy(detectClashes = false))
+        val now = start.copy(
+            company = start.company.copy(abbreviation = "ACM", hasOfficeAddress = true, line1 = "1 High St", city = "Leeds", countryCode = "IE", regionId = "IE"),
+            scheduleOptions = ScheduleOptionsDraft(showSiteSurvey = false, customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true)),
+            cutOff = CutOffDraft(on = false, minutes = 570),
+            leave = start.leave!!.copy(draft = LeaveDefaultsDraft("25", 4, 3, carriesOver = true, maxCarry = "5", regionId = "GB-SCT")),
+            warnings = WarningsDraft(mode = "endOfWorkingWeek", days = 9, includeWeekends = true, excluded = listOf("u2"), coverage = WeekendCoverDraft(CoverDraft(true), CoverDraft(false))),
+        )
+        c.baseChanged(now)
+        for (page in listOf(OrgSettingsSave.Company, OrgSettingsSave.Schedule, OrgSettingsSave.CutOff, OrgSettingsSave.Leave, OrgSettingsSave.Warnings)) c.save(page)
+        assertEquals(now.company.copy(name = "Acme Build"), saves.written[OrgSettingsSave.Company])
+        assertEquals(now.scheduleOptions.copy(showOffice = false), saves.written[OrgSettingsSave.Schedule])
+        assertEquals(now.cutOff.copy(saturday = true), saves.written[OrgSettingsSave.CutOff])
+        assertEquals(now.leave!!.draft.copy(days = "28"), saves.written[OrgSettingsSave.Leave])
+        assertEquals(now.warnings!!.copy(detectClashes = false), saves.warningsCall)
+    }
+
+    @Test fun everyUnchangedDraftFollowsTheServer() = scope {
+        val (c, saves) = controller()
+        val start = base()
+        c.company(start.company.copy(name = "x")); c.company(start.company)
+        c.currency("EUR"); c.currency("GBP")
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("08:00")); c.hoursField(listOf("standardDayStart"), JsonPrimitive("07:30"))
+        c.schedule(start.scheduleOptions); c.cutOff(start.cutOff); c.leave(start.leave!!.draft); c.warnings(start.warnings!!)
+        val now = start.copy(
+            company = start.company.copy(name = "New"), currencyCode = "EUR", policy = JsonObject(mapOf("standardDayStart" to JsonPrimitive("06:00"))),
+            scheduleOptions = ScheduleOptionsDraft(showOffice = false), cutOff = CutOffDraft(on = false),
+            leave = start.leave!!.copy(draft = start.leave!!.draft.copy(days = "30")), warnings = start.warnings!!.copy(days = 9),
+        )
+        c.baseChanged(now)
+        for (page in OrgSettingsSave.entries) {
+            assertFalse("$page", c.state.value.dirty(page, now))
+            c.save(page)
+        }
+        assertEquals(emptyList<String>(), saves.calls)
+        assertEquals(now.policy, c.currentHours())
+    }
+
+    /**
+     * The phone shows a save as done while the server decides (Firestore), then puts the old value back when it refuses: what was
+     * chosen here stays, still to be saved.
+     */
+    @Test fun aRefusedSaveKeepsTheChoiceWhenTheServerPutsTheOldValueBack() = scope {
+        val (c, saves) = controller()
+        val hold = CompletableDeferred<Unit>().also { saves.optionsHold = it }
+        c.schedule(base().scheduleOptions.copy(showOffice = false))
+        c.save(OrgSettingsSave.Schedule)
+        c.baseChanged(base().copy(scheduleOptions = ScheduleOptionsDraft(showOffice = false)))
+        saves.answer = SettingsSave.Failed("Missing or insufficient permissions.", "permission-denied")
+        hold.complete(Unit)
+        c.baseChanged(base().copy(scheduleOptions = ScheduleOptionsDraft(showSiteSurvey = false)))
+        assertEquals(ScheduleOptionsDraft(showOffice = false, showSiteSurvey = false), c.state.value.schedule)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
     }
 
     @Test fun switchingBackBeforeSaveIsWhateverTheRulebookGives() = scope {
@@ -1037,3 +1241,6 @@ class OrgSettingsEditControllerTest {
         assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.PayRuns])
     }
 }
+
+/** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */
+private const val REFUSED = "Payment run 2 must end on day 31 so all days of the month are covered."
