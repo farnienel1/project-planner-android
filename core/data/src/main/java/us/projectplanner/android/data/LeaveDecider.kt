@@ -236,39 +236,52 @@ class LeaveDecider(
     }
 
     /**
-     * The requester's notice of a decision the server has (iOS `notifyDecision` / `notifyAnnualLeaveCancellationRefused`
-     * → `notifyHolidayRequestDecisionToUser`): `holidayDecisionRecipients(leaveDecisionRequester(record), decider,
-     * roster)`, then one `holidayDecisionNotice` row each, named after the decider as the adjustment card names its
-     * author (`annualLeaveAdjustmentAuthorName` on the roster, as the job notices do). Best effort: nothing here undoes
-     * the decision, and no answer writes nothing.
+     * Who hears of a decision the server has, whoever's leave [record] is (`leaveDecisionRequester`): the requester
+     * ([requesterRows]). Best effort: nothing here undoes the decision, and no answer writes nothing.
      */
     private suspend fun tell(session: Session, basis: LeaveDecisionBasis, record: JsonObject, decision: LeaveDecision) {
+        send(session) {
+            val requester = engine.leaveDecisionRequester(record, basis.roster)?.value
+            if (requester == null) emptyList() else requesterRows(session, basis, record, requester, decision)
+        }
+    }
+
+    /** Writes [rows] as made in this organisation by this decider. A failure is left there, as iOS: the decision is saved, its notice is not retried. */
+    private suspend fun send(session: Session, rows: suspend () -> List<JsonObject>) {
         try {
-            val holidayId = record.text("id") ?: return
-            val requester = engine.leaveDecisionRequester(record, basis.roster)?.value ?: return
-            val decider = JsonObject(mapOf("id" to JsonPrimitive(session.uid)))
-            val recipients = engine.holidayDecisionRecipients(requester, decider, basis.roster) ?: return
-            if (recipients.isEmpty()) return
-            val name = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(session.uid))), basis.roster) ?: return
-            val rows = recipients.mapNotNull { recipient ->
-                val row = engine.holidayDecisionNotice(
-                    kind = noticeKindOf(decision),
-                    holidayId = holidayId,
-                    recipientUserId = recipient,
-                    decidedByName = name,
-                    startDayKey = record.text("startDayKey"),
-                    endDayKey = record.text("endDayKey"),
-                    timeSlot = record.text("timeSlot"),
-                    reason = (decision as? LeaveDecision.Decline)?.note,
-                )?.value ?: return@mapNotNull null
-                // Where and by whom the row is written: the organisation the decision was made in, the decider.
-                JsonObject(row + mapOf("organizationId" to JsonPrimitive(session.organizationId), "actorUserId" to JsonPrimitive(session.uid)))
-            }
-            if (rows.isNotEmpty()) notices.companyActivity(rows, session.uid)
+            val made = mapOf("organizationId" to JsonPrimitive(session.organizationId), "actorUserId" to JsonPrimitive(session.uid))
+            val addressed = rows().map { JsonObject(it + made) }
+            if (addressed.isNotEmpty()) notices.companyActivity(addressed, session.uid)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
-            // As iOS: the decision is saved; its notice is not retried.
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * The requester's notice (iOS `notifyDecision` / `notifyAnnualLeaveCancellationRefused` →
+     * `notifyHolidayRequestDecisionToUser`): one `holidayDecisionNotice` row for each of `holidayDecisionRecipients`, named
+     * after the decider as the adjustment card names its author (`annualLeaveAdjustmentAuthorName` on the roster, as the
+     * job notices do).
+     */
+    private suspend fun requesterRows(session: Session, basis: LeaveDecisionBasis, record: JsonObject, requester: JsonObject, decision: LeaveDecision): List<JsonObject> {
+        val none = emptyList<JsonObject>()
+        val holidayId = record.text("id") ?: return none
+        val decider = JsonObject(mapOf("id" to JsonPrimitive(session.uid)))
+        val recipients = engine.holidayDecisionRecipients(requester, decider, basis.roster) ?: return none
+        if (recipients.isEmpty()) return none
+        val name = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(session.uid))), basis.roster) ?: return none
+        return recipients.mapNotNull { recipient ->
+            engine.holidayDecisionNotice(
+                kind = noticeKindOf(decision),
+                holidayId = holidayId,
+                recipientUserId = recipient,
+                decidedByName = name,
+                startDayKey = record.text("startDayKey"),
+                endDayKey = record.text("endDayKey"),
+                timeSlot = record.text("timeSlot"),
+                reason = (decision as? LeaveDecision.Decline)?.note,
+            )?.value
         }
     }
 
