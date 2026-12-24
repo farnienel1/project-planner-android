@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,5 +73,66 @@ class QualificationsRulesTest {
             ),
             engine.personQualifications(rows, preferred),
         )
+    }
+
+    // MARK: - Changing them (parity A59). The expected values follow web `operativeQualifications.ts` and `storedFiles.ts`.
+
+    private val cscs = objOf("""{"id":"Q1","name":"CSCS","hasEndDate":false,"createdAtIso":"2026-01-01T00:00:00.000Z","updatedAtIso":"2026-01-01T00:00:00.000Z"}""")
+    private val ipaf = objOf("""{"id":"Q2","name":"IPAF","hasEndDate":true,"createdAtIso":"2026-02-01T00:00:00.000Z","updatedAtIso":"2026-02-02T00:00:00.000Z"}""")
+
+    @Test fun aMergedWriteKeepsWhatIsNotInTheNextOne() = runTest {
+        val previous = QualificationMaps(listOf(cscs), mapOf("Q1" to "2027-03-01T00:00:00.000Z"), mapOf("Q1" to "https://files.test/c.pdf"))
+        assertEquals(
+            QualificationMaps(listOf(cscs, ipaf), previous.expiryIso + ("Q2" to "2028-01-01T00:00:00.000Z"), previous.certificateUrls),
+            engine.mergeOperativeQualificationWrite(previous, QualificationMaps(listOf(ipaf), previous.expiryIso + ("Q2" to "2028-01-01T00:00:00.000Z"))),
+        )
+        assertEquals(previous, engine.mergeOperativeQualificationWrite(previous, QualificationMaps()))
+    }
+
+    @Test fun anExpiryIsSetOrClearedUnderEverySpellingOfTheId() = runTest {
+        val dates = mapOf("q1" to "2027-01-01T00:00:00.000Z", "Q2" to "2027-02-01T00:00:00.000Z")
+        assertEquals(mapOf("Q2" to "2027-02-01T00:00:00.000Z", "Q1" to "2029-01-01T00:00:00.000Z"), engine.withQualificationExpiry(dates, "Q1", "2029-01-01T00:00:00.000Z"))
+        assertEquals(mapOf("Q2" to "2027-02-01T00:00:00.000Z"), engine.withQualificationExpiry(dates, "Q1", null))
+    }
+
+    @Test fun certificateLinksMergeAndTheRemovedGoLast() = runTest {
+        val links = mapOf("q1" to "https://files.test/old.pdf", "Q2" to "https://files.test/b.pdf")
+        assertEquals(mapOf("Q2" to "https://files.test/b.pdf"), engine.mergeQualificationCertificateUrls(links, removedIds = listOf("Q1")))
+        assertEquals(links + ("Q3" to "https://files.test/n.pdf"), engine.mergeQualificationCertificateUrls(links, mapOf("Q3" to "https://files.test/n.pdf")))
+        assertEquals(links - "q1", engine.mergeQualificationCertificateUrls(links, mapOf("Q1" to "https://files.test/n.pdf"), listOf("Q1")))
+    }
+
+    @Test fun aCertificatesPathIsANewObjectOfTheUploader() = runTest {
+        assertEquals(
+            "organizations/org1/operatives/op1/qualifications/Q1/certificates/u1_1000.pdf",
+            engine.newQualificationCertificatePath("org1", "op1", "Q1", "u1", 1_000, "PDF"),
+        )
+        assertEquals(null, engine.newQualificationCertificatePath("org1", "op1", "Q1", "", 1_000, "pdf"))
+        assertEquals(null, engine.newQualificationCertificatePath("org1", "", "Q1", "u1", 1_000, "pdf"))
+    }
+
+    @Test fun aLibraryEntryIsReadAsStoredAndOneWithNoNameIsNone() = runTest {
+        val entry = engine.parseQualificationDocument("FA", objOf("""{"name":" First aid ","createdAt":{"seconds":100,"nanoseconds":0},"code":"FA"}"""))?.value!!
+        assertEquals(listOf("FA", "First aid", "FA"), listOf("id", "name", "code").map(entry::text))
+        assertEquals(false, entry.flag("hasEndDate"))
+        assertEquals("100000", entry["createdAtMs"].toString())
+        assertEquals(Answered<JsonObject>(null), engine.parseQualificationDocument("FA", objOf("""{"code":"FA"}""")))
+    }
+
+    @Test fun aPersonsRowIsTheActiveOneThenTheOneHoldingTheMost() = runTest {
+        val empty = objOf("""{"id":"a","isActive":true,"qualifications":[]}""")
+        val full = objOf("""{"id":"b","isActive":true,"qualifications":[{"id":"Q1","name":"CSCS"}]}""")
+        val gone = objOf("""{"id":"c","isActive":false,"qualifications":[{"id":"Q1","name":"CSCS"},{"id":"Q2","name":"IPAF"}]}""")
+        assertEquals("b", engine.preferredOperativeRow(listOf(empty, gone, full))?.text("id"))
+        assertEquals("b", engine.preferredOperativeRow(listOf(full, empty))?.text("id"))
+        assertEquals(null, engine.preferredOperativeRow(emptyList()))
+    }
+
+    @Test fun theLibraryIsKeptByAdminsAndManagersWithTheToggle() = runTest {
+        suspend fun may(user: String) = engine.canManageOrganisationQualifications(objOf(user))
+        assertEquals(true, may("""{"id":"u1","role":"admin","adminAccess":true}"""))
+        assertEquals(true, may("""{"id":"u1","role":"manager","manager":true,"permissions":{"qualifications":true}}"""))
+        assertEquals(false, may("""{"id":"u1","role":"manager","manager":true,"permissions":{"qualifications":false}}"""))
+        assertEquals(false, may("""{"id":"u1","role":"operative","permissions":{"operativeMode":true,"qualifications":true}}"""))
     }
 }
