@@ -6,8 +6,8 @@ Paste into a web session. Wording only; nothing is counted or saved differently.
 
 > Dismissing hides this on web and iOS until a new expiry date is saved.
 
-Android shows the same card since rulebook 1.149.0, and a dismissal there hides it on every app, so the sentence is wrong
-for a person reading it on an Android phone.
+Android shows the same card too (its Dismiss button came on 24 December), and a dismissal there hides it on every app,
+so the sentence is wrong for a person reading it on an Android phone.
 
 1. In `lib/canonical/warningCards.ts`, change the note to words that name no app, for example:
    "Dismissing hides this for everyone until a new expiry date is saved."

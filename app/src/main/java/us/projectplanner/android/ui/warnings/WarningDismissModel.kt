@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
@@ -58,9 +59,9 @@ class WarningDismissModel(
     /** "Keep warning", or the sheet swiped away: nothing is written. Not while the dismissal runs. */
     fun keep() = asked.update { if (it?.question?.busy == true) it else null }
 
-    /** A new visit: no question left over from the last one. */
+    /** A new visit: no question left over from the last one. A failure it was waiting to say is said on the page. */
     fun reset() {
-        asked.value = null
+        asked.getAndUpdate { null }?.question?.problem?.let(show)
     }
 
     /** "Dismiss permanently" ([latest]: the list now, for its newest approvals and what is left). */

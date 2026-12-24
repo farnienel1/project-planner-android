@@ -12,9 +12,11 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -41,6 +43,9 @@ class ScheduleDataTest {
     private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
     private fun day(key: String) = Timestamp(Instant.parse("${key}T00:00:00Z").epochSecond, 0)
     private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    /** The rulebook's own row a [NoticeRow] carries: its card and Dismiss are made from it ([WarningCards]). */
+    private fun ruleRow(text: String) = Json.parseToJsonElement(text).jsonObject
 
     private val stored = mapOf(
         "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
@@ -345,8 +350,10 @@ class ScheduleDataTest {
         val all = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled()
         assertTrue("got $all", all is WarningsState.Ready)
         assertEquals(listOf(
-            NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago", severity = "low"),
-            NoticeRow("qual-op1-ipaf", NoticeRow.QUALIFICATION, "2026-12-20", "Qualification expiry", "Sam Hill's IPAF expires in 12 days", severity = "low"),
+            NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago", severity = "low",
+                rule = ruleRow("""{"id":"qual-op1-cscs","operativeId":"op1","operativeName":"Sam Hill","qualificationId":"cscs","qualificationName":"CSCS","dayKey":"2026-12-05","daysUntilExpiry":-3,"severity":"low","title":"Qualification expired","message":"Sam Hill's CSCS expired 3 days ago","dismissKey":"qual|op1|cscs|2026-12-05"}""")),
+            NoticeRow("qual-op1-ipaf", NoticeRow.QUALIFICATION, "2026-12-20", "Qualification expiry", "Sam Hill's IPAF expires in 12 days", severity = "low",
+                rule = ruleRow("""{"id":"qual-op1-ipaf","operativeId":"op1","operativeName":"Sam Hill","qualificationId":"ipaf","qualificationName":"IPAF","dayKey":"2026-12-20","daysUntilExpiry":12,"severity":"low","title":"Qualification expiry","message":"Sam Hill's IPAF expires in 12 days","dismissKey":"qual|op1|ipaf|2026-12-20"}""")),
         ), notices(all))
         // Oldest first: the expired row, then the clash on the 8th, then the expiry on the 20th.
         assertEquals(listOf("qual-op1-cscs", "b1|b2", "qual-op1-ipaf"), (all as WarningsState.Ready).active.map { it.key })
@@ -427,7 +434,11 @@ class ScheduleDataTest {
         assertTrue("got $state", state is WarningsState.Ready)
         val active = (state as WarningsState.Ready).active
         assertEquals(listOf("b1|b2", "unverified-op-uma"), active.map { it.key })
-        assertEquals(NoticeRow("unverified-op-uma", NoticeRow.UNVERIFIED, "", "Unverified operative", "Uma Un has not verified their account", severity = "low"), active.last())
+        assertEquals(
+            NoticeRow("unverified-op-uma", NoticeRow.UNVERIFIED, "", "Unverified operative", "Uma Un has not verified their account", severity = "low",
+                rule = ruleRow("""{"id":"unverified-op-uma","operativeId":"op-uma","operativeName":"Uma Un","email":"uma@example.test","title":"Unverified operative","message":"Uma Un has not verified their account","severity":"low"}""")),
+            active.last(),
+        )
     }
 
     /**
@@ -443,7 +454,8 @@ class ScheduleDataTest {
         val row = (after as WarningsState.Ready).active.filterIsInstance<NoticeRow>().single()
         assertEquals(
             NoticeRow("materials-job-1-2026-12-09", NoticeRow.MATERIALS, "2026-12-09", "Material order not placed",
-                "No materials have been ordered for C1 tomorrow's work (cut-off 16:00).", "C1 One", severity = "low"),
+                "No materials have been ordered for C1 tomorrow's work (cut-off 16:00).", "C1 One", severity = "low",
+                rule = ruleRow("""{"id":"materials-job-1-2026-12-09","resolutionKey":"materials-job-1-2026-12-09","type":"missed_material_order","severity":"low","title":"Material order not placed","projectId":"job-1","jobNumber":"C1","projectLabel":"C1 One","dayKey":"2026-12-09","unorderedCount":0,"cutOffLabel":"16:00","message":"No materials have been ordered for C1 tomorrow's work (cut-off 16:00)."}""")),
             row,
         )
         assertEquals(listOf("b1|b2", "materials-job-1-2026-12-09"), after.active.map { it.key })

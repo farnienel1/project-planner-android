@@ -190,7 +190,18 @@ class WarningDismissModelTest {
         assertEquals(listOf(WarningsMessage(1, WarningsMessageKind.DISMISS_FAILED, copy.failed)), shown)
     }
 
-    /** As above, with another card's question open by then: that question is left alone. */
+    /** The page was left while it ran and it failed before the next visit: the new visit says so. */
+    @Test fun aFailureNobodySawIsSaidByTheNextVisit() = runTest {
+        result = ClashApprovalResult.Failed("x", null)
+        model.press(state, day.key)
+        model.confirm(session) { state }
+        assertTrue(shown.isEmpty())
+        model.reset()
+        assertNull(model.question.first())
+        assertEquals(listOf(WarningsMessage(1, WarningsMessageKind.DISMISS_FAILED, copy.failed)), shown)
+    }
+
+    /** As above, with a question asked again by then: that question is left alone. */
     @Test fun aLateFailureLeavesTheNextQuestionAlone() = runTest {
         hold = CompletableDeferred()
         result = ClashApprovalResult.Failed("x", null)
@@ -210,5 +221,6 @@ class WarningDismissModelTest {
         model.press(state, day.key)
         model.reset()
         assertNull(model.question.first())
+        assertTrue(shown.isEmpty())
     }
 }

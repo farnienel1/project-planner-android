@@ -6,6 +6,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -89,7 +90,7 @@ class WarningDismissSheetTest {
         rule.onNodeWithTag("warningDismiss.title").assertExists()
         rule.pressBackInDialog()
         assertEquals(0, kept)
-        rule.onNodeWithTag("warningDismiss.title").assertExists()
+        rule.onNodeWithTag("warningDismiss.title").assertIsDisplayed()
         shown.value = question
         rule.waitForIdle()
         rule.pressBackInDialog()
