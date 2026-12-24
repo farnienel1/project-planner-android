@@ -252,6 +252,20 @@ class OrgSettingsEditController(
         }
     }
 
+    /**
+     * The abbreviation as typed, then as the rulebook's `normalizeDocumentAbbreviation` stores it: letters and digits,
+     * upper case, 3 at most (iOS `handleAbbreviationTyping`). Without an answer the field keeps what was typed.
+     */
+    fun companyAbbreviation(text: String) {
+        val start = currentCompany() ?: return
+        company(start.copy(abbreviation = text))
+        scope.launch {
+            val shown = saves.abbreviationInput(text) ?: return@launch
+            val now = currentCompany() ?: return@launch
+            if (now.abbreviation == text && shown != text) company(now.copy(abbreviation = shown))
+        }
+    }
+
     /** A new country picks its first region (`defaultBankHolidayRegionForCountry`), as iOS `onChange(of: countryCode)`. */
     fun companyCountry(code: String) {
         val start = currentCompany() ?: return

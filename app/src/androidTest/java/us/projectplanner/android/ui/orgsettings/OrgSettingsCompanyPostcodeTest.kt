@@ -2,8 +2,10 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +27,7 @@ import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -65,6 +68,35 @@ class OrgSettingsCompanyPostcodeTest {
         rule.onNodeWithTag("orgSettings.company.postcode").performTextInput("x")
         assertEquals(1, typed.size)
         assertEquals(emptyList<CompanyDraft>(), drafts)
+    }
+
+    /** iOS `handleAbbreviationTyping`: what is typed goes to the rulebook, never straight into the draft. */
+    @Test fun typingTheAbbreviationGoesThroughTheRulebook() {
+        val typed = mutableListOf<String>()
+        val drafts = mutableListOf<CompanyDraft>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Company, settings, OrgEditState(mayEdit = true),
+                OrgEditActions(company = { drafts += it }, companyAbbreviation = { typed += it }), onBack = {},
+            )
+        }
+        rule.onNodeWithTag("orgSettings.company.abbreviation").performTextInput("a")
+        assertEquals(listOf("a"), typed)
+        assertEquals(emptyList<CompanyDraft>(), drafts)
+    }
+
+    /** iOS `CompanyDetailsEditView`: the company's name, the abbreviation, then the office and country, each with its title and note. */
+    @Test fun thePageReadsAsTheIphones() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.Company, settings, OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
+    }) { _ ->
+        listOf(
+            // Section titles are shown in capitals, as the iPhone's.
+            "COMPANY NAME", "ABBREVIATION FOR SITE AUDITS AND TOOLBOX TALKS", "Shown on site audit and toolbox talk headers. Maximum 3 characters.", "OFFICE & COUNTRY",
+            "Country is always required. Changing it asks for that country's bank holidays (also under Organisation → Annual leave); leave already booked is not recounted.",
+        ).forEach { words ->
+            rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasText(words))
+            rule.onNodeWithText(words).assertUsable().assertTextNotCut()
+        }
     }
 
     @Test fun thePostcodeFieldFitsEveryPhone() = rule.showUnderEachCondition(content = {

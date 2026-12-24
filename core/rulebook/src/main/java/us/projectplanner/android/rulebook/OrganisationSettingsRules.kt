@@ -26,6 +26,10 @@ private suspend fun RulebookEngine.answer(function: String, vararg values: JsonE
 suspend fun RulebookEngine.parseCompanyDetails(organization: JsonObject): JsonObject? =
     answer("parseCompanyDetails", organization) as? JsonObject
 
+/** `normalizeDocumentAbbreviation(text)`: up to 3 letters or digits, upper case. iOS: `OrganizationDocumentAbbreviation.normalizeForTyping` (Swift). */
+suspend fun RulebookEngine.normalizeDocumentAbbreviation(text: String): String? =
+    answer("normalizeDocumentAbbreviation", str(text)).asText()
+
 /** `bankHolidayCountryTitle(code)`: "United Kingdom". iOS: `CountryCapitalDirectory` / `launchCountryOptions`. */
 suspend fun RulebookEngine.bankHolidayCountryTitle(countryCode: String?): String? =
     answer("bankHolidayCountryTitle", str(countryCode)).asText()
