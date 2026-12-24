@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Handyman
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -46,10 +46,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineDependants
@@ -164,7 +165,8 @@ internal fun DeadlineFormContent(
         item { GroupTitle(stringResource(R.string.deadline_form_what)) }
         item {
             PPCard {
-                Field(f.title, stringResource(R.string.deadline_form_title_hint), "deadlineForm.name") { onChange(f.copy(title = it)) }
+                Field(f.title, stringResource(R.string.deadline_form_title_hint), "deadlineForm.name", strong = true) { onChange(f.copy(title = it)) }
+                Box(Modifier.padding(end = 16.dp)) { RowDivider(start = 16.dp) }
                 Field(f.detail, stringResource(R.string.deadline_form_detail_hint), "deadlineForm.detail", lines = 2) { onChange(f.copy(detail = it)) }
             }
         }
@@ -179,7 +181,7 @@ internal fun DeadlineFormContent(
             }
         }
         if (f.customFloor) item {
-            PPCard { Field(f.customFloors, stringResource(R.string.deadline_form_custom_hint), "deadlineForm.customFloors") { onChange(f.copy(customFloors = it)) } }
+            PPCard { Field(f.customFloors, stringResource(R.string.deadline_form_custom_hint), "deadlineForm.customFloors", strong = true) { onChange(f.copy(customFloors = it)) } }
         }
         item { GroupTitle(stringResource(R.string.deadline_form_when)) }
         item {
@@ -273,11 +275,16 @@ private fun FieldLine(tile: RowTile, label: String, value: String, tag: String, 
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         tile.Draw(tag)
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+            RowLabel(label)
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (chosen) PPInk.Ink else PPInk.Ink2, modifier = Modifier.testTag("$tag.value"))
         }
     }
 }
+
+/** The small label over a row's value, in capitals (iOS `DLFieldRow`). */
+@Composable
+private fun RowLabel(text: String) =
+    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp), fontWeight = FontWeight.Bold, color = PPInk.Ink2)
 
 /** iOS `DLToggleRow`: the switch is the tile's colour while it is on. */
 @Composable
@@ -300,10 +307,12 @@ private fun TradeLine(trade: String, trades: List<String>, onPick: (String) -> U
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = true }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("deadlineForm.trade"), verticalAlignment = Alignment.CenterVertically) {
             RowTile(Icons.Rounded.Handyman, HS.Blue, HS.BlueBg).Draw("deadlineForm.trade")
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.deadline_form_trade), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
-                Text(trade, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("deadlineForm.trade.value"))
+                RowLabel(stringResource(R.string.deadline_form_trade))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(trade, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f, fill = false).testTag("deadlineForm.trade.value"))
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(16.dp))
+                }
             }
-            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = PPInk.Ink3)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             trades.forEach { name ->
@@ -318,13 +327,18 @@ private fun TradeLine(trade: String, trades: List<String>, onPick: (String) -> U
     }
 }
 
+/** iOS `TextField` straight on the card: no box of its own. [strong]: the title and the typed floors, semibold. [lines] or more: it grows to 5. */
 @Composable
-private fun Field(value: String, hint: String, tag: String, lines: Int = 1, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value, onValueChange = onChange, placeholder = { Text(hint) }, singleLine = lines == 1, minLines = lines,
-        shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+private fun Field(value: String, hint: String, tag: String, lines: Int = 1, strong: Boolean = false, onChange: (String) -> Unit) {
+    val style = if (strong) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium
+    TextField(
+        value = value, onValueChange = onChange, textStyle = style, placeholder = { Text(hint, style = style, color = PPInk.Ink2) },
+        singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 5,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            focusedTextColor = PPInk.Ink, unfocusedTextColor = PPInk.Ink,
+        ),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
     )
 }
 
