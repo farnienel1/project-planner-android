@@ -58,6 +58,30 @@ suspend fun RulebookEngine.healthSafetyDocumentIds(jobId: String, isSmallWorks: 
     (call("healthSafetyDocumentIds", args(JsonPrimitive(jobId), JsonPrimitive(isSmallWorks))).valueOrNull() as? JsonArray)
         ?.map { it.textOrNull() ?: return null }
 
+/** One job a talk may be on: its H&S documents as stored, null where there is none ([healthSafetyIssueJob]). */
+data class HealthSafetyJobDocuments(val jobId: String, val collection: String, val documents: List<JsonObject?>)
+
+/**
+ * `healthSafetyIssueJob({ issueId, candidates })` (§13): which of [candidates] an older toolbox talk notice is about, by
+ * the talk's issue id; `Answered(null)` when none holds it. iOS: `CanonicalBusinessEngine.healthSafetyIssueJob`
+ * (`FirebaseBackend.toolboxNoticeJob`).
+ */
+suspend fun RulebookEngine.healthSafetyIssueJob(issueId: String, candidates: List<HealthSafetyJobDocuments>): Answered<HealthSafetyJobDocuments>? {
+    val rows = candidates.map { job ->
+        JsonObject(mapOf(
+            "jobId" to JsonPrimitive(job.jobId), "collection" to JsonPrimitive(job.collection),
+            "documents" to JsonArray(job.documents.map { it ?: JsonNull }),
+        ))
+    }
+    return when (val answer = call("healthSafetyIssueJob", args(JsonObject(mapOf("issueId" to JsonPrimitive(issueId), "candidates" to JsonArray(rows))))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (answer as? JsonObject)?.let { found ->
+            candidates.firstOrNull { it.jobId == found.text("jobId") && it.collection == found.text("collection") }?.let { Answered(it) }
+        }
+    }
+}
+
 /** `mergeHealthSafetyRowCopies(primary, secondary)`: one row per id, the copy with a file kept. iOS: same name. */
 suspend fun RulebookEngine.mergeHealthSafetyRowCopies(primary: JsonArray, secondary: JsonArray): JsonArray? =
     call("mergeHealthSafetyRowCopies", args(primary, secondary)).valueOrNull() as? JsonArray

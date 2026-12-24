@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.pay.UserTimesheetsTab
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.accountData
@@ -138,9 +139,10 @@ sealed interface InboxTarget {
 
 /**
  * The page for a `notificationDestination` answer, as iOS `NotificationDeepLink.open` maps its kinds to screens. Null:
- * the kind opens nothing here (the inbox itself, or a kind Android has no page for). Navigation only.
+ * the kind opens nothing here (the inbox itself, or a kind Android has no page for). [weekStartMs]: the week a timesheet
+ * notice is about (iOS `deepLinkWeekStart`). Navigation only.
  */
-internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
+internal fun inboxTarget(destination: JsonObject?, weekStartMs: Long? = null): InboxTarget? {
     val kind = destination?.text("kind") ?: return null
     val related = destination.text("relatedId")?.trim()?.ifEmpty { null }
     val dayKey = destination.text("dayKey")
@@ -155,7 +157,11 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
     }
     val jobsTab = InboxTarget.Tab(if (destination.text("catalogue") == "smallWorks") "SmallWorks" else "Projects")
     // iOS opens Timesheets, then the surface on top of it (`InvoicingView.captureTimesheetDeepLink`).
-    fun timesheets(route: String, vararg args: Pair<String, String>) = InboxTarget.Open(Routes.TIMESHEETS, over = listOf(Page(route, args.toMap())))
+    fun timesheets(route: String, vararg args: Pair<String, String?>) =
+        InboxTarget.Open(Routes.TIMESHEETS, over = listOf(Page(route, args.mapNotNull { (name, value) -> value?.let { name to it } }.toMap())))
+    // iOS `postTimesheetTeam`: the list, and the person and week whose sheet opens on top of it (`NoticePages.sheet`).
+    fun team(list: UserTimesheetsTab) =
+        timesheets(Routes.USER_TIMESHEETS, "list" to list.name, "person" to userId, "week" to weekStartMs?.toString(), "dayKey" to dayKey)
     return when (kind) {
         "dailyOverviewDay" -> InboxTarget.Open(Routes.DAILY_OVERVIEW, listOfNotNull(dayKey?.let { "dayKey" to it }).toMap())
         "mySchedule" -> InboxTarget.Open(Routes.MY_SCHEDULE, listOfNotNull(dayKey?.let { "dayKey" to it }).toMap())
@@ -181,12 +187,13 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
         "userEdit" -> InboxTarget.Open(Routes.MANAGE_USERS, listOfNotNull(related?.let { "id" to it }).toMap())
         "tasks" -> InboxTarget.Open(Routes.TASKS)
         "qualifications" -> InboxTarget.Open(Routes.QUALIFICATIONS)
-        // iOS also passes the week, and for a team notice the person and the list; these pages take none yet (known issue #220).
+        // Your own opens the list of your timesheets, whatever week it names, as iOS (`pushMyTimesheets`).
         "timesheetMine" -> timesheets(Routes.MY_TIMESHEETS)
-        "timesheetTeamAwaiting", "timesheetTeamSigned" -> timesheets(Routes.USER_TIMESHEETS)
-        // No person: the signed-in one ([Routes.OVERTIME_PERSON] without `person`).
-        "overtimeMine" -> timesheets(Routes.OVERTIME_PERSON)
-        "overtimeUser" -> userId?.let { timesheets(Routes.OVERTIME_PERSON, "person" to it) } ?: InboxTarget.Open(Routes.TIMESHEETS)
+        "timesheetTeamAwaiting" -> team(UserTimesheetsTab.Awaiting)
+        "timesheetTeamSigned" -> team(UserTimesheetsTab.Signed)
+        // The payrun the notice names (iOS `OvertimeDeepLinkView`). No person: the signed-in one.
+        "overtimeMine" -> timesheets(Routes.NOTICE_OVERTIME, "request" to related, "dayKey" to dayKey)
+        "overtimeUser" -> userId?.let { timesheets(Routes.NOTICE_OVERTIME, "person" to it, "request" to related, "dayKey" to dayKey) } ?: InboxTarget.Open(Routes.TIMESHEETS)
         else -> null
     }
 }
@@ -209,7 +216,7 @@ fun NotificationsInboxScreen(
         // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a
         // tapped push (`openNotificationDeepLink` → `ContentView.routeNotificationTap`: Home first, then the page).
         viewModel.markRead(row)
-        nav.openFromInbox(inboxTarget(row.destination))
+        nav.openFromInbox(inboxTarget(row.destination, row.weekStartMs))
     }
 }
 

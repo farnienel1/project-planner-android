@@ -1,0 +1,86 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.overtimeNotificationRange
+import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.resolveTimesheetPeriod
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetDocumentId
+
+/** The timesheet a notice is about. */
+data class NoticeSheet(val documentId: String, val personId: String, val startDayKey: String, val endDayKey: String)
+
+/** The days a notice about overtime is about. */
+data class NoticeRange(val startDayKey: String, val endDayKey: String)
+
+/**
+ * Which timesheet or payrun a notice opens, as the iPhone finds them (`InvoicingView.captureTimesheetDeepLink`,
+ * `OperativeTimesheetsView.openDeepLinkedTimesheetIfNeeded`, `OvertimeDeepLinkView`). Navigation only: who may open the
+ * page and what it shows stays that page's.
+ */
+class NoticePages internal constructor(
+    private val engine: RulebookEngine,
+    private val timeZone: String,
+    /** What the pay pages know; null without a rulebook answer. */
+    private val known: suspend () -> Known?,
+    /** A person's stored overtime requests; empty when they can't be read (as iOS `onError`). */
+    private val requests: suspend (personId: String) -> List<StoredDocument>,
+) {
+    internal data class Known(val today: String, val run: PayRun, val organization: JsonObject, val organizationLoaded: Boolean, val userIds: List<String>)
+
+    constructor(engine: RulebookEngine, session: Session, pay: PayData, listener: PlannedListener) : this(
+        engine,
+        session.timeZone,
+        known = {
+            (pay.base.first { it !is PayLoad.Loading } as? PayLoad.Ready)?.value?.let { b ->
+                Known(b.today, b.run, b.organization, b.organizationLoaded, b.users.mapNotNull { it.text("id") })
+            }
+        },
+        requests = { person ->
+            val query = PlannedQuery.Where("overtimeRequests", "userId", "==", listOf(person))
+            withTimeoutOrNull(ComplianceData.OFFLINE_WAIT_MS) {
+                // An empty answer from the phone's own copy may only mean the server has not answered yet.
+                listener.listen(session.organizationId, listOf(query)).first { !it.fromCache || it.documents.isNotEmpty() || it.failedSources > 0 }
+            }?.documents.orEmpty()
+        },
+    )
+
+    /**
+     * [personId]'s timesheet for the week the notice names: [weekStartMs] (the notice's `deepLinkWeekStart`), else
+     * [dayKey], else the current pay run, as iOS. A sheet already on [lists] is opened under the id it is stored under;
+     * otherwise the person's own sheet of that pay run (`resolveTimesheetPeriod`, `timesheetDocumentId`). Null: the
+     * list stays, because this company has nobody with that id (iOS) or the rulebook gave no answer.
+     */
+    suspend fun sheet(lists: UserTimesheets, personId: String, weekStartMs: Long?, dayKey: String?): NoticeSheet? {
+        val b = known() ?: return null
+        val person = b.userIds.firstOrNull { it == personId } ?: return null
+        val start = if (weekStartMs != null) engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(weekStartMs), timeZone) ?: return null
+        else dayKey ?: b.run.startDayKey
+        val rows = (lists.awaiting + lists.signed + lists.exported).filter { it.left == null && it.personId.equals(person, ignoreCase = true) }
+        fun listed(day: String) = rows.firstOrNull { it.startDayKey == day }?.let { NoticeSheet(it.documentId, person, it.startDayKey, it.endDayKey) }
+        listed(start)?.let { return it }
+        val period = engine.resolveTimesheetPeriod(start, null, b.run.startDayKey, b.run.endDayKey) ?: return null
+        val periodStart = period.text("startDayKey") ?: return null
+        val periodEnd = period.text("endDayKey") ?: return null
+        return listed(periodStart)
+            ?: engine.timesheetDocumentId(person, periodStart, timeZone)?.let { NoticeSheet(it, person, periodStart, periodEnd) }
+    }
+
+    /**
+     * The payrun of the overtime a notice names (`overtimeNotificationRange` over the request [requestId], else
+     * [dayKey]). Null: nothing usable is named, or the rulebook gave no answer; the person's payruns open instead (iOS
+     * `OvertimeRangesView`).
+     */
+    suspend fun overtime(personId: String, requestId: String?, dayKey: String?): NoticeRange? {
+        val b = known()?.takeIf { it.organizationLoaded } ?: return null
+        val request = requestId?.let { id -> engine.parseOvertimeRequests(requests(personId))?.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
+        val range = engine.overtimeNotificationRange(b.organization, b.today, request?.text("rangeStart"), request?.text("rangeEnd"), dayKey)?.value ?: return null
+        return NoticeRange(range.text("start") ?: return null, range.text("end") ?: return null)
+    }
+}
