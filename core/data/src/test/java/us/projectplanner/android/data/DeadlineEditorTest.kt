@@ -149,6 +149,30 @@ class DeadlineEditorTest {
         assertEquals(listOf("D-1" to listOf("u-olly")), told)
     }
 
+    /** The file is up already: its name and link are saved with a history line, and the same file is not attached twice. */
+    @Test fun anAttachedFileIsSavedWithItsHistoryLine() = runTest {
+        store("two")
+        val file = DeadlineFile("Riser plan.pdf", "https://files.test/plan.pdf?token=t")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().edit(session(), job, opened(), edit.copy(file = file)))
+        val first = writtenItems()[0]
+        assertEquals("Riser plan.pdf" to "https://files.test/plan.pdf?token=t", first["fileName"] to first["fileURL"])
+        val lines = (first["history"] as List<*>).map { it as Map<*, *> }
+        assertEquals(listOf("fileAttached", "assigned", "progress", "created"), lines.map { it["type"] })
+        assertEquals(listOf("N-4", "Riser plan.pdf", "Mia Manager"), listOf("id", "name", "author").map { lines[0][it] })
+        // Without the rulebook's answer for the file nothing at all is saved.
+        made = 0
+        store("two")
+        val before = sink.committedMerges.size
+        assertEquals(DeadlineSave.RulesUnavailable, editor(engine(without = setOf("deadlineFileAttached"))).edit(session(), job, opened(), edit.copy(file = file)))
+        assertEquals(before, sink.committedMerges.size)
+    }
+
+    @Test fun aSiteAuditIsPutOnANewDeadline() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Saved("NEW-1"), editor().create(session(), job, "NEW-1", draft.copy(siteAudit = DeadlineAudit("A-7", "Riser cupboard"))))
+        assertEquals("A-7" to "Riser cupboard", writtenItems()[2].let { it["siteAuditId"] to it["siteAuditTitle"] })
+    }
+
     @Test fun aNewDayIsSavedWithItsReason() = runTest {
         store("two")
         assertEquals(DeadlineSave.Saved("D-1"), editor().reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))

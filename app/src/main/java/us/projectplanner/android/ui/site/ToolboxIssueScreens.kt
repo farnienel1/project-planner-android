@@ -65,6 +65,7 @@ import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -197,7 +198,7 @@ private fun LinkButton(text: String, tag: String, modifier: Modifier = Modifier,
 
 /** One choice of a row of chips; the chosen one is filled. */
 @Composable
-private fun PickChip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PickChip(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -446,33 +447,61 @@ internal fun ToolboxLibraryContent(
     PPPage(title = stringResource(R.string.tbi_library), tag = "toolboxLibrary", onBack = onClose, inlineTitle = true, plainBar = true) {
         stateItems(page, "toolboxLibrary") { p ->
             val library = p.library ?: return@stateItems
-            item { SearchField(form.talkSearch, library.searchPlaceholder, "toolboxLibrary.search") { text -> actions.edit { it.copy(talkSearch = text) } } }
-            item { ChipRow(library.trades, form.talkTrade, "toolboxLibrary.trade") { trade -> actions.edit { it.copy(talkTrade = trade) } } }
-            if (p.libraryIncomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "toolboxLibrary.incomplete") }
-            item {
-                Text(
-                    library.countText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
-                    modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp).testTag("toolboxLibrary.count"),
+            toolboxLibraryItems(
+                library, p.libraryIncomplete, form.talkSearch, form.talkTrade, "toolboxLibrary",
+                onSearch = { text -> actions.edit { it.copy(talkSearch = text) } },
+                onTrade = { trade -> actions.edit { it.copy(talkTrade = trade) } },
+                onOpen = onPick,
+            ) { talk ->
+                val chosen = form.talk?.id == talk.id
+                Icon(
+                    if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
+                    tint = if (chosen) HS.Teal else PPInk.Ink3, modifier = Modifier.size(24.dp),
                 )
             }
-            if (library.groups.isEmpty()) item { TalkCard(null, library.emptyText, "toolboxLibrary.empty") }
-            library.groups.forEachIndexed { at, group ->
-                item(key = "category-$at") { CapsTitle(group.category) }
-                itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
-                    val chosen = form.talk?.id == talk.id
-                    PPCard(tag = "toolboxLibrary.talk.${talk.id}", onClick = { onPick(talk) }) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(talk.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                if (talk.detailText.isNotBlank()) Text(talk.detailText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Icon(
-                                if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
-                                tint = if (chosen) HS.Teal else PPInk.Ink3, modifier = Modifier.size(24.dp),
-                            )
-                        }
+        }
+    }
+}
+
+/**
+ * The rulebook's talks with its search, chips, count and headings: "View Library" on the issue form and the Library tab
+ * draw the same list. [belowChips] is the tab's own button under the chips; [end] is what each talk's card ends with; a
+ * tap on the card is [onOpen]. Every tag starts with [tag].
+ */
+internal fun LazyListScope.toolboxLibraryItems(
+    library: ToolboxTalkPicker,
+    incomplete: Boolean,
+    search: String,
+    trade: String?,
+    tag: String,
+    onSearch: (String) -> Unit,
+    onTrade: (String?) -> Unit,
+    onOpen: (ToolboxPickerTalk) -> Unit,
+    belowChips: (@Composable () -> Unit)? = null,
+    end: @Composable (ToolboxPickerTalk) -> Unit,
+) {
+    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", onSearch) }
+    item(key = "$tag.trade") { ChipRow(library.trades, trade, "$tag.trade", onTrade) }
+    belowChips?.let { item { it() } }
+    if (incomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "$tag.incomplete") }
+    item {
+        Text(
+            library.countText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+            modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp).testTag("$tag.count"),
+        )
+    }
+    if (library.groups.isEmpty()) item { TalkCard(null, library.emptyText, "$tag.empty") }
+    library.groups.forEachIndexed { at, group ->
+        item(key = "category-$at") { CapsTitle(group.category) }
+        itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
+            PPCard(tag = "$tag.talk.${talk.id}", onClick = { onOpen(talk) }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(talk.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        if (talk.detailText.isNotBlank()) Text(talk.detailText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
+                    Spacer(Modifier.width(10.dp))
+                    end(talk)
                 }
             }
         }

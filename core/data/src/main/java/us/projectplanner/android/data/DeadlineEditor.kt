@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.deadlineCompleted
+import us.projectplanner.android.rulebook.deadlineFileAttached
 import us.projectplanner.android.rulebook.deadlineFormSave
 import us.projectplanner.android.rulebook.deadlineListSavePlan
 import us.projectplanner.android.rulebook.deadlineProgressed
@@ -48,6 +49,9 @@ data class DeadlinePerson(val id: String, val name: String, val line: String = "
 /** The site audit a deadline is linked to: its id and the title stored with it. */
 data class DeadlineAudit(val id: String, val title: String)
 
+/** A deadline's file once it is up: the name it was picked with and its download link. */
+data class DeadlineFile(val name: String, val url: String)
+
 /**
  * The New / Edit deadline form as typed. The rulebook checks it and builds the deadline (`deadlineFormSave`); nothing is
  * tidied here. A day not chosen is null, never a stand-in day.
@@ -64,6 +68,8 @@ data class DeadlineDraft(
     val reminder: Boolean = false,
     val people: List<DeadlinePerson> = emptyList(),
     val siteAudit: DeadlineAudit? = null,
+    /** The file picked on the form, once it is up ([AttachmentUploads]); null leaves the deadline's file as it is. */
+    val file: DeadlineFile? = null,
 ) {
     internal fun json() = JsonObject(mapOf(
         "title" to JsonPrimitive(title),
@@ -151,7 +157,8 @@ fun mayManageDeadlines(session: Session): Boolean = session.permissionLevel == "
  * → `FirebaseBackend.saveDeadlineChanges`; web `deadlineStore` / `deadlineSaver`). Online only
  * (`offlineAvailability('deadlines.save')`).
  *
- * - **The change** is the rulebook's: `deadlineFormSave`, `deadlineRescheduled`, `deadlineProgressed`, `deadlineCompleted`
+ * - **The change** is the rulebook's: `deadlineFormSave` (then `deadlineFileAttached` for a file already uploaded),
+ *   `deadlineRescheduled`, `deadlineProgressed`, `deadlineCompleted`
  *   or `deadlineReopened` on the deadline as the person opened it, by `personSignatureName` at this moment. Each gives
  *   the deadline with its history lines, or refuses in its own words.
  * - **The save** is one transaction: the job's list as stored now goes to `deadlineListSavePlan`, which lays the one
@@ -172,7 +179,7 @@ fun mayManageDeadlines(session: Session): Boolean = session.permissionLevel == "
  *   Who is newly assigned is worked out from the copy before the change, never a later read.
  *   The save runs in [scope] (the app's), so leaving the page meanwhile loses neither it nor its notice.
  * - **Notices** go out after the server has the save, for the form only: `deadlineAssignedNotices` ([DeadlineNotices]).
- * - Not here: the attached file's upload (known issue #155).
+ * - The attached file is uploaded first, by the form ([AttachmentUploads]): a deadline never names a file that is not up.
  */
 class DeadlineEditor(
     private val engine: RulebookEngine,
@@ -244,11 +251,15 @@ class DeadlineEditor(
             "contextKind" to JsonPrimitive(deadlineContextKind(job.smallWorks)),
             "userId" to JsonPrimitive(session.uid),
         ))
-        return engine.deadlineFormSave(from, draft.json(), context, by, session.timeZone)
+        val made = engine.deadlineFormSave(from, draft.json(), context, by, session.timeZone)
+        // The file is attached to the deadline as it will be saved, unless that very file is on it already.
+        val file = draft.file?.takeIf { from?.text("fileURL") != it.url }
+        if (made !is DeadlineChange.Changed || file == null) return made
+        return engine.deadlineFileAttached(made.item, file.name, file.url, by.copy(newIds = listOf(newId())))?.let(DeadlineChange::Changed)
     }
 
     override suspend fun formRefusal(session: Session, job: DeadlineJob, opened: DeadlineCopy?, id: String, draft: DeadlineDraft): DeadlineSave? =
-        refusal(formed(session, job, opened?.item, id, draft, ASKING))
+        refusal(formed(session, job, opened?.item, id, draft.copy(file = null), ASKING))
 
     override suspend fun rescheduleRefusal(session: Session, opened: DeadlineCopy, dueDayKey: String?, reason: String?, note: String): DeadlineSave? =
         refusal(engine.deadlineRescheduled(opened.item, dueDayKey, reason, note, ASKING, session.timeZone))

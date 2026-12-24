@@ -161,7 +161,7 @@ class MaterialCatalogueEmulatorTest {
         val id = UUID.randomUUID().toString()
         val e = editor(db, id)
 
-        assertEquals(CatalogueSave.Saved, step("the admin creating the item") { e.create(s, cable) })
+        assertEquals(CatalogueSave.Saved, step("the admin creating the item") { e.create(s, cable, catalogue = emptyList()) })
         val created = stored(db, id)
         assertEquals("Cable", created.getString("name"))
         assertEquals(50L, created.getLong("contentAmount"))
@@ -193,7 +193,7 @@ class MaterialCatalogueEmulatorTest {
         // Made by an admin first, so there is something to change.
         val admin = signIn(auth, adminDocument)
         val id = UUID.randomUUID().toString()
-        assertEquals(CatalogueSave.Saved, step("the admin creating the item") { editor(db, id).create(admin, cable) })
+        assertEquals(CatalogueSave.Saved, step("the admin creating the item") { editor(db, id).create(admin, cable, catalogue = emptyList()) })
 
         val manager = signIn(auth, managerDocument)
         // The app asks the rulebook first (`canManageMaterialCatalogue`) and writes nothing.

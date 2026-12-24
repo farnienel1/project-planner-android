@@ -106,6 +106,7 @@ import us.projectplanner.android.data.MaterialSendListData
 import us.projectplanner.android.data.MaterialSendResult
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
@@ -162,7 +163,7 @@ internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = 
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending) : ViewModel() {
+class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending, private val wholesalers: WholesalerEditor) : ViewModel() {
     /** The phone's connection: Quote and Order are online only. */
     val online: StateFlow<Boolean> = emailSending.connection
 
@@ -193,7 +194,7 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
         val name = session.user.text("displayName")?.trim().orEmpty()
         target = jobId to dayKey
         _controller.value = MaterialSendListController(
-            shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone), emailSending, session,
+            shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone), emailSending, session, wholesalers,
         )
         data.value = MaterialSendListData(shared.engine, shared.organization(session), shared.listener, session, jobId, dayKey, viewModelScope) to session.timeZone
     }
@@ -249,6 +250,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
                 c.copied()
             },
             onOpen = { c.linkToOpen()?.let { link -> c.openResult(openWhatsAppLink(context, link)) } },
+            onSaveMobile = c::saveMobile,
         )
         return
     }
@@ -507,17 +509,16 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { emailFocused = it.isFocused }.testTag("materialsSendList.email"),
                 )
-                if (email.needsName) {
-                    // Web parity: an email without a name is not sent until it has one.
+                email.needsName?.let {
+                    // An email without a name is not sent until it has one, in the rulebook's words.
                     Text(
-                        stringResource(R.string.materials_email_needs_name), fontSize = 11.sp, color = PPInk.AmberText,
+                        it, fontSize = 11.sp, color = PPInk.AmberText,
                         modifier = Modifier.fillMaxWidth().testTag("materialsSendList.oneOffNeedsName"),
                     )
                 }
-                val max = email.typedMax
-                if (max != null && email.added.size >= max) {
+                email.tooMany?.let {
                     Text(
-                        email.typedMessage.orEmpty(), fontSize = 11.sp, color = PPInk.Ink2,
+                        it, fontSize = 11.sp, color = PPInk.Ink2,
                         modifier = Modifier.fillMaxWidth().testTag("materialsSendList.oneOffMax"),
                     )
                 }
@@ -793,12 +794,13 @@ internal fun MaterialsWhatsAppContent(
     onRetry: () -> Unit,
     onCopy: (String) -> Unit,
     onOpen: () -> Unit,
+    onSaveMobile: () -> Unit = {},
 ) {
     val ready = (ui.row as? WhatsAppRowState.Ready)?.row
     PPPage(plainBar = true, title = stringResource(R.string.materials_whatsapp_title), tag = "materialsWhatsApp", onBack = onBack, inlineTitle = true) {
         item { Spacer(Modifier.height(14.dp)) }
         item { TypeSwitch(ui.type, onType) }
-        item { RecipientCard(ui, onRecipient, onPhone) }
+        item { RecipientCard(ui, onRecipient, onPhone, onSaveMobile) }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 when (val row = ui.row) {
@@ -835,6 +837,8 @@ internal fun MaterialsWhatsAppContent(
                         WhatsAppHint.Opened -> stringResource(R.string.materials_whatsapp_opened)
                         WhatsAppHint.OpenFailed -> stringResource(R.string.materials_whatsapp_open_failed)
                         is WhatsAppHint.Reason -> hint.text
+                        WhatsAppHint.MobileSaved -> stringResource(R.string.materials_whatsapp_mobile_saved)
+                        WhatsAppHint.RulesUnavailable -> stringResource(R.string.engine_failed)
                     },
                     fontSize = 12.sp, color = PPInk.Ink2,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("materialsWhatsApp.hint"),
@@ -884,7 +888,7 @@ private fun TypeSwitch(type: WhatsAppType, onType: (WhatsAppType) -> Unit) {
 }
 
 @Composable
-private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone: (String) -> Unit) {
+private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone: (String) -> Unit, onSaveMobile: () -> Unit) {
     PPCard(tag = "materialsWhatsApp.recipient") {
         Column(Modifier.padding(14.dp)) {
             val active = ui.recipient
@@ -924,6 +928,11 @@ private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth().testTag("materialsWhatsApp.mobile"),
             )
+            if (ui.offersSaveMobile) {
+                TextButton(onClick = onSaveMobile, enabled = !ui.savingMobile, modifier = Modifier.testTag("materialsWhatsApp.saveMobile")) {
+                    Text(stringResource(if (ui.savingMobile) R.string.materials_whatsapp_saving_mobile else R.string.materials_whatsapp_save_mobile), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }

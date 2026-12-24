@@ -45,6 +45,9 @@ object CreateDocumentBuilder {
      * id), and it goes into `projects` or `smallWorks`.
      */
     const val JOB = "jobCreateDocument"
+
+    /** 1.158.0 (Android P562): a new client (`clients/{id}`), its `id` in `set` too. */
+    const val CLIENT = "clientCreateDocument"
 }
 
 /**

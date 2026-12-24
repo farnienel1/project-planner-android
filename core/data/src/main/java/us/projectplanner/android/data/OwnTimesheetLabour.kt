@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TimesheetLineAmount
+import us.projectplanner.android.rulebook.TimesheetTotalsShown
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.liveDayRateOvertimeTexts
@@ -23,12 +25,13 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDaysForPerson
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
+import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineDisplayOrder
 import us.projectplanner.android.rulebook.timesheetLineDisplays
 import us.projectplanner.android.rulebook.timesheetLineIsEmptyStandardParts
 import us.projectplanner.android.rulebook.timesheetPayrollLines
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
-import us.projectplanner.android.rulebook.timesheetTotals
+import us.projectplanner.android.rulebook.timesheetTotalsShown
 
 /** What a labour line's rate reads as (iOS `InvoiceLineItem.timesheetRateAnnotation`): the words are the screen's. */
 sealed interface SheetLineRate {
@@ -41,7 +44,7 @@ sealed interface SheetLineRate {
 /**
  * One labour line of the person's own sheet as iOS `MyTimesheetView` shows it ("This period"). Every figure is the
  * rulebook's (`timesheetPayrollLines`, `timesheetLineDisplay`, `payrollLineReview`, `timesheetEntryEffectiveAmount`,
- * `liveDayRateOvertimeText`, `formatMoney`).
+ * `timesheetLineAmountShown`, `liveDayRateOvertimeText`, `formatMoney`).
  */
 data class SheetLabourLine(
     val id: String,
@@ -58,26 +61,34 @@ data class SheetLabourLine(
     /** PAYE or no rate: the rate line is orange (iOS `shouldHighlightRateInOrange`). */
     val rateHighlighted: Boolean,
     val overlapping: Boolean,
+    /** `timesheetLineAmountShown`: what the line manager's decision pays once they signed, else the line's own amount. */
     val amount: String,
     /**
-     * Struck through: a 0h / £0 standard part kept beside its booking's declined overtime line (`timesheetLineShownDeclined`,
-     * owner choice 6). How a line the line manager adjusted or declined is shown has no rulebook answer yet (known
-     * issue #403, P494): Android shows none.
+     * Struck through: a line the line manager declined, or the 0h / £0 standard part kept beside its booking's declined
+     * overtime line (`timesheetLineShownDeclined`, owner choice 6).
      */
     val removed: Boolean,
+    /** The line's own amount, struck through above [amount], when the line manager edited or declined it; else null. */
+    val amountWas: String? = null,
+    /** `declined` or `edited` when [amountWas] is there (iOS colours the new amount by it). */
+    val decision: String = "",
 )
 
-/** The "This period" figures (`timesheetTotals`), formatted. */
+/** The "This period" figures (`timesheetTotalsShown`), formatted. */
 data class SheetLabourTotals(
     val labour: String,
     /** Null when the rulebook's extras and submitted extras are both 0. */
     val extras: String?,
     val total: String,
-    /** The line manager has signed: "Approved extras". */
-    val managerSigned: Boolean,
+    /** The extras row's words: "Extras (price work & expenses)", "Approved extras" once the line manager signed. */
+    val extrasLabel: String,
     /** Price work and expenses apart, as the Sign Timesheet page lists them (iOS `SignTimesheetView`). */
     val priceWork: String,
     val expenses: String,
+    /** The extras as the person entered them, struck through above [extras], when the line manager changed them. */
+    val extrasWas: String? = null,
+    /** "Includes line manager adjustments", or null when they moved nothing. */
+    val note: String? = null,
 )
 
 /** A notes-card row of the person's sheet (iOS `TimesheetNoticeRow`, amber). */
@@ -102,6 +113,10 @@ sealed interface SheetLabour {
          * `bookingsChanged`), so it is priced live and the line manager's old signature no longer stands (iOS hides it).
          */
         val reopened: Boolean = false,
+        /** `signedTimesheetChangeForPeriod`'s answer; null when nobody has signed ([OwnSheetCards]). */
+        val change: JsonObject? = null,
+        /** `timesheetPayrollLines`' lines, as they came ([OwnSheetCards]). */
+        val payrollLines: List<JsonObject> = emptyList(),
     ) : SheetLabour
 }
 
@@ -123,7 +138,7 @@ data class OwnLabourInputs(
     val jobs: List<JsonObject>,
     val payRateHistory: List<JsonObject>,
     val organization: JsonObject,
-    /** The bookings arrived (from the server, or the phone's copy after the offline wait). */
+    /** The bookings arrived from the server, and so did an answer about the job of each one in the pay run. */
     val bookingsLoaded: Boolean,
     val bookingsFailed: Boolean,
     /** The bookings came from the server ([signedTimesheetChangeForPeriod]'s `liveLoaded`). */
@@ -138,8 +153,9 @@ data class OwnLabourInputs(
  * rules — try again").
  *
  * - Lines: `timesheetPayrollLines` (1.136.0, P232), shown in `timesheetLineDisplayOrder`, worded by `timesheetLineDisplay`.
- * - Reviews: once the line manager signed, `payrollLineReview` and `timesheetEntryEffectiveAmount` per line.
- * - Totals: `timesheetTotals` (`decided` once the line manager signed and on a revision, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
+ * - Reviews: once the line manager signed, `payrollLineReview` and `timesheetEntryEffectiveAmount` per line, shown as
+ *   `timesheetLineAmountShown` says (the new amount, the old one struck through).
+ * - Totals: `timesheetTotalsShown` over `timesheetTotals` (`decided` once the line manager signed and on a revision, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
  *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing is priced live (iOS `draftForFigures`).
  * - Changed since signed: `signedTimesheetChangeForPeriod`; overlaps: `overlappingBookingNote(false)`.
  */
@@ -252,37 +268,49 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             else hoursText(line.number("paidHours") ?: 0.0)
         }
 
-        // Money, formatted in one trip: each line's amount, rate and adjusted amount.
+        // What each line shows: its own amount, or what the line manager's decision pays with the old amount beside it.
+        val amountsShown = engine.timesheetLineAmountsShown(
+            shown.map { (line, index) ->
+                val own = line.number("amount") ?: 0.0
+                TimesheetLineAmount(own, effective[index] ?: own, (reviews[index] as? JsonObject)?.text("decision"))
+            },
+            decisionsApply = managerSigned,
+        ) ?: return null
+
+        // Money, formatted in one trip: each line's amounts and rate.
         val amounts = mutableListOf<Double>()
         fun slot(value: Double): Int { amounts += value; return amounts.size - 1 }
-        data class Slots(val amount: Int, val rate: Int?)
-        val slots = shown.map { (line, index) ->
+        data class Slots(val amount: Int, val was: Int?, val rate: Int?)
+        val slots = shown.mapIndexed { i, (line, _) ->
             val hourly = line.text("payrollBasis") == "hourly"
             val rate = if (hourly) line.number("hourlyRate") else line.number("dayRate")
-            Slots(slot(line.number("amount") ?: 0.0), rate?.let(::slot))
+            Slots(slot(amountsShown[i].amount), amountsShown[i].was?.let(::slot), rate?.let(::slot))
         }
 
-        // Totals: `timesheetTotals` as iOS `TimesheetTotalsSource.totals` (owner totals and the as-entered figures).
+        // Totals: `timesheetTotalsShown`, `timesheetTotals` as iOS `TimesheetTotalsSource.totals` with the words beside them.
         val days = days(inputs, start, end) ?: return null
         val entries: List<JsonElement> = (sheet["priceWorkEntries"] as? JsonArray ?: JsonArray(emptyList())) + (sheet["expenseEntries"] as? JsonArray ?: JsonArray(emptyList()))
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
         // RULEBOOK §8 "Timesheet totals": `decided` once the line manager signed (or while the viewer reviews), else `raw`;
         // "A revision is priced in `decided` mode for everyone" (its copied entries carry their decisions).
-        val owner = totals(figuresSheet, lines, managerSigned || isRevision, days, fingerprints) ?: return null
+        val totalsShown = totals(figuresSheet, lines, managerSigned || isRevision, managerSigned, days, fingerprints) ?: return null
+        val owner = totalsShown.totals
         val labour = owner.number("labour") ?: return null
         val priceWork = owner.number("priceWork") ?: return null
         val expenses = owner.number("expenses") ?: return null
-        val extras = owner.number("extras") ?: return null
+        val extras = totalsShown.extras
         val submittedExtras = owner.number("submittedExtras") ?: return null
         val total = owner.number("total") ?: return null
         val labourSlot = slot(labour)
         val priceWorkSlot = slot(priceWork)
         val expensesSlot = slot(expenses)
         val extrasSlot = slot(extras)
+        val extrasWasSlot = totalsShown.extrasWas?.let(::slot)
         val totalSlot = slot(total)
         val money = engine.formatMoneyEach(amounts, currency) ?: return null
 
         val shownLines = shown.mapIndexed { i, (line, index) ->
+            val was = slots[i].was?.let(money::get)
             val hasRate = line.flag("hasRate") == true
             val paye = line.flag("isPayeDay") == true
             val rateSlot = slots[i].rate
@@ -303,7 +331,9 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 rateHighlighted = paye || !hasRate,
                 overlapping = line.flag("isOverlapping") == true,
                 amount = money[slots[i].amount],
-                removed = index in shownDeclined,
+                removed = index in shownDeclined || declined[index],
+                amountWas = was,
+                decision = if (was != null) (reviews[index] as? JsonObject)?.text("decision").orEmpty() else "",
             )
         }
 
@@ -322,11 +352,15 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 expenses = money[expensesSlot],
                 extras = if (extras != 0.0 || submittedExtras != 0.0) money[extrasSlot] else null,
                 total = money[totalSlot],
-                managerSigned = managerSigned,
+                extrasLabel = totalsShown.extrasLabel,
+                extrasWas = extrasWasSlot?.let(money::get),
+                note = totalsShown.note,
             ),
             notices = notices,
             mustSignAgain = mustSignAgain,
             reopened = reopened,
+            change = change,
+            payrollLines = lines,
         )
     }
 
@@ -342,8 +376,10 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         return engine.timesheetDaysForPerson(person, start, end, timeZone)
     }
 
-    private suspend fun totals(sheet: JsonObject, lines: List<JsonObject>, decided: Boolean, days: List<String>, fingerprints: JsonObject): JsonObject? =
-        engine.timesheetTotals(JsonObject(buildMap {
+    private suspend fun totals(
+        sheet: JsonObject, lines: List<JsonObject>, decided: Boolean, managerSigned: Boolean, days: List<String>, fingerprints: JsonObject,
+    ): TimesheetTotalsShown? =
+        engine.timesheetTotalsShown(JsonObject(buildMap {
             put("sheet", sheet)
             put("payrollLines", JsonArray(lines))
             put("extrasMode", JsonPrimitive(if (decided) "decided" else "raw"))
@@ -351,7 +387,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             put("applyLabourReviews", JsonNull)
             put("timesheetDays", JsonArray(days.map(::JsonPrimitive)))
             if (fingerprints.isNotEmpty()) put("entryFingerprints", fingerprints)
-        }))
+        }), managerHasSigned = managerSigned)
 
     /** The `timesheetPayrollLines` input (web `rulebookPayrollLinesInput`): the readers' rows with their instants named as the rule reads them. */
     internal fun linesInput(inputs: OwnLabourInputs, policyState: JsonObject, start: String, end: String): JsonObject = JsonObject(buildMap {

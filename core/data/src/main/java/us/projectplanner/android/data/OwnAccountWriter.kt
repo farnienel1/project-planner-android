@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -91,7 +94,10 @@ class OwnAccountWriter(
      * iOS's write wait ([FirestoreWriter.DEFAULT_WAIT_MILLIS], `FirestoreWriteAck.defaultTimeoutSeconds`).
      */
     private val queueWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
+    /** Where billing details the server confirms late remove their old copies; it outlives the page. */
+    lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+    private val taxIds = TaxIdsSave(engine, writer, lateScope)
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     /**
@@ -109,8 +115,15 @@ class OwnAccountWriter(
      * @param queuedMobile the number this page queued offline and not yet in [storedUser], or null. When there is one,
      *   it is the builder's `before` and the new value is queued too (the queue merges it; the later value wins), so a
      *   number put back to the stored one is still written and the queued one is never replayed over it.
+     * @param onConfirmedLater the answer was [OwnSave.PendingSync] and the server has confirmed the number since.
      */
-    suspend fun saveMobileNumber(session: Session, storedUser: JsonObject, mobileNumber: String, queuedMobile: String? = null): OwnSave {
+    suspend fun saveMobileNumber(
+        session: Session,
+        storedUser: JsonObject,
+        mobileNumber: String,
+        queuedMobile: String? = null,
+        onConfirmedLater: () -> Unit = {},
+    ): OwnSave {
         // Text-field tidying only, as iOS and web trim the field before saving.
         val next = mobileNumber.trim()
         val before = queuedMobile?.trim()?.let { queued ->
@@ -125,7 +138,7 @@ class OwnAccountWriter(
         if (queuedMobile != null) {
             return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true))
         }
-        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true)
+        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, onConfirmedLater)
     }
 
     /**
@@ -147,6 +160,8 @@ class OwnAccountWriter(
      * `sensitiveProfileDocPath(uid)` with `updatedAt` as the server time and **no write metadata**: web
      * `firestore.rules` (`users/{uid}/private/taxIds`) allows only `utrNumber`, `vatNumber`, `updatedByUserId` and
      * `updatedAt`, and iOS and web write it so. Blank values clear. Allowed offline (`profile.own_fields`), queued whole.
+     * Once the server has it, and never before, the old copies on `users/{uid}` are removed ([TaxIdsSave]); for a queued
+     * one the queue does that after it is sent ([us.projectplanner.android.data.offline.OutboxReplayer]).
      */
     suspend fun saveBillingDetails(session: Session, vatNumber: String, utrNumber: String): OwnSave {
         val path = engine.sensitiveProfileDocPath(session.uid) ?: return OwnSave.RulesUnavailable
@@ -155,23 +170,13 @@ class OwnAccountWriter(
             is SensitiveProfileWrite.Refused -> return OwnSave.Invalid(built.error)
             is SensitiveProfileWrite.Fields -> built.fields
         }
-        val serverTime = listOf(UPDATED_AT)
         if (!online.value) {
             return queue(
                 session, PROFILE_ACTION,
-                PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = serverTime),
+                PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = listOf(UPDATED_AT)),
             )
         }
-        return outcome(
-            writer.setDocument(
-                path = path,
-                fields = fields,
-                uid = session.uid,
-                trigger = SyncWriteTrigger.USER_ACTION,
-                withMetadata = false,
-                serverTimeFields = serverTime,
-            ),
-        )
+        return outcome(taxIds.save(session.uid, path, fields, session.uid))
     }
 
     /**
@@ -274,7 +279,14 @@ class OwnAccountWriter(
         return refused.filter { r -> myListPayload(r.entry, session, path)?.set?.containsKey(kind) == true }
     }
 
-    private suspend fun partial(session: Session, actionId: String, path: String, write: RulebookWrite, withMetadata: Boolean): OwnSave {
+    private suspend fun partial(
+        session: Session,
+        actionId: String,
+        path: String,
+        write: RulebookWrite,
+        withMetadata: Boolean,
+        onConfirmedLater: () -> Unit = {},
+    ): OwnSave {
         if (!online.value) {
             return queue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata))
         }
@@ -285,6 +297,7 @@ class OwnAccountWriter(
                 uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = withMetadata,
+                onSettledAfterTimeout = { error -> if (error == null) onConfirmedLater() },
             ),
         )
     }

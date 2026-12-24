@@ -6,6 +6,9 @@
     <!-- ACCESS_NETWORK_STATE comes from core/data's manifest (AndroidConnectivity, wave 1 slice 2). -->
     <!-- Wave 1 slice 6: showing pushes on Android 13 and later (asked once the signed-in app is on screen, as iOS). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Parity A77: the reminders this phone sets on itself are set again after it restarts (ReminderReceiver). Given at
+         install, never asked. The reminders use an inexact alarm, so no exact-alarm permission. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".ProjectPlannerApp"
@@ -40,6 +43,16 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- Parity A77 (RULEBOOK §13): shows the phone's own reminders when their alarm goes off, and sets the alarm again
+             after a restart or an update, which drop it. Not exported: only this app and the system can start it. -->
+        <receiver
+            android:name=".ui.reminders.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

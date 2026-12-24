@@ -1,0 +1,211 @@
+package us.projectplanner.android.ui.subcontractors
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorFirmEditing
+import us.projectplanner.android.data.SubcontractorFirmInput
+import us.projectplanner.android.data.SubcontractorFirmSave
+import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SubcontractorContactForm
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.ServerWaitState
+
+/**
+ * The sub contractor firm and operative sheets' state (parity A46). The trades, positions and name parts are the packed
+ * rulebook's answers (`subcontractor-firm-canned.json`, 1.164.0 run with node); the saves are a fake's (their own test:
+ * `SubcontractorFirmEditorTest`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SubcontractorFirmEditorControllerTest {
+    private val canned = Json.parseToJsonElement(javaClass.getResource("/subcontractor-firm-canned.json")!!.readText()).jsonObject
+    private val firm = canned["refs"]!!.jsonObject["opened"]!!.jsonObject
+    private val al = firm["contacts"]!!.jsonArray[0].jsonObject
+
+    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }?.takeUnless { function in silent }
+            return hit?.let { RuleAnswer.Value(it["answer"]!!) } ?: RuleAnswer.NoAnswer("no answer: $function $args")
+        }
+    }
+
+    /** `subcontractorFirmReady` and `subcontractorContactReady` as 1.164.0 answers them, and an operative as `subcontractorContactFields` names them. */
+    private class FakeEditing(vararg answers: SubcontractorFirmSave) : SubcontractorFirmEditing {
+        val answers = ArrayDeque(answers.toList())
+        val saved = mutableListOf<Pair<JsonObject?, SubcontractorFirmInput>>()
+        var blockedAnswer: SubcontractorFirmSave? = null
+        var hasRules = true
+        override val connection = MutableStateFlow(true)
+        override suspend fun blocked() = blockedAnswer
+        override suspend fun firmReady(input: SubcontractorFirmInput): Boolean? = if (hasRules) input.name.isNotBlank() && input.trade.isNotBlank() else null
+        override suspend fun contactReady(form: SubcontractorContactForm): Boolean? = form.firstName.isNotBlank() && form.lastName.isNotBlank()
+        override fun newContactId() = "new"
+        override suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject> {
+            val row = JsonObject(mapOf("id" to JsonPrimitive(form.id), "name" to JsonPrimitive("${form.firstName} ${form.lastName}"), "position" to JsonPrimitive(form.position), "tradeType" to JsonPrimitive(form.tradeType)))
+            return if (contacts.any { it.text("id") == form.id }) contacts.map { if (it.text("id") == form.id) row else it } else contacts + row
+        }
+        override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave {
+            saved += opened to input
+            return answers.removeFirst()
+        }
+    }
+
+    private val session = Session(
+        uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation", timeZone = "Europe/London",
+        permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private fun TestScope.controller(editing: FakeEditing, firms: List<JsonObject> = listOf(firm), vararg silent: String) =
+        SubcontractorFirmEditorController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent.toSet()), editing, backgroundScope, session).also { it.firms = firms }
+
+    @Test fun aNewFirmIsSavedWithItsOperatives() = runTest {
+        val editing = FakeEditing(SubcontractorFirmSave.Saved)
+        val c = controller(editing)
+        c.openNew()
+        runCurrent()
+        assertEquals("the company's trades to pick from", listOf("Electrical"), c.firm.value!!.trades)
+        assertFalse(c.firm.value!!.ready)
+        c.saveFirm()
+        runCurrent()
+        assertTrue("no name or trade: nothing sent", editing.saved.isEmpty())
+        c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))
+        runCurrent()
+        assertTrue(c.firm.value!!.ready)
+
+        c.openNewOperative(null)
+        runCurrent()
+        val sheet = c.operative.value!!
+        assertEquals("Acme Ltd", sheet.firmName)
+        assertEquals("Installer", sheet.form.position)
+        assertEquals("the rulebook's positions, then the company's trades", "Finance" to "Electrical", sheet.suggestions.first() to sheet.suggestions.last())
+        c.changeOperative(sheet.form.copy(firstName = "Dee", lastName = "Dale"))
+        c.pickTrade("Supervisor")
+        runCurrent()
+        assertEquals("a position picked is the position too", "Supervisor", c.operative.value!!.form.position)
+        c.pickTrade("Electrical")
+        assertEquals("a trade is not", "Supervisor" to "Electrical", c.operative.value!!.form.let { it.position to it.tradeType })
+        c.saveOperative()
+        runCurrent()
+        assertNull("back to the firm sheet, nothing written yet", c.operative.value)
+        assertTrue(editing.saved.isEmpty())
+
+        c.saveFirm()
+        runCurrent()
+        val (opened, input) = editing.saved.single()
+        assertNull(opened)
+        assertEquals(listOf("Dee Dale"), input.contacts.map { it.text("name") })
+        assertNull("saved: the sheet closes", c.firm.value)
+    }
+
+    @Test fun anOperativesRowIsSavedWithTheFirmAsOpened() = runTest {
+        val editing = FakeEditing(SubcontractorFirmSave.Failed("Missing or insufficient permissions."), SubcontractorFirmSave.Saved)
+        val c = controller(editing)
+        c.openOperative(firm, al)
+        runCurrent()
+        val form = c.operative.value!!.form
+        assertTrue(c.operative.value!!.editing)
+        assertEquals("Al" to "Ash", form.firstName to form.lastName)
+        assertEquals("the stored time goes back", al["createdAtMs"], form.createdAtMs)
+        c.changeOperative(form.copy(lastName = "Ashe"))
+        runCurrent()
+        c.saveOperative()
+        runCurrent()
+        assertEquals(FirmNotSaved("Missing or insufficient permissions.", "Al Ashe"), c.notSaved.value)
+        assertEquals("what was typed stays", "Ashe", c.operative.value!!.form.lastName)
+        c.dismissNotSaved()
+        c.saveOperative()
+        runCurrent()
+        assertNull(c.operative.value)
+        val (opened, input) = editing.saved.last()
+        assertEquals(firm, opened)
+        assertEquals(listOf("Al Ashe", "Bea Birch"), input.contacts.map { it.text("name") })
+        assertEquals("the firm's own fields as read", "Bolt Ltd" to "1 High Street", input.name to input.address)
+    }
+
+    @Test fun anOperativeTakenOffTheFirmSheetGoesWithTheSave() = runTest {
+        val editing = FakeEditing(SubcontractorFirmSave.Saved)
+        val c = controller(editing)
+        c.openFirm(firm)
+        runCurrent()
+        c.removeContact("c1")
+        c.change(c.firm.value!!.input.copy(address = ""))
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        assertEquals(listOf("c2"), editing.saved.single().second.contacts.map { it.text("id") })
+    }
+
+    @Test fun offlineAndWithoutRulesNothingIsSaved() = runTest {
+        val editing = FakeEditing().apply { blockedAnswer = SubcontractorFirmSave.OnlineOnly("Connect to the internet to change this") }
+        val c = controller(editing)
+        c.openFirm(firm)
+        runCurrent()
+        assertEquals("Connect to the internet to change this", c.save.value.blocked)
+        c.saveFirm()
+        runCurrent()
+        assertTrue(editing.saved.isEmpty())
+        c.cancel()
+
+        editing.blockedAnswer = null
+        editing.hasRules = false
+        c.openFirm(firm)
+        runCurrent()
+        assertFalse(c.firm.value!!.ready)
+        assertTrue(c.save.value.rulesUnavailable)
+        editing.hasRules = true
+        c.retry()
+        runCurrent()
+        assertTrue(c.firm.value!!.ready)
+        assertFalse(c.save.value.rulesUnavailable)
+
+        val silent = controller(FakeEditing(), listOf(firm), "SUBCONTRACTOR_CONTACT_POSITIONS")
+        silent.openNewOperative(firm)
+        runCurrent()
+        assertNull(silent.operative.value)
+        assertEquals("Couldn't load the rules — try again", FirmNotSaved(null), silent.notSaved.value)
+    }
+
+    @Test fun aSaveWaitingForTheServerKeepsTheSheetUntilItAnswers() = runTest {
+        val answer = CompletableDeferred<SubcontractorFirmSave>()
+        val editing = FakeEditing(SubcontractorFirmSave.WaitingForServer(ServerConfirmation { answer.await() }))
+        val c = controller(editing)
+        c.openFirm(firm)
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.save.value.serverWait)
+        assertNotNull(c.firm.value)
+        c.saveFirm()
+        runCurrent()
+        assertEquals("not twice", 1, editing.saved.size)
+        answer.complete(SubcontractorFirmSave.Saved)
+        runCurrent()
+        assertNull(c.firm.value)
+    }
+}

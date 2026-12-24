@@ -87,6 +87,12 @@ interface AccountDeletionBackend {
 
     /** POSTs [body] (JSON) with the bearer [token] to web `/api/account/delete`. */
     suspend fun post(token: String, body: String): DeletionHttpAnswer
+
+    /**
+     * After an unclear answer: whether Firebase says the signed-in login no longer exists (iOS `sessionAfterFailedDelete`:
+     * reload the user, then a fresh token). False when Firebase still has it, or could not say.
+     */
+    suspend fun loginIsGone(): Boolean
 }
 
 /**
@@ -101,8 +107,9 @@ interface AccountDeletionBackend {
  * The answer is read by the rulebook's `accountDeletionOutcome` (RULEBOOK §36, P48; iOS decides the same in Swift,
  * `AccountDeletionClient.interpret`): deleted, an error sentence, hand over super admin first, or the companies whose
  * names must be typed. The sentences Android shows itself are the rulebook's `ACCOUNT_DELETION_*_MESSAGE` constants.
- * iOS also probes Firebase after an answer the rule marks `ambiguous` (`promoteIfAuthIsGone`); Android does not
- * (AGENTS.md rule 3; known issue #62).
+ * After an answer the rule marks `ambiguous`, or none at all, the login may already be gone: the rule's own note says
+ * the app then checks whether the account still exists and, if it is gone, treats it as deleted (iOS
+ * `promoteIfAuthIsGone`). [AccountDeletionBackend.loginIsGone] asks Firebase; it decides nothing else.
  */
 class AccountDeleter(
     private val engine: RulebookEngine,
@@ -189,8 +196,8 @@ class AccountDeleter(
         }).toString()
 
         return when (val answer = backend.post(token, body)) {
-            DeletionHttpAnswer.TimedOut -> DeletionOutcome.Refused(says.timeout)
-            DeletionHttpAnswer.Failed -> DeletionOutcome.Refused(says.generic)
+            DeletionHttpAnswer.TimedOut -> deletedIfTheLoginIsGone(says.timeout)
+            DeletionHttpAnswer.Failed -> deletedIfTheLoginIsGone(says.generic)
             is DeletionHttpAnswer.Response -> read(answer.status, answer.body)
         }
     }
@@ -205,12 +212,16 @@ class AccountDeleter(
         return when (val answer = engine.accountDeletionOutcome(status, payload, passwordConfirmedLocally = true, bearerTokenAttached = true)) {
             null -> DeletionOutcome.RulesUnavailable
             AccountDeletionAnswer.Deleted -> DeletionOutcome.Deleted
-            is AccountDeletionAnswer.Error -> DeletionOutcome.Refused(answer.message)
+            is AccountDeletionAnswer.Error -> if (answer.ambiguous) deletedIfTheLoginIsGone(answer.message) else DeletionOutcome.Refused(answer.message)
             is AccountDeletionAnswer.HandoverRequired -> DeletionOutcome.Handover(answer.message)
             is AccountDeletionAnswer.CompanyNamesRequired ->
                 DeletionOutcome.CompanyNamesNeeded(answer.message, answer.organizations.map { CompanyToDelete(it.organizationId, it.organizationName) })
         }
     }
+
+    /** An unclear answer: deleted when Firebase no longer has the login, else [message] stays on the page. */
+    private suspend fun deletedIfTheLoginIsGone(message: String): DeletionOutcome =
+        if (backend.loginIsGone()) DeletionOutcome.Deleted else DeletionOutcome.Refused(message)
 
     companion object {
         /** The offline action id. Not listed in `OFFLINE_ACTIONS`, so the rulebook answers online only (proposal P77). */

@@ -106,6 +106,8 @@ sealed interface PeopleState {
         val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
         /** Self-employed people with no pay rate (`usersMissingPayRate`), once the pay they show is known. */
         val payRate: PayRateNotice = PayRateNotice.Loading,
+        /** Those at home in another company ([StoredRoster.visitingIds]): Edit user does not open for them (known issue #734). */
+        val visitingIds: Set<String> = emptySet(),
     ) : PeopleState
 }
 
@@ -252,16 +254,13 @@ class PeopleData(
      * The stored `users` documents as they are: for `usersMissingLevel` (iOS passes the level flags exactly as stored,
      * `RulebookRosterLists.storedLevelRow`, not as the reader fills them in) and for the pay-rate notice's overlay.
      */
-    private val storedDocuments: Flow<List<StoredDocument>> = listener.listenUsers(session.organizationId)
-        .map { rows -> rows.documents }
+    private val storedDocuments: Flow<List<StoredDocument>> = org.storedRoster
+        .map { it.rows.documents }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
-    private val storedUsers: Flow<List<JsonObject>> = storedDocuments
-        .map { docs -> docs.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
-
-    private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, storedUsers) { users, claims, stored -> Triple(users, claims, stored) }
-        .mapLatest { (users, claims, stored) -> buildPeople(users, claims, stored) }
+    private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, org.storedRoster) { users, claims, roster -> Triple(users, claims, roster) }
+        .mapLatest { (users, claims, roster) -> buildPeople(users, claims, roster) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -334,7 +333,8 @@ class PeopleData(
         return payRateNotice.notice(activePeople(ready), n.stored, n.pay, organizationAnnualLeaveDefaultsMap(n.organization))
     }
 
-    private suspend fun buildPeople(users: Live, claims: Claims, stored: List<JsonObject>): PeopleState {
+    private suspend fun buildPeople(users: Live, claims: Claims, roster: StoredRoster): PeopleState {
+        val stored = roster.rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         if (users is Live.RulesUnavailable) return PeopleState.RulesUnavailable
         users as Live.Rows
         val unavailable = PeopleState.RulesUnavailable
@@ -358,6 +358,7 @@ class PeopleData(
             organizationHasNoUsers = users.items.isEmpty() && !users.fromCache,
             fromCache = users.fromCache || claims.fromCache,
             failedSources = users.failedSources,
+            visitingIds = roster.visitingIds,
         )
     }
 

@@ -3,7 +3,9 @@ package us.projectplanner.android.data.offline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -42,5 +44,29 @@ class BookingPendingSyncTest {
         assertTrue(snapshots.first().isPending("o1", "bookings", "b2"))
         writes.settle("organizations/o1/bookings/b2")
         assertFalse(snapshots.first().isPending("o1", "bookings", "b2"))
+    }
+
+    // MARK: - What the queued change will do (known issue #53)
+
+    @Test fun eachQueuedChangeSaysWhatItWillDoToItsBooking() {
+        val pending = BookingPendingSync.of(
+            listOf(
+                saveEntry(savePayload(documentId = "E-1")),
+                deleteEntry(documentId = "d1"),
+                replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "Old-1", "fp1"))),
+                saveEntry(savePayload(documentId = "c1", isCreate = true)),
+            ),
+            emptyList(),
+        )
+        assertEquals(QueuedBookingChange(QueuedBookingChange.Kind.EDIT, SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = "AM")), pending.change("e-1"))
+        assertEquals(QueuedBookingChange(QueuedBookingChange.Kind.DELETE, null), pending.change("d1"))
+        assertEquals(QueuedBookingChange(QueuedBookingChange.Kind.REPLACE, SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = "FULL DAY")), pending.change("old-1"))
+        // A booking a queued Replace takes away is waiting too.
+        assertTrue(pending.queued("old-1"))
+        assertTrue(pending.isPending("o1", "bookings", "OLD-1"))
+        // A new booking stands on no schedule yet: only the sync list tells of it.
+        assertNull(pending.change("c1"))
+        assertNull(pending.change("new1"))
+        assertNull(pending.change("other"))
     }
 }

@@ -47,7 +47,10 @@ class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteR
                 is PayrunSnapshotLoad.PayUnavailable -> PayrunSnapshotUiState.PayUnavailable(load.offline)
                 is PayrunSnapshotLoad.Stopped -> PayrunSnapshotUiState.Stopped(load.message)
                 is PayrunSnapshotLoad.Ready -> PayrunSnapshotPresent.present(s.engine, s.data.builder, load.snapshot, k, c)
-                    ?.let { PayrunSnapshotUiState.Ready(it, load.offline) } ?: PayrunSnapshotUiState.RulesUnavailable
+                    ?.let { page ->
+                        page.bookingsNeededFrom?.let(s.data::need)
+                        PayrunSnapshotUiState.Ready(page, load.offline)
+                    } ?: PayrunSnapshotUiState.RulesUnavailable
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayrunSnapshotUiState.Loading)
@@ -63,12 +66,13 @@ class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteR
     private fun start(session: Session, shared: SessionDataViewModel) {
         val org = shared.organization(session)
         val pay = PayData(shared.engine, org, shared.listener, session, viewModelScope)
-        source.value = Source(shared.engine, PayrunSnapshotData(shared.engine, pay, org, shared.listener, session, shared.platformConfigSnapshots, reads))
+        source.value = Source(shared.engine, PayrunSnapshotData(shared.engine, pay, org, shared.listener, session, shared.platformConfigSnapshots, reads, needDays = { shared.need(NEEDED_DAYS, it) }, online = shared.isOnline))
     }
 
-    /** "Try again": everything is read and asked again. The period picked stays. */
+    /** "Try again": everything is read and asked again, also where the booking download starts. The period picked stays. */
     fun retry() {
         val (session, shared) = opened ?: return
+        shared.organization(session).retryDownloadStart()
         start(session, shared)
     }
 
@@ -80,5 +84,10 @@ class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteR
     fun pickCustom(startDayKey: String, endDayKey: String) {
         custom.value = startDayKey to endDayKey
         kind.value = "custom"
+    }
+
+    private companion object {
+        /** This page's name for the days it asks the booking download to hold. */
+        const val NEEDED_DAYS = "payrunSnapshot"
     }
 }

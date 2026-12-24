@@ -73,10 +73,10 @@ class OwnLeaveListsPresentTest {
         assertTrue(AnnualLeaveViewModel.requests(s).none { it.canRequestCancellation || it.canRemove })
     }
 
-    /** Known issue #382: a request still queued on this phone has no "Remove". */
+    /** Known issue #382: a request still queued on this phone can be removed like any other (it is never sent). */
     @Test fun aQueuedRequestHasNoRemove() {
         val s = state(mine = listOf(record("b", queued = true, action = OwnLeaveRowAction.REMOVE)))
-        assertFalse(AnnualLeaveViewModel.upcoming(s).first { it.id == "b" }.canRemove)
+        assertTrue(AnnualLeaveViewModel.upcoming(s).first { it.id == "b" }.canRemove)
     }
 
     @Test fun pendingSyncIsAskedForEachRowWithWhetherItIsQueued() {

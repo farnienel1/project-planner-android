@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.deadlines
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,14 +20,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.DeadlineEditor
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.attachableAudits
 import us.projectplanner.android.data.mayManageDeadlines
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -135,7 +141,11 @@ sealed interface DeadlinesUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor) : ViewModel() {
+class DeadlinesViewModel @Inject constructor(
+    private val editor: DeadlineEditor,
+    private val uploads: AttachmentUploader,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<DeadlinesData?>(null)
     private var latest: DeadlinesState.Ready? = null
     private var manages = false
@@ -158,7 +168,13 @@ class DeadlinesViewModel @Inject constructor(private val editor: DeadlineEditor)
         if (data.value != null) return
         val source = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
         manages = mayManageDeadlines(session)
-        if (manages) _controller.value = DeadlineEditController(shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices)
+        if (manages) _controller.value = DeadlineEditController(
+            shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices,
+            attaching = DeadlineAttaching(
+                uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Deadline(jobId).kind),
+                audits = attachableAudits(shared.engine, shared.listener, session, jobId),
+            ),
+        )
         data.value = source
     }
 

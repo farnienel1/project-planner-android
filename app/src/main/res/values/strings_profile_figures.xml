@@ -4,15 +4,12 @@
          (`myProfileSummary`); these are the words around them, the same as iOS and web. -->
     <string name="figures_title">Your figures</string>
     <string name="figures_leave">Annual leave this year</string>
-    <!-- %1$s: "23 days" (figures_days_*). -->
+    <!-- %1$s: "23 days" (the rulebook's leaveDaysText). -->
     <string name="figures_leave_left">%1$s left</string>
     <!-- %1$s: the number of days alone, "2.5". -->
     <string name="figures_leave_taken">Days taken this leave year: %1$s</string>
-    <!-- %1$s: "1 day" (figures_days_*). -->
+    <!-- %1$s: "1 day" (the rulebook's leaveDaysText). -->
     <string name="figures_leave_pending">after %1$s awaiting approval</string>
-    <!-- iOS `daysText`: "1 day", "2.5 days". %1$s is the number already written. -->
-    <string name="figures_day">%1$s day</string>
-    <string name="figures_days">%1$s days</string>
     <string name="figures_hours">Hours booked this week</string>
     <!-- %1$s: `formatOverviewHours` ("12", "7.5"). -->
     <string name="figures_hours_value">%1$sh</string>

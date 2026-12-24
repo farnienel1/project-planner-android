@@ -145,6 +145,20 @@ class DeadlineRulesEmulatorTest {
         assertTrue(by, "every change is in the history", (last["history"] as JsonArray).size >= 5)
     }
 
+    /** A file's link and a site audit are saved on a new deadline and on one already there; the file is replaced, never cleared. */
+    @Test fun aFileAndASiteAuditAreAttached() = eachWriter { site ->
+        val by = site.who.key
+        val id = newId()
+        val first = draft().copy(file = DeadlineFile("plan.pdf", "https://files.test/plan.pdf"), siteAudit = DeadlineAudit("SA-1", "Riser cupboard"))
+        assertEquals(by, DeadlineSave.Saved(id), site.editor.create(site.session, site.job, id, first))
+        val made = site.read().single()
+        assertEquals(by, listOf("plan.pdf", "https://files.test/plan.pdf", "SA-1", "Riser cupboard"), listOf("fileName", "fileURL", "siteAuditId", "siteAuditTitle").map { made.item.text(it) })
+        assertEquals(by, DeadlineSave.Saved(id), site.editor.edit(site.session, site.job, made, draft().copy(file = DeadlineFile("photo.jpg", "https://files.test/photo.jpg"))))
+        val last = site.read().single().item
+        assertEquals(by, listOf("photo.jpg", "https://files.test/photo.jpg", null), listOf("fileName", "fileURL", "siteAuditId").map { last.text(it)?.ifBlank { null } })
+        assertEquals(by, 2, (last["history"] as JsonArray).count { (it as JsonObject).text("type") == "fileAttached" })
+    }
+
     private fun assertTrue(by: String, what: String, yes: Boolean) = assertTrue("$by: $what", yes)
 
     /** A small work's deadlines are its own document; a second deadline keeps the first; leaving nobody on it clears the job. */

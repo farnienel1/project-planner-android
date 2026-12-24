@@ -60,6 +60,10 @@ data class TaskDraft(
     val priority: String = "Normal",
     val items: List<TaskDraftItem> = emptyList(),
     val status: String = "To Do",
+    /** New task only: the id its files were uploaded under; null makes one. */
+    val id: String? = null,
+    /** Null: what is attached stays as it is stored. */
+    val attachments: TaskAttachments? = null,
 ) {
     internal val cleanItems: List<TaskDraftItem>
         get() = items.filter { it.title.isNotBlank() }.map { TaskDraftItem(it.id, it.title.trim(), it.description.trim()) }
@@ -103,14 +107,16 @@ interface TaskEditing {
     /** The phone's connection: [blocked] is asked again when it changes. */
     val connection: StateFlow<Boolean>
     suspend fun blocked(): TaskSave?
+    /** Why the form can't be saved as it is, asked before its files go up; null: go on. */
+    suspend fun formRefusal(session: Session, draft: TaskDraft, creating: Boolean): TaskSave? = null
     suspend fun create(session: Session, draft: TaskDraft): TaskSave
     suspend fun update(session: Session, taskId: String, draft: TaskDraft): TaskSave
     /** Start or Reopen (`taskActions`), one tap. */
     suspend fun act(session: Session, taskId: String, action: String, isAssignee: Boolean): TaskSave
-    /** The complete step's "Complete task": the ticks, the notes and Completed. */
-    suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave
-    /** The complete step's "Save progress": the ticks and the notes, the status as stored. */
-    suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave
+    /** The complete step's "Complete task": the ticks, the notes, the new proof and Completed. */
+    suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof = TaskProof()): TaskSave
+    /** The complete step's "Save progress": the ticks, the notes and the new proof, the status as stored. */
+    suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof = TaskProof()): TaskSave
     suspend fun delete(session: Session, taskId: String): TaskSave
 }
 
@@ -139,17 +145,21 @@ interface TaskEditing {
  *   clock (iOS and web pass their own `now`). The rulebook's builders take them through as given (proposal P62 asks
  *   for `timestampFields`), so they go in as tokens the writer swaps for Timestamps; a stored instant is passed back
  *   as read, so an unchanged date is never rewritten.
+ * - **Files** (parity A42): the attachments (`taskAttachmentFields`, on the form) and the proof of work (`taskProofFields`,
+ *   on the complete step) are uploaded first by the page ([AttachmentUploads]), then written with the task, once.
  * - **Delete**: one delete in a transaction holding only it (iOS `DocumentReference.delete()`); its files are kept
  *   (RULEBOOK §24).
- * - Not here (known issue #154): attachments and proof-of-work photos (no storage path export, P66), the "New Task
- *   Assigned" and "Task Completed" notices (words and ids are Swift, P63). The 500-task limit (`jobTaskLimitError`,
- *   P209) is asked by New task's controller (`TaskEditController.saveForm`) with every task of the organisation.
+ * - **Notices** ([TaskNotices]): "New Task Assigned" once a new task is saved, "Task Completed" once a task that was not
+ *   completed is, as web's `saveTask`; also when the server confirms it after the wait.
+ * - Not here: the 500-task limit (`jobTaskLimitError`, P209) is asked by New task's controller
+ *   (`TaskEditController.saveForm`) with every task of the organisation.
  */
 class TaskEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val reader: DocumentReader,
     private val online: StateFlow<Boolean>,
+    private val notices: TaskNotices = TaskNotices.None,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : TaskEditing {
@@ -161,15 +171,19 @@ class TaskEditor(
         return TaskSave.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return TaskSave.RulesUnavailable)
     }
 
+    override suspend fun formRefusal(session: Session, draft: TaskDraft, creating: Boolean): TaskSave? =
+        gate(session, if (creating) ACCESS_CREATE else ACCESS_EDIT, isAssignee = false) ?: invalid(draft)
+
     override suspend fun create(session: Session, draft: TaskDraft): TaskSave {
         gate(session, ACCESS_CREATE, isAssignee = false)?.let { return it }
         invalid(draft)?.let { return it }
-        val path = path(session, newId()) ?: return TaskSave.RulesUnavailable
+        val path = path(session, draft.id ?: newId()) ?: return TaskSave.RulesUnavailable
         val id = path.substringAfterLast('/')
         val dueMs = dueMs(draft, session) ?: return TaskSave.RulesUnavailable
         val name = personName(session) ?: return TaskSave.RulesUnavailable
+        val attached = engine.attachedFields(draft) ?: return TaskSave.RulesUnavailable
         val input = JsonObject(
-            assigneeFields(draft) + mapOf(
+            assigneeFields(draft) + attached + mapOf(
                 "id" to JsonPrimitive(id),
                 "projectId" to JsonPrimitive(draft.locationId),
                 "title" to JsonPrimitive(draft.title.trim()),
@@ -187,13 +201,13 @@ class TaskEditor(
         )
         val fields = engine.taskFields(input) ?: return TaskSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.taskWriteFields(null, fields)) ?: return TaskSave.RulesUnavailable
-        return outcome(
-            writer.create(
-                path = path, fields = write.set, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true,
-                tokens = tokens(dueMs),
-            ),
-            deleting = false,
+        val tell = { notices.created(session, JsonObject(fields + ("id" to JsonPrimitive(id)))) }
+        val result = writer.create(
+            path = path, fields = write.set, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true,
+            tokens = tokens(dueMs), onSettledAfterTimeout = { error -> if (error == null) tell() },
         )
+        if (result == WriteResult.Saved) tell()
+        return outcome(result, deleting = false)
     }
 
     override suspend fun update(session: Session, taskId: String, draft: TaskDraft): TaskSave {
@@ -208,7 +222,8 @@ class TaskEditor(
                 ?: return@change null
             val dueChanged = draft.dueDayKey != row.text("dueDayKey")
             val dueMs = if (dueChanged) dueMs(draft, session) ?: return@change null else null
-            val change = assigneeFields(draft) + completion + mapOf(
+            val attached = engine.attachedFields(draft) ?: return@change null
+            val change = assigneeFields(draft) + attached + completion + mapOf(
                 "title" to JsonPrimitive(draft.title.trim()),
                 "details" to JsonPrimitive(draft.details.trim()),
                 "priority" to JsonPrimitive(draft.priority),
@@ -233,20 +248,23 @@ class TaskEditor(
         }
     }
 
-    override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave {
+    override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
-        return statusChange(session, taskId, STATUS_COMPLETED) { row ->
+        // A task somebody else completed meanwhile keeps their completion, and its creator has been told (web `saveTask`).
+        var already = false
+        return statusChange(session, taskId, STATUS_COMPLETED, saved = { task -> if (!already) notices.completed(session, task) }) { row ->
+            already = row.text("status") == STATUS_COMPLETED
             val items = (row["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
             val step = engine.taskCompleteStep(items, ticks) ?: return@statusChange null
             if (!step.completeEnabled) throw NotReady(step.hint)
-            proof(ticks, notes)
+            engine.proofFields(row, ticks, notes, proof)
         }
     }
 
-    override suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave {
+    override suspend fun saveProgress(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean, proof: TaskProof): TaskSave {
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
         // §34: Save progress keeps ticks, proof and notes and never changes the status.
-        return change(session, taskId) { _, _ -> proof(ticks, notes) to emptyMap() }
+        return change(session, taskId) { _, row -> engine.proofFields(row, ticks, notes, proof)?.let { it to emptyMap() } }
     }
 
     override suspend fun delete(session: Session, taskId: String): TaskSave {
@@ -265,21 +283,17 @@ class TaskEditor(
     /** The action is no longer offered for the stored status: nothing is written. */
     private class Stale : Exception()
 
-    private fun proof(ticks: List<String>, notes: String): Map<String, JsonElement> = mapOf(
-        "completedItemIds" to JsonArray(ticks.map(::JsonPrimitive)),
-        "completionNotes" to JsonPrimitive(notes.trim()),
-    )
-
     /** A status change (Start, Reopen, Complete) with [extra] fields from the stored row. */
     private suspend fun statusChange(
         session: Session,
         taskId: String,
         status: String,
+        saved: (task: JsonObject) -> Unit = {},
         extra: suspend (row: JsonObject) -> Map<String, JsonElement>?,
     ): TaskSave {
         val name = personName(session) ?: return TaskSave.RulesUnavailable
         return try {
-            change(session, taskId) { stored, row ->
+            change(session, taskId, saved) { stored, row ->
                 val more = extra(row) ?: return@change null
                 val fields = engine.taskStatusChangeFields(completionOf(stored, row), status, name, JsonPrimitive(NOW_TOKEN)) ?: return@change null
                 (fields + more) to tokens(null)
@@ -294,11 +308,13 @@ class TaskEditor(
     /**
      * Reads the stored task from the server, lays it into the `taskFields` input (iOS `projectTaskFields`), puts
      * [build]'s fields on it and writes `taskWriteFields(stored, fields)`. [build] answers null when the rulebook gave no
-     * answer.
+     * answer. [saved] hears the task as saved (`taskFields`, with its `id`) once the server has it, never when nothing was
+     * written.
      */
     private suspend fun change(
         session: Session,
         taskId: String,
+        saved: (task: JsonObject) -> Unit = {},
         build: suspend (stored: JsonObject, row: JsonObject) -> Pair<Map<String, JsonElement>, Map<String, Any?>>?,
     ): TaskSave {
         val path = path(session, taskId) ?: return TaskSave.RulesUnavailable
@@ -315,10 +331,13 @@ class TaskEditor(
         val (changes, tokens) = build(stored, row) ?: return TaskSave.RulesUnavailable
         val fields = engine.taskFields(JsonObject(inputOf(stored, row) + changes)) ?: return TaskSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.taskWriteFields(stored, fields)) ?: return TaskSave.RulesUnavailable
-        return outcome(
-            writer.update(path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens),
-            deleting = false,
+        val tell = { saved(JsonObject(fields + ("id" to JsonPrimitive(taskId)))) }
+        val result = writer.update(
+            path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
+            onSettledAfterTimeout = { error -> if (error == null) tell() },
         )
+        if (result == WriteResult.Saved) tell()
+        return outcome(result, deleting = false)
     }
 
     /**

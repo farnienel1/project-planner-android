@@ -1,0 +1,355 @@
+package us.projectplanner.android.ui.qualifications
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.QualificationDraftRow
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedControl
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+
+/** What the person can press on the qualifications form. */
+interface QualificationsFormActions {
+    fun add() = Unit
+    fun remove(id: String) = Unit
+    fun setExpires(id: String, on: Boolean) = Unit
+    fun setExpiryDay(id: String, day: String) = Unit
+    fun upload(id: String) = Unit
+    fun view(url: String) = Unit
+    fun removeCertificate(id: String) = Unit
+    fun save() = Unit
+    fun cancel() = Unit
+}
+
+/** My Qualifications (iOS `OperativeQualificationsEditorView`, `.myQualifications`). */
+@Composable
+fun MyQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, onBack: () -> Unit) =
+    EditorScreen(session, shared, viewModel, personId = null, onBack)
+
+/** Someone else's qualifications, from Edit user (iOS `.manageQualifications`): it closes once saved. */
+@Composable
+fun PersonQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, personId: String, onBack: () -> Unit) =
+    EditorScreen(session, shared, viewModel, personId, onBack)
+
+@Composable
+private fun EditorScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, personId: String?, onBack: () -> Unit) {
+    LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val saves by viewModel.saved.collectAsStateWithLifecycle()
+    val seen = rememberSaveable { saves }
+    LaunchedEffect(saves) { if (personId != null && saves != seen) onBack() }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var viewing by rememberFileViewerRequest()
+    // The qualification the file picker is open for, kept while the activity may be recreated.
+    var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = uploadingFor
+        uploadingFor = null
+        if (id != null && uri != null) viewModel.attach(id, uri)
+    }
+    val certificate = stringResource(R.string.qualifications_edit_certificate_title)
+    val actions = remember(viewModel, certificate) {
+        object : QualificationsFormActions {
+            override fun add() { viewModel.openPicker(); picking = true }
+            override fun remove(id: String) = viewModel.remove(id)
+            override fun setExpires(id: String, on: Boolean) = viewModel.setExpires(id, on)
+            override fun setExpiryDay(id: String, day: String) = viewModel.setExpiryDay(id, day)
+            override fun upload(id: String) { uploadingFor = id; files.launch(arrayOf("application/pdf", "image/*")) }
+            // The viewer opens only a link `safeExternalUrl` accepts.
+            override fun view(url: String) { viewing = FileViewerRequest(url, certificate, noun = "certificate") }
+            override fun removeCertificate(id: String) = viewModel.removeCertificate(id)
+            override fun save() = viewModel.save()
+            override fun cancel() = viewModel.cancel()
+        }
+    }
+    // The view model outlives the page (it is the session's), so leaving puts the form back as saved.
+    MyQualificationsContent(ui, onBack = { viewModel.cancel(); onBack() }, mine = personId == null, actions = actions)
+    if (picking) {
+        val picker by viewModel.picker.collectAsStateWithLifecycle()
+        Dialog(onDismissRequest = { picking = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(Modifier.fillMaxSize().background(PPInk.Page)) {
+                QualificationPickerContent(picker, viewModel::search, viewModel::choose, viewModel::toggle, onDone = { picking = false })
+            }
+        }
+    }
+    viewing?.let { FileViewerDialog(it) { viewing = null } }
+}
+
+/**
+ * One state of the form, with no live data (tests). [mine]: My Qualifications, where Cancel puts the form back as saved;
+ * otherwise Edit user's page, where Cancel leaves it (iOS). Leaving with unsaved changes asks first.
+ */
+@Composable
+internal fun MyQualificationsContent(ui: PageState<QualificationsFormUi>, onBack: () -> Unit, mine: Boolean = true, actions: QualificationsFormActions = object : QualificationsFormActions {}) {
+    val tag = if (mine) "myQualifications" else "personQualifications"
+    val form = ((ui as? PageState.Ready)?.value as? QualificationsFormUi.Listed)?.form
+    var leaving by rememberSaveable { mutableStateOf(false) }
+    // A save on its way cannot be thrown away by leaving: it goes on, and the page has its answer when opened again.
+    val unsaved = form?.hasChanges == true && !form.saving
+    val back = { if (unsaved) leaving = true else onBack() }
+    BackHandler(enabled = unsaved) { leaving = true }
+    PPPage(
+        plainBar = true,
+        inlineTitle = !mine,
+        title = stringResource(if (mine) R.string.my_qualifications_title else R.string.qualifications_title),
+        tag = tag,
+        onBack = if (mine) back else null,
+        subtitle = if (mine) stringResource(R.string.qualifications_title) else null,
+        actions = {
+            if (mine && form != null) {
+                IconButton(onClick = actions::add, enabled = form.canEdit, modifier = Modifier.testTag("$tag.barAdd")) {
+                    Icon(Icons.Rounded.Add, stringResource(R.string.qualifications_edit_add), tint = if (form.canEdit) Color.White else Color.White.copy(alpha = 0.55f))
+                }
+            }
+            if (!mine || unsaved) {
+                TextButton(onClick = if (mine) actions::cancel else onBack, modifier = Modifier.testTag("$tag.cancel")) {
+                    Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White)
+                }
+            }
+            if (form != null && (!mine || form.hasChanges)) {
+                TextButton(onClick = actions::save, enabled = form.canSave, modifier = Modifier.testTag("$tag.save")) {
+                    Text(
+                        stringResource(if (form.saving && !form.waiting) R.string.qualifications_edit_saving else R.string.qualifications_edit_save),
+                        color = if (form.canSave) Color.White else Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
+    ) {
+        stateItems(ui, tag) { value ->
+            when (value) {
+                QualificationsFormUi.NotLinked -> item { NotLinkedCard(mine, tag) }
+                is QualificationsFormUi.Listed -> formItems(value.form, mine, tag, actions)
+            }
+        }
+    }
+    if (leaving) AlertDialog(
+        onDismissRequest = { leaving = false },
+        modifier = Modifier.testTag("$tag.discard"),
+        title = { Text(stringResource(R.string.unsaved_discard_title)) },
+        text = { Text(stringResource(R.string.unsaved_message)) },
+        confirmButton = {
+            TextButton(onClick = { leaving = false; onBack() }, modifier = Modifier.testTag("$tag.discard.confirm")) {
+                Text(stringResource(R.string.unsaved_discard_confirm), color = PPInk.RedText)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { leaving = false }, modifier = Modifier.testTag("$tag.discard.keep")) { Text(stringResource(R.string.unsaved_discard_keep)) }
+        },
+    )
+}
+
+@Composable
+private fun NotLinkedCard(mine: Boolean, tag: String) = PPCard(tag = "$tag.notLinked") {
+    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(if (mine) R.string.my_qualifications_not_linked_detail else R.string.person_qualifications_not_linked),
+            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag: String, actions: QualificationsFormActions) {
+    form.problem?.let { item { QualificationsNote(it, "$tag.problem", PPInk.RedText) } }
+    if (form.waiting) item { QualificationsNote(stringResource(R.string.qualifications_edit_waiting), "$tag.waiting", PPInk.AmberText) }
+    // RULEBOOK §2: a save is online only; without an answer nothing can be pressed.
+    when (val gate = form.gate) {
+        ActionGate.Enabled -> Unit
+        is ActionGate.Disabled -> item { QualificationsNote(gate.message, "$tag.offline") }
+        ActionGate.RulesUnavailable -> item { QualificationsNote(stringResource(R.string.engine_failed), "$tag.gate") }
+    }
+    item { GroupTitle(stringResource(if (mine) R.string.my_qualifications_section else R.string.person_qualifications_section)) }
+    if (form.rows.isEmpty()) item {
+        EmptyCard(
+            stringResource(when {
+                !mine -> R.string.person_qualifications_empty
+                form.libraryEmpty -> R.string.my_qualifications_no_templates
+                else -> R.string.my_qualifications_empty
+            }),
+            "$tag.empty",
+        )
+    } else item {
+        PPCard(tag = "$tag.list") {
+            form.rows.forEachIndexed { i, row ->
+                QualificationRow(row, form, "$tag.row.${row.id}", actions)
+                if (i < form.rows.lastIndex) RowDivider()
+            }
+        }
+    }
+    item {
+        TextButton(onClick = actions::add, enabled = form.canEdit, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 48.dp).testTag("$tag.add")) {
+            Icon(Icons.Rounded.AddCircle, null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.qualifications_edit_add), fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun QualificationRow(row: QualificationDraftRow, form: QualificationsForm, tag: String, actions: QualificationsFormActions) {
+    var picking by rememberSaveable(row.id) { mutableStateOf(false) }
+    val small = MaterialTheme.typography.bodySmall
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp).testTag(tag)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.School, PPFamily.People)
+            Spacer(Modifier.width(12.dp))
+            Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            IconButton(onClick = { actions.remove(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.remove")) {
+                Icon(Icons.Rounded.CheckCircle, stringResource(R.string.qualifications_edit_remove_named, row.name), tint = if (form.canEdit) PPColor.Brand else PPInk.Ink3)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.qualifications_edit_expiry), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            PPSegmentedControl(
+                listOf(PPSegment("$tag.expires.no", form.canEdit), PPSegment("$tag.expires.yes", form.canEdit)),
+                selectedIndex = if (row.expiryDayKey == null) 0 else 1,
+                // "Yes" on one that has a date keeps the date.
+                onSelect = { if ((it == 1) != (row.expiryDayKey != null)) actions.setExpires(row.id, it == 1) },
+                modifier = Modifier.width(140.dp),
+            ) { index, selected ->
+                Text(stringResource(if (index == 0) R.string.qualifications_edit_no else R.string.qualifications_edit_yes), style = small, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPInk.Ink)
+            }
+        }
+        row.expiryDayKey?.let { day ->
+            Text(
+                stringResource(R.string.my_qualifications_expires, QualificationsEditorViewModel.dayText(day)),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (form.canEdit) PPInk.BlueText else PPInk.Ink2,
+                modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = form.canEdit, role = Role.Button) { picking = true }.padding(vertical = 13.dp).testTag("$tag.expiry"),
+            )
+        }
+        TextButton(onClick = { actions.upload(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.upload")) { Text(stringResource(R.string.qualifications_edit_upload)) }
+        form.hint?.let { Text(it, style = small, color = PPInk.Ink2) }
+        val pending = row.pending
+        if (pending != null) {
+            Text(stringResource(R.string.qualifications_edit_ready, pending.fileName), style = small, color = PPInk.Ink, modifier = Modifier.padding(top = 4.dp).testTag("$tag.ready"))
+            Text(stringResource(R.string.qualifications_edit_ready_note), style = small, color = PPInk.Ink2)
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            val url = row.certificateUrl
+            Text(
+                stringResource(if (url != null) R.string.my_qualifications_certificate else R.string.my_qualifications_no_certificate),
+                style = small, color = if (url != null) PPInk.GreenText else PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("$tag.certificate"),
+            )
+            if (url != null) TextButton(onClick = { actions.view(url) }, modifier = Modifier.testTag("$tag.view")) { Text(stringResource(R.string.qualifications_edit_view), color = PPInk.GreenText) }
+        }
+        if (pending != null || row.certificateUrl != null) {
+            TextButton(onClick = { actions.removeCertificate(row.id) }, enabled = form.canEdit, modifier = Modifier.testTag("$tag.removeCertificate")) {
+                Text(stringResource(R.string.qualifications_edit_remove_certificate), color = if (form.canEdit) PPInk.RedText else PPInk.Ink2)
+            }
+        }
+    }
+    // The organisation's calendar: day keys go in and come out as they are, never through the phone's zone.
+    if (picking) OrganizationDayPickerDialog(
+        initialKey = row.expiryDayKey,
+        okText = stringResource(R.string.qualifications_edit_ok),
+        cancelText = stringResource(R.string.qualifications_edit_cancel),
+        onDismiss = { picking = false },
+        onPicked = { picking = false; actions.setExpiryDay(row.id, it) },
+        okTag = "$tag.day.ok",
+        tag = "$tag.day",
+    )
+}
+
+/**
+ * iOS `AssignQualificationsPickerView`: the library less what the person has, plus and check, then Done. Its "Add" (a new
+ * library entry) is left out with the library's own (known issue #657).
+ */
+@Composable
+internal fun QualificationPickerContent(ui: QualificationPickerUi, onSearch: (String) -> Unit, onChip: (String) -> Unit, onToggle: (String) -> Unit, onDone: () -> Unit) {
+    val tag = "qualificationPicker"
+    PPPage(
+        plainBar = true, inlineTitle = true, title = stringResource(R.string.qualifications_edit_add), tag = tag, onBack = null,
+        actions = {
+            TextButton(onClick = onDone, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.qualifications_pick_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
+        },
+    ) {
+        stateItems(ui.library, tag) { lib ->
+            if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
+                item { EmptyCard(stringResource(if (lib.total == 0) R.string.qualifications_pick_none else R.string.qualifications_pick_all_held), "$tag.empty") }
+                return@stateItems
+            }
+            item { QualificationsNote(stringResource(R.string.qualifications_pick_hint), "$tag.hint") }
+            libraryBrowser(lib, ui.query, tag, onSearch, onChip) { row ->
+                val picked = row.key in ui.picked
+                PPCard(tag = "$tag.card.${row.key}") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onToggle(row.key) }.semantics { selected = picked }.testTag("$tag.row.${row.key}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LibraryRowText(row, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp))
+                        Icon(
+                            if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline, null,
+                            tint = if (picked) PPColor.Brand else PPInk.Ink2, modifier = Modifier.padding(end = 14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

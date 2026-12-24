@@ -219,6 +219,13 @@ class DeadlineChangeScreensTest {
         assertEquals("nothing closes the page while it saves", listOf("start false", "save"), events)
     }
 
+    /** The iPhone's words, now that this phone sends the reminders too (A77, known issue #630). */
+    @Test fun remindMeSaysWhen() {
+        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.reminder"))
+        rule.onNodeWithText("2 days before, and on the day").assertExists()
+    }
+
     @Test fun anEditSaysSoAndADayNotThereIsLeftUnchosen() {
         val form = DeadlineSample.form(edit = true).let { it.copy(fields = it.fields.copy(dueDayKey = null), dueText = "") }
         rule.setContent { DeadlineFormContent(form, {}, {}, {}, {}, {}) }
