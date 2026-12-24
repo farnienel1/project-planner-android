@@ -30,7 +30,6 @@ import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.lineManagerReminderSummary
 import us.projectplanner.android.rulebook.monthDayOrdinal
-import us.projectplanner.android.rulebook.nameInitials
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseInvoicing
@@ -196,16 +195,7 @@ data class OrganisationSettings(
     val payRuns: PayRunsView,
     /** The saving pages' starting values; null when the rulebook gave none (the pages stay read only) or on a page drawn for a test. */
     val edit: OrgSettingsEditBase? = null,
-    /** The letters where the logo would be ([organisationLogoLetters]). */
-    val logoLetters: String = "",
 )
-
-/**
- * The hub's letters for an organisation with no logo: its saved abbreviation, else `nameInitials(name, 3)`. iOS
- * `OrganizationDocumentAbbreviation.display` (Organization.swift:25), in Swift. Null: the rulebook had no answer.
- */
-internal suspend fun organisationLogoLetters(engine: RulebookEngine, abbreviation: String?, name: String): String? =
-    abbreviation ?: engine.nameInitials(listOf(name), max = 3)?.get(name)
 
 /**
  * The organisation document through the rulebook's parsers, read only (A70–A76). The document goes in as stored;
@@ -260,8 +250,6 @@ class OrganisationSettingsData(
             addressLines = listOf("officeAddressLine1", "officeAddressLine2", "officeCity", "officeCounty", "officePostcode")
                 .mapNotNull { details.text(it)?.trim()?.ifEmpty { null } },
         )
-
-        val logoLetters = organisationLogoLetters(engine, company.abbreviation, name) ?: return unavailable
 
         val code = engine.resolveOrganizationCurrency(org) ?: return unavailable
         val option = engine.currencyOption(code) ?: return unavailable
@@ -435,7 +423,6 @@ class OrganisationSettingsData(
                 cutOff = cutOff,
                 payRuns = payRuns,
                 edit = edit,
-                logoLetters = logoLetters,
             ),
             offline = doc.failedSources > 0,
         )

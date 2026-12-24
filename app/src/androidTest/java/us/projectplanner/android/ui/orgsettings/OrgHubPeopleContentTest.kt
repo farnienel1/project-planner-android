@@ -75,15 +75,6 @@ class OrgHubPeopleContentTest {
         rule.onNodeWithText("2 location options in My Schedule", useUnmergedTree = true).assertExists()
     }
 
-    /** The rulebook's letters where the logo would be, never the screen's own two ("SJ"). */
-    @Test fun withNoLogoTheHubShowsTheRulebooksLetters() {
-        val named = settings.copy(name = "Sarah James Electrical", company = settings.company.copy(name = "Sarah James Electrical", abbreviation = null), logoLetters = "SJE")
-        rule.showUnderEachCondition(content = { OrgSettingsHubContent(AccountLoad.Ready(named), onBack = {}, onOpen = { _, _ -> }, people = people) }) {
-            rule.onNodeWithTag("organisationSettingsHub.initials", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("SJE")
-            rule.textOf("organisationSettingsHub.initials").assertTextNotCut()
-        }
-    }
-
     @Test fun whileThePeopleLoadNothingIsClaimed() {
         rule.setContent { Hub(OrganisationHubPeople()) }
         rule.onAllNodesWithTag("organisationSettingsHub.owner").assertCountEquals(0)
