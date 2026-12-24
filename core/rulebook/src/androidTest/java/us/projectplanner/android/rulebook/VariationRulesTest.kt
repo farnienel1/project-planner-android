@@ -88,6 +88,18 @@ class VariationRulesTest {
         assertEquals(emptyList<JsonObject>(), engine.parseVariationLogDocument("job1", null))
     }
 
+    @Test fun theLogsEntriesAreGivenAsStoredEachWithItsId() = runTest {
+        val listed = answered(engine.variationLogItems("job1", objOf("""{"items":[{"id":"v1","voNumber":"VO-001"},{"voNumber":"VO-003"},"junk"]}""")))
+        assertEquals(listOf(objOf("""{"id":"v1","voNumber":"VO-001"}"""), objOf("""{"voNumber":"VO-003"}""")), listed.map { it.data })
+        assertEquals("v1", listed.first().id)
+        // One stored without an id has the id the page reads it by.
+        val read = answered(engine.parseVariationLogDocument("job1", objOf("""{"items":[{"id":"v1","voNumber":"VO-001"},{"voNumber":"VO-003"}]}""")))
+        assertEquals(read.map { (it["id"] as JsonPrimitive).content }, listed.map { it.id })
+        val mapped = answered(engine.variationLogItems("job1", objOf("""{"items":{"v7":{"voNumber":"VO-007"}}}""")))
+        assertEquals(listOf("v7"), mapped.map { it.id })
+        assertEquals(emptyList<StoredDocument>(), answered(engine.variationLogItems("job1", null)))
+    }
+
     @Test fun mergingKeepsTheNewestCopyOfEachId() = runTest {
         val (v1, v2) = rows()
         val log = answered(engine.parseVariationLogDocument("job1", objOf("""{"items":[{"id":"v1","voNumber":"VO-001","updatedAt":{"seconds":1795000000}}]}""")))
