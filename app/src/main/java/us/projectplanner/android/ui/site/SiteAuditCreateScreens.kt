@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -273,13 +274,13 @@ fun SiteAuditCreateScreen(
         if (copied == null) unreadable()
         return copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
     }
-    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri ->
         val itemId = photoFor
         if (uri != null) scope.launch {
             adopt(uri, { form.photoRefused(itemId) }, { form.photoRefused(itemId, it) })?.let { form.itemPhoto(it, itemId) }
         }
     }
-    val many = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS_AT_ONCE)) { uris ->
+    val many = rememberPhonePicker(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS_AT_ONCE)) { uris ->
         form.multiAdd(uris.map { uri -> suspend { adopt(uri, form::addRefused, form::addRefused) } })
     }
     val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)

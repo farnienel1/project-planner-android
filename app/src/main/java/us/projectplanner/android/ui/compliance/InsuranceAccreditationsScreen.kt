@@ -2,7 +2,6 @@ package us.projectplanner.android.ui.compliance
 
 import android.content.Context
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.FolderZip
@@ -26,6 +25,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -259,7 +259,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         }
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.pickFrom(it, unreadable) }
     }
     val page = (state as? SiteState.Ready)?.value

@@ -73,6 +73,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import java.io.File
 import java.util.UUID
@@ -205,7 +206,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             else form.addPhoto(UploadSource(copied, picked.name, picked.type, photo = true))
         }
     }
-    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
+    val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
 
     PersonalSiteAuditCreateContent(
         ui = ui,
