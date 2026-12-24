@@ -208,6 +208,8 @@ class ClientEditContentTest {
         assertEquals("Roofing" to 1, ui.adding to created)
         rule.runOnIdle { ui = ui.copy(addProblem = JobTypeProblem.AlreadyThere) }
         rule.onNodeWithTag("addJobType.error").assertTextEquals("This job type already exists")
+        rule.runOnIdle { ui = ui.copy(addProblem = JobTypeProblem.Message("Job type name cannot be empty")) }
+        rule.onNodeWithTag("addJobType.error").assertTextEquals("Job type name cannot be empty")
     }
 
     @Test fun theFormsUnderEachCondition() {
@@ -216,7 +218,7 @@ class ClientEditContentTest {
             when (page) {
                 "edit" -> ClientEditorContent(editing.copy(blocked = offline), deleteGate = PageGate.Open)
                 "unanswered" -> ClientEditorContent(editing, deleteGate = PageGate.Unanswered)
-                "add" -> AddJobTypeContent(JobTypesEditUi(adding = "Roofing", addProblem = JobTypeProblem.AlreadyThere))
+                "add" -> AddJobTypeContent(JobTypesEditUi(adding = "Roofing", addProblem = JobTypeProblem.Message("This job type already exists")))
                 else -> JobTypesContent(types, {})
             }
         }) {

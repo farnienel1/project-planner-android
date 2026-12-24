@@ -14,7 +14,10 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 
 /** Why a job type was not added or removed, worded by the screen. */
 sealed interface JobTypeProblem {
-    /** iOS "This job type already exists": `jobTypesChangeWriteFields` had nothing to add. */
+    /**
+     * The name is stored already in other letters ("cat a" for "CAT A"): `jobTypeNameRefusal` lets it through, and
+     * `jobTypesChangeWriteFields` then had nothing to add. A name as shown is refused by the rulebook's own words ([Message]).
+     */
     data object AlreadyThere : JobTypeProblem
     data object RulesUnavailable : JobTypeProblem
     data class Message(val text: String) : JobTypeProblem
@@ -38,8 +41,16 @@ data class JobTypesEditUi(
     val canAdd: Boolean get() = canChange && !adding.isNullOrBlank()
 }
 
-/** Adding and removing job types (iOS `AddJobTypeView`, `JobTypesManagementView.deleteJobType`) through [JobTypesEditing]. */
-class JobTypesController(private val editing: JobTypesEditing, private val scope: CoroutineScope, private val session: Session) {
+/**
+ * Adding and removing job types (iOS `AddJobTypeView`, `JobTypesManagementView.deleteJobType`) through [JobTypesEditing].
+ * [shown]: the names the page shows at that moment (iOS `projectStore.jobTypes`); null while it has no list.
+ */
+class JobTypesController(
+    private val editing: JobTypesEditing,
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val shown: () -> List<String>?,
+) {
     private val _ui = MutableStateFlow(JobTypesEditUi())
     val ui: StateFlow<JobTypesEditUi> = _ui
 
@@ -69,7 +80,8 @@ class JobTypesController(private val editing: JobTypesEditing, private val scope
         if (!ui.canAdd) return
         _ui.value = ui.copy(busy = true, addProblem = null)
         scope.launch {
-            val result = editing.add(session, name)
+            // Without the list there is nothing to check the name against: "try again", never a save that was not checked.
+            val result = shown()?.let { editing.add(session, name, it) } ?: JobTypeSave.RulesUnavailable
             Feedback.saved(FeedbackOutcomes.jobType(result, adding = true))
             val problem = problem(result, JobTypeProblem.AlreadyThere)
             _ui.update { it.copy(busy = false, adding = if (problem == null) null else it.adding, addProblem = problem) }
