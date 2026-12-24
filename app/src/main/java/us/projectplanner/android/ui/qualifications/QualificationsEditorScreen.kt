@@ -177,8 +177,7 @@ private fun EditorScreen(
     LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val saves by viewModel.saved.collectAsStateWithLifecycle()
-    val seen = rememberSaveable { saves }
-    LaunchedEffect(saves) { if (personId != null && saves != seen) onBack() }
+    OnceSaved(saves) { if (personId != null) onBack() }
     var picking by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberFileViewerRequest()
     // The unsaved changes come back before the file picked behind them (known issue #810).
@@ -228,6 +227,21 @@ private fun EditorScreen(
     LibraryEntryNotSaved(notSaved, viewModel.entry::dismissNotSaved)
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
+}
+
+/**
+ * Hears [onSaved] once [saves] has gone up from what it was when the page opened, a turn of the phone in between or not. The
+ * count is the view model's: after Android closed the app it starts at 0 again while the page still has the one it saw, so a
+ * lower one is only seen, or a page saved once before would close itself and lose the form it kept (known issue #810).
+ */
+@Composable
+internal fun OnceSaved(saves: Int, onSaved: () -> Unit) {
+    var seen by rememberSaveable { mutableStateOf(saves) }
+    val hear by rememberUpdatedState(onSaved)
+    LaunchedEffect(saves) {
+        if (saves < seen) seen = saves
+        if (saves != seen) hear()
+    }
 }
 
 /**
