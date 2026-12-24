@@ -89,7 +89,7 @@ class NotificationsCheckCardTest {
             }
         }
         rule.onNodeWithTag("notificationsCheck.result").assertDoesNotExist()
-        rule.onNodeWithTag("notificationsCheck.comingLater").assertDoesNotExist()
+        rule.onNodeWithText("later update", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("notificationsCheck.footer").assertIsDisplayed()
         rule.onNodeWithTag("notificationsCheck.sendTest")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -133,7 +133,7 @@ class NotificationsCheckCardTest {
         rule.onNodeWithText("NOTIFICATIONS CHECK").assertIsDisplayed()
         rule.onNodeWithText("Permission").assertIsDisplayed()
         rule.onNodeWithTag("notificationsCheck.permission.value").assertTextEquals("Checking…")
-        rule.onNodeWithTag("notificationsCheck.comingLater").assertIsDisplayed()
+        rule.onNodeWithText("later update", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("notificationsCheck.openSettings").assertDoesNotExist()
     }
 

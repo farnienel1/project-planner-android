@@ -184,9 +184,10 @@ internal fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, 
                     Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approvedLike, enabled = !busy,
                     label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.${entry.id}.decline",
                 ) { actions.onDecide(entry, TimesheetEntryDecisions.DECLINED) }
-                // ⚙ opens the amount box (iOS: blue on a light blue square). Not while pay is hidden: it has no amount.
-                ActionButton(
-                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = !busy && entry.editAmount != null,
+                // ⚙ opens the amount box (iOS: blue on a light blue square). While pay is hidden there is no amount to
+                // change, so there is no ⚙ (iOS `canEdit`).
+                if (entry.editAmount != null) ActionButton(
+                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = !busy,
                     label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.${entry.id}.edit",
                 ) { actions.onEditing(SheetReviewUi.key(entry)) }
                 if (saving) Text(stringResource(R.string.pay_review_saving), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${entry.id}.saving"))

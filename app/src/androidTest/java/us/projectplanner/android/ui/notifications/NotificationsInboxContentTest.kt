@@ -151,7 +151,7 @@ class NotificationsInboxContentTest {
         }
         rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("notificationsCheck"))
         rule.onNodeWithTag("notificationsCheck.permission.value", useUnmergedTree = true).assertTextEquals("Allowed")
-        rule.onNodeWithTag("notificationsCheck.comingLater", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("later update", substring = true, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("notificationsCheck.openSettings").assertDoesNotExist()
     }
 
