@@ -20,6 +20,7 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.TIMESHEET_REVISION_DRAFT_REFUSED
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetEntryDraft
 import us.projectplanner.android.rulebook.canEditTimesheetEntry
@@ -34,6 +35,7 @@ import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetOwnerCanAddExtras
 import us.projectplanner.android.rulebook.timesheetOwnerCanAddLateExtras
 import us.projectplanner.android.rulebook.timesheetOwnerEntriesNext
+import us.projectplanner.android.rulebook.timesheetPersonMaySign
 import us.projectplanner.android.rulebook.timesheetSavePlan
 
 /** The person's own sheet whose price work and expenses change. The sheet itself is read fresh by the saver. */
@@ -119,6 +121,17 @@ sealed interface OwnEntryOutcome {
     data object Unconfirmed : OwnEntryOutcome
 }
 
+/** What saving the note to the line manager came to. */
+sealed interface OwnNoteOutcome {
+    data object Saved : OwnNoteOutcome
+
+    /** Another device changed the note since it was read here: [note] is what is stored now. Nothing written. */
+    data class ChangedElsewhere(val note: String) : OwnNoteOutcome
+
+    /** Not saved, or not known to be: why, as an entry's save says it. */
+    data class NotSaved(val outcome: OwnEntryOutcome) : OwnNoteOutcome
+}
+
 /**
  * The person adds, changes or deletes price work, an expense or a late extra on their own timesheet (parity A65, RULEBOOK §8
  * P492 / P493; web `saveEntryChange` and `saveLateChange`, iOS `MyTimesheetView.applyEntryChangeSaving`). Online only, one
@@ -140,6 +153,9 @@ sealed interface OwnEntryOutcome {
  * deletes the evidence it removed, as far as `timesheetEntryEvidenceToDelete` allows. Firestore runs the transaction again when
  * a commit's answer is lost, also when that commit was saved: an entry is written by its id, so the second run changes
  * nothing more. The transaction runs in [scope] (the app's), so leaving the page does not stop it half way.
+ *
+ * [saveNote] saves their "Note to manager" (`managerNote`) the same way: `timesheetOwnerEntriesNext` leaves the signatures
+ * as they are, and `timesheetSavePlan` writes the note alone.
  */
 class OwnTimesheetEntriesSaver(
     private val engine: RulebookEngine,
@@ -158,6 +174,12 @@ class OwnTimesheetEntriesSaver(
     private sealed interface Step {
         data object Written : Step
         data class Refused(val message: String?) : Step
+    }
+
+    /** What a change makes of the sheet as it is stored now: the sheet after it, or why there is none. */
+    private sealed interface Edit {
+        data class To(val sheet: JsonObject) : Edit
+        data class Stop(val step: Step) : Edit
     }
 
     private class Runs {
@@ -227,6 +249,39 @@ class OwnTimesheetEntriesSaver(
         handOver { commit(session, request, entry, isNew = false, uploads = emptyList()) { rows -> rows.filter { it.text("id") != entry.id } } }
     }
 
+    /**
+     * The note to the line manager is [text] now. [known] is every text this phone read or sent for it: any other stored note
+     * was written on another device meanwhile, and it is told back, never written over.
+     */
+    suspend fun saveNote(session: Session, request: OwnEntriesRequest, text: String, known: Set<String>): OwnNoteOutcome {
+        var other: String? = null
+        val outcome = once { handOver ->
+            held(session, request)?.let { return@once it }
+            val exported = engine.textConstant("TIMESHEET_EXPORTED_EXTRAS_MESSAGE") ?: return@once OwnEntryOutcome.RulesUnavailable
+            val draft = engine.textConstant(TIMESHEET_REVISION_DRAFT_REFUSED) ?: return@once OwnEntryOutcome.RulesUnavailable
+            handOver {
+                transact(session, request, Runs()) { sheet ->
+                    other = null
+                    val stored = sheet.text("managerNote").orEmpty()
+                    when {
+                        stored == text -> Edit.Stop(Step.Written)
+                        // The security rules take nothing more on an exported sheet, nor from the person on a draft revision.
+                        (sheet["exportedAtStored"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer() -> Edit.Stop(Step.Refused(exported))
+                        !(engine.timesheetPersonMaySign(sheet) ?: noAnswer()) -> Edit.Stop(Step.Refused(draft))
+                        stored !in known -> Edit.Stop(Step.Refused(null)).also { other = stored }
+                        else -> Edit.To(JsonObject(sheet + ("managerNote" to JsonPrimitive(text))))
+                    }
+                }
+            }
+        }
+        val theirs = other
+        return when {
+            outcome is OwnEntryOutcome.Saved -> OwnNoteOutcome.Saved
+            outcome is OwnEntryOutcome.Refused && theirs != null -> OwnNoteOutcome.ChangedElsewhere(theirs)
+            else -> OwnNoteOutcome.NotSaved(outcome)
+        }
+    }
+
     /** One change at a time. What [work] hands over runs in the app's scope to its end, also when the caller goes. */
     private suspend fun once(work: suspend (handOver: suspend (suspend () -> OwnEntryOutcome) -> OwnEntryOutcome) -> OwnEntryOutcome): OwnEntryOutcome {
         if (!saving.compareAndSet(false, true)) return OwnEntryOutcome.AlreadySaving
@@ -261,7 +316,8 @@ class OwnTimesheetEntriesSaver(
         session: Session, request: OwnEntriesRequest, entry: OwnEntryRef, isNew: Boolean, uploads: List<String>, change: (List<JsonObject>) -> List<JsonObject>,
     ): OwnEntryOutcome {
         val runs = Runs()
-        val outcome = transact(session, request, entry, isNew, runs, change)
+        val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return OwnEntryOutcome.RulesUnavailable.also { files.discardUploads(session, uploads) }
+        val outcome = transact(session, request, runs) { sheet -> entryChange(request, entry, isNew, gone, runs, sheet, change) }
         when (outcome) {
             is OwnEntryOutcome.Saved -> scope.launch { deleteRemoved(session, runs) }
             // It may be saved and name them: they stay.
@@ -272,13 +328,12 @@ class OwnTimesheetEntriesSaver(
     }
 
     private suspend fun transact(
-        session: Session, request: OwnEntriesRequest, entry: OwnEntryRef, isNew: Boolean, runs: Runs, change: (List<JsonObject>) -> List<JsonObject>,
+        session: Session, request: OwnEntriesRequest, runs: Runs, edit: suspend TransactionWriter.(JsonObject) -> Edit,
     ): OwnEntryOutcome {
         val subjectId = (engine.timesheetDocumentSubjectId(request.documentId) ?: return OwnEntryOutcome.RulesUnavailable).ifBlank { request.personId }
-        val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return OwnEntryOutcome.RulesUnavailable
         val at = nowMs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            changeSheet(session, request, entry, isNew, subjectId, gone, at, runs, change)
+            changeSheet(session, request, subjectId, at, runs, edit)
         }
         val step = (result as? TransactionResult.Committed)?.value
         if (step == Step.Written) {
@@ -297,30 +352,16 @@ class OwnTimesheetEntriesSaver(
     }
 
     private suspend fun TransactionWriter.changeSheet(
-        session: Session, request: OwnEntriesRequest, entry: OwnEntryRef, isNew: Boolean, subjectId: String, gone: String, at: Long, runs: Runs,
-        change: (List<JsonObject>) -> List<JsonObject>,
+        session: Session, request: OwnEntriesRequest, subjectId: String, at: Long, runs: Runs, edit: suspend TransactionWriter.(JsonObject) -> Edit,
     ): Step {
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val stored = read(path)
         val sheet = engine.timesheetLoadedSheet(stored ?: JsonObject(emptyMap()), request.documentId, session.timeZone, request.ownerUserIds, at)
             ?: noAnswer()
-        val rows = (sheet[entry.list] as? JsonArray)?.map { it as? JsonObject ?: noAnswer() }.orEmpty()
-        val after = change(rows)
-        val there = rows.any { it.text("id") == entry.id }
-        val deletes = after.none { it.text("id") == entry.id }
-        // Already as asked: deleted on another device, or saved by an earlier run whose answer was lost.
-        if (!there && deletes || runs.sent > 0 && there && isNew) return Step.Written
-        if (!there && !isNew) return Step.Refused(gone)
-        val may = when {
-            entry.late -> engine.timesheetOwnerCanAddLateExtras(sheet, request.selfSigned)
-            isNew -> engine.timesheetOwnerCanAddExtras(sheet, request.selfSigned)
-            else -> engine.canEditTimesheetEntry(sheet, viewerIsOwner = true, selfSigned = request.selfSigned)
-        } ?: noAnswer()
-        if (!may.allowed) return Step.Refused(may.message)
-
-        // The stored late extras no reader shows are left to the plan, which finds them on the stored sheet itself: a hidden
-        // copy of a late extra deleted here goes with it (`lateExtrasUnreadAfter`).
-        val changed = JsonObject(sheet - (if (entry.late) HIDDEN_LATE_EXTRAS else emptySet()) + (entry.list to JsonArray(after)))
+        val changed = when (val edited = edit(sheet)) {
+            is Edit.Stop -> return edited.step
+            is Edit.To -> edited.sheet
+        }
         val next = engine.timesheetOwnerEntriesNext(before = sheet, sheet = changed, selfSigned = request.selfSigned) ?: noAnswer()
         val plan = engine.timesheetSavePlan(JsonObject(mapOf(
             "stored" to (stored ?: JsonNull),
@@ -361,6 +402,27 @@ class OwnTimesheetEntriesSaver(
         runs.signatureRemoved = runs.signatureRemoved || signatureRemoved
         runs.sent++
         return Step.Written
+    }
+
+    private suspend fun TransactionWriter.entryChange(
+        request: OwnEntriesRequest, entry: OwnEntryRef, isNew: Boolean, gone: String, runs: Runs, sheet: JsonObject, change: (List<JsonObject>) -> List<JsonObject>,
+    ): Edit {
+        val rows = (sheet[entry.list] as? JsonArray)?.map { it as? JsonObject ?: noAnswer() }.orEmpty()
+        val after = change(rows)
+        val there = rows.any { it.text("id") == entry.id }
+        val deletes = after.none { it.text("id") == entry.id }
+        // Already as asked: deleted on another device, or saved by an earlier run whose answer was lost.
+        if (!there && deletes || runs.sent > 0 && there && isNew) return Edit.Stop(Step.Written)
+        if (!there && !isNew) return Edit.Stop(Step.Refused(gone))
+        val may = when {
+            entry.late -> engine.timesheetOwnerCanAddLateExtras(sheet, request.selfSigned)
+            isNew -> engine.timesheetOwnerCanAddExtras(sheet, request.selfSigned)
+            else -> engine.canEditTimesheetEntry(sheet, viewerIsOwner = true, selfSigned = request.selfSigned)
+        } ?: noAnswer()
+        if (!may.allowed) return Edit.Stop(Step.Refused(may.message))
+        // The stored late extras no reader shows are left to the plan, which finds them on the stored sheet itself: a hidden
+        // copy of a late extra deleted here goes with it (`lateExtrasUnreadAfter`).
+        return Edit.To(JsonObject(sheet - (if (entry.late) HIDDEN_LATE_EXTRAS else emptySet()) + (entry.list to JsonArray(after))))
     }
 
     /** After a saved change: the evidence it removed (`timesheetEntryEvidenceToDelete`), best effort; the rest is kept. */
