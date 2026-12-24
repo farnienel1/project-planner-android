@@ -74,7 +74,8 @@ class ToolboxIssueControllerTest {
                     "up-1" -> sample(function, "up-1")
                     else -> JsonNull
                 }
-                "toolboxTalkTradeText" -> JsonPrimitive("General")
+                "toolboxTalksForJob" -> Json.parseToJsonElement(JOB_TALKS)
+                "toolboxTalkTradeText" -> JsonPrimitive((input["trades"] as? JsonArray)?.joinToString { it.jsonPrimitive.content }?.ifEmpty { null } ?: "General")
                 "toolboxTalkDetailText" -> JsonPrimitive("TBT-GEN-001 · library · General")
                 "safeExternalUrl" -> args[0]
                 "toolboxTalkRecipientChoices" -> sample(function, if (word("trade") == "Live") "only the people booked" else if (input["alreadySentUserIds"] != JsonArray(emptyList())) "sending to more people" else "everyone")
@@ -132,6 +133,26 @@ class ToolboxIssueControllerTest {
         assertEquals(listOf("", null), listOf(c.form.value?.talkSearch, c.form.value?.talkTrade))
     }
 
+    /** iOS `HSLibraryRow`: the purpose, trade and status of the job's talks, read once and not for every letter typed. */
+    @Test fun theLibraryRowsSayWhatEachTalkIsFor() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned()
+        val c = controller(engine)
+        backgroundScope.launch { c.libraryPage.collect { } }
+        fun facts() = (c.libraryPage.value as PageState.Ready).value.facts
+        val expected = mapOf(
+            "TBT-GEN-001" to ToolboxTalkRowFacts("Why: Ladders", "General", approved = true, uploaded = false),
+            "TBT-GEN-002" to ToolboxTalkRowFacts("", "General", approved = true, uploaded = false),
+            "up-1" to ToolboxTalkRowFacts("Our own", "Roofing", approved = false, uploaded = true),
+        )
+        assertEquals(expected, facts())
+        val talks = engine.asked.single { it.first == "toolboxTalksForJob" }.second
+        assertEquals(listOf(stored, empty), listOf("storedTalks", "platformTalks").map { talks[it] })
+        assertEquals("a trade line shared by two talks is asked for once", 2, engine.asked.count { it.first == "toolboxTalkTradeText" })
+        c.editBrowse { it.copy(search = "hot") }
+        assertEquals(expected, facts())
+        assertEquals(1, engine.asked.count { it.first == "toolboxTalksForJob" })
+    }
+
     @Test fun aTalkOpensItsOwnPageAndIsIssuedFromIt() = runTest(UnconfinedTestDispatcher()) {
         val c = controller()
         backgroundScope.launch { c.talkPage.collect { } }
@@ -160,12 +181,12 @@ class ToolboxIssueControllerTest {
     }
 
     @Test fun theLibraryTabWithoutTheRulesSaysSo() = runTest(UnconfinedTestDispatcher()) {
-        for (function in listOf("toolboxTalkPicker", "toolboxTalkById", "toolboxTalkTradeText", "toolboxTalkDetailText", "safeExternalUrl")) {
+        for (function in listOf("toolboxTalkPicker", "toolboxTalksForJob", "toolboxTalkById", "toolboxTalkTradeText", "toolboxTalkDetailText", "safeExternalUrl")) {
             val c = controller(Canned(silent = setOf(function)))
             backgroundScope.launch { c.libraryPage.collect { } }
             backgroundScope.launch { c.talkPage.collect { } }
             c.editBrowse { it.copy(openTalkId = "up-1") }
-            assertEquals(function, PageState.RulesUnavailable, if (function == "toolboxTalkPicker") c.libraryPage.value else c.talkPage.value)
+            assertEquals(function, PageState.RulesUnavailable, if (function in setOf("toolboxTalkPicker", "toolboxTalksForJob")) c.libraryPage.value else c.talkPage.value)
         }
     }
 
@@ -397,6 +418,11 @@ class ToolboxIssueControllerTest {
             Json.parseToJsonElement(File("../core/rulebook/src/androidTest/assets/CrossPlatformContract.json").readText())
                 .jsonObject["ruleCalls"]!!.jsonArray.map { it.jsonObject }
         }
+
+        /** `toolboxTalksForJob`'s rows, down to the fields a Library row reads. */
+        const val JOB_TALKS = """[{"id":"TBT-GEN-001","purpose":"Why: Ladders","status":"approved","source":"library","isGeneral":true,"trades":[]},
+            {"id":"TBT-GEN-002","status":"approved","source":"library","isGeneral":true,"trades":[]},
+            {"id":"up-1","purpose":"Our own","status":"draft","source":"uploaded","isGeneral":false,"trades":["Roofing"]}]"""
 
         /** `TOOLBOX_ISSUE_COPY` as packed, its sentences shortened (core/rulebook ToolboxIssueRulesTest reads the real one). */
         val COPY: JsonElement = Json.parseToJsonElement(

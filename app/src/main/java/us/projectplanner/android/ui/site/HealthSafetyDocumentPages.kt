@@ -22,14 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.util.Locale
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HealthSafetyPage
@@ -141,6 +143,8 @@ private fun DocumentPage(
         },
     ) {
         item {
+            val stacked = LocalDensity.current.fontScale > 1.3f
+            val status = @Composable { if (badge != null) SitePill(badge, HS.Green, HS.GreenBg, tag = "hsDocument.status") }
             PPCard(tag = "hsDocument.header") {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                     IconTile(icon, tint, tile, size = 44.dp)
@@ -148,26 +152,28 @@ private fun DocumentPage(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         Text(fileName?.takeIf { it.isNotEmpty() } ?: noFileName, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                        badge?.let { SitePill(it, HS.Green, HS.GreenBg, tag = "hsDocument.status") }
+                        if (stacked) status()
+                    }
+                    if (!stacked && badge != null) {
+                        Spacer(Modifier.width(6.dp))
+                        status()
                     }
                 }
             }
         }
-        item { HsSectionHeader(stringResource(R.string.hsd_form_details), tag = "hsDocument.details.header") }
         item {
             PPCard(tag = "hsDocument.details") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.hsd_form_details), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink,
+                        modifier = Modifier.semantics { heading() },
+                    )
                     (details + listOfNotNull(fileName?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hsd_file) to it })).forEach { (label, value) -> DetailRow(label, value) }
                 }
             }
         }
-        if (url == null) item {
-            PPCard(tag = "hsDocument.noFile") {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.hsd_no_file), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(noFile, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                }
-            }
+        if (url == null) {
+            item { Empty(stringResource(R.string.hsd_no_file), noFile, "hsDocument.noFile") }
         } else {
             val file = FileViewerRequest(url, name, noun)
             item { PreviewButton(preview, file, report, "hsDocument.preview", actions.onOpen, actions.onReport) }
@@ -176,12 +182,11 @@ private fun DocumentPage(
     }
 }
 
-/** iOS `detailRow`: the label on the left, what it says on the right; read out as one. */
+/** iOS `detailRow`: a small label in capitals with what it says under it; read out as one. */
 @Composable
-private fun DetailRow(label: String, value: String) = Row(
-    Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top,
+private fun DetailRow(label: String, value: String) = Column(
+    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp),
 ) {
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-    Spacer(Modifier.width(12.dp))
-    Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.End, modifier = Modifier.weight(1.4f))
+    Text(label.uppercase(Locale.UK), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+    Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
 }

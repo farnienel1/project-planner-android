@@ -805,7 +805,7 @@ internal fun categoryText(category: String): String =
 internal fun statusText(status: String): String = status.replaceFirstChar { it.titlecase(Locale.UK) }
 
 @Composable
-private fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
+internal fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
     PPCard(tag = tag) {
         Column(Modifier.padding(18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)

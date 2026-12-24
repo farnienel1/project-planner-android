@@ -519,6 +519,10 @@ internal fun LazyListScope.toolboxLibraryItems(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, tag: String, end: @Composable () -> Unit) {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val status = @Composable {
+        if (facts.approved) SitePill(stringResource(R.string.hsd_approved), HS.Green, HS.GreenBg) else SitePill(stringResource(R.string.hsd_draft), HS.Amber, HS.AmberBg)
+    }
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             IconTile(if (facts.uploaded) Icons.Rounded.UploadFile else Icons.Rounded.Description, if (facts.uploaded) HS.Violet else HS.Teal, if (facts.uploaded) HS.VioletBg else HS.GreenBg, size = 42.dp)
@@ -529,9 +533,13 @@ private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, 
                     Text(facts.purpose, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.purpose"))
                 }
             }
+            if (!stacked) {
+                Spacer(Modifier.width(6.dp))
+                status()
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            if (facts.approved) SitePill(stringResource(R.string.hsd_approved), HS.Green, HS.GreenBg) else SitePill(stringResource(R.string.hsd_draft), HS.Amber, HS.AmberBg)
+            if (stacked) status()
             SitePill(talk.id, PPInk.Ink2, PPInk.SlateTint)
             SitePill(facts.tradeText, HS.Blue, HS.BlueBg)
             if (facts.uploaded) SitePill(stringResource(R.string.hsd_your_upload), HS.Violet, HS.VioletBg)

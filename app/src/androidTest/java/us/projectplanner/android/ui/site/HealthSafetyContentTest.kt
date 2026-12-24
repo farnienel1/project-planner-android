@@ -5,7 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertCountEquals
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
@@ -478,9 +482,9 @@ class HealthSafetyContentTest {
     private val issuedFromLibrary = mutableListOf<String>()
 
     @Composable
-    private fun Library(list: ToolboxTalkPicker = picker, incomplete: Boolean = false) = HealthSafetyContent(
+    private fun Library(list: ToolboxTalkPicker = picker, incomplete: Boolean = false, facts: Map<String, ToolboxTalkRowFacts> = emptyMap()) = HealthSafetyContent(
         PageState.Ready(managerPage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {},
-        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list, incomplete)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
+        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list, incomplete, facts)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
     )
 
     /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
@@ -496,6 +500,47 @@ class HealthSafetyContentTest {
         assertEquals("up-1", browse.openTalkId)
         rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).performClick()
         assertEquals(listOf("up-1"), issuedFromLibrary)
+    }
+
+    private val rowFacts = mapOf(
+        "TBT-GEN-001" to ToolboxTalkRowFacts("Use ladders safely", "General", approved = true, uploaded = false),
+        "up-1" to ToolboxTalkRowFacts("Our own rules for hot works", "Roofing", approved = false, uploaded = true),
+    )
+
+    /** iOS `HSLibraryRow`: the purpose, the reference, the trade, "Approved" or "Draft" and "Your upload". */
+    @Test fun aLibraryRowSaysWhatTheTalkIsFor() {
+        rule.setContent { Library(facts = rowFacts) }
+        fun words(id: String) = rule.onAllNodes(hasAnyAncestor(hasTestTag("healthSafety.library.talk.$id")), useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+        reachRow("healthSafety.library.talk.TBT-GEN-001")
+        for (word in listOf("Ladders", "Use ladders safely", "Approved", "TBT-GEN-001", "General", "Issue")) assertTrue(word, words("TBT-GEN-001").contains(word))
+        for (word in listOf("Your upload", "Draft")) assertFalse(word, words("TBT-GEN-001").contains(word))
+        reachRow("healthSafety.library.talk.up-1")
+        for (word in listOf("Hot works on the roof", "Our own rules for hot works", "Draft", "up-1", "Roofing", "Your upload", "Issue")) assertTrue(word, words("up-1").contains(word))
+        assertFalse(words("up-1").contains("Approved"))
+        rule.onNodeWithTag("healthSafety.library.talk.up-1").performClick()
+        assertEquals("up-1", browse.openTalkId)
+        rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).performClick()
+        assertEquals(listOf("up-1"), issuedFromLibrary)
+    }
+
+    @Test fun aLibraryRowStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { Library(facts = rowFacts) }) { _ ->
+            reachRow("healthSafety.library.talk.up-1").assertUsable()
+            // The purpose is held to two lines, as on the iPhone; everything else is whole.
+            rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).assertUsable()
+        }
+    }
+
+    /** iOS `selectedRamsDocument` / `selectedOtherDocument`: a tap on the row opens its page, with a file or without. */
+    @Test fun aDocumentsRowOpensItsPage() {
+        val opened = mutableListOf<String>()
+        var tab by mutableStateOf("rams")
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", tab, onTab = {}, onBack = {}, onOpenFile = {}, onDocument = { opened += it }) }
+        rule.onNodeWithTag("healthSafety.rams.R1").performClick()
+        rule.runOnIdle { tab = "other" }
+        rule.onNodeWithTag("healthSafety.other.O1").performClick()
+        assertEquals(listOf("rams:R1", "other:O1"), opened)
     }
 
     @Test fun aLibraryWithNoMatchOrNotAllReadSaysSo() {
