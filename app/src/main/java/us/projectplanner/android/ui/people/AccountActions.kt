@@ -117,7 +117,7 @@ class AccountActionsController(
     private val engine: RulebookEngine,
     states: Flow<EditUserState>,
     private val giving: AppAccessGiving,
-    /** Firebase's own reset email, as Sign in's "Forgot password?" and web's fallback (known issue #685). */
+    /** Firebase's own reset email, web's fallback (known issue #685); the app's own email through the website is #783. */
     private val reset: suspend (String) -> AuthResult,
     online: Flow<Boolean>,
     private val words: AccountActionWords,
