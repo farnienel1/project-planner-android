@@ -35,6 +35,8 @@ import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
 
 /**
  * The Send list's WhatsApp part (parity A49) against canned rulebook answers. `material-whatsapp-canned.json` was
@@ -564,6 +566,24 @@ class MaterialSendListControllerTest {
         assertNull(c.email.value.sent)
         c.dismissSendError()
         assertNull(c.email.value.error)
+    }
+
+    /** Known issue #817: the send list of the same job and day still said "sent" when it was opened again. */
+    @Test fun openedAgainAfterTheEmailWentItIsTheListAgain() = runTest {
+        val email = FakeEmail()
+        val pages = SessionModels { emailController(email) }
+        val args = arrayOf<Pair<String, String?>>("id" to "j1", "kind" to "projects", "day" to "2026-12-10")
+        val first = pages.open(Routes.JOB_MATERIAL_SEND_LIST, *args)
+        advanceUntilIdle()
+        first.toggleContact("c1")
+        first.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(1, email.sent.size)
+        assertTrue(first.email.value.sent != null)
+        pages.nav.back()
+        val again = pages.open(Routes.JOB_MATERIAL_SEND_LIST, *args)
+        advanceUntilIdle()
+        assertNull(again.email.value.sent)
     }
 
     @Test fun nothingIsSentWithNoLineOrNoRecipient() = runTest {

@@ -143,11 +143,12 @@ class ChangePasswordViewModel @Inject constructor(
         val s = session ?: return
         val e = engine ?: return
         if (blockedState.value != null) return
-        viewModelScope.launch { formState.saveOnce(policy = { e.passwordPolicyError(it, s.email) }) { send(e, it) } }
+        // Read at the tap: somebody who leaves while the rules are asked is shown nothing more on their next visit.
+        val generation = discards
+        viewModelScope.launch { formState.saveOnce(policy = { e.passwordPolicyError(it, s.email) }) { send(e, it, generation) } }
     }
 
-    private suspend fun send(engine: RulebookEngine, start: PasswordForm) {
-        val generation = discards
+    private suspend fun send(engine: RulebookEngine, start: PasswordForm, generation: Int) {
         val result = auth.changePassword(start.current, start.new)
         // An expired session has signed the person out: the sign-in page says why (iOS `sessionExpiredMessage`).
         if (result is PasswordChangeResult.SessionExpired) signedOutNotice.say(result.message)

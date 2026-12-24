@@ -34,6 +34,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SessionModels
 
 /**
  * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
@@ -310,6 +312,29 @@ class AddUserControllerTest {
         s.controller.setGhost(false)
         runCurrent()
         assertTrue(s.ui().ghostMode)
+    }
+
+    /** Known issue #817: Add user opened again showed the person added before, for the rest of the session. */
+    @Test
+    fun openedAgainAfterAddingSomeoneItIsAnEmptyForm() = runTest {
+        val pages = SessionModels { setup(context = context(ghosts = true), invitesOn = false) }
+        val first = pages.open(Routes.ADD_USER)
+        first.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
+        repeat(3) { first.controller.next() }
+        runCurrent()
+        first.controller.create()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), first.ui().form.created)
+        pages.nav.back()
+        val again = pages.open(Routes.ADD_USER)
+        assertNull(again.ui().form.created)
+        assertEquals(1, again.ui().step)
+        assertEquals("", again.ui().form.firstName)
+        // iOS: `AddUserView`'s fields are its own `@State`, so a half-typed form left by Back is gone too.
+        again.controller.update { it.copy(firstName = "Ann") }
+        runCurrent()
+        pages.nav.back()
+        assertEquals("", pages.open(Routes.ADD_USER).ui().form.firstName)
     }
 
     @Test
