@@ -90,7 +90,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Adding or renaming an entry in the organisation's qualification library: use the iPhone or web app (657). Assigning qualifications, expiry dates and certificates now works on Android, except for a person with no staff profile yet (658).
 - Adding or changing a sub contractor and its operatives: use the iPhone or web app (76, 630).
 - Sending a failed set-up email again: use the iPhone or web app (151).
-- Edit user for somebody whose main company is another one: an admin of their main company changes them there; Android doesn't open it (734).
+- Edit user for somebody whose main company is another one: use the iPhone or web app (734).
 
 ## Company settings
 - The time of the material cut-off: use the iPhone or web app (73).
