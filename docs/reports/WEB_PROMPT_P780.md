@@ -1,4 +1,4 @@
-# Web prompt: P779, one reader for "the invitation this person sent"
+# Web prompt: P780, one reader for "the invitation this person sent"
 
 Paste into a web session. No rule changes. Found on rulebook 1.167.0. Not needed before launch.
 
