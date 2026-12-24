@@ -187,11 +187,14 @@ class ManagerTimesheetRulesEmulatorTest {
         return id
     }
 
-    /** An entry as the apps store one (the contract's EXP-1). */
+    /**
+     * An entry as the apps store one (the contract's EXP-1), its receipt in Sam's own folder: the rulebook leaves out a file
+     * in anybody else's, and an entry whose files changed waits for a decision again.
+     */
     private fun expense(id: String, day: String, vararg extra: Pair<String, Any?>) = JsonObject(rigObj(
         "id" to id, "title" to "Parking", "details" to "Site visit", "jobNumber" to "", "date" to mapOf("__seconds" to Instant.parse("${day}T12:00:00Z").epochSecond),
         "amount" to 12.5, "receiptName" to "", "managerDecision" to "pending", "managerRevisedAmount" to null,
-        "evidence" to listOf(mapOf("path" to "organizations/org1/payeClaims/u1/u1_1.jpg", "name" to "u1_1.jpg", "kind" to "photo", "contentType" to "image/jpeg")),
+        "evidence" to listOf(mapOf("path" to "organizations/${rig().org}/payeClaims/${sam.uid}/u1_1.jpg", "name" to "u1_1.jpg", "kind" to "photo", "contentType" to "image/jpeg")),
     ) + rigObj(*extra))
 
     /** The stored sheet with [extra] on it, as another app would have left it. */
