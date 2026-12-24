@@ -21,6 +21,10 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.CompanyToDelete
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Delete my account (A22) for fixed states: iOS `DeleteMyAccountView`'s fields, messages and button. */
 @RunWith(AndroidJUnit4::class)
@@ -123,5 +127,19 @@ class DeleteMyAccountContentTest {
         rule.setContent { DeleteMyAccountContent(ready, blocked = null, onBack = {}) }
         rule.onNodeWithTag("deleteMyAccount.back").assertIsDisplayed()
         rule.onNodeWithTag("deleteMyAccount.close").assertDoesNotExist()
+    }
+
+    @Test fun theFieldsAndTheButtonStayUsableUnderEachCondition() {
+        var pressed = 0
+        rule.showUnderEachCondition(content = {
+            DeleteMyAccountContent(ready, blocked = null, onBack = {}, actions = DeleteAccountActions(onDelete = { pressed++ }))
+        }) {
+            scrollTo("deleteMyAccount.confirmation")
+            rule.onNodeWithTag("deleteMyAccount.confirmation").assertUsable()
+            scrollTo("deleteMyAccount.submit")
+            rule.onNodeWithTag("deleteMyAccount.submit").assertUsable().performClick()
+            rule.assertTextsNotCut("deleteMyAccount.submit")
+        }
+        assertEquals(PhoneCondition.entries.size, pressed)
     }
 }
