@@ -39,6 +39,12 @@ data class PlannedRows(
      * write does not turn it back off (that is [pendingWrites]). iOS: `DataParityListenerLedger.Snapshot.serverSnapshot`.
      */
     val serverAnswered: Boolean = !fromCache,
+    /**
+     * Some source had a server answer and its last snapshot is the phone's saved copy again: the signal went. Never a
+     * source still waiting for its first answer or being retried, nor this phone's own unconfirmed write
+     * ([pendingWrites]), which turns [fromCache] on as well.
+     */
+    val signalLost: Boolean = false,
 )
 
 /**

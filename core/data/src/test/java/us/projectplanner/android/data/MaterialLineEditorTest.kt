@@ -22,6 +22,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -102,6 +103,9 @@ class MaterialLineEditorTest {
         is JsonArray -> value.map { plain(it) }
     }
 
+    /** Each "Material added" asked for: the job, the material and who added it. */
+    private val told = mutableListOf<List<String>>()
+
     private fun stored(): DocumentRead = DocumentRead.Found(plain(createSet) as Map<String, Any?>, fromCache = false)
 
     private fun editor(
@@ -114,6 +118,7 @@ class MaterialLineEditorTest {
         FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
         reader,
         MutableStateFlow(online),
+        notices = { _, jobId, name, by -> told += listOf(jobId, name, by) },
         newId = { "line1" },
     )
 
@@ -136,6 +141,22 @@ class MaterialLineEditorTest {
         assertEquals(expected, fields)
         assertEquals("Site Lead", fields["addedBy"])
         assertEquals("u1", fields["addedByUserId"])
+        assertEquals("the job's managers are told", listOf(listOf("job1", "Cable 2.5mm", "Site Lead")), told)
+    }
+
+    /** The managers are told only of a line the server has: at once, when it answers late, never of one it refuses. */
+    @Test fun theManagersAreToldOnlyOnceTheServerHasTheLine() = runTest {
+        for (refusal in listOf(null, Refusal("permission-denied"))) {
+            val sink = FakeSink().apply { answerAtOnce = null }
+            val result = editor(engine(), sink).create(session(), "job1", cable)
+            assertTrue("got $result", result is MaterialLineSave.WaitingForServer)
+            assertTrue(told.isEmpty())
+            sink.finish!!(refusal)
+            assertEquals(if (refusal == null) 1 else 0, told.size)
+            told.clear()
+        }
+        editor(engine(), FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }).create(session(), "job1", cable)
+        assertTrue(told.isEmpty())
     }
 
     @Test fun aQuantityTheRulebookRefusesIsNotSaved() = runTest {
@@ -168,6 +189,7 @@ class MaterialLineEditorTest {
             .update(session(), "job1", "line1", cable.copy(notes = "Level 3 plant room"), opened = cable, openedEditor = null to null)
         assertEquals(engine.missed.toString(), MaterialLineSave.Saved, result)
         assertEquals("the server copy only", listOf(path), reader.asked)
+        assertTrue("an edit tells nobody", told.isEmpty())
         assertTrue("a partial update, never a set", sink.sets.isEmpty())
         val (writtenPath, fields) = sink.written.single()
         assertEquals(path, writtenPath)

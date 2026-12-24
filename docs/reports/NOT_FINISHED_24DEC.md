@@ -67,7 +67,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Searching tasks: use the iPhone or web app (87).
 - Attaching a site audit to a task, for operatives: a manager attaches it (670).
 - Adding or changing a task without a signal: wait for a signal (154).
-- New task from the Tasks page itself: open the job's own Tasks page (154).
+- New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
 ## Deadlines
 - A photo over 10 MB is refused, not made smaller: use a smaller one (669).
@@ -107,13 +107,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Still visible but not working
 **On the screen, and nothing explains it**
-1. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
-2. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
-3. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
+1. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
+2. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
 
 **Works, but somebody is not told, and the screen doesn't say so**
-4. A new or finished task: the people on it get no notice (154).
-5. A material added to a job: its managers get no notice (240).
-6. A decision on leave: the person is told, their other line managers are not (203).
-7. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-8. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
+3. A decision on leave: the person is told, their other line managers are not; the website has to add the words first (203).
+4. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+5. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
