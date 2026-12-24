@@ -110,6 +110,8 @@ data class OrgEditState(
     val gates: Map<OrgSettingsSave, ActionGate> = emptyMap(),
     val company: CompanyDraft? = null,
     val companyChoices: CompanyChoices? = null,
+    /** How many times more was typed in the abbreviation than it keeps: each shows iOS's message for a moment. */
+    val abbreviationLimits: Int = 0,
     /** The logo as changed and not yet saved (iOS `selectedLogoImage` / `selectedLogoPDFData` / `logoRemoved`). */
     val logo: CompanyLogoChange? = null,
     /** True while a picked logo is copied, redrawn and checked: Save waits for it. */
@@ -279,9 +281,11 @@ class OrgSettingsEditController(
         val start = currentCompany() ?: return
         company(start.copy(abbreviation = text))
         scope.launch {
-            val shown = saves.abbreviationInput(text) ?: return@launch
+            val input = saves.abbreviationInput(text) ?: return@launch
             val now = currentCompany() ?: return@launch
-            if (now.abbreviation == text && shown != text) company(now.copy(abbreviation = shown))
+            if (now.abbreviation != text || input.shown == text) return@launch
+            company(now.copy(abbreviation = input.shown))
+            if (input.cutShort) mutable.update { it.copy(abbreviationLimits = it.abbreviationLimits + 1) }
         }
     }
 

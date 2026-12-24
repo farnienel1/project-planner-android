@@ -39,6 +39,7 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.qualificationsFiltered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.uploadAllowedHint
@@ -63,6 +64,8 @@ data class QualificationsForm(
     val waiting: Boolean = false,
     /** The company has no library entries at all, so there is nothing to add. */
     val libraryEmpty: Boolean = false,
+    /** `canManageOrganisationQualifications`: with an empty library this person is told where to fill it, not whom to ask. */
+    val keepsLibrary: Boolean = false,
     /** `uploadAllowedHint` for a certificate. */
     val hint: String? = null,
     val gate: ActionGate = ActionGate.Enabled,
@@ -84,7 +87,7 @@ sealed interface QualificationsFormUi {
 }
 
 /** The picker: the library less what the person already has, and what was picked this time. */
-data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: Set<String>, val query: String)
+data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: Set<String>, val query: String, val keepsLibrary: Boolean = false)
 
 /**
  * One person's qualifications and the changes to them (iOS `OperativeQualificationsEditorView`): My Qualifications, or,
@@ -112,6 +115,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val problem: String? = null,
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
+        val keepsLibrary: Boolean = false,
     )
 
     private val working = MutableStateFlow(Working())
@@ -139,7 +143,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             engine?.qualificationsFiltered(now.draft.rows(value.items), filter) ?: return@combine PageState.RulesUnavailable,
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
-                            hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
+                            keepsLibrary = now.keepsLibrary, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
                         ),
                     )
                 },
@@ -155,7 +159,7 @@ class QualificationsEditorViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
     val picker: StateFlow<QualificationPickerUi> = combine(shown, working, search) { state, now, (query, _) ->
-        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query)
+        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query, now.keepsLibrary)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QualificationPickerUi(PageState.Loading, emptySet(), ""))
 
     /** [personId] null: the signed-in person. */
@@ -168,6 +172,10 @@ class QualificationsEditorViewModel @Inject constructor(
         viewModelScope.launch {
             val hint = shared.engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
             working.update { it.copy(hint = hint) }
+        }
+        viewModelScope.launch {
+            val keeps = shared.engine.canManageOrganisationQualifications(session.userDocument) == true
+            working.update { it.copy(keepsLibrary = keeps) }
         }
         viewModelScope.launch { editor.online.collect { val gate = editor.gate(QUALIFICATIONS_SAVE_ACTION); working.update { it.copy(gate = gate) } } }
         viewModelScope.launch(Dispatchers.IO) {

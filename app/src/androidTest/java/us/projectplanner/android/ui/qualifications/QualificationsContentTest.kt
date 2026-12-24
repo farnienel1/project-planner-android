@@ -1,17 +1,22 @@
 package us.projectplanner.android.ui.qualifications
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,6 +44,9 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.pressBack
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
@@ -226,7 +234,7 @@ class QualificationsContentTest {
         val typed = mutableListOf<String>()
         var shown by mutableStateOf(form(gold))
         rule.setContent {
-            MyQualificationsContent(listed(shown), onBack = {}, actions = object : QualificationsFormActions {
+            MyQualificationsContent(listed(shown), onBack = {}, filter = shown.filter, actions = object : QualificationsFormActions {
                 override fun filter(text: String) { typed += text; shown = form().copy(filter = text) }
             })
         }
@@ -238,6 +246,74 @@ class QualificationsContentTest {
         rule.onNodeWithTag("myQualifications.filterSheet.done").assertDoesNotExist()
         assertEquals(listOf("zz"), typed)
         rule.onNodeWithTag("myQualifications.empty").assertTextEquals("No qualifications match this filter.")
+    }
+
+    /** The page as `EditorScreen` keeps its filter: [applied] is what the form's rows are narrowed by. */
+    @Composable
+    private fun FilteredPage(applied: (String) -> Unit) {
+        var filter by rememberListFilter(applied)
+        val actions = object : QualificationsFormActions { override fun filter(text: String) { filter = text } }
+        MyQualificationsContent(listed(form(gold)), onBack = {}, actions = actions, filter = filter)
+    }
+
+    private fun typeFilter(text: String) {
+        rule.onNodeWithTag("myQualifications.filter").performClick()
+        rule.onNodeWithTag("myQualifications.filterSheet.search").performTextInput(text)
+        rule.onNodeWithTag("myQualifications.filterSheet.done").performClick()
+        rule.waitForIdle()
+    }
+
+    /** iOS `@State`: left with the phone's Back, the page opens unfiltered next time. */
+    @Test fun thePhonesBackEndsTheFilter() {
+        var applied = ""
+        rule.setContent {
+            PageHost(
+                selectTab = {},
+                tabs = {
+                    val nav = LocalNavigator.current
+                    TextButton(onClick = { nav.open(Routes.MY_QUALIFICATIONS) }, modifier = Modifier.testTag("open")) { Text("Open") }
+                },
+                page = { FilteredPage { applied = it } },
+            )
+        }
+        rule.onNodeWithTag("open").performClick()
+        typeFilter("gold")
+        assertEquals("gold", applied)
+        rule.pressBack()
+        rule.onNodeWithTag("open").assertIsDisplayed()
+        assertEquals("", applied)
+        rule.onNodeWithTag("open").performClick()
+        rule.waitForIdle()
+        assertEquals("", applied)
+        rule.onNodeWithTag("myQualifications.filter").performClick()
+        // With nothing typed the field shows its hint.
+        rule.onNodeWithText("gold").assertDoesNotExist()
+    }
+
+    @Test fun aRotationKeepsTheFilter() {
+        var applied = ""
+        val restore = StateRestorationTester(rule)
+        restore.setContent { FilteredPage { applied = it } }
+        typeFilter("gold")
+        restore.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals("gold", applied)
+    }
+
+    /** Whoever keeps the library is told where to fill it, on the form and in the picker, not whom to ask. */
+    @Test fun aKeeperWithAnEmptyLibraryIsToldWhereToFillIt() {
+        val words = "No qualification templates yet. To create one for the organisation, use the iPhone or web app."
+        var mine by mutableStateOf(true)
+        var picker by mutableStateOf(false)
+        rule.setContent {
+            if (picker) QualificationPickerContent(QualificationPickerUi(PageState.Ready(LibraryUi(0, emptyList(), "", false, emptyList())), emptySet(), "", keepsLibrary = true), {}, {}, {}, {})
+            else MyQualificationsContent(listed(form().copy(libraryEmpty = true, keepsLibrary = true)), onBack = {}, mine = mine)
+        }
+        rule.onNodeWithTag("myQualifications.empty").assertTextEquals(words)
+        mine = false
+        rule.onNodeWithTag("personQualifications.empty").assertTextEquals(words)
+        picker = true
+        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals(words)
     }
 
     /** Somebody else's certificate can be reported from a long press; your own cannot (iOS `isMyQualifications`). */

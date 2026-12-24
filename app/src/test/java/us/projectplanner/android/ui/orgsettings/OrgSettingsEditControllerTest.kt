@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,7 +67,7 @@ class OrgSettingsEditControllerTest {
         override suspend fun defaultRegion(countryCode: String) = if (countryCode == "IE") "IE" else ""
         var postcodeAnswer: String? = "SW1X 9HR"
         override suspend fun postcodeInput(text: String) = postcodeAnswer
-        var abbreviationAnswer: String? = "RAC"
+        var abbreviationAnswer: AbbreviationInput? = AbbreviationInput("RAC", cutShort = true)
         override suspend fun abbreviationInput(text: String) = abbreviationAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
         var hoursAnswer = true
@@ -326,6 +327,11 @@ class OrgSettingsEditControllerTest {
         val (c, saves) = controller()
         c.companyAbbreviation("rac x")
         assertEquals("RAC", c.state.value.company!!.abbreviation)
+        assertEquals("more was typed than it keeps", 1, c.state.value.abbreviationLimits)
+        saves.abbreviationAnswer = AbbreviationInput("RAC", cutShort = false)
+        c.companyAbbreviation("rac")
+        assertEquals("RAC", c.state.value.company!!.abbreviation)
+        assertEquals("only tidied", 1, c.state.value.abbreviationLimits)
         saves.abbreviationAnswer = null
         c.companyAbbreviation("rac x")
         assertEquals("with no answer it stays as typed", "rac x", c.state.value.company!!.abbreviation)

@@ -452,7 +452,12 @@ data class CompanyChoices(
     val regions: List<OrgChoice>,
     /** `companyDetailsRegionPrompt(saved, draft).message` when a region of the new country is required. */
     val regionPrompt: String?,
+    /** `companyDetailsValidationError` refuses the draft's region, so Save is off and [regionPrompt] red (iOS `regionBlocksSave`). */
+    val regionBlocksSave: Boolean = false,
 )
+
+/** The company abbreviation as `normalizeDocumentAbbreviation` keeps it; [cutShort]: more letters or digits were typed than it keeps. */
+data class AbbreviationInput(val shown: String, val cutShort: Boolean)
 
 /** A currency of `CURRENCY_OPTIONS` with the preview iOS shows (`formatMoney(1250, code)`). */
 data class CurrencyChoice(val code: String, val title: String, val symbol: String, val example: String)
@@ -522,7 +527,7 @@ interface OrgSettingsSaves {
     suspend fun postcodeInput(text: String): String?
 
     /** The company abbreviation while typing (`normalizeDocumentAbbreviation`); null without an answer. */
-    suspend fun abbreviationInput(text: String): String?
+    suspend fun abbreviationInput(text: String): AbbreviationInput?
 
     suspend fun currencyChoices(): List<CurrencyChoice>?
 
@@ -676,7 +681,11 @@ class OrganisationSettingsEditor(
             JsonObject(mapOf("countryCode" to (saved["countryCode"] ?: JsonNull), "bankHolidayRegionId" to (saved["bankHolidayRegionId"] ?: JsonNull))),
             JsonObject(mapOf("countryCode" to JsonPrimitive(draft.countryCode))),
         ) ?: return null
-        return CompanyChoices(countries, regions, prompt.text("message")?.takeIf { prompt.flag("required") == true })
+        val message = prompt.text("message")?.takeIf { prompt.flag("required") == true } ?: return CompanyChoices(countries, regions, null)
+        // Save's own check with nothing but the region to refuse.
+        val regionOnly = companyInput(draft.copy(name = countries.first().title, hasOfficeAddress = false), saved) ?: return null
+        val refused = engine.companyDetailsValidationError(regionOnly) ?: return null
+        return CompanyChoices(countries, regions, message, regionBlocksSave = refused.value != null)
     }
 
     private fun JsonObject.choice(idKey: String): OrgChoice? = OrgChoice(text(idKey) ?: return null, text("title") ?: return null)
@@ -686,7 +695,13 @@ class OrganisationSettingsEditor(
 
     override suspend fun postcodeInput(text: String): String? = engine.postcodeInputValue(text)
 
-    override suspend fun abbreviationInput(text: String): String? = engine.normalizeDocumentAbbreviation(text)
+    override suspend fun abbreviationInput(text: String): AbbreviationInput? {
+        val shown = engine.normalizeDocumentAbbreviation(text) ?: return null
+        val first = shown.firstOrNull() ?: return AbbreviationInput(shown, cutShort = false)
+        // Asked again without its first letter: an answer that is still as long had more to keep than fits.
+        val rest = engine.normalizeDocumentAbbreviation(text.substring(text.indexOf(first, ignoreCase = true) + 1)) ?: return null
+        return AbbreviationInput(shown, cutShort = rest.length == shown.length)
+    }
 
     override suspend fun currencyChoices(): List<CurrencyChoice>? = engine.currencyOptions()?.map { o ->
         val code = o.text("code") ?: return null
