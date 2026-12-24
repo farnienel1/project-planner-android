@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +22,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -159,7 +165,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
                 OsmMap(
                     map,
                     pins = ready.jobs.mapNotNull { job ->
-                        job.point?.let { MapPin(job.id, it, stringResource(R.string.site_map_pin, job.siteName.ifEmpty { job.jobNumber }, kindText(job.kind)), kindColour(job.kind)) }
+                        job.point?.let { MapPin(job.id, it, stringResource(R.string.site_map_pin, "${job.jobNumber} ${job.siteName}".trim(), kindText(job.kind)), kindColour(job.kind)) }
                     },
                     tag = "siteMap.map",
                     // The rest of the page shows below it, so there is always somewhere to scroll from.
@@ -184,7 +190,8 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
     ui.pin?.let { draft ->
         PinPickerDialog(
             pin = null,
-            start = page?.office,
+            // Opens where the site map is looking (iOS `initialCoordinate: region.center`).
+            start = map?.centre ?: page?.office,
             onCancel = actions.onClosePin,
             onUse = actions.onUsePin,
             saving = draft.saving,
@@ -206,7 +213,7 @@ private fun kindText(kind: String) = stringResource(if (kind == "smallWorks") R.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Controls(completed: Boolean, onCompleted: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(PPInk.Card).padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().background(PPInk.Page).padding(horizontal = 16.dp, vertical = 6.dp)) {
         val key = stringResource(R.string.site_map_key)
         FlowRow(Modifier.clearAndSetSemantics { contentDescription = key }.testTag("siteMap.key"), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             KeyDot(PPSystem.Blue, stringResource(R.string.site_map_project))
@@ -216,7 +223,7 @@ private fun Controls(completed: Boolean, onCompleted: (Boolean) -> Unit) {
             Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(completed, role = Role.Switch, onValueChange = onCompleted).testTag("siteMap.completed"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.site_map_show_completed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
+            Text(stringResource(R.string.site_map_show_completed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
             Switch(checked = completed, onCheckedChange = null)
         }
     }
@@ -225,27 +232,31 @@ private fun Controls(completed: Boolean, onCompleted: (Boolean) -> Unit) {
 @Composable
 private fun KeyDot(colour: Color, text: String) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(colour))
-        Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+        Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
     }
 }
 
 /** "2 jobs could not be placed on the map." and "See which". */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UnplacedRow(text: String, onOpen: () -> Unit) {
-    FlowRow(Modifier.fillMaxWidth().background(PPInk.Card).padding(start = 16.dp, end = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.Center) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 14.dp, end = 6.dp).testTag("siteMap.unplacedText"))
-        TextButton(onClick = onOpen, modifier = Modifier.testTag("siteMap.seeWhich")) {
-            Text(stringResource(R.string.site_map_see_which), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold)
-        }
+    Row(
+        Modifier.fillMaxWidth().background(PPInk.Page).clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.seeWhich"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.LocationOff, contentDescription = null, tint = PPInk.BlueText, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.BlueText, modifier = Modifier.weight(1f).testTag("siteMap.unplacedText"))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.site_map_see_which), style = MaterialTheme.typography.bodySmall, color = PPInk.BlueText, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun Note(text: String, tag: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().background(PPInk.Card).padding(horizontal = 16.dp, vertical = 6.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().background(PPInk.Page).padding(horizontal = 16.dp, vertical = 6.dp).testTag(tag))
 }
 
 @Composable
@@ -300,15 +311,29 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
                 style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.leave"),
             )
         }
-        Text(
-            page.dayText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).testTag("siteMap.day"),
-        )
-        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { onShift(-1) }, modifier = Modifier.testTag("siteMap.previous")) { Text(stringResource(R.string.site_map_previous), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
-            TextButton(onClick = { onShift(1) }, modifier = Modifier.testTag("siteMap.next")) { Text(stringResource(R.string.site_map_next), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
+        Row(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPFamily.Plan.bottom, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(page.dayText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("siteMap.day"))
+        }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DayButton(stringResource(R.string.site_map_previous), Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "siteMap.previous") { onShift(-1) }
+            DayButton(stringResource(R.string.site_map_next), Icons.AutoMirrored.Rounded.KeyboardArrowRight, "siteMap.next") { onShift(1) }
         }
         if (day != null) People(day)
+    }
+}
+
+/** iOS `.bordered` capsule with its chevron. */
+@Composable
+private fun DayButton(text: String, icon: ImageVector, tag: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
+        colors = ButtonDefaults.textButtonColors(containerColor = PPInk.Card, contentColor = PPInk.BlueText),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, fontWeight = FontWeight.SemiBold)
     }
 }
 

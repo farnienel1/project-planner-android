@@ -86,8 +86,8 @@ class SiteMapContentTest {
         show()
         rule.onNodeWithText("Site Map").assertIsDisplayed()
         scrollTo("siteMap.map.pin.p1")
-        rule.onNodeWithContentDescription("High Street, Project").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Mews, Small Works").assertIsDisplayed()
+        rule.onNodeWithContentDescription("P1 High Street, Project").assertIsDisplayed()
+        rule.onNodeWithContentDescription("S1 Mews, Small Works").assertIsDisplayed()
         rule.onNodeWithTag("siteMap.map.credit").assertExists()
         rule.onNodeWithText("© OpenStreetMap contributors", useUnmergedTree = true).assertExists()
         scrollTo("siteMap.hint")
@@ -143,7 +143,7 @@ class SiteMapContentTest {
 
     @Test fun theJobsThatCouldNotBePlaced() {
         show()
-        rule.onNodeWithTag("siteMap.unplacedText").assertTextEquals(page.unplacedText!!)
+        rule.onNodeWithTag("siteMap.unplacedText", useUnmergedTree = true).assertTextEquals(page.unplacedText!!)
         rule.onNodeWithTag("siteMap.seeWhich").performClick()
         rule.onNodeWithTag("siteMap.unplaced.u1.detail").assertTextEquals("P2 · Project · Dock Road · No postcode in the address")
         rule.onNodeWithTag("siteMap.unplaced.u2.detail").assertTextEquals("— · Small works · No address · No address")

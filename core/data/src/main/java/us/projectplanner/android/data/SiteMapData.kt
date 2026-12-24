@@ -173,7 +173,7 @@ class SiteMapData(
                     peopleOnSite = (pin.siteNumber("peopleCount") ?: 0.0).toInt(),
                 )
             },
-            unplaced = unplaced,
+            unplaced = unplaced.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName }),
             unplacedText = text.value,
             locating = pending.isNotEmpty(),
             office = values[9] as MapPoint?,

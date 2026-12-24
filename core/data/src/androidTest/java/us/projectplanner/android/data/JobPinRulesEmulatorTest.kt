@@ -23,7 +23,8 @@ import java.util.UUID
 /**
  * A job's pin set from the site map ([JobEditor.setPin], parity A44) against **web's real security rules** on the Firebase
  * emulator (`jobUpdateAllowed` in web's `firestore.rules`, read in place), with the app's own writer and the real
- * rulebook: an admin and the job's manager may, an operative and another company may not.
+ * rulebook, with the company's security switches on: an admin and the job's manager may, an operative and another
+ * company may not.
  *
  * Skipped (not failed) when the emulators are not running; to run it, see [DeadlineRulesEmulatorTest].
  */
@@ -42,6 +43,9 @@ class JobPinRulesEmulatorTest {
             runBlocking {
                 val r = WriterRulesRig("jobpin")
                 r.organisation()
+                // The company's security switches on, for this organisation only.
+                val on = listOf(r.org)
+                r.seed("platformConfig", "app", rigObj("enforcedReadsOrganizationIds" to on, "privatePayOrganizationIds" to on, "operativeOwnLeaveOrganizationIds" to on))
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager")
                 operative = r.person("ollie", "operative")
