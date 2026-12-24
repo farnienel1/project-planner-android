@@ -13,7 +13,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Changing a whole group booking in one go: change it on the iPhone, or change each booking on Android (92, 139).
 - Choosing people by trade when you book: search for the trade instead, or use the iPhone (139).
 - The figures for the week at the top of My Schedule (bookings, hours, days booked): see them on the iPhone (330).
-- A booking changed without a signal shows "Pending sync" and its old details until it is sent; the iPhone shows the change at once (53).
+- A booking changed without a signal says what will change under its old details; the iPhone moves the booking at once. Its hours and totals change once it is sent (53).
 
 ## Warnings
 - Deleting a clashing booking straight from the warning: delete it from the schedule (67).
@@ -27,7 +27,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Remaining after" on a request, and "Days booked" for the team: see them on the iPhone (482).
 - Changing a person's allowance from the leave report: use the iPhone or web app, or "Adjust leave for this year" on the person's leave page (28).
 - Changing the company's leave defaults: use the iPhone or web app (73).
-- Taking back a request made without a signal, before it is sent: wait until it is sent (382).
 
 ## Timesheets and pay
 - The line manager's sign-off: use the iPhone or web app (152).
