@@ -462,14 +462,14 @@ class DeadlineChangeScreensTest {
             rule.onNodeWithTag("deadlineForm.save").assertIsDisplayed()
             rule.onNodeWithTag("deadlineForm.save.hold").assertUsable().assertTextNotCut()
             val body = rule.onNodeWithTag("deadlineForm.page")
+            // The iPhone's line under a name has no line limit (DLScreens.swift:1225), so an email wider than its place goes on on the next line.
+            body.performScrollToNode(hasTestTag("deadlineForm.people"))
+            rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
                 body.performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
                 rule.assertTextsNotCut(tag, except = longEmail)
             }
-            // The iPhone's line under a name has no line limit (DLScreens.swift:1225), so an email wider than its place goes on on the next line.
-            body.performScrollToNode(hasTestTag("deadlineForm.people"))
-            rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             if (condition.dark) rule.textOf("deadlineForm.reminder").assertStandsOutInDark()
         }
     }
