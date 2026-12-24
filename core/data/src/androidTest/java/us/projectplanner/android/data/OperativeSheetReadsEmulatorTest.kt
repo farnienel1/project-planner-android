@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import java.time.Instant
 
@@ -173,8 +174,8 @@ class OperativeSheetReadsEmulatorTest {
             !it.offline && (it.value.signing?.offer as? SignOffer.Open)?.page?.request?.inputs?.jobs?.map { job -> job.text("jobNumber") } == listOf("J-1")
         }
         assertTrue("the labour lines show", (sheet.labour as SheetLabour.Ready).lines.isNotEmpty())
-        val request = (sheet.signing!!.offer as SignOffer.Open).page.request
-        assertEquals(SignOutcome.Signed, p.saver.sign(p.session, request, "bmV3"))
+        val page = (sheet.signing!!.offer as SignOffer.Open).page
+        assertEquals(SignOutcome.Signed, p.saver.sign(p.session, page.request, page.shown, "bmV3"))
         val saved = rig().stored(who.db, "organizations/${rig().org}/settings/$id")!!
         assertEquals("bmV3", saved.text("operativeSignatureImageBase64"))
         assertEquals(signed, (saved["operativeSignedBookings"] as JsonArray).map { it.jsonObject.text("bookingId")!! }.sorted())
@@ -203,6 +204,78 @@ class OperativeSheetReadsEmulatorTest {
     @Test fun anOperativeWithAnUnlinkedSecondLoginSignsTheirOwnBookings() = runBlocking<Unit> {
         rig()
         signs(bea, enforced = true, "2026-12-01", "2026-12-15", listOf("b1-${bea.uid}", "b3-${bea.uid}"))
+    }
+
+    /**
+     * RULEBOOK §8 1.167.0 (P601), whole and through the app's own reads: [who] opens their sheet to sign it, their line
+     * manager declines an expense, and the signature is refused in the rule's words with nothing written. The page then shows
+     * the new figures by itself, and the next one signs those. Then the same with a booking, which only the page can tell.
+     */
+    private suspend fun signsOnlyWhatTheySaw(who: WriterRulesRig.Person) = pages(who, enforced = true) { p ->
+        val start = "2026-12-16"
+        val end = "2026-12-31"
+        val org = "organizations/${rig().org}"
+        val id = engine.timesheetDocumentId(who.uid, start, WriterRulesRig.ZONE)!!
+        val changed = SignOutcome.Changed(engine.textConstant("TIMESHEET_SIGN_CHANGED_MESSAGE")!!)
+        fun book(key: String, day: String, finish: String) =
+            rig().seed("$org/bookings", "$key-${who.uid}", JsonObject(labour(who.uid, day) + ("workEndTime" to JsonPrimitive(finish))))
+        fun store(decision: String, revised: Int? = null) = rig().seed("$org/settings", id, rigObj(
+            "userId" to who.uid, "weekStartKey" to start, "weekEndKey" to end, "priceWorkEntries" to emptyList<String>(),
+            "expenseEntries" to listOf(rigObj(
+                "id" to "EX-1", "title" to "Parking", "details" to "", "jobNumber" to "J-1", "date" to seconds("2026-12-17"), "amount" to 160, "receiptName" to "",
+                "evidence" to listOf(rigObj("path" to "$org/payeClaims/${who.uid}/${who.uid}_1.pdf", "name" to "r.pdf", "kind" to "file", "contentType" to "application/pdf")),
+                "managerDecision" to decision, "managerRevisedAmount" to revised,
+            )),
+        ))
+        fun SheetDetail.page() = (signing?.offer as? SignOffer.Open)?.page
+        /** Their sheet, to be signed, up to date and with the job of its line, once [ok] holds for its page. */
+        suspend fun sheet(what: String, ok: (SignPage) -> Boolean) = shown("${who.key}: $what", p.pay.sheet(id, who.uid, start, end)) {
+            val page = it.value.page()
+            !it.offline && page != null && page.request.inputs.jobs.map { job -> job.text("jobNumber") } == listOf("J-1") && ok(page)
+        }
+        suspend fun stored() = rig().stored(who.db, "$org/settings/$id")!!
+        fun SignPage.expense() = (shown.sheet["expenseEntries"] as JsonArray).singleOrNull()?.jsonObject?.text("managerDecision")
+
+        book("c1", "2026-12-17", "19:00")
+        store("approved")
+        val before = sheet("opened") { it.expense() == "approved" && it.shown.bookings.size == 1 }.page()!!
+        assertEquals("£160.00", before.expenses)
+        store("declined")
+        assertEquals(changed, p.saver.sign(p.session, before.request, before.shown, "bmV3"))
+        assertEquals("nothing written", null, stored()["operativeSignedAt"])
+
+        val declined = sheet("the expense declined") { it.expense() == "declined" }.page()!!
+        assertEquals("what they sign is what it pays", "£0.00", declined.expenses)
+        // The booking ends later now; the page has it, the signature was opened before.
+        book("c1", "2026-12-17", "20:00")
+        val later = sheet("the booking changed") { it.shown.bookings != declined.shown.bookings }.page()!!
+        assertEquals(changed, p.saver.sign(p.session, later.request, declined.shown, "bmV3"))
+        assertEquals("nothing written", null, stored()["operativeSignedAt"])
+
+        // Changed by them since it was declined: still nothing, and it says why.
+        store("pending", 0)
+        val waiting = sheet("the declined expense changed") { it.expense() == "pending" }
+        val row = waiting.expenses.single()
+        assertEquals(listOf(engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL"), "£0.00", "£160.00"), listOf(row.declinedWaiting, row.shownAmount, row.shownAmountWas))
+        val now = waiting.page()!!
+        assertEquals("£0.00", now.expenses)
+        assertEquals(SignOutcome.Signed, p.saver.sign(p.session, now.request, now.shown, "bmV3"))
+        val saved = stored()
+        assertEquals("bmV3", saved.text("operativeSignatureImageBase64"))
+        assertEquals(now.shown.bookings.single().jsonObject["amountPence"], (saved["operativeSignedBookings"] as JsonArray).single().jsonObject["amountPence"])
+        assertEquals("pending", (saved["expenseEntries"] as JsonArray).single().jsonObject.text("managerDecision"))
+    }
+
+    /** With a login they had before. */
+    @Test fun anOperativeSignsOnlyTheFiguresTheySaw() = runBlocking<Unit> {
+        rig()
+        signsOnlyWhatTheySaw(sam)
+    }
+
+    /** With a second users document on the same email that nothing links to theirs. */
+    @Test fun anOperativeWithAnUnlinkedSecondLoginSignsOnlyTheFiguresTheySaw() = runBlocking<Unit> {
+        rig()
+        signsOnlyWhatTheySaw(bea)
     }
 
     @Test fun aManagersTimesheetHasTheirSiteBookingsWithTheSwitchOn() = runBlocking<Unit> {

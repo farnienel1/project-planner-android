@@ -44,7 +44,7 @@ class TimesheetExportRulesTest {
     }
 
     @Test fun thePdfWrappersGiveTheContractsAnswers() = runTest {
-        every("timesheetDocumentLines", 2) { a -> engine.timesheetDocumentLines(a[0].jsonObject) }
+        every("timesheetDocumentLines", 4) { a -> engine.timesheetDocumentLines(a[0].jsonObject) }
         every("timesheetDocumentTotal", 1) { a -> engine.timesheetDocumentTotal(a[0].jsonArray)?.let(::JsonPrimitive) }
         every("timesheetDocument", 2) { a -> engine.timesheetDocument(a[0].jsonObject) }
         every("timesheetSignatureNotes", 1) { a -> list(engine.timesheetSignatureNotes(a[0].jsonObject, a[1].text()!!)) }

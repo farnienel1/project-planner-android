@@ -198,7 +198,9 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                 sign = SheetSignActions(
                     ui = signing.forSheet(doc),
                     open = signOpen,
-                    onOpen = { signOpen = it },
+                    onOpen = { if (it) vm.signOpened(doc); signOpen = it },
+                    // Their own price work or expense save is answered first, so they sign the sheet with it on.
+                    waiting = changing.forSheet(doc).busy,
                     onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
                 ),
                 entries = OwnEntriesActions(
@@ -1019,10 +1021,10 @@ private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
     }
 }
 
-/** iOS `TimesheetAdjustedAmountText`: the amount after the line manager's decision, in its colour, under the old one. */
+/** iOS `TimesheetAdjustedAmountText`: the amount after the line manager's decision, in its colour, under the old one (amber: waiting for them again). */
 @Composable
 internal fun AdjustedAmount(amount: String, was: String, decision: String, tag: String) =
-    AmountOverOld(amount, was, PPInk.textFor(if (decision == "declined") PPInk.Red else PPInk.Blue), tag)
+    AmountOverOld(amount, was, PPInk.textFor(when (decision) { "declined" -> PPInk.Red; "pending" -> PPInk.Amber; else -> PPInk.Blue }), tag)
 
 /** [was] small, grey and struck through, above [amount] in [colour]; read out as "was …, now …". */
 @Composable

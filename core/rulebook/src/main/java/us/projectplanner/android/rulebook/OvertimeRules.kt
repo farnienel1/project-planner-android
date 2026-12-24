@@ -96,7 +96,9 @@ suspend fun RulebookEngine.overtimeLineBaselineChoices(lines: List<JsonObject>):
 
 /**
  * `overtimeChoiceAfter(choice, event)`: the one ✓ ✕ ⚙ state machine, [event] `{ kind: tick | cross | reset }` or
- * `{ kind: 'cog', start, end, multiplier }`. iOS: `CanonicalBusinessEngine.overtimeChoiceAfter`.
+ * `{ kind: 'cog', start, end, multiplier, booking, requestLine }` (1.167.0: the booking, and for whoever decides a request its
+ * line, so a time left as it was passes off the quarter hour; a refused one gives [choice] back unchanged). iOS:
+ * `CanonicalBusinessEngine.overtimeChoiceAfter`.
  */
 suspend fun RulebookEngine.overtimeChoiceAfter(choice: JsonElement?, event: JsonObject): JsonObject? =
     call("overtimeChoiceAfter", args(choice ?: JsonNull, event)).valueOrNull() as? JsonObject
@@ -209,11 +211,30 @@ suspend fun RulebookEngine.overtimeStrikeOutcome(input: JsonObject): JsonObject?
     call("overtimeStrikeOutcome", args(input)).valueOrNull() as? JsonObject
 
 /**
- * `overtimeCogPreview({ booking, organization, timeZone, start, end, multiplier })`: `{ beforeText, afterText, changed,
- * error }`. iOS: `CanonicalBusinessEngine.overtimeCogPreview`.
+ * `overtimeCogPreview({ booking, requestLine, organization, timeZone, start, end, multiplier })`: `{ beforeText, afterText,
+ * changed, error }`; `requestLine` for whoever decides a request. iOS: `CanonicalBusinessEngine.overtimeCogPreview`.
  */
 suspend fun RulebookEngine.overtimeCogPreview(input: JsonObject): JsonObject? =
     call("overtimeCogPreview", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeCogStart({ booking, requestLine })` (1.167.0): `{ start, end, multiplier }` the ⚙ opens at, the booking's own, or for
+ * whoever decides a request ([requestLine]) what the person asked for. iOS: `OvertimeCogSheet.init` words it in Swift.
+ */
+suspend fun RulebookEngine.overtimeCogStart(booking: JsonObject, requestLine: JsonObject?): JsonObject? =
+    call("overtimeCogStart", args(obj("booking" to booking, "requestLine" to (requestLine ?: JsonNull)))).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeEditValidationError(change, kept)` (1.167.0): why a changed start, finish and rate may not be saved, off the quarter
+ * hour included (`OVERTIME_QUARTER_HOUR_MESSAGE`); [Answered.value] null when it may. [kept] are the `{ start, end }` the change
+ * starts from: one left as it was passes. No iOS wrapper yet.
+ */
+suspend fun RulebookEngine.overtimeEditValidationError(change: JsonObject, kept: List<JsonObject>): Answered<String>? =
+    when (val v = call("overtimeEditValidationError", args(change, JsonArray(kept))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.textOf()?.let { Answered(it) }
+    }
 
 /**
  * `overtimeRateControl({ booking, organization, timeZone })` → `{ show, organizationMultiplier, organizationLabel

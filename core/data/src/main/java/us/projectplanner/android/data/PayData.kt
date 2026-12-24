@@ -79,6 +79,7 @@ import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
+import us.projectplanner.android.rulebook.timesheetEntriesDeclinedWaiting
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryListTitles
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
@@ -264,6 +265,11 @@ data class SheetEntry(
      */
     val shownAmount: String? = null,
     val shownAmountWas: String? = null,
+    /**
+     * `TIMESHEET_ENTRY_DECLINED_WAITING_LABEL` for one the line manager declined and the person changed since
+     * (`timesheetEntryDeclinedWaiting`): it pays nothing until it is reviewed again. Null otherwise.
+     */
+    val declinedWaiting: String? = null,
 )
 
 /**
@@ -338,6 +344,8 @@ data class SheetDetail(
     val cards: OwnSheetCards? = null,
     /** "Payment Runs and Payouts" on the person's own sheet. */
     val payRuns: SheetPayRuns? = null,
+    /** The person's own sheet: the line manager's decisions count in its figures ([OwnSheetDecisions]), also before anyone signs. */
+    val decisionsApply: Boolean = false,
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -1272,19 +1280,21 @@ class PayData(
         val managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable
         // The person's own page: a line manager's change shows as the new amount with the old one struck through.
         val ownPage = labourRead != null
+        val decisionsApply = OwnSheetDecisions.apply(managerSigned, exported = fields["exportedAtMs"].let { it != null && it != JsonNull }, signedCopy = data["weeklyReportOverride"] is JsonObject)
         suspend fun money(value: Double?): String? {
             if (!payVisible || value == null) return null
             return b.currency?.let { engine.formatMoney(value, it) } ?: run { noMoneyAnswer = true; null }
         }
         suspend fun entries(name: String, dayField: String, kind: String): List<SheetEntry>? = (entries[name] as? JsonArray)?.map { raw ->
             val row = raw as? JsonObject ?: return null
+            val waiting = engine.timesheetEntriesDeclinedWaiting(listOf(row))?.single() ?: return null
             val amount = (row["amount"] as? JsonPrimitive)?.doubleOrNull
             val decision = row.text("managerDecision").orEmpty()
             val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
             val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
             val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
             val shown = if (ownPage && amount != null && decided != null) {
-                engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = managerSigned)?.single() ?: return null
+                engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = decisionsApply || waiting)?.single() ?: return null
             } else null
             SheetEntry(
                 id = row.text("id").orEmpty(),
@@ -1303,6 +1313,7 @@ class PayData(
                 editAmountText = if (payVisible) money(revised ?: amount) else null,
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
+                declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -1341,6 +1352,8 @@ class PayData(
                     val ruleSheet = JsonObject(data + listOfNotNull(
                         entries["priceWorkEntries"]?.let { "priceWorkEntries" to it },
                         entries["expenseEntries"]?.let { "expenseEntries" to it },
+                        // A revision keeps what the exported sheet paid (1.167.0): the rule is told which version this is.
+                        ("revision" to JsonPrimitive(revision)).takeIf { revision > 0 },
                     ))
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
@@ -1348,6 +1361,7 @@ class PayData(
                         isRevision = engine.timesheetSheetIsRevision(
                             JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
                         ) ?: return unavailable,
+                        decisionsApply = decisionsApply,
                     ) ?: return unavailable
                 }
             }
@@ -1377,7 +1391,7 @@ class PayData(
                     ),
                 ) { engine.formatMoney(it, b.currency) } ?: return unavailable
             }
-            OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
+            OwnSheetSigning(engine, zone).build(request, loaded, rows.documents.isNotEmpty(), labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val labourOffline = (labourRead as? OwnLabourRead.Ready)?.offline == true
         return PayLoad.Ready(
@@ -1413,6 +1427,7 @@ class PayData(
                 managerSignedAtMs = (fields["managerSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 timeZone = zone,
                 entryTitles = entryTitles,
+                decisionsApply = ownPage && decisionsApply,
                 ownEntries = ownEntries,
                 cardsInput = cardsInput(data, documentId, revisionLabel, sheetStart, sheetEnd, who, signerIds, labourRead, labour, b),
                 payRuns = if (labourRead == null) null else SheetPayRuns(b.run.label, b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),

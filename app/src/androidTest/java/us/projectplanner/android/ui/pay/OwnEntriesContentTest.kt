@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,9 +13,11 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -175,6 +178,50 @@ class OwnEntriesContentTest {
         rule.onNodeWithTag("pay.sheet.entries.addExpense").assertIsEnabled()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.entries.message"))
         rule.onNodeWithTag("pay.sheet.entries.message").assertTextEquals("Connect to the internet to change this")
+    }
+
+    private val waiting = SheetEntry(
+        "e1", "Parking", "Site visit", "2026-12-04", "£12.00", "pending", kind = "expense", shownAmount = "£0.00", shownAmountWas = "£12.00",
+        declinedWaiting = "Declined, changed since, waiting for review",
+    )
+    private val declined = SheetEntry("p1", "Skirting", "Plot 4", "2026-12-02", "£120.50", "declined", kind = "priceWork", shownAmount = "£0.00", shownAmountWas = "£120.50")
+    private val approved = SheetEntry("p2", "Doors", "", "2026-12-03", "£80.00", "approved", kind = "priceWork", shownAmount = "£80.00")
+
+    /** 1.167.0: the line manager's decisions show before anyone signs, and one changed since says it waits, at £0. */
+    @Test fun aDeclinedEntryShowsNothingPaidBeforeAnyoneSigns() {
+        var shown by mutableStateOf(sheet(open).copy(priceWork = listOf(declined, approved), expenses = listOf(waiting), decisionsApply = true))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}, entries = actions()) }
+        fun holdsText(tag: String, words: String, there: Boolean = true) {
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds(tag))
+            val node = rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+            if (there) node.assertExists() else node.assertDoesNotExist()
+        }
+        holdsText("pay.sheet.priceWork.p1", "Declined")
+        rule.onNodeWithTag("pay.sheet.priceWork.p1.amount").assertContentDescriptionEquals("was £120.50, now £0.00")
+        // Nobody signed: an entry nobody decided reads as approved too, so no word says it was.
+        holdsText("pay.sheet.priceWork.p2", "Approved", there = false)
+        holdsText("pay.sheet.expenses.e1", "Declined, changed since, waiting for review")
+        rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertContentDescriptionEquals("was £12.00, now £0.00")
+        // Still theirs to change.
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.expenses.e1.edit"))
+        rule.onNodeWithTag("pay.sheet.expenses.e1.edit").assertIsEnabled()
+        // Once the line manager signed, an approved one says so.
+        shown = shown.copy(managerSigned = true)
+        holdsText("pay.sheet.priceWork.p2", "Approved")
+        // As it was exported, with no line manager's signature: no decision shows.
+        shown = shown.copy(managerSigned = false, decisionsApply = false, priceWork = listOf(declined.copy(shownAmount = "£120.50", shownAmountWas = null)))
+        holdsText("pay.sheet.priceWork.p1", "Declined", there = false)
+    }
+
+    @Test fun aDeclinedEntryFitsUnderEachPhoneCondition() {
+        val shown = sheet(open).copy(priceWork = listOf(declined), expenses = listOf(waiting), decisionsApply = true)
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(shown), onBack = {}, entries = actions()) }) {
+            for (tag in listOf("pay.sheet.priceWork.p1", "pay.sheet.expenses.e1.waiting", "pay.sheet.expenses.e1.edit")) {
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds(tag))
+                rule.onNodeWithTag(tag, useUnmergedTree = true).assertExists()
+                rule.assertTextsNotCut(tag)
+            }
+        }
     }
 
     @Test fun theEntriesFitUnderEachPhoneCondition() {

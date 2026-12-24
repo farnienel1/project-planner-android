@@ -27,9 +27,12 @@ class OwnSheetSigningTest {
     private val sheet = json("""{"revision":0}""")
     private val ready = SheetLabour.Ready(
         emptyList(), SheetLabourTotals("£510.00", "£12.00", "£522.00", extrasLabel = "Extras (price work & expenses)", priceWork = "£5.00", expenses = "£7.00"), emptyList(), mustSignAgain = false,
+        payrollLines = listOf(json("""{"id":"op-b1-normal","amount":255}""")),
     )
     private val noChanges = json("""{"heading":"Changed by your line manager","summary":"","rows":[],"collapsedCount":0,"showAllLabel":null}""")
     private var changesAsked: JsonObject? = null
+    private var recordAsked: JsonArray? = null
+    private val record = Json.parseToJsonElement("""[{"bookingId":"b1","amountPence":25500}]""") as JsonArray
 
     private fun answers(maySign: Boolean = true, changes: JsonElement = noChanges): Map<String, (JsonArray) -> JsonElement> = mapOf(
         "timesheetRevisionDraftState" to { _ -> json("""{"personMaySign":$maySign}""") },
@@ -37,16 +40,26 @@ class OwnSheetSigningTest {
         "personSignatureName" to { _ -> JsonPrimitive("Sam Jones") },
         "timesheetBookingDocuments" to { a -> a[0] },
         "timesheetReviewerChangesForPerson" to { a -> changesAsked = a[0].jsonObject; changes },
+        "timesheetSignedLiveLines" to { a -> JsonArray((a[0] as JsonArray).map { JsonObject(it.jsonObject + ("live" to JsonPrimitive(true))) }) },
+        "signedTimesheetBookingRecord" to { a -> recordAsked = a; record },
     )
 
     private suspend fun build(
-        labour: SheetLabour = ready, signed: Boolean = false, selfSigned: Boolean = false, rules: Map<String, (JsonArray) -> JsonElement> = answers(),
-    ) = OwnSheetSigning(CannedEngine(rules), "Europe/London").build(request, sheet, labour, signed, selfSigned, listOf(person, json("""{"id":"m1","firstName":"Pat","surname":"Lee","email":"p@x.test"}""")))
+        labour: SheetLabour = ready, signed: Boolean = false, selfSigned: Boolean = false, rules: Map<String, (JsonArray) -> JsonElement> = answers(), stored: Boolean = true,
+    ) = OwnSheetSigning(CannedEngine(rules), "Europe/London").build(request, sheet, stored, labour, signed, selfSigned, listOf(person, json("""{"id":"m1","firstName":"Pat","surname":"Lee","email":"p@x.test"}""")))
 
     @Test fun anUnsignedSheetOffersThePageWithTheSheetsOwnFigures() = runTest {
-        val page = SignPage("Sam Jones", "£510.00", "£5.00", "£7.00", "£522.00", changes = null, request = request)
+        val page = SignPage("Sam Jones", "£510.00", "£5.00", "£7.00", "£522.00", changes = null, request = request, shown = SignShown(sheet, stored = true, bookings = record))
         assertEquals(SheetSigning(counterSigned = true, offer = SignOffer.Open(again = false, page = page)), build())
         assertEquals(SheetSigning(counterSigned = false, offer = SignOffer.Open(again = false, page = page)), build(selfSigned = true))
+    }
+
+    /** What the save compares (1.167.0, P601): the sheet and the bookings of the very figures on the page. */
+    @Test fun thePageCarriesTheSheetAndBookingsItShows() = runTest {
+        val page = (build(stored = false)!!.offer as SignOffer.Open).page
+        assertEquals(SignShown(sheet, stored = false, bookings = record), page.shown)
+        assertEquals("the lines the figures are of", json("""{"id":"op-b1-normal","amount":255,"live":true}"""), (recordAsked!![0] as JsonArray).single())
+        assertEquals("b1", (recordAsked!![1] as JsonArray).single().jsonObject["id"]!!.let { (it as JsonPrimitive).content })
     }
 
     @Test fun aSignedSheetIsOfferedAgainOnlyWhenItMustBeSignedAgain() = runTest {
@@ -90,7 +103,7 @@ class OwnSheetSigningTest {
     }
 
     @Test fun noAnswerIsRulesUnavailable() = runTest {
-        for (rule in listOf("timesheetRevisionDraftState", "personSignatureName", "timesheetBookingDocuments", "timesheetReviewerChangesForPerson")) {
+        for (rule in listOf("timesheetRevisionDraftState", "personSignatureName", "timesheetBookingDocuments", "timesheetReviewerChangesForPerson", "timesheetSignedLiveLines", "signedTimesheetBookingRecord")) {
             assertNull(rule, build(rules = answers() - rule))
         }
         assertNull(build(rules = answers(maySign = false) - "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE"))

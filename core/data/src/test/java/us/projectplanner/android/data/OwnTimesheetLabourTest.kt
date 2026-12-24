@@ -155,9 +155,11 @@ class OwnTimesheetLabourTest {
         sheet: JsonObject = unsigned,
         managerSigned: Boolean = false,
         operativeSigned: Boolean = false,
+        exported: Boolean = false,
     ) = OwnTimesheetLabour(engine, "Europe/London").build(
         inputs, sheet, "2026-11-01", "2026-11-15", "GBP",
         managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, isRevision = false,
+        decisionsApply = OwnSheetDecisions.apply(managerSigned, exported, signedCopy = sheet["weeklyReportOverride"] is JsonObject),
     )
 
     @Test fun whileThePayInputsLoadTheCardSaysSoAndNothingIsPriced() = runTest {
@@ -198,9 +200,41 @@ class OwnTimesheetLabourTest {
         assertTrue(ready.lines[3].overlapping)
         assertEquals(listOf(SheetNotice("overlap", "Overlaps another booking — check with your manager")), ready.notices)
         assertEquals(SheetLabourTotals("£997.50", null, "£997.50", extrasLabel = EXTRAS, priceWork = "£0.00", expenses = "£0.00"), ready.totals)
-        // Nobody signed: no change check; the owner's totals are the raw ones.
+        // Nobody signed: no change check; the totals are the decided ones already (1.167.0), the labour reviews left to the rule.
         assertTrue(engine.argsOf("signedTimesheetChangeForPeriod").isEmpty())
-        assertEquals("raw", engine.argsOf("timesheetTotalsShown").first()[0].jsonObject["extrasMode"]?.jsonPrimitive?.content)
+        val asked = engine.argsOf("timesheetTotalsShown").single()[0].jsonObject
+        assertEquals("decided", asked["extrasMode"]?.jsonPrimitive?.content)
+        assertEquals(listOf(JsonNull, JsonPrimitive(false)), listOf(asked["applyLabourReviews"], asked["managerHasSigned"]))
+    }
+
+    private val declinedLine = """"payrollLineReviews":{"op-B-1-normal":{"decision":"declined"}}"""
+    private fun declining(): LabourCanned = LabourCanned(answers(review = { id -> if (id == "op-B-1-normal") json("""{"decision":"declined","revisedAmount":null}""") else JsonNull }))
+
+    /** 1.167.0 (P601): the person signs the figures the line manager's decisions give, so they see them before anyone signs. */
+    @Test fun aLineDeclinedBeforeAnyoneSignsShowsNothingPaid() = runTest {
+        val engine = declining()
+        val ready = build(engine, sheet = json("{$declinedLine}").jsonObject) as SheetLabour.Ready
+        assertEquals(listOf("£0.00", "£255.00", "declined", true), ready.lines.first().let { listOf(it.amount, it.amountWas, it.decision, it.removed) })
+        assertEquals("the words stay those of an unsigned sheet", EXTRAS, ready.totals.extrasLabel)
+    }
+
+    /** Exported with no line manager's signature: what it was exported with, at the amounts entered (RULEBOOK §8). */
+    @Test fun anExportedSheetNoLineManagerSignedStaysAsItWas() = runTest {
+        val engine = declining()
+        val sheet = json("""{"exportedAt":1,$declinedLine}""").jsonObject
+        val ready = build(engine, sheet = sheet, exported = true) as SheetLabour.Ready
+        assertEquals(listOf("£255.00", null, "", false), ready.lines.first().let { listOf(it.amount, it.amountWas, it.decision, it.removed) })
+        val asked = engine.argsOf("timesheetTotalsShown").single()[0].jsonObject
+        assertEquals("raw", asked["extrasMode"]?.jsonPrimitive?.content)
+        assertEquals("the rule is told it is exported", sheet, asked["sheet"])
+    }
+
+    /** RULEBOOK §8 "Timesheet totals", each case of its one sentence. */
+    @Test fun theDecisionsCountButOnAnExportedSheetNobodyCountersigned() {
+        assertTrue(OwnSheetDecisions.apply(managerSigned = false, exported = false, signedCopy = false))
+        assertTrue(OwnSheetDecisions.apply(managerSigned = true, exported = true, signedCopy = true))
+        assertTrue("a self-signed export's own copy", OwnSheetDecisions.apply(managerSigned = false, exported = true, signedCopy = true))
+        assertFalse(OwnSheetDecisions.apply(managerSigned = false, exported = true, signedCopy = false))
     }
 
     @Test fun theRuleGetsTheReadersRowsWithTheirInstantsNamedAsItReadsThem() = runTest {
@@ -254,7 +288,7 @@ class OwnTimesheetLabourTest {
         val sheet = json("""{"expenseEntries":[{"id":"e1","amount":40,"date":"2026-11-03T12:00:00Z"},{"id":"e2","amount":25,"date":"2026-11-10T12:00:00Z"}]}""").jsonObject
         suspend fun expenses(payProfile: JsonObject?): String = (OwnTimesheetLabour(engine, "Europe/London").build(
             inputs.copy(person = json("""{"id":"U-1","email":"sam@x.com"}""").jsonObject, payProfile = payProfile), sheet, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = false,
+            managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = false, decisionsApply = true,
         ) as SheetLabour.Ready).totals.expenses
         assertEquals("£25.00", expenses(profile))
         // Private pay off, or no profile stored: the users row as it is, and nothing is laid over it.
@@ -267,7 +301,7 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs.copy(bookingsFromServer = false), json("""{"operativeSignedAt":1}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = true, selfSigned = false, isRevision = false,
+            managerSigned = false, operativeSigned = true, selfSigned = false, isRevision = false, decisionsApply = true,
         )
         assertEquals(JsonPrimitive(false), engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject["liveLoaded"])
     }
@@ -320,7 +354,7 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs, json("""{"revision":1,"revisionOf":"timesheet_u-1_1"}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = true,
+            managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = true, decisionsApply = false,
         )
         assertEquals(listOf("decided"), engine.argsOf("timesheetTotalsShown").map { it[0].jsonObject["extrasMode"]?.jsonPrimitive?.content })
     }
