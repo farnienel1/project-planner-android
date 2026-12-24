@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,14 +23,22 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.BookingChanges
 import us.projectplanner.android.data.BookingRemoval
+import us.projectplanner.android.data.EarlierVersion
 import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerCancelChanges
+import us.projectplanner.android.data.ManagerCards
+import us.projectplanner.android.data.ManagerCorrection
+import us.projectplanner.android.data.ManagerDraftRevision
 import us.projectplanner.android.data.ManagerLabourLine
 import us.projectplanner.android.data.ManagerLateExtra
 import us.projectplanner.android.data.ManagerSheet
@@ -38,13 +47,18 @@ import us.projectplanner.android.data.ManagerSignOff
 import us.projectplanner.android.data.ManagerTotals
 import us.projectplanner.android.data.ManagerWait
 import us.projectplanner.android.data.OwnLabourInputs
+import us.projectplanner.android.data.OwnSheetStatus
+import us.projectplanner.android.data.SheetChangeRow
+import us.projectplanner.android.data.SheetChanges
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetReview
 import us.projectplanner.android.data.SheetReviewer
+import us.projectplanner.android.data.making
 import us.projectplanner.android.rulebook.ReviewBookingWarning
 import us.projectplanner.android.rulebook.ReviewedBooking
+import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -73,7 +87,7 @@ class ManagerReviewContentTest {
     )
     private val monday = ManagerLabourLine(
         "op-b1-normal", "2026-11-30", "J-1 · Station Road refurbishment", "Full day 07:30–16:00", "", overlapping = false, removed = false, decision = "",
-        amount = "£255.00", amountWas = null, canApprove = true, canRemoveBooking = true,
+        amount = "£255.00", amountWas = null, canApprove = true, canRemoveBooking = true, canEditBooking = true,
     )
     private val overtime = monday.copy(
         id = "op-b1-ot", title = "J-1 · Station Road refurbishment (Overtime)", times = "16:00–19:00", calculation = "6.5h × 2 − 0.5h break = 12.5h", overlapping = true,
@@ -92,7 +106,7 @@ class ManagerReviewContentTest {
         wait = null, lines = listOf(monday, overtime),
         totals = ManagerTotals(5, "42.50", "£1,275.00", "£191.25", "£1,466.25", "£100.00", "£12.50", "£1,578.75", 0),
         notices = listOf(SheetNotice("overlap", "Two bookings overlap. Both are paid.")), canReview = true, lateExtras = emptyList(), lateExtrasNote = null,
-        signOff = open, signerName = "Pat Lee", currency = "GBP", request = request,
+        signOff = open, signerName = "Pat Lee", currency = "GBP", request = request, changes = BookingChanges.OPEN,
     )
     private val parking = SheetEntry(
         "e1", "Parking", "NCP", "2026-12-05", "£12.50", "approved", kind = "expense", jobNumber = "J-1", decidedAmount = "£12.50", editAmount = 12.5, editAmountText = "£12.50",
@@ -182,6 +196,190 @@ class ManagerReviewContentTest {
         show(sheet(managed.copy(lines = listOf(monday.copy(canRemoveBooking = false)))))
         onSheet("pay.manager.line.op-b1-normal.approve")
         rule.onNodeWithTag("pay.manager.line.op-b1-normal.remove").assertDoesNotExist()
+    }
+
+    /** ⚙ opens that line's hours; a line with no booking of its own has none. */
+    @Test fun aCogOpensTheHoursOfThatLinesBooking() {
+        val asked = mutableListOf<ManagerLabourLine>()
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(sheet(managed.copy(lines = listOf(monday, overtime.copy(canEditBooking = false))))), onBack = {},
+                manager = ManagerReviewActions(onEditHours = { from, line -> assertEquals(request, from); asked += line }),
+            )
+        }
+        onSheet("pay.manager.line.op-b1-normal.edit").assertIsEnabled().performClick()
+        assertEquals(listOf(monday), asked)
+        onSheet("pay.manager.line.op-b1-ot.remove")
+        rule.onNodeWithTag("pay.manager.line.op-b1-ot.edit").assertDoesNotExist()
+    }
+
+    private val signedOff = managed.copy(
+        lines = listOf(monday.copy(canApprove = false)), canReview = false, signOff = ManagerSignOff.Done, changes = BookingChanges.AFTER_MAKE_CHANGES,
+        correction = ManagerCorrection(
+            label = "Correct this timesheet", action = "makeChanges", stopLabel = "Stop making changes", signedOff = "2026-12-08T09:00:00.000Z",
+            help = "Change or remove bookings, price work or expenses on this timesheet with ⚙ and ✕, then sign it off again. The person does not sign again; they are told it was changed and signed off.",
+            activeNote = "Making changes: use ⚙ to change a booking, price work or expense, or ✕ to remove it. The timesheet stays signed off until you change something; then sign it off again.",
+        ),
+    )
+
+    /** RULEBOOK §8 1.76.0: nothing may be pressed on a signed-off sheet until Make changes; then ✕ and ⚙, never ✓. */
+    @Test fun makeChangesOpensASignedOffSheetAndStopClosesIt() {
+        var making by mutableStateOf<String?>(null)
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(signedOff.making(making), managerSigned = true)), onBack = {}, manager = ManagerReviewActions(onMakeChanges = { making = it }))
+        }
+        onSheet("pay.manager.line.op-b1-normal")
+        for (button in listOf("approve", "remove", "edit")) rule.onNodeWithTag("pay.manager.line.op-b1-normal.$button").assertDoesNotExist()
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
+        onSheet("pay.manager.correct.help").assertTextContains("sign it off again", substring = true)
+        onSheet("pay.manager.correct.button").assertTextContains("Correct this timesheet").performClick()
+        assertEquals("2026-12-08T09:00:00.000Z", making)
+
+        onSheet("pay.manager.correct.active").assertTextContains("Making changes", substring = true)
+        onSheet("pay.manager.line.op-b1-normal.edit").assertIsEnabled()
+        onSheet("pay.manager.line.op-b1-normal.remove").assertIsEnabled()
+        rule.onNodeWithTag("pay.manager.line.op-b1-normal.approve").assertDoesNotExist()
+        onSheet("pay.review.expenses.e1.decline").assertIsEnabled()
+        onSheet("pay.review.expenses.e1.edit").assertIsEnabled()
+        rule.onNodeWithTag("pay.review.expenses.e1.approve").assertDoesNotExist()
+        onSheet("pay.manager.correct.stop").assertTextContains("Stop making changes").performClick()
+        assertEquals(null, making)
+        rule.onNodeWithTag("pay.manager.line.op-b1-normal.edit").assertDoesNotExist()
+    }
+
+    /** A sheet that cannot be corrected here says why, and has no button. */
+    @Test fun anOldSignedSheetSaysWhyItCannotBeCorrectedHere() {
+        show(sheet(signedOff.copy(changes = BookingChanges.NONE, correction = signedOff.correction!!.copy(action = null, help = "This timesheet was signed before 14 Nov.")), managerSigned = true))
+        onSheet("pay.manager.correct.label").assertTextEquals("Correct this timesheet")
+        onSheet("pay.manager.correct.help").assertTextEquals("This timesheet was signed before 14 Nov.")
+        rule.onNodeWithTag("pay.manager.correct.button").assertDoesNotExist()
+    }
+
+    private val cancelling = managed.copy(cancelChanges = ManagerCancelChanges("Cancel changes", "Cancel the 2 changes you made? Bookings go back to how they were."))
+
+    /** RULEBOOK §8 1.90.0: Cancel changes asks first. */
+    @Test fun cancelChangesAsksFirst() {
+        val cancelled = mutableListOf<ManagerSheetRequest>()
+        var ui by mutableStateOf(SheetReviewUi())
+        rule.setContent { SheetContent(PageState.Ready(sheet(cancelling)), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(onCancelChanges = { cancelled += it })) }
+        onSheet("pay.manager.cancelChanges").assertIsEnabled().performClick()
+        rule.onNodeWithText("Cancel the 2 changes you made?", substring = true).assertExists()
+        rule.onNodeWithTag("pay.manager.cancelChanges.keep").performClick()
+        rule.onNodeWithTag("pay.manager.cancelChanges.ask").assertDoesNotExist()
+        assertTrue(cancelled.isEmpty())
+        onSheet("pay.manager.cancelChanges").performClick()
+        rule.onNodeWithTag("pay.manager.cancelChanges.confirm").performClick()
+        assertEquals(listOf(request), cancelled)
+        rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = CANCEL_KEY) }
+        onSheet("pay.manager.cancelChanges").assertIsNotEnabled()
+        onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
+    }
+
+    /** RULEBOOK §8 1.167.0: declined, then changed by its owner. It pays nothing, and neither ✓ nor ✕ is chosen. */
+    @Test fun anEntryChangedSinceItWasDeclinedSaysItWaits() {
+        val waiting = parking.copy(decision = "pending", decidedAmount = "£0.00", declinedWaiting = "Declined, changed since, waiting for review")
+        show(sheet().copy(expenses = listOf(waiting)))
+        onSheet("pay.review.expenses.e1.waiting").assertTextEquals("Declined, changed since, waiting for review")
+        onSheet("pay.review.expenses.e1.amount").assertTextEquals("£12.50")
+        for (button in listOf("approve", "decline", "edit")) onSheet("pay.review.expenses.e1.$button").assertIsEnabled()
+    }
+
+    @Test fun theCorrectionCardHoldsUnderEachPhoneCondition() {
+        val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges)
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(shown.making(shown.correction!!.signedOff), managerSigned = true)), onBack = {}) }) { condition ->
+            onSheet("pay.manager.line.op-b1-normal.edit").assertUsable()
+            onSheet("pay.manager.correct.active")
+            rule.assertTextsNotCut("pay.manager.correct")
+            onSheet("pay.manager.correct.stop").assertUsable()
+            onSheet("pay.manager.cancelChanges").assertUsable()
+            if (condition.dark) {
+                onSheet("pay.manager.correct.stop")
+                rule.onNode(hasText("Stop making changes"), useUnmergedTree = true).assertStandsOutInDark()
+            }
+        }
+    }
+
+    /** iOS `ClaimEvidenceLinks`: the files under an entry and a late extra, to open before deciding. */
+    @Test fun theEvidenceOfAnEntryOpensFromUnderIt() {
+        val ticket = Json.parseToJsonElement("""{"name":"Parking ticket","path":"p/1.jpg","kind":"photo"}""").jsonObject
+        val audit = Json.parseToJsonElement("""{"name":"Wall audit","path":"p/2.pdf","kind":"personalSiteAudit"}""").jsonObject
+        val late = listOf(tolls.copy(entry = tolls.entry.copy(evidence = listOf(audit))), wall.copy(entry = wall.entry.copy(legacyReceipt = "Older receipt, not stored")))
+        show(sheet(managed.copy(lateExtras = late)).copy(expenses = listOf(parking.copy(evidence = listOf(ticket)))))
+        onSheet("pay.review.expenses.e1.file.0").assertTextEquals("Parking ticket").assertHasClickAction()
+        onSheet("pay.manager.late.0.file.0").assertTextContains("Wall audit", substring = true).assertHasClickAction()
+        onSheet("pay.manager.late.1.legacyReceipt").assertTextEquals("Older receipt, not stored")
+    }
+
+    private val drafted = managed.copy(
+        draft = ManagerDraftRevision(
+            RevisionDraft(bookingEdits = 1, canSend = true, sendLabel = "Save changes and send timesheet to Ollie", help = "Sends REV 1 to Ollie to review and sign. You sign it off after.", cancelLabel = "Cancel revision"),
+            question = "Cancel REV 1? The revision is deleted and nothing is sent.", previousId = "timesheet_ollie_0",
+        ),
+    )
+
+    /** RULEBOOK §8 1.77.0: an exported sheet is corrected in a revision, which the same button makes. */
+    @Test fun anExportedSheetIsCorrectedInARevision() {
+        val created = mutableListOf<ManagerSheetRequest>()
+        var ui by mutableStateOf(SheetReviewUi())
+        val exported = signedOff.copy(changes = BookingChanges.NONE, correction = signedOff.correction!!.copy(action = "createRevision", help = "This creates REV 1 as a draft."))
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(exported, managerSigned = true)), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(onCreateRevision = { created += it }))
+        }
+        onSheet("pay.manager.correct.help").assertTextEquals("This creates REV 1 as a draft.")
+        onSheet("pay.manager.correct.button").assertTextContains("Correct this timesheet").performClick()
+        assertEquals(listOf(request), created)
+        rule.runOnIdle { ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = REVISION_KEY) }
+        onSheet("pay.manager.correct.button").assertIsNotEnabled()
+        onSheet("pay.manager.correct.saving").assertTextEquals("Saving…")
+    }
+
+    /** RULEBOOK §8 1.90.0, 1.98.0: a draft is sent once something differs, and cancelled after a question. */
+    @Test fun aDraftRevisionIsSentOrCancelledAfterAQuestion() {
+        val sent = mutableListOf<ManagerSheetRequest>()
+        val cancelled = mutableListOf<Pair<ManagerSheetRequest, String>>()
+        var shown by mutableStateOf(drafted.copy(draft = drafted.draft!!.run { copy(draft = draft.copy(canSend = false, help = "Change a booking first.")) }))
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(shown)), onBack = {}, manager = ManagerReviewActions(onSendRevision = { sent += it }, onCancelRevision = { from, previous -> cancelled += from to previous }))
+        }
+        onSheet("pay.manager.revision.send").assertIsNotEnabled()
+        onSheet("pay.manager.revision.help").assertTextEquals("Change a booking first.")
+        rule.runOnIdle { shown = drafted }
+        onSheet("pay.manager.revision.send").assertTextContains("Save changes and send timesheet to Ollie").assertIsEnabled().performClick()
+        assertEquals(listOf(request), sent)
+
+        onSheet("pay.manager.revision.cancel").performClick()
+        rule.onNodeWithText("Cancel REV 1? The revision is deleted and nothing is sent.").assertExists()
+        rule.onNodeWithTag("pay.manager.revision.cancel.keep").performClick()
+        rule.onNodeWithTag("pay.manager.revision.cancel.ask").assertDoesNotExist()
+        assertTrue(cancelled.isEmpty())
+        onSheet("pay.manager.revision.cancel").performClick()
+        rule.onNodeWithTag("pay.manager.revision.cancel.confirm").performClick()
+        assertEquals(listOf(request to "timesheet_ollie_0"), cancelled)
+    }
+
+    private val cards = ManagerCards(
+        OwnSheetStatus("Your turn: check the changes", "action"),
+        SheetChanges("What changed", "1 booking changed", listOf(SheetChangeRow("Mon 30 Nov", "J-1 · Station Road refurbishment", "8h", "6h", "Changed", "amber", "Monday, changed")), 1, null),
+        "Earlier versions", listOf(EarlierVersion("timesheet_ollie_0", "Original", 1796300000000.0)),
+    )
+
+    @Test fun theTopOfThePageSaysWhoseTurnItIsWhatChangedAndTheEarlierVersions() {
+        show(sheet(managed.copy(cards = cards)))
+        onSheet("pay.sheet.statusCard.text").assertTextEquals("Your turn: check the changes")
+        onSheet("pay.sheet.changes")
+        for (text in listOf("1 booking changed", "J-1 · Station Road refurbishment")) words("pay.sheet.changes", text)
+        onSheet("pay.sheet.earlier.timesheet_ollie_0")
+        words("pay.sheet.earlier", "Earlier versions")
+        words("pay.sheet.earlier", "Original")
+    }
+
+    @Test fun theDraftRevisionHoldsUnderEachPhoneCondition() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(drafted.copy(cards = cards))), onBack = {}) }) { condition ->
+            onSheet("pay.manager.revision.send").assertUsable()
+            onSheet("pay.manager.revision.cancel").assertUsable()
+            rule.assertTextsNotCut("pay.manager.revision")
+            if (condition.dark) rule.onNode(hasText("Cancel revision"), useUnmergedTree = true).assertStandsOutInDark()
+        }
     }
 
     private val bookingRemoval = BookingRemoval(

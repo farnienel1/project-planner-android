@@ -91,8 +91,8 @@ data class SheetLabourTotals(
     val note: String? = null,
 )
 
-/** A notes-card row of the person's sheet (iOS `TimesheetNoticeRow`, amber). */
-data class SheetNotice(val id: String, val text: String)
+/** A notes-card row of a sheet (iOS `TimesheetNoticeRow`): amber, or blue ([info]). */
+data class SheetNotice(val id: String, val text: String, val info: Boolean = false)
 
 /** The labour part of the person's own sheet. */
 sealed interface SheetLabour {

@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.LateExtraRow
 import us.projectplanner.android.data.OwnEntryRef
@@ -237,7 +238,12 @@ private fun AddTile(
 @Composable
 private fun EvidenceLinks(entries: OwnSheetEntries, entry: OwnEntryRef, tag: String, onOpen: (FileViewerRequest) -> Unit) {
     val start = entries.starts[entry] ?: return
-    start.evidence.forEachIndexed { i, file ->
+    EvidenceLinks(start.evidence, entries.words.legacyReceipt.takeIf { !start.input.receiptName.isNullOrEmpty() }, tag, onOpen)
+}
+
+@Composable
+internal fun EvidenceLinks(files: List<JsonObject>, legacyReceipt: String?, tag: String, onOpen: (FileViewerRequest) -> Unit) {
+    files.forEachIndexed { i, file ->
         val path = file.text("path") ?: return@forEachIndexed
         val name = file.text("name").orEmpty()
         Row(
@@ -251,8 +257,8 @@ private fun EvidenceLinks(entries: OwnSheetEntries, entry: OwnEntryRef, tag: Str
             )
         }
     }
-    if (start.evidence.isEmpty() && !start.input.receiptName.isNullOrEmpty()) {
-        Text(entries.words.legacyReceipt, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.legacyReceipt"))
+    if (files.isEmpty() && legacyReceipt != null) {
+        Text(legacyReceipt, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.legacyReceipt"))
     }
 }
 

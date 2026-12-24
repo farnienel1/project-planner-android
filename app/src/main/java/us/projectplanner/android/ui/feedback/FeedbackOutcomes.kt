@@ -10,6 +10,7 @@ import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.JobTypeSave
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnSave
@@ -239,6 +240,13 @@ object FeedbackOutcomes {
         SignOutcome.AlreadySigning -> null
         is SignOutcome.Offline, SignOutcome.RulesUnavailable, is SignOutcome.NotLoaded, is SignOutcome.Refused, is SignOutcome.Changed,
         SignOutcome.NotNow, is SignOutcome.Failed, SignOutcome.Unconfirmed -> FeedbackEvent.ACTION_REFUSED
+    }
+
+    /** A line manager signed a timesheet off (parity A67; iOS `OperativeTimesheetReviewView.finaliseManagerSignOff`): `timesheetSigned`, else `actionRefused`. */
+    fun counterSignature(result: ManagerSaveOutcome): FeedbackEvent? = when (result) {
+        ManagerSaveOutcome.Saved -> FeedbackEvent.TIMESHEET_SIGNED
+        ManagerSaveOutcome.Busy -> null
+        else -> FeedbackEvent.ACTION_REFUSED
     }
 
     /** A price work or expense line saved by its owner (iOS `PayeClaimsViews` → `timesheetSaved`). */

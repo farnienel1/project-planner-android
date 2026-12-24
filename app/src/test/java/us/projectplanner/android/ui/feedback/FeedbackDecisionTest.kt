@@ -17,6 +17,7 @@ import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.LeaveRequestResult
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
@@ -215,6 +216,16 @@ class FeedbackDecisionTest {
             SignOutcome.Offline("x"), SignOutcome.RulesUnavailable, SignOutcome.NotLoaded("x"), SignOutcome.Refused("x"), SignOutcome.Changed("x"),
             SignOutcome.NotNow, SignOutcome.Failed("x"), SignOutcome.Unconfirmed,
         )) assertEquals("$not", FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.ownSignature(not))
+    }
+
+    /** iOS `finaliseManagerSignOff`: the same for the line manager's signature. */
+    @Test fun signingATimesheetOff() {
+        assertEquals(FeedbackEvent.TIMESHEET_SIGNED, FeedbackOutcomes.counterSignature(ManagerSaveOutcome.Saved))
+        assertNull("the press did nothing", FeedbackOutcomes.counterSignature(ManagerSaveOutcome.Busy))
+        for (not in listOf(
+            ManagerSaveOutcome.Offline("x"), ManagerSaveOutcome.RulesUnavailable, ManagerSaveOutcome.NotLoaded("x"), ManagerSaveOutcome.Refused("x"), ManagerSaveOutcome.Gone("x"),
+            ManagerSaveOutcome.NotNow, ManagerSaveOutcome.DecisionsPending, ManagerSaveOutcome.Failed("x"), ManagerSaveOutcome.Unconfirmed,
+        )) assertEquals("$not", FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.counterSignature(not))
     }
 
     @Test fun claimsAndOvertime() {

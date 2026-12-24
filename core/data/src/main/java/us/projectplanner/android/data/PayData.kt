@@ -113,6 +113,7 @@ import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
 import us.projectplanner.android.rulebook.timesheetListBucket
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
+import us.projectplanner.android.rulebook.timesheetRevisionDocId
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import us.projectplanner.android.rulebook.timesheetSheetIsRevision
@@ -267,11 +268,22 @@ data class SheetEntry(
     val shownAmount: String? = null,
     val shownAmountWas: String? = null,
     /**
-     * `TIMESHEET_ENTRY_DECLINED_WAITING_LABEL` for one the line manager declined and the person changed since
-     * (`timesheetEntryDeclinedWaiting`): it pays nothing until it is reviewed again. Null otherwise.
+     * `TIMESHEET_ENTRY_DECLINED_WAITING_LABEL` on an entry the person changed after their line manager declined it
+     * (`timesheetEntryDeclinedWaiting`, 1.167.0): it pays nothing until it is reviewed again. Null on every other entry.
      */
     val declinedWaiting: String? = null,
+    /** A reviewer's page: each file of the entry (`name`, `path`, `kind`), to open before deciding. */
+    val evidence: List<JsonObject> = emptyList(),
+    /** `CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE` on an older expense that kept only a receipt's name. */
+    val legacyReceipt: String? = null,
 )
+
+/** The files of a timesheet entry's row and, on an older expense with only a receipt's name, the words for it. Null: no rulebook answer. */
+internal suspend fun entryEvidence(engine: RulebookEngine, row: JsonObject): Pair<List<JsonObject>, String?>? {
+    val files = (row["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    if (files.isNotEmpty() || row.text("receiptName").isNullOrEmpty()) return files to null
+    return files to (engine.textConstant("CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE") ?: return null)
+}
 
 /**
  * The reviewer's part of Review Timesheet (parity A67): present only when the viewer reviews this sheet
@@ -285,7 +297,20 @@ data class SheetReview(
      * yet (P232, known issue #152): the decisions are held back and the page says why.
      */
     val heldForBookingCheck: Boolean = false,
+    /** ✓ ✕ ⚙ on an entry its person changed after it was declined ([SheetEntry.declinedWaiting]), on a self-signed sheet. */
+    val declinedOpen: Boolean = false,
 )
+
+/** What a reviewer may press on one price work or expense entry. */
+enum class EntryButtons {
+    NONE,
+
+    /** ✕ and ⚙ on a signed-off entry, while making changes. */
+    CHANGE,
+
+    /** ✓ ✕ ⚙. */
+    DECIDE,
+}
 
 /** One timesheet, read only (iOS own sheet and Review Timesheet, without the actions). */
 data class SheetDetail(
@@ -352,7 +377,14 @@ data class SheetDetail(
     val payRuns: SheetPayRuns? = null,
     /** The person's own sheet: the line manager's decisions count in its figures ([OwnSheetDecisions]), also before anyone signs. */
     val decisionsApply: Boolean = false,
-)
+) {
+    /** What the reviewer may press on [entry]: every part of the answer is the rulebook's ([ReviewStanding]). */
+    fun buttons(entry: SheetEntry): EntryButtons = when {
+        review?.canDecide == true || review?.declinedOpen == true && entry.declinedWaiting != null -> EntryButtons.DECIDE
+        review != null && manager?.making == true -> EntryButtons.CHANGE
+        else -> EntryButtons.NONE
+    }
+}
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
 data class OvertimeHub(
@@ -1113,7 +1145,8 @@ class PayData(
         val selfSigned = selfSigned(listOf(person), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
         val revision = engine.parseTimesheetRevisionDocId(documentId)?.get("revision")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         val revisionLabel = engine.timesheetRevisionLabel(revision) ?: return@then flowOf(PayLoad.RulesUnavailable)
-        val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewerInput = reviewerInput(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewer = engine.timesheetWriterIsReviewer(reviewerInput) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val who = SheetReviewer(reviewer, selfSigned)
         // The person's own sheet shows its labour lines (iOS `MyTimesheetView`), and so does its reviewer's page (A67).
         // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
@@ -1125,19 +1158,43 @@ class PayData(
             reviewer && b.user(personId) != null -> ownLabourReads(b, person, startDayKey, endDayKey, reviewing = true)
             else -> flowOf(null)
         }
-        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
+        val reviewing = reviewer && !own
+        val seesEvery = if (reviewing) engine.seesEveryUserTimesheet(b.role) ?: return@then flowOf(PayLoad.RulesUnavailable) else false
+        val versions: Flow<List<StoredDocument>?> = if (reviewing) otherVersions(documentId, revision) else flowOf(null)
+        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour, versions) { rows, read, others -> Triple(rows, read, others) }
             .distinctUntilChanged()
-            .settled({ listOf(it.first) }) { (rows, read), offline ->
+            .settled({ listOf(it.first) }) { (rows, read, others), offline ->
                 buildSheet(
                     rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read.takeIf { own }, revision,
                     // My Timesheets opens every sheet of theirs as their own users id, an older login's too (known issue #575).
                     signerIds = myIds.takeIf { own && personId == session.uid },
                     signElsewhere = own && personId != session.uid,
                     reviewRead = read.takeIf { !own }, person = person,
+                    context = if (!reviewing) null else SheetReviewContext(
+                        versions = others?.let { it + rows.documents.map { row -> StoredDocument(documentId, row.data) } },
+                        reviewer = reviewerInput, roster = b.users, viewerIsAdmin = seesEvery, revisionLabel = revisionLabel,
+                        nowMs = Instant.parse(b.nowIso).toEpochMilli(),
+                    ),
                 )
             }
         if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
             .with(page, myIds, b.organization, b.users, b.operatives)
+    }.distinctUntilChanged()
+
+    /**
+     * The other stored versions of the pay run of [documentId] (its number is [revision]), for its reviewer: the ones before it
+     * and the one after it, each by its own id (`timesheetRevisionDocId`), as the security rules let a reviewer read them. A
+     * version that is not stored is left out. Null until the server has answered for all of them, and when a read failed.
+     */
+    private fun otherVersions(documentId: String, revision: Int): Flow<List<StoredDocument>?> = flow {
+        emit(null)
+        val base = engine.parseTimesheetRevisionDocId(documentId)?.text("baseDocumentId") ?: return@flow
+        // No id past the last revision there may be.
+        val ids = (0..revision + 1).mapNotNull { engine.timesheetRevisionDocId(base, it)?.takeIf(String::isNotBlank) }.filter { it != documentId }
+        emitAll(combine(ids.map { listener.listenDocument("organizations/$orgId/settings/$it") }) { parts ->
+            if (parts.any { it.failedSources > 0 || cacheOnlyEmpty(it) }) null
+            else parts.toList().zip(ids).flatMap { (rows, id) -> rows.documents.map { StoredDocument(id, it.data) } }
+        })
     }.distinctUntilChanged()
 
     /** The reads behind the person's own labour lines, or what stops them. */
@@ -1284,16 +1341,16 @@ class PayData(
     }
 
     /**
-     * `timesheetWriterIsReviewer` for the viewer and [person], with the inputs iOS `TimesheetApprovalPolicy.writerIsReviewer`
+     * `timesheetWriterIsReviewer`'s input for the viewer and [person], as iOS `TimesheetApprovalPolicy.writerIsReviewer`
      * passes (`InvoicingView.swift` :779): every id the viewer goes by (`personIdSet` over the roster), their former ids,
      * whether they are an admin (`taskViewerRole(...).isAdmin`, the level the rules read) and the subject's line
      * managers (`lineManagerIds`, as web `lineManagerUserIds`). Null: no rulebook answer.
      */
-    private suspend fun reviewerOf(b: Base, person: JsonObject, personId: String): Boolean? {
+    private suspend fun reviewerInput(b: Base, person: JsonObject, personId: String): JsonObject? {
         val roster = JsonArray(b.users)
         val aliases = engine.personIdSet(session.user, roster) ?: return null
         val managers = engine.lineManagerIds(person, b.users) ?: return null
-        return engine.timesheetWriterIsReviewer(JsonObject(mapOf(
+        return JsonObject(mapOf(
             "writerUserId" to JsonPrimitive(session.uid),
             "subjectUserId" to JsonPrimitive(personId),
             "writerIsAdmin" to JsonPrimitive(b.role.flag("isAdmin") == true),
@@ -1301,13 +1358,14 @@ class PayData(
             "writerAliasIds" to JsonArray(aliases.map(::JsonPrimitive)),
             "subjectLineManagerIds" to JsonArray(managers.map(::JsonPrimitive)),
             "roster" to roster,
-        )))
+        ))
     }
 
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
         payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
         signerIds: List<String>? = null, signElsewhere: Boolean = false, reviewRead: OwnLabourRead? = null, person: JsonObject? = null,
+        context: SheetReviewContext? = null,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -1336,6 +1394,7 @@ class PayData(
             val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
             val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
             val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
+            val (files, receipt) = if (ownPage) emptyList<JsonObject>() to null else entryEvidence(engine, row) ?: return null
             val shown = if (ownPage && amount != null && decided != null) {
                 engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = decisionsApply || waiting)?.single() ?: return null
             } else null
@@ -1352,11 +1411,14 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
-                editAmount = if (payVisible) revised ?: amount else null,
-                editAmountText = if (payVisible) money(revised ?: amount) else null,
+                // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
+                editAmount = if (!payVisible) null else if (waiting) amount else revised ?: amount,
+                editAmountText = if (!payVisible) null else money(if (waiting) amount else revised ?: amount),
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
                 declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
+                evidence = files,
+                legacyReceipt = receipt,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -1454,6 +1516,7 @@ class PayData(
                 isRevision = engine.timesheetSheetIsRevision(
                     JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
                 ) ?: return unavailable,
+                context = context,
             ) ?: return unavailable
         }
         val labourOffline = ((labourRead ?: reviewRead) as? OwnLabourRead.Ready)?.offline == true
@@ -1480,7 +1543,7 @@ class PayData(
                 total = total,
                 managerNote = data.text("managerNote")?.takeIf(String::isNotBlank),
                 // The bookings are checked here, so nothing is held back for them any more (P232).
-                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false) else review,
+                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false, declinedOpen = manager.declinedOpen) else review,
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
                 labour = labour,
