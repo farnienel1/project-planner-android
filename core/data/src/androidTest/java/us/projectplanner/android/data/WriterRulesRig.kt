@@ -92,7 +92,7 @@ internal class WriterRulesRig(private val tag: String) {
          * The [FirebaseApp] itself stays: deleting it breaks every later test (see `DataParityEmulatorTest.closeApp`).
          */
         private suspend fun closeEarlier() {
-            for (db in open) withTimeoutOrNull(10_000) { db.terminate().await() } ?: Log.w("WriterRulesRig", "An earlier test's Firestore did not close in time")
+            for (db in open) withTimeoutOrNull(10_000) { db.terminate().await(); true } ?: Log.w("WriterRulesRig", "An earlier test's Firestore did not close in time")
             open.clear()
         }
     }

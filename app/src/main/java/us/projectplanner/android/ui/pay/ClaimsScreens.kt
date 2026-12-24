@@ -192,8 +192,10 @@ internal fun PayeClaimsContent(
         subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
     ) {
         stateItems(state, "pay.claims") { claims ->
+            val payFailed = claims.payFailed
             when {
                 !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
+                payFailed != null -> item { ClaimNote(payFailedText(payFailed, claims.personName), "pay.claims.payFailed") }
                 !claims.paye -> item { ClaimNote(stringResource(R.string.pay_self_employed_claims, claims.personName), "pay.claims.selfEmployed") }
                 else -> {
                     if (!claims.writable) {

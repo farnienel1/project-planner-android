@@ -95,6 +95,8 @@ data class OvertimePage(
     val rangeStart: String,
     val rangeEnd: String,
     val rangeTitle: String,
+    /** The viewer's own pay type could not be read, so whether they have overtime here is not known. Nothing else is filled. */
+    val payFailed: Boolean = false,
     val lines: List<OvertimeLineItem> = emptyList(),
     val bookings: List<JsonObject> = emptyList(),
     val personIds: List<String> = emptyList(),
@@ -148,39 +150,39 @@ class OvertimeWork(
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
         base.then { b ->
             val person = personOf(b, personId)
-            val visible = canSeeOvertimeOf(b, personId)
-            val title = rangeTitle(start, end)
-            if (visible == null || title == null) return@then flowOf(PayLoad.RulesUnavailable)
-            val mine = personId.equals(session.uid, ignoreCase = true)
-            val hidden = OvertimePage(personId, name(person, personId), false, mine, start, end, title)
-            if (!visible) return@then flowOf(PayLoad.Ready(hidden, b.offline))
-            if (!b.organizationLoaded) return@then flowOf(PayLoad.RulesUnavailable)
-            val ids = engine.overtimePersonIds(person, b.users, b.operatives)
-            val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
-            val empty = engine.textConstant("OVERTIME_NO_LINES_MESSAGE")
-            if (ids == null || totalLabel == null || empty == null) return@then flowOf(PayLoad.RulesUnavailable)
-            val rows = combine(
-                listener.listen(orgId, live("bookings", "operativeId", ids)),
-                listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
-                listener.listen(orgId, live("overtimeRequests", "userId", ids)),
-                listener.listen(orgId, live("overtimeReviews", "userId", ids)),
-                listener.listen(orgId, live("overtimeReports", "userId", listOf(personId))),
-            ) { a, s, r, v, p -> listOf(a, s, r, v, p) }
-            val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
-            combine(rows, context) { r, c -> r to c }
-                .distinctUntilChanged()
-                .settled({ (r, _) -> r }) { (r, c), offline ->
-                    val (jobs, managers, viewer) = c
-                    when {
-                        jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
-                        jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable || viewer is ViewerState.RulesUnavailable -> PayLoad.RulesUnavailable
-                        else -> build(
-                            b, hidden.copy(visible = true), person, ids, r, (jobs as Live.Rows).items, (managers as Live.Rows).items,
-                            (viewer as ViewerState.Ready).viewer.viewer, totalLabel, empty, offline,
-                        )
-                    }
-                }
+            val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
+            val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
+            overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) { lines(b, hidden, person) }
         }.distinctUntilChanged()
+    }
+
+    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject): Flow<PayLoad<OvertimePage>> = with(pay) {
+        if (!b.organizationLoaded) return flowOf(PayLoad.RulesUnavailable)
+        val ids = engine.overtimePersonIds(person, b.users, b.operatives)
+        val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
+        val empty = engine.textConstant("OVERTIME_NO_LINES_MESSAGE")
+        if (ids == null || totalLabel == null || empty == null) return flowOf(PayLoad.RulesUnavailable)
+        val rows = combine(
+            listener.listen(orgId, live("bookings", "operativeId", ids)),
+            listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
+            listener.listen(orgId, live("overtimeRequests", "userId", ids)),
+            listener.listen(orgId, live("overtimeReviews", "userId", ids)),
+            listener.listen(orgId, live("overtimeReports", "userId", listOf(hidden.personId))),
+        ) { a, s, r, v, p -> listOf(a, s, r, v, p) }
+        val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
+        return combine(rows, context) { r, c -> r to c }
+            .distinctUntilChanged()
+            .settled({ (r, _) -> r }) { (r, c), offline ->
+                val (jobs, managers, viewer) = c
+                when {
+                    jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
+                    jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable || viewer is ViewerState.RulesUnavailable -> PayLoad.RulesUnavailable
+                    else -> build(
+                        b, hidden.copy(visible = true), person, ids, r, (jobs as Live.Rows).items, (managers as Live.Rows).items,
+                        (viewer as ViewerState.Ready).viewer.viewer, totalLabel, empty, offline,
+                    )
+                }
+            }
     }
 
     internal suspend fun build(

@@ -44,7 +44,7 @@ class OvertimeViewModel @Inject constructor(
         pageScope = scope
         val engine = shared.engine
         val org = shared.organization(session)
-        val pay = PayData(engine, org, shared.listener, session, scope)
+        val pay = PayData(engine, org, shared.listener, session, scope, platformConfig = shared.platformConfigSnapshots)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
         val actions = OvertimeActions(engine, session, writer, offlineGate, connectivity.isOnline, cancelled = cancelled)
         return OvertimeController(engine, OvertimeChoices(engine), actions, scope, work.page(person, start, end), connectivity.isOnline)
