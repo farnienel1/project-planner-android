@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueStopReason
 import us.projectplanner.android.data.CatalogueUploadCounts
+import us.projectplanner.android.data.CatalogueUploadMode
 import us.projectplanner.android.data.CatalogueUploadOutcome
 import us.projectplanner.android.data.CatalogueUploadPhase
 import us.projectplanner.android.data.CatalogueUploadProgress
@@ -68,6 +69,7 @@ import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
@@ -153,6 +155,8 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     val context = LocalContext.current
     // Each finished download is shared by the screen showing now; the view model keeps no screen.
     LaunchedEffect(c) { c.share.collect { openShareSheet(context, it) } }
+    // Which button the picker was opened by, for a file that arrives after Android closed the app (known issue #810).
+    KeepFilledForm(now = { c.mode.name }, reopen = { name -> CatalogueUploadMode.entries.firstOrNull { it.name == name }?.let { c.mode = it } })
     val picker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) c.picked(PickedCsv(context.applicationContext, uri))
     }
@@ -326,7 +330,7 @@ private fun Step(text: String) {
 
 @Composable
 private fun DownloadCard(title: String, detail: String, primary: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape)
             .background(if (primary) PPInk.BrandFill else PPInk.Card)

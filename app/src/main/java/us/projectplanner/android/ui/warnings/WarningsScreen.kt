@@ -725,7 +725,7 @@ private fun SortRow(direction: String, onSort: (String) -> Unit) {
 
 @Composable
 private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () -> Unit) {
-    StripeCard(PPInk.Slate, tag = "warnings.approved.${card.cardId}") {
+    StripeCard(PPInk.Slate, tag = "warnings.approved.${card.cardId}", radius = 16.dp) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)

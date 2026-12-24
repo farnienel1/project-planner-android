@@ -28,6 +28,12 @@ sealed interface AnchoredPeopleRead {
     data object RulesUnavailable : AnchoredPeopleRead
 }
 
+/** Somebody of the company whose users document could not be read; [refused]: the server turned the read down, so it always will. */
+data class UnreadPerson(val id: String, val refused: Boolean)
+
+/** The anchored people as [AnchoredPeople.readEach] found them: [documents] as in [AnchoredPeopleRead.Read], and who could not be read. */
+class AnchoredPeopleFound(val documents: List<StoredDocument>, val unread: List<UnreadPerson>)
+
 /**
  * RULEBOOK §1 "Anchored people": everyone a company's `members` lists and its creator are on its roster, also while their
  * users document names another company (somebody in two companies who opened the other one last), so
@@ -36,11 +42,12 @@ sealed interface AnchoredPeopleRead {
  * (`Rulebook+OrgRoster.swift`) do. A person whose document is confirmed missing is left out. So is one the server refuses,
  * as on web, which has no earlier row of them either: the security rules let an admin read these people only for the
  * admin's own home company, so no retry could help. Any other read that fails stops the page ([AnchoredPeopleRead.Stopped]).
+ * The Weekly report asks [readEach] instead and names both (§7, `weeklyReportUnreadNames`, `weeklyReportUnreadNotice`).
  *
  * Their document is given on as stored, as web and iPhone do, with only their level replaced by this company's
- * ([personHere]). So `isActive` is the stored one, and so is their rate until the page lays this company's pay profile
- * over it, as over everybody's: with no profile here it is the other company's (P622). For the Weekly report and the
- * Payrun Snapshot, which must be whole; the other pages have these people live from [OrganizationData.users].
+ * ([personHere]). So `isActive` is the stored one (P622), and so is their pay: the Weekly report takes it off
+ * (`organizationPayPerson`), the Payrun Snapshot lays this company's pay profile over it, as over everybody's. For these two,
+ * which must be whole; the other pages have these people live from [OrganizationData.users].
  *
  * One instance is one opening of a page: what was read is kept, so a live change reads only new people and refused ones.
  */
@@ -48,40 +55,46 @@ class AnchoredPeople(private val engine: RulebookEngine, private val reads: User
     /** By id; null for a document that is not there. */
     private val answered = mutableMapOf<String, JsonObject?>()
 
+    /** [readEach], for a page that stops when a read failed and goes on without somebody the server refuses. */
+    suspend fun read(listed: List<JsonObject>, organization: JsonObject, signedInUserId: String): AnchoredPeopleRead {
+        val found = readEach(listed, organization, signedInUserId) ?: return AnchoredPeopleRead.RulesUnavailable
+        if (found.unread.any { !it.refused }) {
+            return engine.weeklyReportWords(WeeklyReportWords.GenerateFailed)?.let(AnchoredPeopleRead::Stopped) ?: AnchoredPeopleRead.RulesUnavailable
+        }
+        return AnchoredPeopleRead.Read(found.documents)
+    }
+
     /**
+     * Reads everyone the company's own list does not hold. Null: no answer from the rulebook.
+     *
      * @param listed the users the company's own list holds, stored or parsed, each with its `id`.
      * @param organization the organisation's document as stored.
      */
-    suspend fun read(listed: List<JsonObject>, organization: JsonObject, signedInUserId: String): AnchoredPeopleRead {
+    suspend fun readEach(listed: List<JsonObject>, organization: JsonObject, signedInUserId: String): AnchoredPeopleFound? {
         val members = organization["members"] as? JsonObject
         val creator = organization.text("creatorUserId")
         suspend fun anchors(people: List<JsonObject>, missing: List<String>): RosterAnchors? =
             engine.rosterAnchors(organizationId, people.map(::rosterFields), members, creator, signedInUserId, missing)
 
-        val wanted = anchors(listed, emptyList())?.unreadIds ?: return AnchoredPeopleRead.RulesUnavailable
-        if (wanted.isEmpty()) return AnchoredPeopleRead.Read(emptyList())
+        val wanted = anchors(listed, emptyList())?.unreadIds ?: return null
+        if (wanted.isEmpty()) return AnchoredPeopleFound(emptyList(), emptyList())
         val refused = mutableSetOf<String>()
         coroutineScope {
             wanted.filterNot(answered::containsKey).map { id -> async { id to reads.document("users/$id") } }.awaitAll()
         }.forEach { (id, answer) ->
             when (answer) {
                 is ServerRead.Found -> answered[id] = answer.value
-                is ServerRead.Failed -> if (answer.code == PERMISSION_DENIED) refused += id
+                is ServerRead.Failed -> if (answer.refused) refused += id
             }
         }
 
         val found = wanted.mapNotNull { id -> answered[id]?.let { StoredDocument(id, it) } }
         val missing = wanted.filter { it in answered && answered[it] == null }
-        val left = anchors(listed + found.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, missing) ?: return AnchoredPeopleRead.RulesUnavailable
-        if ((left.unreadIds - refused).isNotEmpty()) {
-            return engine.weeklyReportWords(WeeklyReportWords.GenerateFailed)?.let(AnchoredPeopleRead::Stopped) ?: AnchoredPeopleRead.RulesUnavailable
-        }
-        return AnchoredPeopleRead.Read(found.map { engine.personHere(organizationId, it, members?.text(it.id), creator)?.document ?: return AnchoredPeopleRead.RulesUnavailable })
-    }
-
-    private companion object {
-        /** Firestore's code for a read the security rules refuse. */
-        const val PERMISSION_DENIED = "permission-denied"
+        val left = anchors(listed + found.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, missing) ?: return null
+        return AnchoredPeopleFound(
+            documents = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator)?.document ?: return null },
+            unread = left.unreadIds.map { UnreadPerson(it, refused = it in refused) },
+        )
     }
 }
 

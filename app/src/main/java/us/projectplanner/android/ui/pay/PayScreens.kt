@@ -721,7 +721,7 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
 @Composable
 private fun HubCard(title: String, status: String, detail: String, icon: ImageVector, family: PPFamily, tag: String, sheet: SheetRow?, onOpen: () -> Unit) {
     Box {
-        PPCard(tag = tag, onClick = onOpen) {
+        PPCard(radius = 20.dp, tag = tag, onClick = onOpen) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconTile(icon, family, size = 38.dp)
                 Spacer(Modifier.width(12.dp))
@@ -983,7 +983,7 @@ internal fun SheetContent(
                 item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
             }
             if (labour == null && sheet.total != null) item {
-                PPCard(tag = "pay.sheet.totals") {
+                PPCard(radius = 16.dp, tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
                     InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
                     InfoRow(stringResource(R.string.pay_total), sheet.total, "pay.sheet.total")

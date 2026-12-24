@@ -31,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.DeadlineLinks
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -100,10 +101,12 @@ class DeadlinesContentTest {
 
     /** iOS `dependenciesSection` before Scope and `historySection` last (DLScreens.swift:371–375). */
     @Test fun theDetailShowsWhatWaitsOnItAndItsHistoryLast() {
-        val shown = mutableStateOf(firstFix.copy(dependants = DeadlineSample.waiting, history = DeadlineSample.history))
+        val shown = mutableStateOf(firstFix.copy(links = DeadlineLinks(after = DeadlineSample.links.after), history = DeadlineSample.history))
         rule.setContent { DeadlineDetailContent(inDetail(shown.value), "d1", onBack = {}) }
         rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.knockOn"))
-        rule.onNodeWithText("2 deadlines depend on this", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deadline.waits.0").assert(hasText("Second fix") and hasText("Waits on this · due 27 Nov"))
+        rule.onNodeWithTag("deadline.waits.1").assert(hasText("Waits on this · No due date"))
+        rule.onNodeWithTag("deadline.finishFirst.0").assertDoesNotExist()
         rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.history.note"))
         rule.onNodeWithTag("deadline.history.1").assert(hasText("Progress updated to 20%") and hasText("Al Op · 1 Dec, 16:40"))
         shown.value = firstFix
@@ -112,21 +115,34 @@ class DeadlinesContentTest {
         rule.onNodeWithText("History").assertDoesNotExist()
     }
 
-    /** iOS `DLDependencyRow` (known issue #603): what it waits on itself stands before what waits on it, and alone when nothing does. */
+    /** iOS `DLDependencyRow` (known issue #603): what it waits on itself stands before what waits on it, each line with its square. */
     @Test fun theDetailShowsWhatMustFinishFirst() {
-        val shown = mutableStateOf(firstFix.copy(finishFirst = DeadlineSample.finishFirst, dependants = DeadlineSample.waiting))
-        rule.setContent { DeadlineDetailContent(inDetail(shown.value), "d1", onBack = {}) }
+        rule.setContent { DeadlineDetailContent(inDetail(firstFix.copy(links = DeadlineSample.links)), "d1", onBack = {}) }
         rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.knockOn"))
-        val steels = rule.onNodeWithText("Must finish first · Due in 3 days").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue(steels.top < rule.onNodeWithText("2 deadlines depend on this").getUnclippedBoundsInRoot().top)
-        shown.value = firstFix.copy(finishFirst = DeadlineSample.finishFirst)
+        rule.onNodeWithTag("deadline.finishFirst.0").performScrollTo().assert(hasText("Steels") and hasText("Must finish first · Due in 3 days"))
+        rule.onNodeWithTag("deadline.finishFirst.1").assert(hasText("Must finish first · No due date"))
+        val tops = listOf("finishFirst.0", "finishFirst.1", "waits.0", "waits.1").map { rule.onNodeWithTag("deadline.$it").getUnclippedBoundsInRoot().top }
+        assertEquals("in this order", tops.sorted(), tops)
+        for (tag in listOf("deadline.finishFirst.0", "deadline.waits.0")) {
+            val square = rule.onNodeWithTag("$tag.icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals("$tag's square", 36f, (square.right - square.left).value, 0.6f)
+        }
+    }
+
+    /** As on web; the iPhone's lines open nothing. Somebody else's deadline is words only: its page would show nothing. */
+    @Test fun aKnockOnLineOpensItsDeadlineWhenThePersonMaySeeIt() {
+        val opened = mutableListOf<String>()
+        rule.setContent { DeadlineDetailContent(inDetail(firstFix.copy(links = DeadlineSample.links)), "d1", onBack = {}, onOpenDeadline = { opened += it }) }
         rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.knockOn"))
-        rule.onNodeWithText("Must finish first · No due date").assertExists()
-        rule.onNodeWithText("2 deadlines depend on this").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.finishFirst.0").performScrollTo().performClick()
+        rule.onNodeWithTag("deadline.waits.0").performScrollTo().performClick()
+        rule.onNodeWithTag("deadline.waits.1").performScrollTo().performClick()
+        rule.onNodeWithTag("deadline.finishFirst.1").performScrollTo().assertHasNoClickAction()
+        assertEquals(listOf("d7", "d9", "d10"), opened)
     }
 
     @Test fun theHistoryStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = { DeadlineDetailContent(inDetail(firstFix.copy(finishFirst = DeadlineSample.finishFirst, dependants = DeadlineSample.waiting, history = DeadlineSample.history)), "d1", onBack = {}) }) { condition ->
+        rule.showUnderEachCondition(content = { DeadlineDetailContent(inDetail(firstFix.copy(links = DeadlineSample.links, history = DeadlineSample.history)), "d1", onBack = {}) }) { condition ->
             for (tag in listOf("deadline.knockOn", "deadline.history", "deadline.history.note")) {
                 rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag(tag))
                 rule.assertTextsNotCut(tag)

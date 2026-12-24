@@ -300,7 +300,7 @@ internal fun AnnualLeaveContent(
 @Composable
 internal fun LeaveNotRead(onRetry: () -> Unit, tag: String = "leave") {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("$tag.syncFailed"),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(20.dp)).background(LeavePalette.Card).padding(14.dp).testTag("$tag.syncFailed"),
     ) {
         Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.syncFailed.title"))
         Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("$tag.syncFailed.note"))
@@ -455,7 +455,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(
         Text(stringResource(R.string.leave_team_calendar_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
     }
     item {
-        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(10.dp).testTag("leave.teamCalendar")) {
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(LeavePalette.Card).padding(10.dp).testTag("leave.teamCalendar")) {
             TeamMonthNavigation(ui.teamMonthTitle, onTeamMonth)
             TeamCalendar(ui, selectedDay, onDay)
             ui.teamDays.firstOrNull { it.dayKey == selectedDay }?.let { TeamDaySummary(it) }
@@ -574,8 +574,8 @@ private fun BalanceRing(hero: BalanceHero, tag: String) {
 @Composable
 private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
-            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("$tag.adjustments"),
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(22.dp)).padding(16.dp).testTag("$tag.adjustments"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
@@ -818,7 +818,7 @@ internal fun EmptyCard(text: String, tag: String) {
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = LeavePalette.Ink2,
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(18.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LeavePalette.Card).padding(18.dp).testTag(tag),
     )
 }
 
@@ -887,7 +887,7 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
     // iOS draws the month on a card; the days keep the width they had.
-    Column(Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(horizontal = 4.dp, vertical = 12.dp).testTag("$tag.calendar")) {
+    Column(Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(22.dp)).background(LeavePalette.Card).padding(horizontal = 4.dp, vertical = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
             weekdays.forEach {
                 Text(
@@ -982,8 +982,8 @@ internal fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBi
     val cancellation = row.cancellation
     val name = row.name ?: if (onHub) stringResource(R.string.leave_approvals_someone) else ""
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
-            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(20.dp)).testTag(tag),
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(if (cancellation) LeavePalette.Violet else LeavePalette.Amber))
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1042,8 +1042,8 @@ internal fun LeaveListCard(
         else -> LeavePalette.Ink2
     }
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
-            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(20.dp)).testTag(tag),
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(colour))
         // iOS `VStack(spacing: 4)`: `.body` semibold, `.footnote`, `.caption` bold.

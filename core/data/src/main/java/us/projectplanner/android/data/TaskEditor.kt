@@ -105,10 +105,11 @@ sealed interface TaskSave {
 
     /**
      * The complete step is not ready (`taskCompleteStep.completeEnabled` false): [hint] is its words. Nothing was written.
-     * [task]: the task as it would have been stored (a `parseTaskDocument` row), when a colleague added a line since the
-     * step opened; null: the lines the screen has.
+     * [task]: the task as it would have been stored (a `parseTaskDocument` row), when a colleague added or unticked a line
+     * since the step opened; null: the lines the screen has. [stored]: that row's `items` and `completedItemIds` as they are
+     * stored now, and nothing else of it: the next save is judged against these two.
      */
-    data class NotReady(val hint: String?, val task: JsonObject? = null, override val maybeSaved: Boolean = false) : TaskSave
+    data class NotReady(val hint: String?, val task: JsonObject? = null, val stored: JsonObject? = null, override val maybeSaved: Boolean = false) : TaskSave
 
     /** `taskAccess` says no for this person and action. Nothing was written. */
     data object NotAllowed : TaskSave
@@ -168,7 +169,8 @@ interface TaskEditing {
  *   with `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created. No rulebook answer: nothing is written. A task is completed
  *   only when `taskCompleteStep` says so of the checklist as it will be stored, a line a colleague just added included.
  * - **Leaving**: a write runs in [scope], not in the page's own: the person may leave while it is sent, and it still ends
- *   with its notice (iOS saves in a `Task` of its own, and Cancel stays on).
+ *   with its notice (iOS saves in a `Task` of its own, and Cancel stays on). [scope] outlives a sign-out too, so a write
+ *   goes out only while [signedIn] is still the person who made it (as [AttachmentUploader.takeBack]).
  * - **Dates** are Firestore Timestamps, as iOS (`Timestamp(date:)`) and web store them: the due day as the start of that
  *   organisation day (`organizationDayStartMs`, web `dateFromDayKeyInZone`), `createdAt` and `completedAt` the phone's
  *   clock (iOS and web pass their own `now`). The rulebook's builders take them through as given (proposal P62 asks
@@ -188,6 +190,7 @@ class TaskEditor(
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
+    private val signedIn: () -> String?,
     private val notices: TaskNotices = TaskNotices.None,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -247,6 +250,7 @@ class TaskEditor(
         val fields = engine.taskFields(input) ?: return TaskSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.taskWriteFields(null, fields)) ?: return TaskSave.RulesUnavailable
         val tell = { notices.created(session, JsonObject(fields + ("id" to JsonPrimitive(id)))) }
+        if (signedIn() != session.uid) return TaskSave.NotAllowed
         val result = writer.create(
             path = path, fields = write.set, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true,
             tokens = tokens(dueMs), onSettledAfterTimeout = { error -> if (error == null) tell() },
@@ -320,8 +324,8 @@ class TaskEditor(
     /** The task is not there any more. */
     private data object Gone : Run
 
-    /** Not completed: `taskCompleteStep` of [task], the task as it would have been stored, says [hint]. */
-    private class NotReadyYet(val hint: String?, val task: JsonObject) : Run
+    /** Not completed: `taskCompleteStep` of [task], the task as it would have been stored, says [hint]. [stored]: its lines and ticks now. */
+    private class NotReadyYet(val hint: String?, val task: JsonObject, val stored: JsonObject) : Run
 
     private class Written(
         val fields: JsonObject,
@@ -347,6 +351,7 @@ class TaskEditor(
         var sent: Written? = null
         var tries = 0
         val result = writer.transaction<Run>(session.uid, SyncWriteTrigger.USER_ACTION) {
+            if (signedIn() != session.uid) notAllowed()
             val stored = read(path) ?: return@transaction Gone
             sent?.let { first ->
                 val left = RulebookWrite.fromAnswer(engine.taskWriteFields(stored, first.fields)) ?: noAnswer()
@@ -354,13 +359,14 @@ class TaskEditor(
             }
             val edit = engine.taskEditFields(stored, openedFields, nextFields) ?: noAnswer()
             val write = RulebookWrite.fromAnswer(engine.taskWriteFields(stored, edit.fields)) ?: noAnswer()
-            val completes = write.set.text("status") == STATUS_COMPLETED && asRead(session, taskId, stored).text("status") != STATUS_COMPLETED
-            val after = if (completes) JsonObject(stored - write.remove.toSet() + write.set + ("id" to JsonPrimitive(taskId))) else null
-            if (after != null) {
+            // The task as stored now, when this write completes one that was not; else null.
+            val undone = if (write.set.text("status") == STATUS_COMPLETED) asRead(session, taskId, stored).takeIf { it.text("status") != STATUS_COMPLETED } else null
+            val after = if (undone != null) JsonObject(stored - write.remove.toSet() + write.set + ("id" to JsonPrimitive(taskId))) else null
+            if (undone != null && after != null) {
                 // §34: every line ticked, of the checklist as it will be stored: a colleague may have added one meanwhile.
                 val task = asRead(session, taskId, after)
                 val step = engine.taskCompleteStep(task.items(), task.strings("completedItemIds")) ?: noAnswer()
-                if (!step.completeEnabled) return@transaction NotReadyYet(step.hint, task)
+                if (!step.completeEnabled) return@transaction NotReadyYet(step.hint, task, JsonObject(undone.filterKeys { it in CHECKLIST }))
             }
             val (set, times) = StoredRows.tokenized(write.set) { seconds, nanos -> Timestamp(seconds, nanos) }
             update(path, RulebookWrite(set as JsonObject, write.remove), withMetadata = true, tokens = times)
@@ -370,7 +376,7 @@ class TaskEditor(
         return when (result) {
             is TransactionResult.Committed -> when (val run = result.value) {
                 Gone -> TaskSave.Failed(engine.textConstant(MISSING_MESSAGE) ?: return TaskSave.RulesUnavailable, maybeSaved = tries > 0)
-                is NotReadyYet -> TaskSave.NotReady(run.hint, run.task, maybeSaved = tries > 0)
+                is NotReadyYet -> TaskSave.NotReady(run.hint, run.task, run.stored, maybeSaved = tries > 0)
                 is Written -> {
                     run.completed?.let { notices.completed(session, it) }
                     when {
@@ -381,14 +387,17 @@ class TaskEditor(
                 }
             }
             TransactionResult.RulesUnavailable -> if (tries > 0) TaskSave.RulesUnavailableMaybeSaved else TaskSave.RulesUnavailable
-            TransactionResult.NotAllowed -> TaskSave.NotAllowed
+            TransactionResult.NotAllowed -> if (tries > 0) maybeSaved(failed(PERMISSION_DENIED, deleting = false)) else TaskSave.NotAllowed
             is TransactionResult.Failed -> {
                 val said = failed(result.code, deleting = false)
                 val open = tries > 1 || tries == 1 && result.code !in ManagerTimesheetSaver.REFUSED
-                if (!open) said else if (said is TaskSave.Failed) said.copy(maybeSaved = true) else TaskSave.RulesUnavailableMaybeSaved
+                if (open) maybeSaved(said) else said
             }
         }
     }
+
+    /** [said] of a save that was sent and may be stored all the same. */
+    private fun maybeSaved(said: TaskSave): TaskSave = if (said is TaskSave.Failed) said.copy(maybeSaved = true) else TaskSave.RulesUnavailableMaybeSaved
 
     /** The task [stored] as the rulebook's reader gives it; no answer ends the transaction. */
     private suspend fun TransactionWriter.asRead(session: Session, taskId: String, stored: JsonObject): JsonObject =
@@ -516,6 +525,8 @@ class TaskEditor(
         const val NOW_TOKEN = "__ANDROID_TASK_NOW__"
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
         private const val PERMISSION_DENIED = "permission-denied"
+        /** A read task's checklist: its lines and which are ticked. */
+        private val CHECKLIST = setOf("items", "completedItemIds")
         /** iOS `ProjectTaskStore.writeErrorText` for a failed delete (Swift, no `TASK_COPY` text). */
         const val DELETE_FAILED = "Couldn't delete the task. Check your connection and try again."
         private val COPIED = listOf(

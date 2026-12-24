@@ -113,7 +113,7 @@ data class UserEdit(
     val pay: EditPayChange? = null,
     /** This company's name for the person, where `canWriteMemberName` lets the viewer change it. */
     val name: NameEdit? = null,
-    /** The mobile number as typed, when it changed ("" takes it off); only where `editUserAccess(...).canEdit`. */
+    /** The mobile number as typed, when it changed ("" takes it off); only where [EditUserState.Ready.canChangeMobile]. */
     val mobile: String? = null,
     /**
      * The page's own Save, not Deactivate or Reactivate: a self-employed person with no rate is refused whatever else
@@ -216,6 +216,8 @@ class UserEditor(
         val required = engine.lineManagerRequiredError(draft, loaded.roster) ?: return UserEditSave.RulesUnavailable
         required.value?.let { return UserEditSave.Refused(it) }
         if (edit.pay != null && loaded.pay?.canChange != true) return UserEditSave.RulesUnavailable
+        // The one VAT and UTR document of somebody at home in another company is that company's (P796).
+        if (edit.sensitive != null && loaded.sensitive == SensitiveFields.OtherCompanys) return UserEditSave.RulesUnavailable
         if (edit.checksRate || edit.pay != null) {
             val rate = payRateRequired(engine, loaded.pay, edit.pay) ?: return UserEditSave.RulesUnavailable
             rate.value?.let { return UserEditSave.Refused(it, rateField = true) }

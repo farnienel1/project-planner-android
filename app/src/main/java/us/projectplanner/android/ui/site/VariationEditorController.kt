@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,6 +22,7 @@ import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.VariationEvidenceFile
 import us.projectplanner.android.data.VariationFormInput
 import us.projectplanner.android.data.VariationJob
 import us.projectplanner.android.data.VariationOpened
@@ -49,12 +51,17 @@ import us.projectplanner.android.rulebook.variationMaterialUnits
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
+import us.projectplanner.android.ui.files.PickedFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /** Beside the number (iOS `voNumberNote`): "next in tracker", "next number", "your number" or "fixed". */
 enum class VariationNumberNote { NEXT_IN_TRACKER, NEXT, OWN, FIXED }
 
 /** iOS `LabourComposerState`. [operatives] and [hours] (each) are as typed, so either box can be cleared and typed again. */
+@Serializable
 data class LabourComposer(
     val open: Boolean = false,
     val trade: String = "",
@@ -71,6 +78,7 @@ data class LabourComposer(
 }
 
 /** iOS `MaterialComposerState`. */
+@Serializable
 data class MaterialComposer(val name: String = "", val quantity: String = "", val unit: String = "", val editId: String? = null)
 
 /** One line as the editor's cards show it. */
@@ -292,11 +300,99 @@ class VariationEditorController(
             page,
             adding = saving.newId(),
         )
+        checkName()
+    }
+
+    /** Whether there is a name to store with a new variation. Without an answer the save itself says so. */
+    private fun checkName() {
         val mine = sheet
-        scope.launch {
-            // Without an answer the save itself says so.
-            if (variationActorName(engine, session) == "" && sheet == mine) _editor.update { it?.copy(noName = true) }
+        scope.launch { if (variationActorName(engine, session) == "" && sheet == mine) _editor.update { it?.copy(noName = true) } }
+    }
+
+    // MARK: - When Android closes the app
+
+    /** The open form as the person left it. [opened] is what an edit is saved over, [addingId] what a new one is saved as. */
+    @Serializable
+    private data class Filled(
+        val editingId: String?,
+        val addingId: String?,
+        val opened: JsonObject?,
+        val jobName: String,
+        val number: String?,
+        val typedNumber: String?,
+        val heading: String,
+        val description: String,
+        val labour: List<JsonObject>,
+        val materials: List<JsonObject>,
+        val customLines: List<JsonObject>,
+        val subcontractorLines: List<JsonObject>,
+        val evidence: List<VariationEvidenceRow>,
+        val queued: List<FilledEvidence>,
+        val evidenceLimit: Int?,
+        val labourComposer: LabourComposer,
+        val materialComposer: MaterialComposer,
+        val customComposer: VariationCostInput,
+        val subcontractorComposer: VariationCostInput,
+        val extraTrades: List<String>,
+    )
+
+    /** A picked file waiting for Save; [stored] once it is up. */
+    @Serializable
+    private data class FilledEvidence(val id: String, val file: FilledFile, val contentType: String, val stored: VariationEvidenceFile?)
+
+    /** What the page keeps for when Android closes the app; null while no form is open, or it is being saved. */
+    fun filled(): String? = _editor.value?.takeIf { !it.busy }?.let { ui ->
+        Filled(
+            ui.editingId, addingId, opened, ui.jobName, ui.number, typedNumber, ui.heading, ui.description,
+            ui.labour, ui.materials, ui.customLines, ui.subcontractorLines,
+            ui.evidence, queued.map { FilledEvidence(it.id, FilledFile.of(it.file.source), it.file.contentType, it.stored) }, ui.evidenceLimit,
+            ui.labourComposer, ui.materialComposer, ui.customComposer, ui.subcontractorComposer, extraTrades,
+        ).asFilled()
+    }
+
+    /**
+     * The form again as [filled] left it when Android closed the app, once the page is read. An edit is saved over what it was
+     * opened on, as a form left open that long is. A picked file gone from the phone is left out. An open form stays.
+     */
+    fun reopen(filled: String) {
+        val page = page ?: return
+        if (_editor.value != null || !page.allowed) return
+        val before = readFilled<Filled>(filled) ?: return
+        val files = before.queued.mapNotNull { kept ->
+            kept.file.source()?.let { source -> QueuedEvidence(kept.id, PickedFile(source, kept.contentType)).apply { stored = kept.stored } }
         }
+        val gone = before.queued.map { it.id }.toSet() - files.map { it.id }.toSet()
+        start(
+            VariationEditorUi(
+                editingId = before.editingId,
+                jobName = before.jobName,
+                // Its own number, or the next one as the rulebook gives it now.
+                number = before.number.takeIf { before.editingId != null || before.typedNumber != null },
+                numberNote = when {
+                    before.editingId != null -> VariationNumberNote.FIXED
+                    before.typedNumber != null -> VariationNumberNote.OWN
+                    page.trackerEnabled -> VariationNumberNote.NEXT_IN_TRACKER
+                    else -> VariationNumberNote.NEXT
+                },
+                heading = before.heading,
+                description = before.description,
+                labour = before.labour,
+                materials = before.materials,
+                customLines = before.customLines,
+                subcontractorLines = before.subcontractorLines,
+                evidence = before.evidence.filterNot { it.id in gone },
+                // The photo just taken is given to the form before the rulebook has said it again.
+                evidenceLimit = before.evidenceLimit,
+                materialComposer = before.materialComposer,
+                customComposer = before.customComposer,
+                subcontractorComposer = before.subcontractorComposer,
+            ),
+            page,
+            adding = before.addingId,
+            before = before,
+            files = files,
+        )
+        if (before.editingId == null) checkName()
     }
 
     /** Detail › Edit: the form filled from the stored variation, read now. */
@@ -338,17 +434,20 @@ class VariationEditorController(
 
     private fun JsonObject.rows(name: String) = (this[name] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
-    private fun start(ui: VariationEditorUi, page: VariationsPage, adding: String? = null) {
+    private fun start(ui: VariationEditorUi, page: VariationsPage, adding: String? = null, before: Filled? = null, files: List<QueuedEvidence> = emptyList()) {
         sheet++
-        opened = null
+        opened = before?.opened
         addingId = adding
-        typedNumber = null
-        extraTrades = emptyList()
+        typedNumber = before?.typedNumber
+        extraTrades = before?.extraTrades.orEmpty()
         savedTrades = emptyList()
         undo = null
-        queued = emptyList()
+        queued = files
         checking = 0
-        _editor.value = ui.copy(canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours, labourComposer = freshLabour(page.fullDayHours, open = false))
+        _editor.value = ui.copy(
+            canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours, trades = shownTrades(),
+            labourComposer = before?.labourComposer ?: freshLabour(page.fullDayHours, open = false),
+        )
         load()
         watching?.cancel()
         watching = scope.launch { saving.online.collectLatest { refreshGate() } }

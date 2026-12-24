@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -68,8 +72,10 @@ class AccountActionsControllerTest {
         override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult {
             given += email
             hold?.await()
+            finished++
             return answer
         }
+        var finished = 0
         override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; return resendProblem }
     }
 
@@ -205,9 +211,8 @@ class AccountActionsControllerTest {
         run.controller.giveAppAccess()
         runCurrent()
         assertTrue(run.ui.busy)
-        // A second tap while it is being sent does nothing, and the box can't be closed half way.
+        // A second tap while it is being sent does nothing.
         run.controller.giveAppAccess()
-        run.controller.closeAppAccess()
         runCurrent()
         assertEquals(listOf("gus@x.test"), run.giving.given)
         run.giving.hold!!.complete(Unit)
@@ -215,6 +220,52 @@ class AccountActionsControllerTest {
         assertNull(run.ui.form)
         assertEquals("invited gus@x.test", run.ui.note)
         assertNull(run.ui.unsent)
+    }
+
+    /** iOS's Cancel is never greyed out: the box closes, the invitation carries on, and what came of it is the page's note. */
+    @Test
+    fun cancelWhileItIsBeingSentClosesTheBoxAndOneInvitationGoes() = runTest {
+        for ((answer, said) in listOf(
+            given to "invited gus@x.test", given.copy(emailProblem = "500") to "email not sent: 500",
+            AppAccessResult.Refused("EMAIL IN USE") to "EMAIL IN USE", AppAccessResult.RulesUnavailable to "RULES",
+        )) {
+            val run = start(ready(ghost = true), answer = answer)
+            run.controller.openAppAccess()
+            run.giving.hold = CompletableDeferred()
+            run.controller.giveAppAccess()
+            runCurrent()
+            run.controller.closeAppAccess()
+            // The first one's answer is awaited: the box does not open again for a second.
+            run.controller.openAppAccess()
+            run.controller.giveAppAccess()
+            runCurrent()
+            assertEquals(listOf(null, null, true), run.ui.let { listOf(it.form, it.note, it.busy) })
+            run.giving.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(null, said, false), run.ui.let { listOf(it.form, it.note, it.busy) })
+            assertEquals("the email that did not go can be sent again", (answer as? AppAccessResult.Given)?.takeIf { it.emailProblem != null }?.invite, run.ui.unsent)
+            assertEquals(1, run.giving.given.size)
+        }
+    }
+
+    /** Cancel, then Back off the page: once started, the invitation and its set-up email are not dropped half way. */
+    @Test
+    fun theInvitationFinishesWhenThePageIsLeftMeanwhile() = runTest {
+        val giving = Giving(given)
+        giving.hold = CompletableDeferred()
+        val page = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val c = AccountActionsController(page, session, Engine(true), MutableStateFlow(ready(ghost = true)), giving, { AuthResult.Done }, MutableStateFlow(true), Words)
+        runCurrent()
+        c.openAppAccess()
+        c.giveAppAccess()
+        runCurrent()
+        c.closeAppAccess()
+        page.cancel()
+        runCurrent()
+        assertEquals(1 to 0, giving.given.size to giving.finished)
+        giving.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals(1, giving.finished)
     }
 
     @Test

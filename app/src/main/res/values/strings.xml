@@ -33,6 +33,10 @@
     <string name="check_your_email">Check your email</string>
     <string name="reset_sent">If an account exists for %1$s, you’ll receive a password reset link shortly.</string>
     <string name="done">Done</string>
+    <!-- iOS `PPStepTracker`: what the screen reader says after a step's name. -->
+    <string name="step_done">Done</string>
+    <string name="step_current">Current step</string>
+    <string name="step_not_started">Not started</string>
     <string name="cancel">Cancel</string>
     <!-- Gates: iOS ForcedUpdateView, AccountDeactivatedView, GateAccountActions, SignOutConfirmation -->
     <string name="update_required">Update required</string>

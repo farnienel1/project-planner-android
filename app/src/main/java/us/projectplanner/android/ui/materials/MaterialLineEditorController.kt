@@ -142,8 +142,8 @@ data class MaterialLineEditorUi(
 
 /** What the materials page tells the person after a write (iOS alerts). */
 sealed interface MaterialLineAlert {
-    /** iOS "Could not save" with the reason. */
-    data class SaveFailed(val message: String) : MaterialLineAlert
+    /** iOS "Could not save" with the reason; [item] names the material once its sheet has closed. */
+    data class SaveFailed(val message: String, val item: String? = null) : MaterialLineAlert
 
     /** iOS "Could Not Delete Material" with the reason. */
     data class DeleteFailed(val message: String) : MaterialLineAlert
@@ -151,8 +151,11 @@ sealed interface MaterialLineAlert {
     /** iOS "Duplicate material" (Cancel / Add anyway): [message] is `materialCatalogueDuplicateMessage`. */
     data class Duplicate(val message: String) : MaterialLineAlert
 
-    /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
-    data class RulesUnavailable(val retry: () -> Unit) : MaterialLineAlert
+    /**
+     * No rulebook answer: "Couldn't load the rules — try again". Try again repeats the action; [retry] null (the sheet that
+     * asked has closed, nothing to repeat) shows the words and the [item] with OK only.
+     */
+    data class RulesUnavailable(val retry: (() -> Unit)?, val item: String? = null) : MaterialLineAlert
 }
 
 /**
@@ -409,13 +412,14 @@ class MaterialLineEditorController(
                     catalogue.fromServer(),
                 )
             }
-            if (sheet != mine) return@launch showClosedLate(result)
+            if (sheet != mine) return@launch showClosedLate(result, item = ui.form.resolvedName)
             _editor.update { it?.copy(busy = false) }
-            showSave(result, mine)
+            showSave(result, mine, item = ui.form.resolvedName)
         }
     }
 
-    private suspend fun showSave(result: MaterialLineSave, mine: Int) {
+    /** [mine] is the sheet that saved [item]: a late answer changes only that sheet, never one opened since. */
+    private suspend fun showSave(result: MaterialLineSave, mine: Int, item: String) {
         Feedback.saved(FeedbackOutcomes.materialLine(result))
         when (result) {
             is MaterialLineSave.WaitingForServer -> {
@@ -426,8 +430,8 @@ class MaterialLineEditorController(
                 val stillOpen = sheet == mine && _editor.value != null
                 if (stillOpen) {
                     _editor.update { it?.copy(serverWait = null) }
-                    showSave(late, mine)
-                } else showClosedLate(late)
+                    showSave(late, mine, item)
+                } else showClosedLate(late, item)
             }
             MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync -> if (sheet == mine) {
                 val day = _editor.value?.form?.dayKey
@@ -444,20 +448,20 @@ class MaterialLineEditorController(
     }
 
     /**
-     * An answer for a sheet closed meanwhile: anything that is not saved still says so, with nothing to repeat (a duplicate
-     * has no sheet to "Add anyway" from). A save needs nothing.
+     * An answer for a sheet closed meanwhile: anything that is not saved still says so, and names the [item], with nothing
+     * to repeat (a duplicate has no sheet to "Add anyway" from). A save needs nothing.
      */
-    private suspend fun showClosedLate(answer: MaterialLineSave) {
+    private suspend fun showClosedLate(answer: MaterialLineSave, item: String) {
         val late = if (answer is MaterialLineSave.WaitingForServer) followServerAnswer(answer.confirmation) {} else answer
         if (late is MaterialLineSave.Saved || late is MaterialLineSave.NothingToSave || late is MaterialLineSave.PendingSync) return
         Feedback.saved(FeedbackOutcomes.materialLine(late))
         when (late) {
-            is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
-            is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
-            is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
-            is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.SaveFailed(late.message)
-            MaterialLineSave.NotAllowed -> notAllowed(::dismissAlert) { MaterialLineAlert.SaveFailed(it) }
-            else -> _alert.value = MaterialLineAlert.RulesUnavailable(::dismissAlert)
+            is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.SaveFailed(late.message, item)
+            is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.SaveFailed(late.message, item)
+            is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.SaveFailed(late.message, item)
+            is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.SaveFailed(late.message, item)
+            MaterialLineSave.NotAllowed -> notAllowed(retry = null, item) { MaterialLineAlert.SaveFailed(it, item) }
+            else -> _alert.value = MaterialLineAlert.RulesUnavailable(retry = null, item)
         }
     }
 
@@ -475,7 +479,7 @@ class MaterialLineEditorController(
                 is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
                 is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
                 is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
-                MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable { delete(id) }
+                MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable({ delete(id) })
                 MaterialLineSave.NotAllowed -> notAllowed({ delete(id) }) { MaterialLineAlert.DeleteFailed(it) }
             }
         }
@@ -485,9 +489,9 @@ class MaterialLineEditorController(
      * The writer refused the write for this person (`syncWriteAllowed`): the alert says why in the rulebook's words
      * (`OFFLINE_SYNC_RESULT_DETAIL_PERMISSION`); without an answer, "Couldn't load the rules — try again".
      */
-    private suspend fun notAllowed(retry: () -> Unit, alert: (String) -> MaterialLineAlert) {
+    private suspend fun notAllowed(retry: (() -> Unit)?, item: String? = null, alert: (String) -> MaterialLineAlert) {
         val words = engine.constantText(CatalogueEditorController.PERMISSION_MESSAGE)
-        _alert.value = if (words != null) alert(words) else MaterialLineAlert.RulesUnavailable(retry)
+        _alert.value = if (words != null) alert(words) else MaterialLineAlert.RulesUnavailable(retry, item)
     }
 
     fun dismissAlert() {
@@ -498,7 +502,7 @@ class MaterialLineEditorController(
     fun retryAlert() {
         val alert = _alert.value as? MaterialLineAlert.RulesUnavailable ?: return
         _alert.value = null
-        alert.retry()
+        alert.retry?.invoke()
     }
 
     companion object {

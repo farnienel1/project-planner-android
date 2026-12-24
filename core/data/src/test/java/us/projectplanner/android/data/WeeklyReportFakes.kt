@@ -54,11 +54,15 @@ internal class ReportEngine(vararg answers: Pair<String, (JsonArray) -> JsonElem
     fun input(function: String): JsonObject = called(function).last()[0].jsonObject
 }
 
-/** Server reads a test answers by path: a collection in [failing] fails, a document in [documentFailures] fails with that code; one never set is empty (a document: not there). */
+/**
+ * Server reads a test answers by path: a collection in [failing] is refused, one in [queryFailures] and a document in
+ * [documentFailures] fail with that code; one never set is empty (a document: not there).
+ */
 internal class ReportServerReads : UserDeleteReads {
     val collections = mutableMapOf<String, List<StoredDocument>>()
     val documents = mutableMapOf<String, JsonObject>()
     val failing = mutableSetOf<String>()
+    val queryFailures = mutableMapOf<String, String?>()
     val documentFailures = mutableMapOf<String, String?>()
     val asked = mutableListOf<String>()
 
@@ -73,7 +77,11 @@ internal class ReportServerReads : UserDeleteReads {
     ): ServerRead<List<StoredDocument>> = synchronized(asked) {
         val key = collectionPath + equals.joinToString("") { "?${it.first}=${it.second}" }
         asked += key
-        if (key in failing) ServerRead.Failed("permission-denied", "refused") else ServerRead.Found(collections[key].orEmpty())
+        when (key) {
+            in failing -> ServerRead.Failed("permission-denied", "refused")
+            in queryFailures -> ServerRead.Failed(queryFailures[key], "not read")
+            else -> ServerRead.Found(collections[key].orEmpty())
+        }
     }
 }
 
@@ -107,6 +115,17 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
         figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to false)
     },
 )
+
+/** The pay on a users document (`organizationPayPerson`). */
+private val PAY_FIELDS = setOf("payBasis", "dayRate", "hourlyRate", "employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
+
+/** The people of an unread input whom the server refuses for good ([refused]), or whom asking again may still give. */
+private fun unreadIds(args: JsonArray, refused: Boolean): List<String> = args[0].jsonObject.getValue("unread").jsonArray.map { it.jsonObject }
+    .filter { person ->
+        val forGood = person["refused"] == JsonPrimitive(true) && (person["timesheets"] is JsonArray || person["timesheetsRefused"] == JsonPrimitive(true))
+        forGood == refused
+    }
+    .map { (it.getValue("id") as JsonPrimitive).content }
 
 /**
  * One made-up company and week, with the answers the rules give for it: Ollie (self-employed, whose pay profile is filed
@@ -155,6 +174,16 @@ internal class ReportWorld {
         "personPayProfileIds" to { args -> JsonArray(listOf(args[0].jsonObject.getValue("id")) + ((args[0].jsonObject["formerUserIds"] as? JsonArray) ?: JsonArray(emptyList()))) },
         "personPayProfile" to { args -> args[1].jsonArray.firstOrNull() ?: JsonNull },
         "overlayPayProfile" to { args -> JsonObject(args[0].jsonObject + ((args[1] as? JsonObject)?.get("fields")?.jsonObject ?: JsonObject(emptyMap()))) },
+        // In its real shape (`WeeklyReportRulesTest` runs the script): another company's pay off, this company's profile on.
+        "organizationPayPerson" to { args ->
+            val input = args[0].jsonObject
+            val person = input.getValue("person").jsonObject
+            if ((person["organizationId"] ?: input["organizationId"]) == input["organizationId"]) person
+            else JsonObject(person - PAY_FIELDS + ((input["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject ?: JsonObject(emptyMap())))
+        },
+        // Who stops the report and who gets the line, for people who have something in the period.
+        "weeklyReportUnreadNames" to { args -> JsonArray(unreadIds(args, refused = false).map { JsonPrimitive("name of $it") }) },
+        "weeklyReportUnreadNotice" to { args -> unreadIds(args, refused = true).joinToString().ifEmpty { null }?.let { JsonPrimitive("not read: $it") } ?: JsonNull },
         "timesheetSelfSigned" to { JsonPrimitive(false) },
         "weeklyReportTimesheetReads" to { JsonArray(listOf(figuresObj("personId" to "ollie", "userIds" to listOf("ollie", "twin"), "limit" to 80))) },
         "weeklyReportPersonName" to { args -> (args[0] as? JsonObject)?.let { JsonPrimitive("${(it["firstName"] as JsonPrimitive).content} ${(it["surname"] as JsonPrimitive).content}") } ?: JsonPrimitive("Unknown") },
@@ -224,11 +253,11 @@ internal class ReportWorld {
     var config: Flow<PlatformConfigSnapshot> = flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false))
     val needed = mutableListOf<List<String>>()
 
-    fun generator() = WeeklyReportGenerator(
+    fun generator(asked: BankHolidaysNow = BankHolidaysNow { _, _ -> holidays }) = WeeklyReportGenerator(
         engine = engine,
         lists = WeeklyReportLists(organization, users, operatives, bookings, managerBookings, subcontractorBookings, subcontractors, jobs, leave, downloadUnanswered),
         reads = reads,
-        holidays = { _, _ -> holidays },
+        holidays = asked,
         platformConfig = config,
         session = session,
         needDays = { synchronized(needed) { needed += it } },

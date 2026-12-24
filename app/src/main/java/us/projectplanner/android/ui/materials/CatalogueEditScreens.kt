@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.materials
 
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.namedAlertTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -176,9 +177,14 @@ internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, 
         is CatalogueAlert.Duplicate -> DuplicateMaterialDialog(alert.message, onDismiss, onAddAnyway)
         is CatalogueAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
+            title = alert.item?.let { { Text(it, modifier = Modifier.testTag("catalogue.alert.title")) } },
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("catalogue.alert.rulesUnavailable")) },
-            confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("catalogue.alert.retry")) { Text(stringResource(R.string.try_again)) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.catalogue_cancel)) } },
+            // With nothing to repeat (the sheet that asked has closed), the words with OK only.
+            confirmButton = {
+                if (alert.retry != null) TextButton(onClick = onRetry, modifier = Modifier.testTag("catalogue.alert.retry")) { Text(stringResource(R.string.try_again)) }
+                else TextButton(onClick = onDismiss, modifier = Modifier.testTag("catalogue.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) }
+            },
+            dismissButton = { if (alert.retry != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.catalogue_cancel)) } },
         )
         is CatalogueAlert.SaveFailed, is CatalogueAlert.DeleteFailed -> {
             val (title, message) = when (alert) {
@@ -188,7 +194,7 @@ internal fun CatalogueAlertDialog(alert: CatalogueAlert, onDismiss: () -> Unit, 
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text(stringResource(title), modifier = Modifier.testTag("catalogue.alert.title")) },
+                title = { Text(namedAlertTitle(stringResource(title), (alert as? CatalogueAlert.SaveFailed)?.item), modifier = Modifier.testTag("catalogue.alert.title")) },
                 text = { Text(message, modifier = Modifier.testTag("catalogue.alert.message")) },
                 confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("catalogue.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
             )

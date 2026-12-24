@@ -496,7 +496,7 @@ internal fun SubcontractorsContent(
 @Composable
 private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
     val colours = tradeColours(firm.trade)
-    PPCard(tag = "$tag.row.${firm.id}", onClick = onClick, radius = 18.dp) {
+    PPCard(tag = "$tag.row.${firm.id}", onClick = onClick, radius = 20.dp) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Brush.verticalGradient(colours.gradient)), contentAlignment = Alignment.Center) {
@@ -582,8 +582,9 @@ fun FirmScreen(
     docState.pending?.let { pending ->
         if (label != null) {
             UploadDocumentsDialog(pending, docState.uploading, label, viewModel, onCancel = viewModel.docs::cancelPending, onUpload = viewModel.docs::upload)
-        } else {
-            // Never had the label (no rulebook answer since the page opened): drop the picks and their copies.
+        } else if (documents != FirmDocumentsState.Loading) {
+            // Never had the label (no rulebook answer since the page opened): drop the picks and their copies. Not while
+            // the page is still being read: files picked before Android closed the app come back first (known issue #810).
             LaunchedEffect(pending) { viewModel.docs.cancelPending() }
         }
     }

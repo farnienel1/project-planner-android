@@ -41,8 +41,8 @@ class EditUserActiveHereTest {
         MembershipRead.Read(PlannedRows(documents.toList(), fromCache, failed))
     private fun here(accountActive: Boolean) = StoredDocument("org1", json("""{"role":"operative","accountActive":$accountActive}"""))
 
-    private suspend fun ask(read: MembershipRead, admin: Boolean = true, offline: Boolean = false, answers: Map<String, (JsonArray) -> JsonElement> = rules) =
-        activeHere(CannedEngine(answers), session, vic, company, admin, read, offline)
+    private suspend fun ask(read: MembershipRead, mayRead: Boolean = true, offline: Boolean = false, answers: Map<String, (JsonArray) -> JsonElement> = rules) =
+        activeHere(CannedEngine(answers), session, vic, company, mayRead, read, offline)
 
     @Test fun theMembershipOfThisCompanySaysIt() = runTest {
         assertEquals(ActiveHere.Known(true), ask(membership(here(accountActive = true))))
@@ -70,9 +70,9 @@ class EditUserActiveHereTest {
         assertEquals("no answer from the rules", unavailable, ask(membership(), answers = emptyMap()))
     }
 
-    /** `firestore.rules` let the person and this company's admins read it, nobody else. */
+    /** Who may is `editUserAccess`'s answer (`PeopleDataTest`): not a manager with Operatives. */
     @Test fun aViewerWhoMayNotReadItIsNotTold() = runTest {
-        assertEquals(ActiveHere.NotTold, ask(MembershipRead.NotAsked, admin = false))
+        assertEquals(ActiveHere.NotTold, ask(MembershipRead.NotAsked, mayRead = false))
         assertTrue(asked.isEmpty())
     }
 }

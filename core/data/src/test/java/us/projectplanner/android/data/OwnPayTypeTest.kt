@@ -238,6 +238,15 @@ class OwnPayTypeTest {
         assertEquals("the pay day under the run", PayDay(weekday = "Friday"), pages("sam", on).landing().payDay)
     }
 
+    /** Paid on days of the month: the days, and no line at all while the office has chosen none (or left them empty). */
+    @Test fun noPayDaysChosenLeavesTheLineOut() = runTest(UnconfinedTestDispatcher()) {
+        fun paid(days: String): Map<String, (JsonArray) -> JsonElement> =
+            rules + ("parseInvoicing" to { _: JsonArray -> json("""{"paymentDateMode":"specific_dates","paymentDates":$days}""") })
+        assertEquals(PayDay(days = listOf("1", "15")), pages("sam", rules = paid("[1,15]")).landing().payDay)
+        assertEquals(null, pages("sam", rules = paid("[]")).landing().payDay)
+        assertEquals(null, pages("sam", rules = paid("""["",""]""")).landing().payDay)
+    }
+
     @Test fun thePayeOvertimeButtonAndHubFollowThePayType() = bothWays { on ->
         val pia = pages("pia", on)
         assertEquals(listOf(true, true), pia.landing().let { listOf(it.overtimeButton, it.overtimeMine) })

@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,6 +72,7 @@ import us.projectplanner.android.rulebook.userEmailClaimPath
 import us.projectplanner.android.rulebook.userMissingLevel
 import us.projectplanner.android.rulebook.usersWithSameName
 import us.projectplanner.android.rulebook.validateLeaveYearMonths
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What the Add user wizard reads before it opens (parity A57), as iOS `AddUserView` reads `UserStore`: the roster and
@@ -508,11 +510,30 @@ class UserAdder(
      * iOS `UserStore.giveGhostAppAccess`: `ghostUpgradeRefusal` with the email, the live-claim check of Add user, then
      * `ghostUpgradeWrites` in one batch (the ghost's email, the invitation, the email claim), then the set-up email.
      * [ghost] is their `users` document as stored, with its `id`.
+     *
+     * One at a time for each person: the box may be closed, and the page left and opened again, while one is on its way.
+     * Asked again meanwhile, the answer is that one's (its email is in it), so nobody is invited twice.
      */
     override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult {
         if (!connection.value) return AppAccessResult.Offline
+        val ghostId = ghost.text("id") ?: return AppAccessResult.RulesUnavailable
+        val mine = CompletableDeferred<AppAccessResult>()
+        givingAccess.putIfAbsent(ghostId, mine)?.let { return it.await() }
+        try {
+            return sendAppAccess(session, ghost, ghostId, email).also { mine.complete(it) }
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            givingAccess.remove(ghostId, mine)
+        }
+    }
+
+    /** The invitations of [giveAppAccess] on their way, by the ghost's id. */
+    private val givingAccess = ConcurrentHashMap<String, CompletableDeferred<AppAccessResult>>()
+
+    private suspend fun sendAppAccess(session: Session, ghost: JsonObject, ghostId: String, email: String): AppAccessResult {
         val rules = AppAccessResult.RulesUnavailable
-        val ghostId = ghost.text("id") ?: return rules
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
         val refusal = engine.ghostUpgradeRefusalMessage(viewer, ghost, email) ?: return rules
         refusal.value?.let { return AppAccessResult.Refused(it) }

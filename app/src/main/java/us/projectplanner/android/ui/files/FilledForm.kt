@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.files
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,6 +39,20 @@ fun rememberFilledForm(vararg inputs: Any?, now: () -> String?): FilledForm {
     val form = rememberSaveable(*inputs, saver = saver) { FilledForm() }
     LaunchedEffect(form) { if (latest() != null) form.take() }
     return form
+}
+
+/**
+ * [rememberFilledForm] for a form that needs nothing read before it opens: [reopen] has what it held as soon as the page is
+ * drawn again. Put it above the page's picker, so the form is open before the file picked behind it arrives. [reopen] takes no
+ * notice of what it is given while the form is open (a turn of the phone).
+ */
+@Composable
+fun KeepFilledForm(vararg inputs: Any?, now: () -> String?, reopen: (String) -> Unit) {
+    val filled = rememberFilledForm(*inputs, now = now)
+    DisposableEffect(filled) {
+        filled.take()?.let(reopen)
+        onDispose { }
+    }
 }
 
 internal val filledJson = Json { ignoreUnknownKeys = true }

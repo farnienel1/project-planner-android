@@ -165,7 +165,8 @@ internal fun HomeMetricsSheetContent(
                 color = PPInk.Ink,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(horizontal = 14.dp)) {
+            // iOS `PPMetrics.cardRadius`.
+            Column(Modifier.fillMaxWidth().testTag("home.metrics.addable").clip(RoundedCornerShape(22.dp)).background(PPInk.Card).padding(horizontal = 14.dp)) {
                 addable.forEachIndexed { index, metric ->
                     val addLabel = stringResource(R.string.home_metrics_add_one, metric.catalogTitle)
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("home.metrics.row.${metric.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -190,7 +191,8 @@ internal fun HomeMetricsSheetContent(
                                 Icons.Rounded.AddCircle,
                                 contentDescription = null,
                                 tint = if (full) PPInk.Ink2.copy(alpha = 0.35f) else PPColor.Brand,
-                                modifier = Modifier.size(28.dp),
+                                // iOS: the symbol at 26 points; the touch area round it stays Android's 48 (a button's least).
+                                modifier = Modifier.size(26.dp),
                             )
                         }
                     }

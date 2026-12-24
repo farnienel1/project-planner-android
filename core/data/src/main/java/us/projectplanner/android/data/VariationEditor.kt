@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -151,6 +152,7 @@ interface VariationSaving {
 }
 
 /** One uploaded evidence file, as it goes on the variation: what was really uploaded (§22 "Evidence"). */
+@Serializable
 data class VariationEvidenceFile(
     val id: String,
     val fileName: String,

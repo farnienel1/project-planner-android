@@ -61,7 +61,7 @@ class EditUserPayTest {
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("Annual leave allowance", "d", "n", on = true),
             sensitive = SensitiveFields.HeldByAdmin(""), active = true, lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "",
-            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false, pay = pay, organizationName = "Acme Build",
+            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false, pay = pay, organizationName = "Acme Build", canChangeMobile = canEdit && !ghost,
         )
     }
 
@@ -347,9 +347,12 @@ class EditUserPayTest {
         assertEquals("", run.editing.saves.single().mobile)
     }
 
-    /** The iPhone: read only for whoever may not edit the person, and no mobile row on somebody without the app. */
+    /**
+     * The iPhone: read only for whoever may not edit the person, and no mobile row on somebody without the app. Somebody at
+     * home in another company keeps the one on their account (P796), though an admin here edits the rest.
+     */
     @Test fun aMobileNotTheirsToChangeIsNeverSaved() = runTest {
-        for (state in listOf(ready(canEdit = false), ready(ghost = true))) {
+        for (state in listOf(ready(canEdit = false), ready(ghost = true), ready().copy(canChangeMobile = false))) {
             val run = start(state)
             assertNull(run.ui.mobile)
             act(run) { setMobile("07700 900123") }

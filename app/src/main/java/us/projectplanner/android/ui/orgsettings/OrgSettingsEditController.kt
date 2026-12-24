@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,6 +53,9 @@ import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /** Why a picked logo was not taken (shown under the logo card, as iOS `errorMessage`). */
 sealed interface LogoProblem {
@@ -195,7 +199,8 @@ class OrgSettingsEditController(
      */
     private var hoursBase: Pair<JsonObject, JsonObject>? = null
 
-    private val followers = draftFollowers()
+    private val companyFollower = companyDetailsFollower()
+    private val followers = listOf(companyFollower) + draftFollowers()
 
     /** Bumped by [discard]: a save that ends after it brings back no draft and no note. */
     private var discards = 0
@@ -307,6 +312,37 @@ class OrgSettingsEditController(
             val now = mutable.value.company
             if (now?.countryCode == code && now.regionId.isEmpty()) company(now.copy(regionId = region))
         }
+    }
+
+    /** Company details as the page keeps them for when Android closes the app behind a logo's picker (known issue #810). */
+    @Serializable
+    private data class FilledCompany(
+        val draft: CompanyDraft?,
+        /** What [draft] was started from: the parts nobody changed go on following the server ([DraftFollower]). */
+        val from: CompanyDraft?,
+        val logo: FilledFile?,
+        val logoType: String,
+        val logoRemoved: Boolean,
+    )
+
+    /** Company details changed and not saved, for `KeepFilledForm`; null while there is nothing, and while a page is saved. */
+    fun filledCompany(): String? {
+        val now = mutable.value
+        if (now.saving != null || (now.company == null && now.logo == null)) return null
+        val logo = now.logo as? CompanyLogoChange.Upload
+        return FilledCompany(now.company, companyFollower.from, logo?.let { FilledFile.of(it.source) }, logo?.contentType.orEmpty(), now.logo == CompanyLogoChange.Remove).asFilled()
+    }
+
+    /** [filledCompany] back after Android closed the app; a logo whose copy is gone from the phone is left out. Changes already here stay. */
+    fun reopenCompany(filled: String) {
+        val before = readFilled<FilledCompany>(filled) ?: return
+        val now = mutable.value
+        if (now.saving != null || now.company != null || now.logo != null) return
+        val logo = if (before.logoRemoved) CompanyLogoChange.Remove else before.logo?.source()?.let { CompanyLogoChange.Upload(it, before.logoType) }
+        if (before.draft != null) companyFollower.startedFrom(before.from)
+        mutable.update { it.copy(company = before.draft, logo = logo) }
+        base?.let { b -> mutable.update { companyFollower.baseChanged(it, b) } }
+        refreshCompanyChoices()
     }
 
     private var pickJob: Job? = null

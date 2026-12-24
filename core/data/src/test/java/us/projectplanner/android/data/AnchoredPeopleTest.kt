@@ -92,6 +92,16 @@ class AnchoredPeopleTest {
         assertEquals(listOf("vi", "wes"), ids(read(all)))
     }
 
+    /** The Weekly report names both: who the server refuses, and who may be read by asking again. */
+    @Test fun whoCouldNotBeReadIsToldApart() = runTest {
+        reads.documentFailures["users/wes"] = "permission-denied"
+        reads.documentFailures["users/xan"] = "unavailable"
+        reads.documentFailures["users/yve"] = null
+        val found = anchored.readEach(listOf(ada), organization("vi" to "manager", "wes" to "operative", "xan" to "operative", "yve" to "operative", "gone" to "operative"), "ada")!!
+        assertEquals(listOf("vi"), found.documents.map { it.id })
+        assertEquals(setOf(UnreadPerson("wes", refused = true), UnreadPerson("xan", refused = false), UnreadPerson("yve", refused = false)), found.unread.toSet())
+    }
+
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
         for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions")) {
             val broken = ReportEngine(*rosterAnswers).apply { answers -= function }

@@ -1245,8 +1245,9 @@ class PayData(
         if (showsUsers == null || showsMine == null || seesEvery == null || overtime == null || label == null) return flowOf(PayLoad.RulesUnavailable)
         fun flag(name: String) = overtime.flag(name) == true
         // iOS `paymentDateLine`: the days of the month in `specific_dates`, else the weekday (`capitalizeTimesheetWeekday`).
+        // No day chosen yet: no line, not "Paid on day" with nothing after it.
         val payDay = if (b.invoicing.text("paymentDateMode") == "specific_dates") {
-            PayDay(days = (b.invoicing["paymentDates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content })
+            PayDay(days = (b.invoicing["paymentDates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) }).takeIf { it.days.isNotEmpty() }
         } else {
             PayDay(weekday = engine.capitalizeTimesheetWeekday(b.invoicing.text("recurringPaymentDay").orEmpty()) ?: return flowOf(PayLoad.RulesUnavailable))
         }

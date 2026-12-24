@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.deadlines
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AttachFile
@@ -38,7 +38,7 @@ import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.TurnLeft
+import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewTimeline
 import androidx.compose.material3.Button
@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,25 +74,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.DeadlineLink
+import us.projectplanner.android.data.DeadlineLinks
 import us.projectplanner.android.data.DeadlineSave
-import us.projectplanner.android.data.DeadlineToFinishFirst
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.AttachedRow
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.files.AttachAuditSheet
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.site.HS
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -118,7 +124,9 @@ private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) 
 
 /** [c]'s form, Reschedule page and alert over the page they were opened from; [page] is drawn when neither is open. */
 @Composable
-private fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
+internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -> Unit) {
+    // Before the form's picker: a file picked behind it needs the form open (known issue #810).
+    if (c != null) KeepFilledForm(now = c::kept, reopen = c::bringBack)
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val move = c?.reschedule?.collectAsStateWithLifecycle()?.value
     val alert = c?.alert?.collectAsStateWithLifecycle()?.value
@@ -253,6 +261,7 @@ fun DeadlineDetailScreen(
     deadlineId: String,
     onBack: () -> Unit,
     onOpenAudit: ((auditId: String) -> Unit)? = {},
+    onOpenDeadline: (String) -> Unit = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -272,7 +281,7 @@ fun DeadlineDetailScreen(
     }
     DeadlineEditHost(controller) {
         CompositionLocalProvider(LocalFileReports provides reports) {
-            DeadlineDetailContent(ui, deadlineId, onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it }, onOpenAudit = onOpenAudit, actions = actions)
+            DeadlineDetailContent(ui, deadlineId, onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it }, onOpenAudit = onOpenAudit, actions = actions, onOpenDeadline = onOpenDeadline)
         }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
@@ -305,6 +314,8 @@ internal fun DeadlineDetailContent(
     onReportFile: (FileReportTarget) -> Unit = {},
     onOpenAudit: ((auditId: String) -> Unit)? = {},
     actions: DeadlineDetailActions? = null,
+    /** A line under "Knock-on effects": another deadline of this job, by its id. */
+    onOpenDeadline: (String) -> Unit = {},
 ) {
     val card = (ui as? DeadlinesUi.Ready)?.all?.firstOrNull { it.id == deadlineId }
     val can = actions?.takeIf { card != null && (ui as? DeadlinesUi.Ready)?.canManage == true }
@@ -331,7 +342,7 @@ internal fun DeadlineDetailContent(
                     item { DeadlineHero(card, ui.words["criticalPath"].orEmpty()) }
                     item { GroupTitle(stringResource(R.string.deadline_progress_caps)) }
                     item {
-                        PPCard(tag = "deadline.progress") {
+                        PPCard(radius = 20.dp, tag = "deadline.progress") {
                             Column(Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
@@ -363,7 +374,7 @@ internal fun DeadlineDetailContent(
                         }
                     }
                     item {
-                        PPCard(tag = "deadline.fields") {
+                        PPCard(radius = 20.dp, tag = "deadline.fields") {
                             InfoRow(stringResource(R.string.deadline_due), card.dueDay.ifBlank { null }, tag = "deadline.due")
                             if (card.startDay.isNotBlank()) InfoRow(stringResource(R.string.deadline_starts), card.startDay)
                             InfoRow(stringResource(R.string.deadline_location), card.location ?: stringResource(R.string.deadline_not_set), tag = "deadline.location")
@@ -385,13 +396,13 @@ internal fun DeadlineDetailContent(
                         item { GroupTitle(stringResource(R.string.deadline_attached_caps)) }
                         item { AttachedCard(card, onOpenFile, onReportFile, onOpenAudit) }
                     }
-                    if (card.finishFirst.isNotEmpty() || card.dependants.rows.isNotEmpty()) {
+                    if (card.links != DeadlineLinks()) {
                         item { GroupTitle(stringResource(R.string.deadline_knock_on)) }
-                        item { KnockOnCard(card.finishFirst, card.dependants) }
+                        item { KnockOnCard(card.links, onOpenDeadline) }
                     }
                     card.scope?.let { scope ->
                         item { GroupTitle(stringResource(R.string.deadline_scope)) }
-                        item { EmptyCard(scope, "deadline.scope") }
+                        item { EmptyCard(scope, "deadline.scope", radius = 20.dp) }
                     }
                     if (card.history.isNotEmpty()) {
                         item { GroupTitle(stringResource(R.string.deadline_history)) }
@@ -410,29 +421,43 @@ internal fun DeadlineDetailContent(
     }
 }
 
-/** iOS `dependenciesSection` (DLScreens.swift:612): what this deadline waits on, then the ones that wait on it, in the rulebook's words. */
+/** iOS `dependenciesSection` (DLScreens.swift:612): what this deadline waits on, then the ones that wait on it. A line opens its deadline, as on web. */
 @Composable
-private fun KnockOnCard(finishFirst: List<DeadlineToFinishFirst>, waiting: DeadlineDependants) {
-    PPCard(tag = "deadline.knockOn") {
-        finishFirst.forEachIndexed { index, first ->
-            if (index > 0) RowDivider(start = 45.dp)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag("deadline.finishFirst.$index"), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                Icon(Icons.Rounded.TurnLeft, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(20.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(first.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Text(stringResource(R.string.deadline_finish_first, first.dueText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                }
-            }
+private fun KnockOnCard(links: DeadlineLinks, onOpen: (String) -> Unit) {
+    PPCard(radius = 20.dp, tag = "deadline.knockOn") {
+        links.before.forEachIndexed { index, link ->
+            if (index > 0) RowDivider(start = 62.dp)
+            KnockOnRow(link, before = true, "deadline.finishFirst.$index", onOpen)
         }
-        if (waiting.rows.isNotEmpty()) {
-            if (finishFirst.isNotEmpty()) RowDivider(start = 45.dp)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = PPInk.VioletText, modifier = Modifier.size(20.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(waiting.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    waiting.rows.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-                }
-            }
+        links.after.forEachIndexed { index, link ->
+            if (index > 0 || links.before.isNotEmpty()) RowDivider(start = 62.dp)
+            KnockOnRow(link, before = false, "deadline.waits.$index", onOpen)
+        }
+    }
+}
+
+/** iOS `DLDependencyRow`. Somebody else's deadline, which this person cannot open, is words only. */
+@Composable
+private fun KnockOnRow(link: DeadlineLink, before: Boolean, tag: String, onOpen: (String) -> Unit) {
+    val line = when {
+        before -> stringResource(R.string.deadline_finish_first, link.dueText)
+        link.dueDay != null -> stringResource(R.string.deadline_waits_on_this_due, link.dueDay.orEmpty())
+        else -> stringResource(R.string.deadline_waits_on_this, link.dueText)
+    }
+    val tap = if (link.opens) Modifier.clickable(role = Role.Button) { onOpen(link.id) } else Modifier.semantics(mergeDescendants = true) {}
+    Row(Modifier.fillMaxWidth().then(tap).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        // SF `arrow.turn.left.up` and `arrow.turn.right.down`: one arrow, turned.
+        Box(Modifier.rotate(if (before) -90f else 90f).testTag("$tag.icon")) {
+            if (before) IconTile(Icons.Rounded.TurnRight, HS.Violet, HS.VioletBg, size = 36.dp) else IconTile(Icons.Rounded.TurnRight, HS.Blue, HS.BlueBg, size = 36.dp)
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(link.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        }
+        if (link.opens) {
+            Spacer(Modifier.width(6.dp))
+            IosRowChevron()
         }
     }
 }
@@ -440,7 +465,7 @@ private fun KnockOnCard(finishFirst: List<DeadlineToFinishFirst>, waiting: Deadl
 /** iOS `historySection` (DLScreens.swift:660) with a `DLHistoryRow` a line: its symbol, what happened, who and when, joined by a line. */
 @Composable
 private fun HistoryCard(history: List<DeadlineHistoryLine>) {
-    PPCard(tag = "deadline.history") {
+    PPCard(radius = 20.dp, tag = "deadline.history") {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             history.forEachIndexed { index, line ->
                 val last = index == history.lastIndex
@@ -570,7 +595,7 @@ private fun AttachedCard(
     onReportFile: (FileReportTarget) -> Unit,
     onOpenAudit: ((String) -> Unit)?,
 ) {
-    PPCard(tag = "deadline.attached") {
+    PPCard(radius = 20.dp, tag = "deadline.attached") {
         if (card.hasFile) {
             // iOS `FileReportTarget(surface: "deadline", parentId: live.id, fileRef: live.fileURL ?? "", fileName: live.fileName ?? "")`.
             val report = FileReportTarget(DEADLINE_SURFACE, card.id, card.fileRef.orEmpty(), card.fileName.orEmpty())

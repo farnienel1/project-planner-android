@@ -25,6 +25,7 @@ import us.projectplanner.android.ui.components.PPNavyPlainBarKey
 import us.projectplanner.android.ui.components.PPTileFamilyKey
 import us.projectplanner.android.ui.theme.PPFamily
 import kotlin.math.abs
+import kotlin.math.sqrt
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
@@ -83,6 +84,19 @@ fun ComposeTestRule.assertLiftedTile(tag: String, family: PPFamily, size: Dp = 5
     val under = pixels[x, y]
     val off = maxOf(abs(under.red - on.red), abs(under.green - on.green), abs(under.blue - on.blue))
     assertTrue("no soft shadow under $tag's tile: $under", off > 0.05f)
+}
+
+/**
+ * The card tagged [tag] (a [fill] card with no line round it, on [outside]) has corners of [radius] (iOS `PPMetrics`): on
+ * the corner's diagonal the colour just outside that curve is [outside]'s and just inside it the card's.
+ */
+fun ComposeTestRule.assertCornerRadius(tag: String, radius: Dp, fill: Color = PPInk.Card, outside: Color = PPInk.Page) {
+    val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+    val curve = radius * (1f - 1f / sqrt(2f))
+    fun at(point: Dp): Color = with(density) { point.roundToPx() }.let { pixels[it, it] }
+    fun Color.near(other: Color) = maxOf(abs(red - other.red), abs(green - other.green), abs(blue - other.blue)) < 0.02f
+    assertTrue("$tag's corners are smaller than $radius", at(curve - 0.7.dp).near(outside))
+    assertTrue("$tag's corners are larger than $radius", at(curve + 0.7.dp).near(fill))
 }
 
 /**

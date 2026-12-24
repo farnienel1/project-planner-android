@@ -375,6 +375,7 @@ private fun MaterialLineCard(line: MaterialLineUi, onEdit: (() -> Unit)? = null,
     val deleteLabel = stringResource(R.string.materials_delete)
     Box {
         PPCard(
+            radius = 20.dp,
             modifier = when {
                 onDelete != null -> Modifier.combinedClickable(
                     role = Role.Button,
@@ -552,7 +553,7 @@ private fun HistoryNotice(icon: ImageVector, family: PPFamily, title: String, de
 @Composable
 private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) {
     val family = if (send.isQuote) PPFamily.Plan else PPFamily.Sites
-    PPCard(tag = "materialsHistory.send.${send.id}") {
+    PPCard(radius = 20.dp, tag = "materialsHistory.send.${send.id}") {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(14.dp).testTag("materialsHistory.send.${send.id}.toggle"), verticalAlignment = Alignment.Top) {
             IconTile(if (send.isQuote) Icons.Rounded.Description else Icons.Rounded.Inventory2, family)
             Spacer(Modifier.width(12.dp))
@@ -778,7 +779,7 @@ private fun unitSummary(row: CatalogueRowUi): String =
 
 @Composable
 private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
-    PPCard(tag = "catalogue.row.${row.id}", onClick = onClick) {
+    PPCard(radius = 20.dp, tag = "catalogue.row.${row.id}", onClick = onClick) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
             IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
             Spacer(Modifier.width(10.dp))
@@ -873,7 +874,7 @@ internal fun CatalogueItemContent(
             }
             item { Spacer(Modifier.height(12.dp)) }
             item {
-                PPCard(tag = "catalogueItem.head") {
+                PPCard(radius = 20.dp, tag = "catalogueItem.head") {
                     Column(Modifier.padding(14.dp)) {
                         Text(row.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         Text(row.brand, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)

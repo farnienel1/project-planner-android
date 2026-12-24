@@ -94,6 +94,7 @@ class DeadlineScopeRulesTest {
                     heading = expected.getValue("heading").jsonPrimitive.content,
                     rows = expected.getValue("rows").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content },
                     note = expected.getValue("note").jsonPrimitive.content,
+                    ids = expected.getValue("rows").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content },
                 )),
                 engine.deadlineDependants(items.jsonArray.map { it.jsonObject }, listOf(id.jsonPrimitive.content), zone.jsonPrimitive.content),
             )
@@ -112,6 +113,16 @@ class DeadlineScopeRulesTest {
         ))
         val answers = engine.deadlineDependants(listOf(item), listOf("A", "B", "C"), "Europe/London")
         assertEquals(listOf(true, false, false), answers?.map { it.rows.isNotEmpty() })
+        assertEquals("by its own id as given", listOf(listOf("B"), emptyList(), emptyList()), answers?.map { it.ids })
+    }
+
+    /** "Waits on this · due 27 Nov" (known issue #603): the contract's days. */
+    @Test fun everyShortDaySampleReadsAsTheContract() = runTest {
+        val all = samples("deadlineShortDayText")
+        assertTrue("the contract has samples", all.size >= 3)
+        all.forEach { sample ->
+            assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonPrimitive.content, engine.deadlineShortDayText(sample.getValue("input").jsonPrimitive.content))
+        }
     }
 
     @Test fun everyCreatedAtSampleAnswersAsTheContract() = runTest {

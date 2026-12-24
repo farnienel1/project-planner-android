@@ -125,7 +125,7 @@ fun SwitchOrganisationContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
+                    .clip(RoundedCornerShape(22.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
             )
         }
         if (ui.refusal != null || ui.error != null) {

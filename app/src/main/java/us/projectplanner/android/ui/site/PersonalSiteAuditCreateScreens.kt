@@ -278,7 +278,7 @@ internal fun PersonalSiteAuditCreateContent(
         }
         item { SectionTitle(stringResource(R.string.personal_audit_details), rounded = false) }
         item {
-            PPCard(tag = "personalAuditCreate.details") {
+            PPCard(radius = 20.dp, tag = "personalAuditCreate.details") {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     AuditField(words.label("jobNumber"), ui.draft.jobNumber, stringResource(R.string.personal_audit_job_number_hint), ui.counters[PersonalAuditFormUi.counterKey("jobNumber")], "personalAuditCreate.jobNumber", enabled) { v -> onEdit { it.copy(jobNumber = v) } }
                     AuditField(words.label("jobName"), ui.draft.jobName, stringResource(R.string.personal_audit_job_name_hint), ui.counters[PersonalAuditFormUi.counterKey("jobName")], "personalAuditCreate.jobName", enabled) { v -> onEdit { it.copy(jobName = v) } }
@@ -297,7 +297,7 @@ internal fun PersonalSiteAuditCreateContent(
         }
         ui.draft.photos.forEach { photo ->
             item(key = "photo-${photo.id}") {
-                PPCard(tag = "personalAuditCreate.photo.${photo.id}") {
+                PPCard(radius = 20.dp, tag = "personalAuditCreate.photo.${photo.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         PhotoPreview(photo.source.file, "personalAuditCreate.photo.${photo.id}.preview")
                         ui.taken[photo.id]?.takeIf { it.isNotBlank() }?.let {

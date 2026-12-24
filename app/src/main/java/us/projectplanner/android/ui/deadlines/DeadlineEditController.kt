@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,8 +53,12 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
+import java.io.File
 import java.util.UUID
 
 /** The job's name on the Deadlines pages and in the notice: "site · job number". */
@@ -69,6 +74,7 @@ internal val DEADLINE_FLOORS = listOf(
 )
 
 /** The form as typed and tapped. A day not chosen is null, never a stand-in day. */
+@Serializable
 data class DeadlineFormFields(
     val title: String = "",
     val detail: String = "",
@@ -237,8 +243,8 @@ sealed interface DeadlineAlert {
     /** The same, and somebody else has changed or deleted the deadline since: "Not confirmed — reload and check." */
     data object Overtaken : DeadlineAlert
 
-    /** "Couldn't load the rules — try again". */
-    data class RulesUnavailable(val retry: () -> Unit) : DeadlineAlert
+    /** "Couldn't load the rules — try again"; [retry] null once the form that asked has closed, with nothing to repeat: OK only. */
+    data class RulesUnavailable(val retry: (() -> Unit)?) : DeadlineAlert
 }
 
 /** Whether changes can be made now: [blocked] null when they can. */
@@ -426,6 +432,97 @@ class DeadlineEditController(
         scope.launch {
             val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable { toggleStart(true) }
             _form.value?.fields?.let { change(it.copy(hasStart = true, startDayKey = it.startDayKey ?: today)) }
+        }
+    }
+
+    // MARK: - When Android closes the app (known issue #810)
+
+    /** Somebody else's change or deletion that stopped a save. No [message]: that save was never answered. */
+    @Serializable
+    private data class KeptAnswer(val message: String?, val newer: DeadlineCopy?, val deleted: Boolean) {
+        fun back(): DeadlineSave = if (message == null) DeadlineSave.Unconfirmed(newer, deleted) else DeadlineSave.Refused(message, newer, deleted)
+
+        companion object {
+            fun of(answer: DeadlineSave) = KeptAnswer((answer as? DeadlineSave.Refused)?.message, answer.newer, answer.deleted)
+        }
+    }
+
+    /** [DeadlineFormUi] with the copy it was opened on, so a deadline somebody else changed since is still noticed; its file by where the copy is. */
+    @Serializable
+    private data class KeptForm(
+        val id: String,
+        val job: DeadlineJob,
+        val fields: DeadlineFormFields,
+        val opened: DeadlineCopy? = null,
+        val trades: List<String> = emptyList(),
+        val people: List<DeadlinePerson> = emptyList(),
+        val siteAudit: DeadlineAudit? = null,
+        val startText: String = "",
+        val dueText: String = "",
+        val filled: JsonObject? = null,
+        val overtaken: KeptAnswer? = null,
+        val said: String? = null,
+        val picked: FilledFile? = null,
+        val pickedType: String = "",
+        val stored: StoredUpload? = null,
+        /** A deadline may name [stored] already ([perhapsSaved]). */
+        val perhapsSaved: Boolean = false,
+    )
+
+    @Serializable
+    private data class KeptMove(
+        val opened: DeadlineCopy,
+        val job: DeadlineJob,
+        val title: String,
+        val currentText: String,
+        val currentDayKey: String?,
+        val dayKey: String?,
+        val currentWeek: String,
+        val dependants: DeadlineDependants,
+        val reasons: List<String>,
+        val reason: String?,
+        val note: String,
+        val overtaken: KeptAnswer?,
+    )
+
+    @Serializable
+    private data class Kept(val form: KeptForm? = null, val move: KeptMove? = null)
+
+    /** The open form or Reschedule, for `KeepFilledForm`; null while neither is open, and while it is saved. */
+    fun kept(): String? {
+        val form = _form.value?.takeIf { !it.busy }?.run {
+            KeptForm(
+                id, job, fields, opened, trades, people, siteAudit, startText, dueText, filled, overtaken?.let { KeptAnswer.of(it) }, said,
+                picked?.let { FilledFile.of(it.source) }, picked?.contentType.orEmpty(), stored, stored?.url in perhapsSaved,
+            )
+        }
+        val move = _reschedule.value?.takeIf { !it.busy }?.run {
+            KeptMove(opened, job, title, currentText, currentDayKey, dayKey, currentWeek, dependants, reasons, reason, note, overtaken?.let { KeptAnswer.of(it) })
+        }
+        return if (form == null && move == null) null else Kept(form, move).asFilled()
+    }
+
+    /** [kept] back after Android closed the app, its days in words and what Save would say asked again. An open form or Reschedule stays. */
+    fun bringBack(kept: String) {
+        if (_form.value != null || _reschedule.value != null) return
+        val before = readFilled<Kept>(kept) ?: return
+        before.form?.run {
+            // Once it is up only its name and link are needed; not up yet, a copy gone from the phone has to be picked again.
+            val source = picked?.source() ?: picked?.takeIf { stored != null }?.let { UploadSource(File(it.path), it.name, it.type, it.photo) }
+            if (perhapsSaved && stored != null) this@DeadlineEditController.perhapsSaved += stored.url
+            _form.value = DeadlineFormUi(
+                opened, id, job, fields, trades, people, siteAudit, startText, dueText, filled = filled, overtaken = overtaken?.back(), said = said,
+                picked = source?.let { PickedFile(it, pickedType) }, stored = stored,
+            )
+            change(fields)
+        }
+        before.move?.run {
+            val move = DeadlineRescheduleUi(
+                opened, job, title, currentText, currentDayKey, dayKey, currentWeek, dependants = dependants, reasons = reasons, reason = reason, note = note,
+                overtaken = overtaken?.back(),
+            )
+            _reschedule.value = move
+            check(move)
         }
     }
 
@@ -681,7 +778,7 @@ class DeadlineEditController(
 
     // MARK: - What went wrong
 
-    private fun tell(result: DeadlineSave, retry: () -> Unit) {
+    private fun tell(result: DeadlineSave, retry: (() -> Unit)?) {
         _alert.value = when (result) {
             is DeadlineSave.Saved, DeadlineSave.NothingToSave -> return
             is DeadlineSave.OnlineOnly -> DeadlineAlert.Words(result.message)
@@ -700,7 +797,7 @@ class DeadlineEditController(
      */
     private fun tellClosed(result: DeadlineSave) {
         editing.settleUnconfirmed()
-        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, ::dismissAlert)
+        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, retry = null)
     }
 
     fun dismissAlert() {

@@ -56,7 +56,7 @@ internal fun CustomSignedTalkContent(issue: HsIssueView, onClose: () -> Unit, on
     val (signed, awaiting) = signerGroups(issue)
     PPPage(title = stringResource(R.string.hsp_signed_page), tag = "hsCustomSigned", onBack = onClose, inlineTitle = true, plainBar = true) {
         item {
-            PPCard(tag = "hsCustomSigned.header") {
+            PPCard(radius = HS.CardRadius, tag = "hsCustomSigned.header") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SitePill(stringResource(R.string.hsp_custom_talk), HS.Violet, HS.VioletBg)
                     Text(issue.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
@@ -68,7 +68,7 @@ internal fun CustomSignedTalkContent(issue: HsIssueView, onClose: () -> Unit, on
         }
         item { HsSectionHeader(stringResource(R.string.hsp_acknowledgements), tag = "hsCustomSigned.acknowledgements") }
         item {
-            PPCard(tag = "hsCustomSigned.people") {
+            PPCard(radius = HS.CardRadius, tag = "hsCustomSigned.people") {
                 val people = signed + awaiting
                 if (people.isEmpty()) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

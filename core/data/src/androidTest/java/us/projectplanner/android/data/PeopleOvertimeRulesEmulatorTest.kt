@@ -334,16 +334,17 @@ class PeopleOvertimeRulesEmulatorTest {
 
     private suspend fun row(id: String) = stored("organizations/${rig().org}/operatives/$id")!!
 
-    /** The trade and the leave figures, by each person who may, with the copy onto the person's own Operatives row. */
+    /** The trade, the mobile and the leave figures, by each person who may, with the copy onto the person's own Operatives row. */
     @Test fun tradeAndLeaveAreSavedWithTheirRosterRow() = runBlocking<Unit> {
         rig()
         for (who in listOf(mia, admin, sam)) signedIn(who) {
             val (id, row) = operative("trade")
-            val change = UserEdit(edit(id), trade = TradePick("electrician", ""), leave = LeaveEntitlementChange(daysText = "25", carriesOver = true))
+            val change = UserEdit(edit(id), trade = TradePick("electrician", ""), leave = LeaveEntitlementChange(daysText = "25", carriesOver = true), mobile = " 07700 900123 ")
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, change))
             assertEquals("electrician", stored("users/$id")!!.text("tradeTypePreset"))
             assertEquals("25", stored("users/$id")!!["annualLeaveDaysPerYear"].toString())
             assertEquals("electrician", row(row).text("tradeTypePreset") ?: row(row).text("tradeType"))
+            assertEquals("the mobile goes on their row too (§11)", "07700 900123", row(row).text("phone"))
         }
     }
 
@@ -375,7 +376,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val account = stored("users/${vic.uid}")
 
             val page = edit(vic.uid) { it.active }
-            assertEquals(who.key, listOf(true, false, false, false), listOf(page.canEdit, page.canChangePhoto, page.canDelete, page.deleteAllowed))
+            assertEquals(who.key, listOf(true, false, false, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
             assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
             assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])
@@ -388,6 +389,8 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, name = NameEdit("Victor", who.key))))
             assertEquals(JsonPrimitive(false), row(row)["isActive"])
             assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
+            // Not offered (P796): the security rules refuse it as well, since their account is their own company's.
+            assertTrue(editor().save(session, UserEdit(off, mobile = "07700 900199")) is UserEditSave.Failed)
             assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
         }
         // A manager with Operatives sees the page only, and the rules keep the membership from her.
@@ -396,6 +399,23 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals(false to false, page.canEdit to page.activeKnown)
             val asked = found("the membership", listener.listenDocument(membership)) { it.takeIf { rows -> rows.failedSources > 0 || !rows.fromCache } }
             assertEquals(1, asked.failedSources)
+        }
+    }
+
+    /** Change user type of the same person, there and back: this company's member list and membership, never their own account. */
+    @Test fun theUserTypeOfSomebodyAtHomeInAnotherCompanyChangesHereOnly() = runBlocking<Unit> {
+        val r = rig()
+        r.seed("users/${vic.uid}/orgMemberships", r.org, rigObj("role" to "operative", "accountActive" to true))
+        for (who in listOf(admin, sam)) signedIn(who) {
+            val account = stored("users/${vic.uid}")
+            for ((old, kind) in listOf("operative" to "manager", "manager" to "operative")) {
+                val out = editor().changeType(session, edit(vic.uid) { it.level == old }, kind, emptyMap())
+                assertTrue("${who.key}, $kind: $out", out is UserEditSave.Saved && out.note != null)
+                val membership = stored("users/${vic.uid}/orgMemberships/${r.org}")!!
+                assertEquals("only their user type changed there", kind to JsonPrimitive(true), membership.text("role") to membership["accountActive"])
+                assertEquals(kind, (stored("organizations/${r.org}")!!["members"] as JsonObject).text(vic.uid))
+            }
+            assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
         }
     }
 

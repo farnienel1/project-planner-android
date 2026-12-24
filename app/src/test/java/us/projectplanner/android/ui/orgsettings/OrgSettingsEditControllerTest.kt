@@ -1093,6 +1093,58 @@ class OrgSettingsEditControllerTest {
         assertFalse(first.file.exists())
     }
 
+    // MARK: Android closed the app behind the logo's picker (known issue #810)
+
+    /** A new page's controller, given what [before] held before its own settings are read, as the page does. */
+    private fun TestScope.again(before: OrgSettingsEditController, edit: OrgSettingsEditBase, saves: FakeSaves = FakeSaves()): Pair<OrgSettingsEditController, FakeSaves> {
+        val c = OrgSettingsEditController(saves, backgroundScope, redraw)
+        before.filledCompany()?.let(c::reopenCompany)
+        c.open(session)
+        c.baseChanged(edit)
+        return c to saves
+    }
+
+    @Test fun theCompanyDetailsAndTheLogoComeBackOverWhatWasSavedMeanwhile() = scope {
+        val (c, _) = controller()
+        assertNull("nothing changed", c.filledCompany())
+        c.company(base().company.copy(name = "Acme Build"))
+        c.pick(pdf())
+        val logo = c.state.value.logo!!
+        val elsewhere = base().copy(company = base().company.copy(name = "Acme Group", abbreviation = "ACM"))
+        val (back, saves) = again(c, elsewhere)
+        assertEquals("what was typed, and somebody else's abbreviation", elsewhere.company.copy(name = "Acme Build"), back.state.value.company)
+        assertEquals(logo, back.state.value.logo)
+        back.save(OrgSettingsSave.Company)
+        assertEquals(elsewhere.company.copy(name = "Acme Build"), saves.written[OrgSettingsSave.Company])
+        assertEquals(logo, saves.logoWritten.single())
+    }
+
+    @Test fun aLogoAloneComesBackAndOneGoneFromThePhoneDoesNot() = scope {
+        val (c, _) = controller()
+        val source = pdf()
+        c.pick(source)
+        val back = again(c, base()).first.state.value
+        assertEquals(c.state.value.logo, back.logo)
+        assertNull("the details still follow the server", back.company)
+        source.file.delete()
+        assertNull(again(c, base()).first.state.value.logo)
+        c.removeLogo()
+        assertEquals(CompanyLogoChange.Remove, again(c, base()).first.state.value.logo)
+    }
+
+    @Test fun changesAlreadyOnThePageStayAndOnesBeingSavedAreNotKept() = scope {
+        val (c, saves) = controller()
+        c.company(base().company.copy(name = "Acme Build"))
+        val kept = c.filledCompany()!!
+        val (open, _) = controller()
+        open.company(base().company.copy(name = "Acme Ltd"))
+        open.reopenCompany(kept)
+        assertEquals("Acme Ltd", open.state.value.company!!.name)
+        saves.hold = CompletableDeferred()
+        c.save(OrgSettingsSave.Company)
+        assertNull("they could be saved twice", c.filledCompany())
+    }
+
     @Test fun removeLogoIsSavedAsARemoval() = scope {
         val (c, saves) = controller()
         val source = pdf()

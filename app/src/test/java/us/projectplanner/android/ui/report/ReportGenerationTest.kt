@@ -51,6 +51,28 @@ class ReportGenerationTest {
         assertEquals(ReportGenerate.Idle, run.state.value.step)
     }
 
+    /** RULEBOOK §7: the line about somebody the server refuses stays on the page after the files are closed. */
+    @Test fun whoIsNotInTheReportStaysOnThePage() = run {
+        val run = generation()
+        run.start(week)
+        answers[0].complete(WeeklyReportResult.Ready(report.copy(unreadNotice = "Jo Lee's details could not be read.")))
+        assertEquals(ReportGenerate.Made(files, "Jo Lee's details could not be read."), run.state.value.step)
+        run.close()
+        assertEquals(ReportGenerate.Closed("Jo Lee's details could not be read."), run.state.value.step)
+        assertTrue(run.state.value.isFor(week))
+        // The next report has its own answer, and another range nothing.
+        run.start(week)
+        assertEquals(ReportGenerate.Working, run.state.value.step)
+        answers[1].complete(WeeklyReportResult.Ready(report))
+        run.close()
+        assertEquals(ReportGenerate.Idle, run.state.value.step)
+        run.start(week)
+        answers[2].complete(WeeklyReportResult.Ready(report.copy(unreadNotice = "Jo Lee's details could not be read.")))
+        run.close()
+        run.clear()
+        assertEquals(ReportGenerate.Idle, run.state.value.step)
+    }
+
     @Test fun aSecondTapWhileItWorksDoesNothing() = run {
         val run = generation()
         run.start(week)

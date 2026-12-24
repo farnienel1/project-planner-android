@@ -348,6 +348,10 @@ class SiteMapContentTest {
         rule.onNodeWithTag("pinPicker.message").assertTextEquals("That pin could not be used. Try again.")
         rule.onNodeWithTag("pinPicker.cancel").performClick()
         assertEquals(null, ui.pin)
+        // A pin refused once its page had closed says which job it was for.
+        rule.runOnIdle { ui = ui.copy(pinNotSaved = SiteMapPinNotSaved(waiting, SiteMapPinError.Message("This was deleted on another device."))) }
+        rule.onNodeWithTag("siteMap.pinNotSaved.title").assertTextEquals(waiting.siteName)
+        rule.onNodeWithTag("siteMap.pinNotSaved").assertTextEquals("This was deleted on another device.")
     }
 
     @Test fun everyJobPlacedHasNoLineAboutIt() {

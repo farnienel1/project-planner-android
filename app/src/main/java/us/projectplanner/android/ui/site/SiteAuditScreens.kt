@@ -542,7 +542,7 @@ internal fun auditTypeColour(type: String): Pair<Color, Color> = when (type.lowe
 @Composable
 private fun AuditCard(audit: SiteAuditView, onClick: () -> Unit) {
     val (colour, tint) = auditTypeColour(audit.chip)
-    PPCard(tag = "siteAudits.row.${audit.id}", onClick = onClick) {
+    PPCard(radius = 20.dp, tag = "siteAudits.row.${audit.id}", onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SitePill(audit.chip, colour, tint)

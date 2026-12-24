@@ -30,9 +30,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.R
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
@@ -92,12 +96,20 @@ internal data class TrackerStep(val number: Int, val title: String, val done: Bo
  * iOS `PPStepTracker` (PPBookingComponents.swift:694–732): each step's number in a ring, or a tick, its name in
  * `.footnote` semibold and a 4-point bar under it: [doneColour] when done, amber stripes on the step in hand, else faint.
  * The steps stand under each other when a name would be cut (large text on a small phone). Not tappable, as on the iPhone.
+ * TalkBack reads each step once, with iOS's "Done", "Current step" or "Not started".
  */
 @Composable
 internal fun StepTracker(steps: List<TrackerStep>, modifier: Modifier = Modifier, doneColour: Color = PPFamily.Sites.top) {
     EqualOrStacked(8.dp, modifier.fillMaxWidth()) {
         steps.forEach { step ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val state = stringResource(
+                when {
+                    step.done -> R.string.step_done
+                    step.current -> R.string.step_current
+                    else -> R.string.step_not_started
+                },
+            )
+            Column(Modifier.semantics(mergeDescendants = true) { stateDescription = state }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val words = if (step.done || step.current) Color.White else PPColor.OnNavySecondary
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (step.done) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = doneColour, modifier = Modifier.size(16.dp))

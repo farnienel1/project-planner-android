@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,6 +33,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -207,7 +209,7 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
         rule.onNodeWithTag("deadlineForm.name").performTextReplacement("2nd fix")
         val body = rule.onNodeWithTag("deadlineForm.page")
-        body.performScrollToNode(hasTestTag("deadlineForm.floor.Roof"))
+        body.performScrollToNode(hasTestTag("deadlineForm.floors"))
         rule.onNodeWithTag("deadlineForm.floor.Roof").performScrollTo().performClick()
         rule.onNodeWithTag("deadlineForm.floor.Ground Floor").performScrollTo().performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.hasStart"))
@@ -238,6 +240,15 @@ class DeadlineChangeScreensTest {
             val square = rule.onNodeWithTag("$tag.icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertEquals("$tag's square", 36f to 36f, square.width.value.roundToInt().toFloat() to square.height.value.roundToInt().toFloat())
             assertEquals("$tag's square starts", 14f, (square.left - row.left).value, 0.6f)
+        }
+    }
+
+    /** iOS `DLFieldRow`: the small label over each value is in capitals. */
+    @Test fun theLabelsOverTheValuesAreInCapitals() {
+        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, {}, onFile = {}, onAudit = {}) }
+        for ((tag, label) in listOf("start" to "STARTS", "due" to "DUE", "trade" to "TRADE", "file" to "FILE", "audit" to "SITE AUDIT")) {
+            rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.$tag"))
+            rule.onNodeWithTag("deadlineForm.$tag").assertTextContains(label)
         }
     }
 
@@ -313,6 +324,11 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("deadline.alert.retry").performClick()
         assertEquals(listOf("ok", "retry"), events)
+        // The form that asked has closed, nothing to repeat: OK only.
+        alert = DeadlineAlert.RulesUnavailable(retry = null)
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("deadline.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.alert.ok").assertExists()
         // Not known is never worded as not saved.
         alert = DeadlineAlert.NotConfirmed
         rule.onNodeWithTag("deadline.alert.message").assertTextEquals("The connection dropped before this change was confirmed, so it may already be saved. Check the connection and try again: it won't be saved twice.")
@@ -453,16 +469,22 @@ class DeadlineChangeScreensTest {
     }
 
     @Test fun theFormStaysUsableOnEveryPhone() {
+        val longEmail = hasText("al.op@example.test")
         rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(hold = DeadlineSave.Refused("The due date is before the start date.")), {}, {}, {}, {}, {}) }) { condition ->
             rule.onNodeWithTag("deadlineForm.close").assertUsable()
             rule.onNodeWithTag("deadlineForm.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("deadlineForm.save").assertIsDisplayed()
             rule.onNodeWithTag("deadlineForm.save.hold").assertUsable().assertTextNotCut()
             val body = rule.onNodeWithTag("deadlineForm.page")
+            // The iPhone's line under a name has no line limit (DLScreens.swift:1225), so an email wider than its place goes on on the next line.
+            body.performScrollToNode(hasTestTag("deadlineForm.people"))
+            rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            // The page first, then the line of floors sideways: a scroll moves only what is nearest around it.
+            body.performScrollToNode(hasTestTag("deadlineForm.floors"))
             listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
                 body.performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-                rule.assertTextsNotCut(tag)
+                rule.assertTextsNotCut(tag, except = longEmail)
             }
             if (condition.dark) rule.textOf("deadlineForm.reminder").assertStandsOutInDark()
         }

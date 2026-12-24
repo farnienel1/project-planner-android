@@ -386,7 +386,7 @@ internal fun MaterialSendListContent(
                             )
                         }
                         if (list.wholesalers.isNotEmpty()) item {
-                            PPCard(tag = "materialsSendList.wholesalers") {
+                            PPCard(radius = 20.dp, tag = "materialsSendList.wholesalers") {
                                 list.wholesalers.forEachIndexed { index, w ->
                                     val open = w.id in expanded
                                     WholesalerGroup(w, open, selection.contactIds, onToggle = { expanded = if (open) expanded - w.id else expanded + w.id }, onToggleContact = onToggleContact)
@@ -681,7 +681,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
 
 @Composable
 private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpen: Boolean, onToggleOpen: () -> Unit, onToggleLine: (String) -> Unit) {
-    PPCard(tag = "materialsSendList.project") {
+    PPCard(radius = 20.dp, tag = "materialsSendList.project") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(list.jobNumber, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary, modifier = Modifier.testTag("materialsSendList.jobNumber"))

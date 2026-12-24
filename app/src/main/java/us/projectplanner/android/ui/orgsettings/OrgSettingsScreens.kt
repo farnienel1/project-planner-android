@@ -60,6 +60,7 @@ import us.projectplanner.android.data.OrganisationHubData
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import java.io.File
@@ -427,6 +428,7 @@ fun OrgSettingsPageScreen(
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ready = (settings as? AccountLoad.Ready)?.value
+    if (section == OrgSection.Company) KeepFilledForm(now = viewModel.editor::filledCompany, reopen = viewModel.editor::reopenCompany)
     // iOS `PhotosPicker(matching: .images)` and `fileImporter(allowedContentTypes: [.pdf])`.
     val photoPicker = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { viewModel.pickLogo(it, photo = true) }

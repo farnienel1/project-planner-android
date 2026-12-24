@@ -6,17 +6,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -32,6 +43,7 @@ import us.projectplanner.android.rulebook.OnboardingItem
 import us.projectplanner.android.rulebook.OrgComplianceReminder
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextSize
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
@@ -256,6 +268,40 @@ class HomeCardsContentTest {
         rule.setContent { HomeAvatarButton(HomeAvatar("Ada Admin", null), onClick = { taps++ }) }
         rule.onNodeWithTag("home.profile").performClick()
         assertEquals(1, taps)
+    }
+
+    /** iOS `HomeView` (the header's `Text(profileInitials)`): 13 points, medium, white on blue. */
+    @Test fun theAvatarsLettersAreThePhonesSizeAndWeight() {
+        rule.setContent { HomeAvatarButton(HomeAvatar("Ada Admin", null), onClick = {}) }
+        rule.onNodeWithTag("home.profile.initials", useUnmergedTree = true).assertTextEquals("AA")
+        rule.assertTextSize("home.profile.initials", 13.sp)
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithTag("home.profile.initials", useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(FontWeight.Medium, layouts.single().layoutInput.style.fontWeight)
+    }
+
+    /**
+     * Both cards stand 32 from the screen's edge, as on the iPhone (their own 16 inside the sheet's 16); at the largest
+     * text 16, so the longest words stay whole.
+     */
+    @Test fun theCardsStandWhereTheIPhonesDo() {
+        var scale by mutableStateOf(1f)
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    HomeCardsContent(HomeCardsState.Ready(checklist, "Optional", reminder), onRetry = {}, onOpen = {})
+                }
+            }
+        }
+        // The Getting started card's tag is inside its own padding of 14.
+        fun left(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot().left.value
+        assertEquals(32f + 14f, left("home.gettingStarted"), 0.6f)
+        assertEquals(32f, left("home.orgComplianceReminder"), 0.6f)
+        rule.runOnIdle { scale = 2f }
+        assertEquals(16f + 14f, left("home.gettingStarted"), 0.6f)
+        assertEquals(16f, left("home.orgComplianceReminder"), 0.6f)
     }
 
     @Test fun dataHealthShowsTheRulebooksSummaryWhileThePanelIsOn() {

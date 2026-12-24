@@ -53,7 +53,8 @@ import us.projectplanner.android.ui.schedule.ScheduleFormat
 
 /**
  * iOS `generateSection`: the chosen days in a capsule, Generate Report ("Generating Report…" with a spinner while it
- * runs) and what it makes. When there is no report it says why, in the rulebook's words, with Try again.
+ * runs) and what it makes. When there is no report it says why, in the rulebook's words, with Try again. A report made
+ * without somebody the server refuses says so in the same place, with nothing to press (§7, `weeklyReportUnreadNotice`).
  */
 @Composable
 internal fun GenerateReportSection(range: ReportRange, step: ReportGenerate, onGenerate: () -> Unit) {
@@ -79,14 +80,19 @@ internal fun GenerateReportSection(range: ReportRange, step: ReportGenerate, onG
             ReportGenerate.RulesUnavailable -> stringResource(R.string.engine_failed)
             else -> null
         }
-        problem?.let {
+        val notice = when (step) {
+            is ReportGenerate.Made -> step.notice
+            is ReportGenerate.Closed -> step.notice
+            else -> null
+        }
+        (problem ?: notice)?.let {
             Text(
                 it, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("report.generate.problem"),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(if (problem != null) "report.generate.problem" else "report.generate.notice"),
             )
         }
         Button(
-            onClick = onGenerate, enabled = !working, shape = RoundedCornerShape(16.dp),
+            onClick = onGenerate, enabled = !working, shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("report.generate"),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
