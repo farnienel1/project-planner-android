@@ -87,6 +87,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.home.CalendarStub
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
@@ -100,7 +101,6 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
-import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -241,9 +241,13 @@ internal fun MyScheduleContent(
                 onBack = onClose,
                 header = {
                     when {
-                        ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
+                        ui is MyScheduleUi.Ready && ui.operative -> {
+                            WeekNavigator(ui, onShift)
+                            WeekStats(ui)
+                        }
                         ui is MyScheduleUi.Ready -> {
                             DayNavigator(ui, onShift, onPickDay = { choosingDay = true })
+                            DayStats(ui)
                             MultiDayPills(ui.multiDays, onToggleMultiDay, onClearDays)
                             // iOS shows the day strip only while "Book more than one day" is on (`MyScheduleView.swift:1811–1813`).
                             if (ui.multiDays != null) WeekStrip(ui, onSelect)
@@ -496,6 +500,7 @@ private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(Circl
 
 private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onAddToCalendar: (String) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
+    day.hours?.let { hours -> item(key = "hours-${day.dayKey}") { ScheduleHoursCard(day, hours, Modifier.padding(top = 8.dp)) } }
     if (day.leaveSlot != null) {
         item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
         item { LeaveRow(day) }
@@ -631,12 +636,12 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
     for (day in ui.days) {
         item(key = "day-${day.dayKey}") {
             Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp).testTag("schedule.dayBlock.${day.dayKey}"), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(ScheduleFormat.dayTitle(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                if (day.isToday) {
-                    Spacer(Modifier.width(8.dp))
-                    StatusPill(stringResource(R.string.schedule_today), PPInk.Blue, PPInk.BlueTint)
+                // iOS `PPCalendarStub`, then the day with "Today" under it (:3148–3165). The title says the same day.
+                Box(Modifier.clearAndSetSemantics {}) { CalendarStub(ScheduleFormat.weekday(day.dayKey), ScheduleFormat.dayNumber(day.dayKey)) }
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(ScheduleFormat.dayTitle(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                    if (day.isToday) Text(stringResource(R.string.schedule_today), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
                 }
             }
         }
@@ -655,12 +660,15 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
         if (!day.hasBookings && day.leaveSlot == null) {
             item(key = "none-${day.dayKey}") { EmptyCard(stringResource(R.string.schedule_no_bookings), "schedule.none.${day.dayKey}") }
         }
+        // iOS shows the hours only on a day with bookings (:3189).
+        if (day.hasBookings) day.hours?.let { hours -> item(key = "hours-${day.dayKey}") { ScheduleHoursCard(day, hours) } }
         if (day.attendance.isNotEmpty()) {
             item(key = "cap-a-${day.dayKey}") { Caption(stringResource(R.string.schedule_your_attendance)) }
             for (b in day.attendance) item(key = "a-${day.dayKey}-${b.id}") { BookingRow(b, onMarker, pendingLabel = ui.pendingLabel) }
         }
         if (day.onSite.isNotEmpty()) {
-            item(key = "cap-o-${day.dayKey}") { Caption(stringResource(R.string.schedule_on_site)) }
+            // iOS names them only when "Your attendance" is above (:3226).
+            if (day.attendance.isNotEmpty()) item(key = "cap-o-${day.dayKey}") { Caption(stringResource(R.string.schedule_on_site)) }
             for (b in day.onSite) item(key = "o-${day.dayKey}-${b.id}") { BookingRow(b, onMarker, pendingLabel = ui.pendingLabel) }
         }
     }

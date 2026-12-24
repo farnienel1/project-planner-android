@@ -156,12 +156,9 @@
     <string name="sign_out_sync_now">Sync now</string>
     <string name="sign_out_anyway">Sign out anyway</string>
     <string name="overview_unbooked_title">Unbooked labour</string>
-    <string name="overview_leave_cover_title">Annual leave cover</string>
     <string name="overview_annual_leave">Annual leave</string>
-    <string name="overview_no_leave">Nobody is on annual leave.</string>
     <string name="overview_leave_unavailable">Annual leave for this day could not be worked out. Pull to refresh or try again shortly.</string>
-    <string name="overview_annual_leave_slot">On annual leave · %1$s</string>
-    <string name="overview_unknown_person">Unknown person</string>
+    <string name="overview_annual_leave_slot">Annual leave · %1$s</string>
     <string name="overview_other">Other</string>
     <string name="overview_site_survey">Site survey</string>
     <string name="overview_by_project">By project</string>
@@ -182,13 +179,20 @@
         <item quantity="other">%d people with nothing booked</item>
     </plurals>
     <plurals name="overview_leave_cover_caption">
-        <item quantity="one">%d person on leave needs cover</item>
-        <item quantity="other">%d people on leave need cover</item>
+        <item quantity="one">%d person with half a day not booked</item>
+        <item quantity="other">%d people with half a day not booked</item>
     </plurals>
-    <plurals name="overview_people_caption">
+    <!-- iOS's own word on Daily Overview's Other section ("1 person", "2 persons"). -->
+    <plurals name="overview_other_people">
         <item quantity="one">%d person</item>
-        <item quantity="other">%d people</item>
+        <item quantity="other">%d persons</item>
     </plurals>
+    <plurals name="overview_job_people">
+        <item quantity="one">%1$d person · %2$s</item>
+        <item quantity="other">%1$d people · %2$s</item>
+    </plurals>
+    <string name="overview_managers_admins">Managers / admins</string>
+    <string name="overview_overtime_hours">%1$sh OT</string>
     <!-- Projects and Small works lists (wording from iOS WorksDashboardListStyle). -->
     <string name="works_projects_title">Projects</string>
     <string name="works_projects_subtitle">Main project pipeline</string>

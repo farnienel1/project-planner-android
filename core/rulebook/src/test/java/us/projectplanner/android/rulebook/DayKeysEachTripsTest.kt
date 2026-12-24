@@ -6,16 +6,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * `addCalendarDayKeysEach` and `leaveHalfDayLabelEach` (Daily Overview) ask in one engine trip, send each question exactly
- * as the single wrapper does, keep the order, and give no list at all when any answer is missing, is not text, or the
- * engine gives back a different number of answers. The engine here is canned (it echoes what it was asked); the real
+ * `addCalendarDayKeysEach` (Daily Overview) asks in one engine trip, sends each question exactly as the single wrapper
+ * does, keeps the order, and gives no list at all when any answer is missing, is not text, or the engine gives back a
+ * different number of answers. The engine here is canned (it echoes what it was asked); the real
  * answers are checked on the emulator (`DailyOverviewLabelsTest`).
  */
 class DayKeysEachTripsTest {
@@ -63,44 +62,14 @@ class DayKeysEachTripsTest {
         assertNull(TripEngine { JsonNull }.addCalendarDayKeysEach(steps))
     }
 
-    @Test fun manyLeaveSlotsGoInOneTripInOrderUnderOnePolicy() = runBlocking<Unit> {
-        val engine = echo()
-        assertEquals(listOf("AM|$POLICY", "FULL DAY|$POLICY", "PM|$POLICY"), engine.leaveHalfDayLabelEach(listOf("AM", "FULL DAY", "PM"), POLICY))
-        assertEquals(1, engine.trips.size)
-        assertEquals(List(3) { "leaveHalfDayLabel" }, engine.trips.single().map { it.function })
-    }
-
-    @Test fun eachLeaveSlotIsTheSingleCall() = runBlocking<Unit> {
-        val engine = echo()
-        engine.leaveHalfDayLabel("PM", POLICY)
-        engine.leaveHalfDayLabelEach(listOf("PM"), POLICY)
-        assertEquals(engine.trips[0].single(), engine.trips[1].single())
-        // No policy is sent as JSON null, as the single call sends it.
-        engine.leaveHalfDayLabel("AM", JsonNull)
-        engine.leaveHalfDayLabelEach(listOf("AM"), JsonNull)
-        assertEquals(engine.trips[2].single(), engine.trips[3].single())
-    }
-
-    @Test fun oneMissingOrNonTextLeaveLabelIsNoList() = runBlocking<Unit> {
-        assertNull(TripEngine(failAt = 0) { JsonPrimitive("Full day") }.leaveHalfDayLabelEach(listOf("FULL DAY", "AM"), POLICY))
-        assertNull(TripEngine { JsonPrimitive(3) }.leaveHalfDayLabelEach(listOf("AM"), POLICY))
-        assertNull(TripEngine { JsonNull }.leaveHalfDayLabelEach(listOf("AM"), POLICY))
-    }
-
     /** Fewer answers than questions is no answer, never a short list or a crash on the screen. */
     @Test fun fewerAnswersThanQuestionsIsNoList() = runBlocking<Unit> {
         assertNull(TripEngine(short = 1) { JsonPrimitive("2026-12-10") }.addCalendarDayKeysEach(listOf("2026-12-09" to -1, "2026-12-09" to 1)))
-        assertNull(TripEngine(short = 1) { JsonPrimitive("Full day") }.leaveHalfDayLabelEach(listOf("AM", "PM"), POLICY))
     }
 
     @Test fun nothingToAskNeedsNoTrip() = runBlocking<Unit> {
         val engine = echo()
         assertEquals(emptyList<String>(), engine.addCalendarDayKeysEach(emptyList()))
-        assertEquals(emptyList<String>(), engine.leaveHalfDayLabelEach(emptyList(), POLICY))
         assertEquals(0, engine.trips.size)
-    }
-
-    private companion object {
-        val POLICY = JsonObject(mapOf("standardDayStart" to JsonPrimitive("07:30"), "standardDayEnd" to JsonPrimitive("16:00")))
     }
 }

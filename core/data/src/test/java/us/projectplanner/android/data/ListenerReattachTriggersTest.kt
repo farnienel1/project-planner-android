@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * Parity A79: failed live listeners are attached again at once on new claims and on each return to the app (iOS
  * `ReloadOnForeground.swift`, `LiveListenerClock.resetFailures`), through [FirestorePlannedListener]'s `reattachNow`;
- * so does Retry on a page whose read failed ([ReadRetries]).
+ * so does Retry on a page whose read failed, or Refresh on Warnings ([ReadRetries]).
  */
 class ListenerReattachTriggersTest {
     @Test fun aReturnToTheAppNewClaimsAndRetryEachAskForAReattach() = runTest(UnconfinedTestDispatcher()) {

@@ -28,10 +28,16 @@ enum class WarningsMessageKind {
 
     /** "Couldn't load the rules — try again". */
     RULES_UNAVAILABLE,
+
+    /** Refresh is done; iOS: "Updated · 3 active · Full week · 7 Dec–11 Dec" ([WarningsMessage.updated]). */
+    UPDATED,
+
+    /** Refresh has no server answer yet; iOS: "Still loading. Warnings will appear when ready." */
+    STILL_LOADING,
 }
 
 /** One message; a new [id] each time, so the same words twice show twice. */
-data class WarningsMessage(val id: Long, val kind: WarningsMessageKind, val text: String? = null)
+data class WarningsMessage(val id: Long, val kind: WarningsMessageKind, val text: String? = null, val updated: WarningsUpdated? = null)
 
 object WarningsActions {
     /** Approve's message (iOS `approveClash`): none when it was saved. */

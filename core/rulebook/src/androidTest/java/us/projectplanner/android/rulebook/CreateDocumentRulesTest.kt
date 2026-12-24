@@ -2,6 +2,8 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,6 +61,28 @@ class CreateDocumentRulesTest {
                 withWriteMetadata = true,
             ),
             (answer as CreateDocumentAnswer.Ok).document,
+        )
+    }
+
+    /** A firm's Custom day (P220): `customHoursBookingFields`' fields make the document, and the grid and Edit booking read them back. */
+    @Test fun aFirmsCustomDayKeepsItsStartAndFinish() = runTest {
+        val hours = engine.customHoursBookingFields("08:00", "14:15", isBreakRemoved = false, chosenMultiplier = null, organizationMultiplier = null) as CustomHoursFields.Ok
+        val input = objOf("""{"id":"S-2","subcontractorId":"firm-1","projectId":"job-1","dateMs":1797638400000,"timeSlot":"CUSTOM","isBreakRemoved":false,"bookedBy":"Sam Lee","createdAtMs":1765700000000}""")
+        val document = (engine.subcontractorBookingCreateDocument(JsonObject(input + hours.fields)) as CreateDocumentAnswer.Ok).document
+        assertEquals(
+            objOf("""{"id":"S-2","subcontractorId":"firm-1","projectId":"job-1","date":1797638400000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"workStartTime":"08:00","workEndTime":"14:15"}"""),
+            document.set,
+        )
+        val cell = engine.subcontractorScheduleCell(objOf(
+            """{"bookings":[{"timeSlot":"CUSTOM_HOURS","workStartTime":"08:00","workEndTime":"14:15"}],"day":null,"dayKey":"2026-12-19"}""",
+        ))?.value
+        assertEquals("08:00–14:15", cell?.text("headline"))
+        val edit = engine.editSlotChoices("CUSTOM_HOURS", "08:00", "14:15", "2026-12-19", "Europe/London", JsonNull)!!
+        assertEquals("08:00" to "14:15", edit.openedStart to edit.openedEnd)
+        // Times out of order make no booking.
+        assertEquals(
+            CustomHoursFields.Refused("Choose an end time after the start time."),
+            engine.customHoursBookingFields("14:15", "08:00", isBreakRemoved = false, chosenMultiplier = null, organizationMultiplier = null),
         )
     }
 

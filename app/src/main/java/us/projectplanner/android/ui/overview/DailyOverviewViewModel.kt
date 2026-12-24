@@ -69,11 +69,10 @@ import us.projectplanner.android.rulebook.addCalendarDayKeysEach
 import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.pageDayKey
-import us.projectplanner.android.rulebook.leaveHalfDayLabelEach
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.dates.DayPickerBounds
-import us.projectplanner.android.rulebook.siteMapLeavePeople
+import us.projectplanner.android.rulebook.overviewDayWords
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.effectivePermissions
@@ -368,8 +367,8 @@ class DailyOverviewViewModel @Inject constructor(
                 "timeZone" to JsonPrimitive(session.timeZone),
                 "loaded" to JsonPrimitive(true),
             )))
-            // No leave answer: the day still shows, with iOS's "could not be worked out" line in Annual leave.
-            val leave = engine.overviewLeaveRows(state, session.timeZone)
+            // The Half-day unbooked title, the Type chips' words and the initials the day's answer has none for.
+            val words = engine.overviewDayWords(OverviewView.namesWithoutInitials(state.day))
             val withEdits = slot != Slot.TODAY
             val editable = if (withEdits) {
                 if (slot == Slot.HISTORIC) shownHistoric = session to state else shown = session to state
@@ -383,7 +382,7 @@ class DailyOverviewViewModel @Inject constructor(
             // cards' "Book labour" is `canScheduleOperatives`. No answer: no button. A viewer whose warning scope cannot
             // list unbooked labour is told so on the page (`warningScopeListsUnbookedLabour`, 1.146.0).
             val canBookLabour = withEdits && engine.canScheduleOperatives(session.userDocument) == true
-            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows.keys, pendingLabel, canBookLabour) }
+            val view = if (label == null || words == null) null else OverviewView.from(state, label, words, editable, if (pendingLabel == null) emptySet() else pendingRows.keys, pendingLabel, canBookLabour)
                 ?.copy(pendingChanges = if (pendingLabel == null) emptyMap() else pendingChanges(pendingRows, queued))
             if (view == null) OverviewUi.RulesUnavailable else OverviewUi.Ready(view)
         }
@@ -646,33 +645,4 @@ internal suspend fun RulebookEngine.overviewDaysToLoad(shown: List<String>): Lis
     val around = addCalendarDayKeysEach(days.flatMap { listOf(it to -1, it to 1) })
     return days.flatMapIndexed { n, key -> if (around == null) listOf(key) else listOf(around[2 * n], key, around[2 * n + 1]) }
         .distinct().sorted()
-}
-
-/**
- * The day's annual leave rows: the records `dailyOverviewDay` lists (`holidayIds`), each with the person's name from
- * `siteMapLeaveSummary` (the readers' names) and the slot from `leaveHalfDayLabel` under the day's working hours, every
- * row's slot in one `leaveHalfDayLabelEach` trip. Null when any answer is missing (the day shows "could not be worked
- * out").
- */
-internal suspend fun RulebookEngine.overviewLeaveRows(state: DailyOverviewState.Ready, timeZone: String): List<LeaveRow>? {
-    val ids = state.day.strings("holidayIds")
-    if (ids.isEmpty()) return emptyList()
-    val records = state.holidays.filter { it.text("id") in ids }
-    // The reader's row whole (former and same-email ids included, for `personIdSet`), with its name as `name`.
-    val roster = state.users.map { user -> JsonObject(user + ("name" to (user["displayName"] ?: JsonNull))) }
-    val people = siteMapLeavePeople(JsonObject(mapOf(
-        "records" to JsonArray(records),
-        "dayKey" to JsonPrimitive(state.dayKey),
-        "timeZone" to JsonPrimitive(timeZone),
-        "nonWorkingDayKeys" to JsonArray(state.bankHolidayDayKeys.map(::JsonPrimitive)),
-        "roster" to JsonArray(roster),
-        "operatives" to JsonArray(state.operatives),
-    ))) ?: return null
-    val policy = state.settings["payrollPolicy"] ?: JsonNull
-    val listed = ids.mapNotNull { id -> records.firstOrNull { it.text("id") == id }?.let { id to it } }
-    val slots = leaveHalfDayLabelEach(listed.map { (_, record) -> record.text("timeSlot") ?: "" }, policy) ?: return null
-    return listed.mapIndexed { n, (id, _) ->
-        val person = people.firstOrNull { p -> id in p.strings("recordIds") }
-        LeaveRow(id = id, name = person?.text("name"), slot = slots[n])
-    }
 }

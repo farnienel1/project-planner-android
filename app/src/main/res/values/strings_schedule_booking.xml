@@ -117,4 +117,17 @@
     <string name="select_people_dropped">Dropped from booking: %s</string>
     <string name="select_people_selected">Selected</string>
     <string name="select_people_not_selected">Not selected</string>
+    <!-- iOS ScheduleOperativeView stepDoneButton / stepSummaryCard: the steps folded while the booking is in progress. -->
+    <string name="schedule_booking_step_edit">Edit</string>
+    <string name="schedule_booking_step_done_hint">Folds this step into a summary</string>
+    <plurals name="schedule_booking_dates_summary">
+        <item quantity="one">Dates · %1$d day</item>
+        <item quantity="other">Dates · %1$d days</item>
+    </plurals>
+    <string name="schedule_booking_hours_summary">Hours · %1$s</string>
+    <string name="schedule_booking_hours_value">%1$s – %2$s · %3$s</string>
+    <string name="schedule_booking_overtime">OT %1$s</string>
+    <!-- iOS SelectOperativesView: the "Trade" picker. -->
+    <string name="select_people_trade">Trade, %1$s</string>
+    <string name="select_people_all_trades">All trades</string>
 </resources>
