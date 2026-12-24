@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,6 +60,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -317,12 +319,20 @@ private fun PdfPages(file: File, pages: Int) {
             items(pages) { index ->
                 // Each page is drawn while it is on screen and its bitmap freed when it scrolls away, so a long PDF
                 // holds only the visible pages in memory.
-                val page by produceState<RenderedPage?>(null, opened, index, widthPx) {
-                    val rendered = opened.render(index, widthPx)
-                    value = rendered
-                    awaitDispose {
-                        value = null
-                        rendered?.bitmap?.recycle()
+                var page by remember(opened, index) { mutableStateOf<RenderedPage?>(null) }
+                LaunchedEffect(opened, index, widthPx) {
+                    val sharper = opened.render(index, widthPx) ?: return@LaunchedEffect
+                    // The page drawn before stays until the sharper one shows, so zooming never blanks it.
+                    val before = page
+                    page = sharper
+                    repeat(2) { withFrameNanos {} }
+                    before?.bitmap?.recycle()
+                }
+                DisposableEffect(opened, index) {
+                    onDispose {
+                        val left = page
+                        page = null
+                        left?.bitmap?.recycle()
                     }
                 }
                 val shown = page

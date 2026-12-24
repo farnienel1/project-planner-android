@@ -175,9 +175,9 @@ class NotificationsCheckCardTest {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 NotificationsCheckCard(NotificationsCheckUi(NotificationPermission.TurnedOff, push = push))
             }
-        }) {
+        }) { condition ->
             push = push.copy(lastSaved = null, testResult = PushTestResult.Sent)
-            rule.onNodeWithTag(value).assertUsable().assertTextEquals("Not this session").assertStandsOutInDark()
+            rule.onNodeWithTag(value).assertUsable().assertTextEquals("Not this session").also { if (condition.dark) it.assertStandsOutInDark() }
             push = push.copy(lastSaved = LastSavedText.At("24 Dec 2026, 09:05"))
             rule.onNodeWithTag(value).assertUsable().assertTextEquals("24 Dec 2026, 09:05").assertTextNotCut()
             push = push.copy(lastSaved = LastSavedText.RulesUnavailable)

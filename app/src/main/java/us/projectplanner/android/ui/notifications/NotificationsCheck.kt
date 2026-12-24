@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.push.notificationPromptAsked
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -291,12 +292,11 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
 /** One "title … value" row of the card (iOS `NotificationsCheckCard.row`): the value red when [bad]. */
 @Composable
 private fun CheckRow(title: String, value: String, bad: Boolean, tag: String) {
-    Row(
+    TwoSides(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
+        title = { Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) },
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp).weight(1f))
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,

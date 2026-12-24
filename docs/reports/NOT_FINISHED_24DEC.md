@@ -97,7 +97,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 ## The phone itself
 - Reminders for the material cut-off and for deadlines: only the iPhone app sends them, and it sets a deadline's only once
   somebody opens that job's Deadlines on an iPhone (156, 600, 630).
-- The number of unread notices on the app's icon when a push arrives: open the app (81).
+- The number of unread notices on the app's icon when a push arrives while the app is closed: open the app (81).
 - The app's real icon is still to come from you, before testers get the build (6).
 
 ## Still visible but not working
