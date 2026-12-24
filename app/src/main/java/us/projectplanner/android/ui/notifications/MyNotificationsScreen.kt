@@ -73,6 +73,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.OwnAccountWriter
@@ -105,18 +108,22 @@ class MyNotificationsViewModel @Inject constructor(
     private val pushSending = MutableStateFlow(false)
     private val pushTestResult = MutableStateFlow<PushTestResult?>(null)
 
+    /** When this phone's token was last saved, worded by the rulebook in the organisation's zone. */
+    private val lastSaved = MutableStateFlow<LastSavedText?>(null)
+
     /**
      * The Notifications check's push rows (iOS `NotificationsCheckCard` with `PushRegistrationStatus`): this phone's
      * token, whether it is on the account (read from the server), whether a check or a test is running, and the last
      * test's result.
      */
     val pushCheck: StateFlow<PushCheckUi> = combine(
-        pushTokens.status.state, pushSaved, pushChecking, pushSending, pushTestResult,
-    ) { status, saved, checking, sending, result ->
+        combine(pushTokens.status.state, lastSaved, ::Pair), pushSaved, pushChecking, pushSending, pushTestResult,
+    ) { (status, last), saved, checking, sending, result ->
         PushCheckUi(
             tokenSuffix = status.latestToken?.let(PushRegistrationStatus::tokenSuffix),
             savedOnAccount = saved,
             saveError = status.lastSaveError,
+            lastSaved = last,
             checking = checking,
             sending = sending,
             testResult = result,
@@ -172,6 +179,11 @@ class MyNotificationsViewModel @Inject constructor(
         this.session = session
         engine = shared.engine
         data.value = accountData(session, shared, config, viewModelScope)
+        viewModelScope.launch {
+            // The rulebook is asked again when it is ready after a failure, so the row does not stay without an answer.
+            combine(pushTokens.status.state.map { it.lastSavedAtMs }.distinctUntilChanged(), shared.engine.state, ::Pair)
+                .collectLatest { (at, _) -> lastSaved.value = shared.engine.lastSavedText(at, session.timeZone) }
+        }
         viewModelScope.launch {
             toggles.collect { load -> (load as? AccountLoad.Ready)?.let { ready -> editState.update { it.settled(ready.value) } } }
         }
