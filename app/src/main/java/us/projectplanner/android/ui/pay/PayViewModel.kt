@@ -207,6 +207,13 @@ class PayViewModel @Inject constructor(
         ClaimsController(engine, editor, session, viewModelScope, pdf)
     }
 
+    /** The PDF of a saved overtime report on Past PAYE payruns; null when it could not be made ([OvertimeReportMaker.make]). */
+    suspend fun overtimeReportPdf(report: OvertimeReportShare): File? {
+        val engine = engine ?: return null
+        val brand = PayReportBrands.overtime(engine, fetcher, listener ?: return null, session?.organizationId ?: return null)
+        return OvertimeReportMaker(engine, brand, folder = { OvertimeReportPdf.folder(context) }).make(report)
+    }
+
     /**
      * The Add / Edit form of the page [key], kept here (as [claims]) so it and a save in progress outlive a rotation or
      * the camera recreating the activity. [claims] is the page's latest state.

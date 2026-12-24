@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +32,8 @@ import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.formatPayePayrunDay
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 
 /** The page's button words, all the rulebook's (`OVERTIME_*_LABEL`). */
@@ -51,6 +52,9 @@ data class OvertimeCogTarget(
     /** The person's line, when it is their own choice; null for a decider's line. */
     val item: OvertimeLineItem?,
     val start: OvertimeCogStart,
+    /** The booking's day (`formatPayePayrunDay`) and job, over the sheet (iOS `bookingCard`). */
+    val day: String = "",
+    val job: String = "",
 )
 
 /** The ✕ that removes the whole booking, waiting for "Remove booking" (`OVERTIME_DELETE_WARNING`). */
@@ -83,8 +87,8 @@ data class OvertimeUi(
     val cog: OvertimeCogTarget? = null,
     /** `offlineAvailability(id)` of each online-only action ([OvertimeOfflineAction]). */
     val gates: Map<String, ActionGate> = emptyMap(),
-    /** `overtimeReportRows` of a report to draw and share, until the screen has handed it to the share sheet. */
-    val share: JsonObject? = null,
+    /** A report to draw and share, until the screen has handed it to the share sheet. */
+    val share: OvertimeReportShare? = null,
 ) {
     fun enabled(actionId: String): Boolean = !busy && gates[actionId] == ActionGate.Enabled
 
@@ -282,7 +286,9 @@ class OvertimeController(
         val p = ready() ?: return@launch
         val b = booking ?: return@launch
         val start = choices.cogStart(p, b) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
-        local.update { it.copy(cog = OvertimeCogTarget(b, bookingId, item, start)) }
+        val day = engine.formatPayePayrunDay(b.text("dayKey").orEmpty()) ?: return@launch say(OvertimeMessage.Kind.RulesUnavailable)
+        val job = listOfNotNull(b.text("jobNumber"), b.text("jobName")).filter(String::isNotBlank).joinToString(" ")
+        local.update { it.copy(cog = OvertimeCogTarget(b, bookingId, item, start, day, job)) }
     }
 
     /** The sheet's before / after (`overtimeCogPreview`: `{ beforeText, afterText, changed, error }`). */
@@ -369,11 +375,14 @@ class OvertimeController(
         // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
         Feedback.play(FeedbackOutcomes.overtime(made.result, FeedbackEvent.TIMESHEET_SAVED))
         say(message(made.result, OvertimeMessage.Kind.ReportSaved))
-        if (made.rows != null) local.update { it.copy(share = made.rows) }
+        made.rows?.let(::share)
     }
 
     /** A saved report's row: its PDF to the share sheet (iOS `share(report)`). */
-    override fun share(rows: JsonObject) = local.update { it.copy(share = rows) }
+    override fun share(rows: JsonObject) {
+        val p = ready() ?: return
+        local.update { it.copy(share = OvertimeReportShare(rows, p.rangeStart, p.rangeEnd)) }
+    }
 
     /** The screen has handed the PDF to the share sheet. */
     fun shared() = local.update { it.copy(share = null) }

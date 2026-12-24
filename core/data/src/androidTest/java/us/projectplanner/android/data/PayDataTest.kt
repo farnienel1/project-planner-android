@@ -382,6 +382,24 @@ class PayDataTest {
 
     @Test fun theOvertimeUsersAreTheLineManagersReports() = runTest(timeout = 120.seconds) {
         assertEquals(listOf("ollie", "pat"), ready(data("mia").overtimePeople).map { it.id })
+        // With their pay type, from the users row and, with private pay on, from the pay profile.
+        for (mia in listOf(data("mia"), data("mia", change = stripped, config = privatePay))) {
+            val known = ready(mia.overtimePeople.filter { load -> (load as? PayLoad.Ready)?.value?.all { it.paye != null } != false })
+            assertEquals(listOf("Ollie Op" to false, "Pat Paye" to true), known.map { it.name to it.paye })
+        }
+    }
+
+    private val requests = mapOf("overtimeRequests" to listOf(
+        doc("REQ-1", "userId" to "pat", "status" to "pending", "rangeStart" to "2026-10-26", "rangeEnd" to "2026-11-25", "createdAt" to at("2026-12-01T09:00:00Z"),
+            "lines" to listOf(mapOf("bookingId" to "b1", "collection" to "bookings", "dayKey" to "2026-11-02", "action" to "keep"))),
+        doc("REQ-2", "userId" to "pat", "status" to "approved", "rangeStart" to "2026-09-26", "rangeEnd" to "2026-10-25", "createdAt" to at("2026-11-01T09:00:00Z")),
+    ))
+
+    /** The ranges page's "Waiting for approval" (`overtimeRequestTitle`). */
+    @Test fun aWaitingRequestIsListedForWhoeverMaySeeIt() = runTest(timeout = 120.seconds) {
+        val mia = data("mia", change = requests)
+        assertEquals(listOf(OvertimeWaiting("REQ-1", "Overtime request · 26 Oct – 25 Nov", 1, "2026-10-26", "2026-11-25")), ready(mia.overtimeWaiting("pat")))
+        assertTrue(ready(data("ollie", change = requests).overtimeWaiting("pat")).isEmpty())
     }
 
     @Test fun aNeverSavedSheetOfflineShowsEmptyAndOffline() = runTest(timeout = 120.seconds) {
