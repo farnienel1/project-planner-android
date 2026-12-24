@@ -199,13 +199,39 @@ class OrganizationDataTest {
         assertEquals(engine.organizationDayStartMs(start, zone), asked.first().second)
     }
 
-    @Test fun anOperativesOwnIdsIncludeTheirSecondUsersDocumentOnTheSameEmail() = runTest(timeout = 120.seconds) {
-        val withTwin = stored + ("users" to stored.getValue("users") +
-            doc("op-old-uid", "organizationId" to "orgA", "email" to "OP@example.test", "role" to "operative"))
-        val listener = FakeListener(withTwin)
-        data(sessionFor("op-uid", raw("op-uid")), listener).bookings.filterNotNull().first()
-        val query = listener.askedFor("bookings").single().first.single() as PlannedQuery.Where
-        assertTrue("same email, other case: personIdSet counts it as them", "op-old-uid" in query.values)
+    /**
+     * A second users document on the same email that is not linked to theirs is one of the ids they go by, so rows filed
+     * under it are matched, but it is never asked for: the security rules refuse it, and with it every id beside it.
+     */
+    @Test fun anUnlinkedSecondUsersDocumentIsMatchedButNeverAskedFor() = runTest(timeout = 120.seconds) {
+        val twin = doc("op-old-uid", "organizationId" to "orgA", "email" to "OP@example.test", "role" to "operative")
+        val (viewer, bookingIds, leaveIds) = ownReads(raw("op-uid"), twin)
+        assertTrue("same email, other case: personIdSet counts it as them", "op-old-uid" in viewer.ownBookingIds)
+        assertEquals(setOf("op-uid", "row-1"), bookingIds)
+        assertEquals(setOf("op-uid", "row-1", "op@example.test"), leaveIds)
+    }
+
+    /** A login they had before and a second login linked to theirs are stored on their own document: both are asked for. */
+    @Test fun aFormerLoginAndALinkedSecondLoginAreAskedFor() = runTest(timeout = 120.seconds) {
+        val own = JsonObject(raw("op-uid") + FirestoreJson.document(mapOf("formerUserIds" to listOf("invite-1"), "sameEmailUserIds" to listOf("op-old-uid"))))
+        val (viewer, bookingIds, leaveIds) = ownReads(own)
+        val expected = setOf("op-uid", "invite-1", "op-old-uid", "row-1")
+        assertEquals(expected, bookingIds)
+        assertEquals(expected + "op@example.test", leaveIds)
+        assertTrue("and rows filed under them are matched", viewer.ownBookingIds.containsAll(expected))
+    }
+
+    /** The viewer, the ids the booking query asks for and the `userId`s the leave query asks for, both switches on. */
+    private suspend fun ownReads(own: JsonObject, vararg others: StoredDocument): Triple<ReadViewer, Set<String>, Set<String>> {
+        val listener = FakeListener(stored + ("users" to listOf(StoredDocument("op-uid", own)) + others))
+        val config = FirestoreJson.document(mapOf("enforcedReadsOrganizationIds" to listOf("orgA"), "operativeOwnLeaveOrganizationIds" to listOf("orgA")))
+        val org = data(sessionFor("op-uid", own), listener, config)
+        val viewer = (org.viewer.first { it !is ViewerState.Loading } as ViewerState.Ready).viewer
+        org.bookings.filterNotNull().first()
+        org.leave.filterNotNull().first()
+        val bookings = listener.askedFor("bookings").single().first.single() as PlannedQuery.Where
+        val leave = listener.askedFor("holidayBookings").single().first.single() as PlannedQuery.AnyOf
+        return Triple(viewer, bookings.values.toSet(), leave.parts.single { it.first == "userId" }.second.toSet())
     }
 
     private val engine get() = TestEngine.engine

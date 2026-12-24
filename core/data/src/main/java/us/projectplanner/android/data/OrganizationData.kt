@@ -87,7 +87,10 @@ sealed interface Live {
 data class ReadViewer(
     /** `{ role, toggles, uid, ids, email }`. */
     val viewer: JsonObject,
-    /** `bookingIdsForAccount`. */
+    /**
+     * `bookingIdsForAccount` over every id the person goes by (`personIdSet` over the roster, a second users document on
+     * the same email included). For matching rows already read, never for a query: see [ownReadIds].
+     */
     val ownBookingIds: List<String>,
     /** The users-document email, for `leaveQueryPlan`. */
     val email: String?,
@@ -95,6 +98,12 @@ data class ReadViewer(
     val enforcedReads: Boolean,
     /** `operativeOwnLeaveEnabled(config, org)`. */
     val operativeOwnLeave: Boolean,
+    /**
+     * `bookingIdsForAccount` over the ids stored on the person's own users document: what `bookingQueryPlan` and
+     * `leaveQueryPlan` are given. The security rules accept exactly these (`callerOwnsBookingId`, for a booking's
+     * `operativeId` and for a leave record's `userId` and `operativeId`), and one id they refuse refuses the whole query.
+     */
+    val ownReadIds: List<String> = ownBookingIds,
 )
 
 /** Where the viewer is. */
@@ -258,21 +267,30 @@ class OrganizationData(
     private suspend fun buildViewer(roster: List<JsonObject>, operatives: List<JsonObject>, config: JsonObject?): ReadViewer? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
         val permissions = engine.effectivePermissions(session.userDocument) ?: return null
-        // Every id the person goes by, the same-email users documents included (`personIdSet` over the roster).
-        val ids = engine.personIdSet(session.user, JsonArray(roster)) ?: return null
-        val email = session.user.text("email")?.trim()?.ifEmpty { null }
-        val account = JsonObject(mapOf(
+        // `parseUserDocument` has no same-email list, so the stored one is passed beside it.
+        val person = JsonObject(session.user + mapOf(
             "id" to JsonPrimitive(session.uid),
-            "email" to (email?.let(::JsonPrimitive) ?: JsonNull),
-            "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
-            // `parseUserDocument` has no same-email list (iOS and web build one in app code); `personIdSet` above is
-            // the rulebook's answer for the same people, so its ids are the aliases.
-            "aliasIds" to JsonArray(ids.map(::JsonPrimitive)),
+            "sameEmailUserIds" to (session.userDocument["sameEmailUserIds"] as? JsonArray ?: JsonArray(emptyList())),
         ))
+        // Every id the person goes by, any users document on their email included (`personIdSet` over the roster).
+        val ids = engine.personIdSet(person, JsonArray(roster)) ?: return null
+        // The ids their own users document stores and no others (`personIdSet` with no roster): their own, the logins
+        // they had before (`formerUserIds`) and the second logins linked to them (`sameEmailUserIds`).
+        val storedIds = engine.personIdSet(person, JsonArray(emptyList())) ?: return null
+        val email = session.user.text("email")?.trim()?.ifEmpty { null }
         val rows = JsonArray(operatives.map { row ->
             JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
         })
-        val own = engine.bookingIdsForAccount(account, rows) ?: return null
+        suspend fun bookingIds(aliasIds: List<String>) = engine.bookingIdsForAccount(JsonObject(mapOf(
+            "id" to JsonPrimitive(session.uid),
+            "email" to (email?.let(::JsonPrimitive) ?: JsonNull),
+            "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
+            "aliasIds" to JsonArray(aliasIds.map(::JsonPrimitive)),
+        )), rows)
+        val own = bookingIds(ids) ?: return null
+        // The reads: the stored ids and the Operatives rows on their email, as the iPhone (`updateOwnAccount`) and web
+        // (`ownBookingIdsFor`) plan them. A second users document that is not linked is left out: the rules refuse it.
+        val readable = bookingIds(storedIds) ?: return null
         val viewer = JsonObject(mapOf(
             "role" to role,
             "toggles" to JsonObject(mapOf(
@@ -290,6 +308,7 @@ class OrganizationData(
             email = email,
             enforcedReads = engine.securitySwitchOn(config, org, "enforcedReads") ?: return null,
             operativeOwnLeave = engine.operativeOwnLeaveEnabled(config, org) ?: return null,
+            ownReadIds = readable,
         )
     }
 
@@ -381,7 +400,7 @@ class OrganizationData(
         when {
             viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
-            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.enforcedReads)
+            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownReadIds, viewer.viewer.enforcedReads)
                 ?.let { Planned.Ready(it, start.fromMs) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()
@@ -465,7 +484,7 @@ class OrganizationData(
             ViewerState.Loading -> Planned.Loading
             ViewerState.RulesUnavailable -> Planned.RulesUnavailable
             is ViewerState.Ready -> engine.leaveQueryPlan(
-                viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
+                viewer.viewer.viewer, viewer.viewer.ownReadIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
             )?.let { Planned.Ready(it, null) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()
