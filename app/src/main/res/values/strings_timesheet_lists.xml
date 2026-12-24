@@ -32,7 +32,7 @@
     <string name="own_correct_working">Working…</string>
     <string name="own_correct_failed">The update could not be made. Check your connection, then try again.</string>
     <string name="own_note_saving">Saving…</string>
-    <string name="own_note_offline">Not saved yet. It is kept on this phone and saved when you are back online.</string>
+    <string name="own_note_offline">Not saved yet. It is kept on this phone. When you are online, press Try again or open this timesheet again.</string>
     <string name="own_note_unconfirmed">The connection dropped while this was being saved. It is kept on this phone until it is.</string>
     <string name="own_note_other">This note was changed on another device: %1$s</string>
     <string name="own_note_other_empty">it was emptied</string>

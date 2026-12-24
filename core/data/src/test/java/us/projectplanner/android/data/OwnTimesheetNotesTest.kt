@@ -100,6 +100,21 @@ class OwnTimesheetNotesTest {
         assertTrue(drafts.kept.isEmpty())
     }
 
+    /** A weak network: the phone counts as online all along, so only "Try again" (or typing, or opening the sheet) sends it. */
+    @Test fun aSaveThatDidNotGetThroughWhileOnlineIsSentByTryAgain() = runTest {
+        val notes = notes()
+        saver.answer = { OwnNoteOutcome.NotSaved(OwnEntryOutcome.Offline("Connect")) }
+        notes.typed(session, request, "old", "Late")
+        pause()
+        assertEquals(NoteUi("Late", problem = OwnEntryOutcome.Offline("Connect")), notes.ui())
+        saver.answer = { OwnNoteOutcome.Saved }
+        pause()
+        assertEquals("nothing sends it by itself", 1, saver.sent.size)
+        notes.retry(session, request)
+        runCurrent()
+        assertEquals(2 to true, saver.sent.size to notes.ui()?.saved)
+    }
+
     /** The app was closed before it was saved: opening the sheet shows it and sends it. */
     @Test fun aNoteKeptFromAnEarlierRunIsSentWhenTheSheetOpens() = runTest {
         drafts.kept[key] = NoteDraft("Late", setOf("old"))

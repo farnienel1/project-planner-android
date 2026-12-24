@@ -102,8 +102,8 @@ internal fun OwnNoteCard(note: OwnNote, actions: OwnNoteActions) {
                 }
                 problem != null -> {
                     NoteLine(problemWords(problem), PPInk.RedText)
-                    // Offline sends itself once the connection is back; what the rules refused is not asked for again.
-                    if (problem !is OwnEntryOutcome.Offline && problem !is OwnEntryOutcome.Refused) NoteButton(R.string.try_again, "pay.sheet.note.retry") { actions.onRetry(note) }
+                    // Also for a save that did not get through while the phone counts as online: nothing would send it again.
+                    if (problem !is OwnEntryOutcome.Refused) NoteButton(R.string.try_again, "pay.sheet.note.retry") { actions.onRetry(note) }
                     if (problem is OwnEntryOutcome.Refused) NoteButton(R.string.own_note_use_stored, "pay.sheet.note.useStored") { actions.onDropMine(note) }
                 }
                 else -> NoteLine(stringResource(R.string.own_note_saving), PPInk.Ink2)

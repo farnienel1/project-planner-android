@@ -345,7 +345,7 @@ class OwnTimesheetEntriesSaverTest {
 
     private fun noteAnswers(vararg changes: Pair<String, JsonElement>) = answers(
         "TIMESHEET_EXPORTED_EXTRAS_MESSAGE" to JsonPrimitive("Exported."), "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE" to JsonPrimitive("Being changed."),
-        "timesheetRevisionDraftState" to json("""{"personMaySign":true}"""), *changes,
+        "timesheetRevisionDraftState" to json("""{"personMaySign":true}"""), "timesheetSignaturesFrozen" to JsonPrimitive(false), *changes,
     )
     private suspend fun Rig.note(text: String, vararg known: String) = saver.saveNote(session, request, text, known.toSet())
 
@@ -372,15 +372,23 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals("known now: theirs may go", OwnNoteOutcome.Saved, r.note("Mine", "Old", "Theirs"))
     }
 
+    /** Fails without the fix: an export time that an invoice left is no export for the security rules, and the note was refused here. */
+    @Test fun aSheetWithAnExportTimeLeftByAnInvoiceTakesANote() = runTest {
+        val r = rig(noteAnswers(), json("""{"exportedAt":"left by the invoice","exportedAtStored":true}"""))
+        assertEquals(OwnNoteOutcome.Saved, r.note("Mine", ""))
+        assertEquals(JsonPrimitive(true), asked.getValue("timesheetSignaturesFrozen")[0].jsonObject["exportedAtStored"])
+        assertEquals("Mine", r.sink.committedUpdates.single().second["managerNote"])
+    }
+
     /** What the security rules take no note on is said in the rulebook's words, and an entry's save does not hold a note's. */
     @Test fun aNoteIsNotSentWhereItCannotBeSaved() = runTest {
-        val exported = rig(noteAnswers(), json("""{"exportedAtStored":true}"""))
+        val exported = rig(noteAnswers("timesheetSignaturesFrozen" to JsonPrimitive(true)), json("""{"exportedAtStored":true}"""))
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused("Exported.")), exported.note("Mine", ""))
         val draft = rig(noteAnswers("timesheetRevisionDraftState" to json("""{"personMaySign":false}""")), json("{}"))
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Refused("Being changed.")), draft.note("Mine", ""))
         val offline = rig(noteAnswers(), online = false)
         assertEquals(OwnNoteOutcome.NotSaved(OwnEntryOutcome.Offline("Connect to the internet to change this")), offline.note("Mine", ""))
-        for (rule in listOf("TIMESHEET_EXPORTED_EXTRAS_MESSAGE", "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE", "timesheetLoadedSheet", "timesheetRevisionDraftState", "timesheetOwnerEntriesNext", "timesheetSavePlan")) {
+        for (rule in listOf("TIMESHEET_EXPORTED_EXTRAS_MESSAGE", "TIMESHEET_REVISION_DRAFT_REFUSED_MESSAGE", "timesheetLoadedSheet", "timesheetSignaturesFrozen", "timesheetRevisionDraftState", "timesheetOwnerEntriesNext", "timesheetSavePlan")) {
             val r = rig(noteAnswers() - rule, json("{}"))
             assertEquals(rule, OwnNoteOutcome.NotSaved(OwnEntryOutcome.RulesUnavailable), r.note("Mine", ""))
             r.nothingWritten()

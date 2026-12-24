@@ -82,6 +82,7 @@ import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
+import us.projectplanner.android.rulebook.timesheetSignaturesFrozen
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
@@ -1563,8 +1564,8 @@ class PayData(
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
             // iOS `requiresLineManagerCounterSign`: a note to the person who counter-signs.
             if (sheetStart != null && sheetEnd != null && !who.subjectSelfSigned) {
-                val exported = loaded.flag("exportedAtStored") ?: return unavailable
-                val open = !exported && engine.timesheetPersonMaySign(loaded) ?: return unavailable
+                val frozen = engine.timesheetSignaturesFrozen(loaded) ?: return unavailable
+                val open = !frozen && engine.timesheetPersonMaySign(loaded) ?: return unavailable
                 note = OwnNote(OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, selfSigned = false), loaded.text("managerNote").orEmpty(), open)
             }
             // Without the pay run or the currency nothing may be changed yet: the card above says it is still loading.
