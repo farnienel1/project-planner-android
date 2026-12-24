@@ -162,6 +162,35 @@ class AttachmentUploaderTest {
         override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
     }
 
+    /** The signed-in person as the read plans take them. */
+    private fun viewer(operative: Boolean?, vararg ids: String): Flow<ViewerState> = flowOf(ViewerState.Ready(ReadViewer(
+        JsonObject(mapOf("role" to JsonObject(listOfNotNull(operative?.let { "isOperativeMode" to JsonPrimitive(it) }).toMap()), "ids" to JsonArray(ids.map(::JsonPrimitive)))),
+        ownBookingIds = emptyList(), email = null, enforcedReads = false, operativeOwnLeave = false,
+    )))
+    private val mia = viewer(false, "u-mia")
+
+    /** Who sees which audit is `siteAuditsVisibleToViewer`'s answer (RULEBOOK §29), asked with the person's mode and every id. */
+    @Test fun anOperativeIsOfferedTheAuditsTheRulebookShowsThem() = runTest {
+        val documents = listOf("A-1", "A-2").map { StoredDocument(it, JsonObject(mapOf("id" to JsonPrimitive(it), "createdAtMs" to JsonPrimitive(1), "dayKey" to JsonPrimitive("2026-12-11")))) }
+        val listener = Rows(listOf(PlannedRows(documents, fromCache = false, failedSources = 0)))
+        val asked = mutableListOf<JsonArray>()
+        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+            "parseSiteAuditDocument" to { a -> a[1] },
+            "siteAuditsVisibleToViewer" to { a -> asked += a; JsonArray(listOf((a[0] as JsonArray)[1])) },
+            "deadlineSiteAuditTitle" to { a -> a[0].jsonObject.getValue("id") },
+            "taskDateText" to { _ -> JsonPrimitive("11 Dec 2026") },
+        )
+        val shown = attachableAudits(CannedEngine(rules), listener, session, viewer(true, "u-op", "u-old"), "job-1").toList().last()
+        assertEquals(listOf("A-2"), (shown as AttachableAudits.Ready).audits.map { it.id })
+        assertEquals(JsonArray(documents.map { it.data }), asked.single()[0])
+        assertEquals(JsonObject(mapOf("operativeMode" to JsonPrimitive(true), "viewerIds" to JsonArray(listOf("u-op", "u-old").map(::JsonPrimitive)))), asked.single()[1])
+        // No answer, or a person whose mode is not known: never every audit.
+        for ((engine, who) in listOf(CannedEngine(rules - "siteAuditsVisibleToViewer") to viewer(true, "u-op"), CannedEngine(rules) to viewer(null, "u-op"), CannedEngine(rules) to flowOf(ViewerState.RulesUnavailable))) {
+            assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(engine, listener, session, who, "job-1").toList().last())
+        }
+        assertEquals(AttachableAudits.Loading, attachableAudits(CannedEngine(rules), listener, session, flowOf(ViewerState.Loading), "job-1").toList().last())
+    }
+
     @Test fun theJobsAuditsAreOfferedNewestFirstUnderTheRulebooksTitles() = runTest {
         fun audit(id: String, at: Long, title: String) = JsonObject(mapOf(
             "id" to JsonPrimitive(id), "createdAtMs" to JsonPrimitive(at), "customTitle" to JsonPrimitive(title), "type" to JsonPrimitive("Snagging"), "dayKey" to JsonPrimitive("2026-12-11"),
@@ -171,15 +200,16 @@ class AttachmentUploaderTest {
         val listener = Rows(listOf(PlannedRows(emptyList(), fromCache = true, failedSources = 0), PlannedRows(documents, fromCache = false, failedSources = 0)))
         val engine = CannedEngine(mapOf(
             "parseSiteAuditDocument" to { a -> a[1] },
+            "siteAuditsVisibleToViewer" to { a -> a[0] },
             "deadlineSiteAuditTitle" to { a -> JsonPrimitive("title of " + a[0].jsonObject.getValue("id").jsonPrimitive.content) },
             "taskDateText" to { _ -> JsonPrimitive("11 Dec 2026") },
         ))
         assertEquals(
             listOf(AttachableAudits.Loading, AttachableAudits.Ready(listOf("A-2", "A-1").map { AttachableAudit(it, "title of $it", "Snagging", "P104 High Street", "Mia Manager", 2, "11 Dec 2026") })),
-            attachableAudits(engine, listener, session, "job-1").toList(),
+            attachableAudits(engine, listener, session, mia, "job-1").toList(),
         )
         assertEquals(listOf<PlannedQuery>(PlannedQuery.Where("siteAudits", "projectId", "==", listOf("job-1"))), listener.asked.single())
-        assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(CannedEngine(emptyMap()), listener, session, "job-1").toList().last())
+        assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(CannedEngine(emptyMap()), listener, session, mia, "job-1").toList().last())
     }
 
     /** Offline with none kept on the phone the listener never says more: it says so after the wait, never "none" and never for ever loading. */
@@ -190,7 +220,8 @@ class AttachmentUploaderTest {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = server
         }
         val seen = mutableListOf<AttachableAudits>()
-        backgroundScope.launch { attachableAudits(CannedEngine(emptyMap()), listener, session, "job-1", offlineWaitMs = 1_000).collect { seen += it } }
+        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("siteAuditsVisibleToViewer" to { a -> a[0] })
+        backgroundScope.launch { attachableAudits(CannedEngine(rules), listener, session, mia, "job-1", offlineWaitMs = 1_000).collect { seen += it } }
         advanceTimeBy(999)
         assertEquals(listOf<AttachableAudits>(AttachableAudits.Loading), seen)
         advanceTimeBy(2)
