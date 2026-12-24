@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -16,14 +17,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.BankHolidayServiceAnswer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bankHolidayNagerCountry
+import us.projectplanner.android.rulebook.bankHolidayServiceAnswer
 import us.projectplanner.android.rulebook.bankHolidaysForRegion
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.text
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
@@ -39,7 +40,7 @@ enum class HolidayStatus {
     /** Every year loaded. */
     Loaded,
 
-    /** Every year answered, and at least one could not be loaded (no connection and nothing saved, or no data). */
+    /** Every year answered, and at least one could not be loaded: no connection or no usable answer, and nothing saved. */
     Missing,
 }
 
@@ -69,11 +70,14 @@ data class BankHolidayYears(
 }
 
 /**
- * Raw Nager.Date `PublicHolidays/{year}/{country}` rows (the JSON array as published), or null when they could not be
- * had. Plumbing only: which rows count is the rulebook's (`bankHolidaysForRegion`).
+ * Raw Nager.Date `PublicHolidays/{year}/{country}` rows (the JSON array as published; empty for a country it has no list
+ * for), or null when they could not be had. Plumbing only: which rows count is the rulebook's (`bankHolidaysForRegion`).
  */
 fun interface NagerDateSource {
     suspend fun publicHolidays(year: Int, country: String): JsonArray?
+
+    /** The same for somebody who pressed a button that needs them: asked for now, also straight after a failed try. */
+    suspend fun publicHolidaysNow(year: Int, country: String): JsonArray? = publicHolidays(year, country)
 }
 
 /**
@@ -81,12 +85,17 @@ fun interface NagerDateSource {
  * memory for the app's life and in [cacheDir] for offline use, as iOS keeps its file cache: a saved copy is used while
  * it is under [maxAgeMs] old, refreshed after that, and still used when the refresh fails.
  *
+ * What an answer means is `bankHolidayServiceAnswer`'s (1.176.0, §4.1): a country Nager.Date has no list for answers an
+ * empty list, which is no bank holidays and not a failure (known issue #29).
+ *
  * One fetch and write at a time per country and year (a lock each); the file is written to a temporary file and moved
- * into place, so a reader never sees half a file. A failed fetch is not tried again for [retryAfterMs]; a country
- * Nager.Date has no data for (404 or 204) is remembered apart and asked again after [noDataRetryMs] (known issue #29).
+ * into place, so a reader never sees half a file. A failed fetch is not tried again for [retryAfterMs], unless somebody
+ * asks for it ([publicHolidaysNow]); a country with no list is asked for again after [noDataRetryMs].
  */
 class HttpNagerDateSource(
+    private val engine: RulebookEngine,
     private val cacheDir: File?,
+    private val http: HttpClient = UrlHttpClient(),
     private val baseUrl: String = "https://date.nager.at/api/v3/PublicHolidays",
     private val maxAgeMs: Long = 30L * 24 * 60 * 60 * 1000,
     private val retryAfterMs: Long = 60_000L,
@@ -98,24 +107,28 @@ class HttpNagerDateSource(
     private val noData = ConcurrentHashMap<String, Long>()
     private val locks = ConcurrentHashMap<String, Mutex>()
 
-    override suspend fun publicHolidays(year: Int, country: String): JsonArray? {
+    override suspend fun publicHolidays(year: Int, country: String): JsonArray? = load(year, country, now = false)
+
+    override suspend fun publicHolidaysNow(year: Int, country: String): JsonArray? = load(year, country, now = true)
+
+    private suspend fun load(year: Int, country: String, now: Boolean): JsonArray? {
         val key = "$country-$year"
         memory[key]?.let { return it }
         return locks.getOrPut(key) { Mutex() }.withLock {
             // Another caller may have fetched it while this one waited for the lock.
-            memory[key] ?: withContext(Dispatchers.IO) { loadLocked(key, year, country) }
+            memory[key] ?: withContext(Dispatchers.IO) { loadLocked(key, year, country, now) }
         }
     }
 
-    private fun loadLocked(key: String, year: Int, country: String): JsonArray? {
+    private suspend fun loadLocked(key: String, year: Int, country: String, askNow: Boolean): JsonArray? {
         val file = cacheDir?.let { File(it, "bank-holidays/$key.json") }
         val saved = file?.takeIf { it.isFile }?.let { f -> runCatching { f.lastModified() to parse(f.readText()) }.getOrNull() }
         val savedRows = saved?.second
         if (savedRows != null && nowMs() - saved.first < maxAgeMs) return savedRows.also { memory[key] = it }
         val now = nowMs()
-        val waiting = noData[key]?.let { now - it < noDataRetryMs } == true || failures[key]?.let { now - it < retryAfterMs } == true
-        if (!waiting) {
-            when (val fetched = runCatching { fetch(year, country) }.getOrElse { Fetch.Failed }) {
+        if (noData[key]?.let { now - it < noDataRetryMs } == true) return NO_LIST
+        if (askNow || failures[key]?.let { now - it < retryAfterMs } != true) {
+            when (val fetched = fetch(year, country)) {
                 is Fetch.Rows -> {
                     failures.remove(key)
                     noData.remove(key)
@@ -123,7 +136,11 @@ class HttpNagerDateSource(
                     file?.let { write(it, fetched.rows.toString()) }
                     return fetched.rows
                 }
-                Fetch.NoData -> noData[key] = now
+                Fetch.NoData -> {
+                    failures.remove(key)
+                    noData[key] = now
+                    return NO_LIST
+                }
                 Fetch.Failed -> failures[key] = now
             }
         }
@@ -151,23 +168,27 @@ class HttpNagerDateSource(
         data object Failed : Fetch
     }
 
-    private fun fetch(year: Int, country: String): Fetch {
-        val connection = URL("$baseUrl/$year/$country").openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("Accept", "application/json")
-            when (connection.responseCode) {
-                HttpURLConnection.HTTP_NOT_FOUND, HttpURLConnection.HTTP_NO_CONTENT -> Fetch.NoData
-                in 200..299 -> parse(connection.inputStream.bufferedReader().use { it.readText() })?.let(Fetch::Rows) ?: Fetch.Failed
-                else -> Fetch.Failed
-            }
-        } finally {
-            connection.disconnect()
+    private suspend fun fetch(year: Int, country: String): Fetch {
+        val answer = try {
+            http.send("$baseUrl/$year/$country", mapOf("Accept" to "application/json"), body = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return when (engine.bankHolidayServiceAnswer(answer?.status)) {
+            BankHolidayServiceAnswer.Rows -> answer?.let { parse(it.body.decodeToString()) }?.let(Fetch::Rows) ?: Fetch.Failed
+            BankHolidayServiceAnswer.None -> Fetch.NoData
+            // No rulebook answer: what the service said is not known, so nothing was loaded.
+            BankHolidayServiceAnswer.Failed, null -> Fetch.Failed
         }
     }
 
     private fun parse(text: String): JsonArray? = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+
+    private companion object {
+        val NO_LIST = JsonArray(emptyList())
+    }
 }
 
 /**
@@ -193,17 +214,19 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
      *
      * Each new value of [askAgain] (pull to refresh on Annual leave, iOS `reloadBankHolidays(forceRefresh: true)`) asks
      * again for the years that are missing; loaded years are kept, so nothing shown goes away.
+     *
+     * @param now somebody pressed a button that needs them ([NagerDateSource.publicHolidaysNow]).
      */
-    fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>, askAgain: Flow<Int> = flowOf(0)): Flow<BankHolidayYears> = channelFlow {
+    fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>, askAgain: Flow<Int> = flowOf(0), now: Boolean = false): Flow<BankHolidayYears> = channelFlow {
         send(BankHolidayYears())
         organization.distinctUntilChanged()
             .mapLatest { regionOf(it) }
             .distinctUntilChanged()
-            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, combine(years, askAgain) { wanted, _ -> wanted }) }
+            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, combine(years, askAgain) { wanted, _ -> wanted }, now) }
             .collect { send(it) }
     }.distinctUntilChanged()
 
-    private fun yearsOf(region: Region, years: Flow<Set<Int>>): Flow<BankHolidayYears> = channelFlow {
+    private fun yearsOf(region: Region, years: Flow<Set<Int>>, now: Boolean): Flow<BankHolidayYears> = channelFlow {
         val lock = Mutex()
         var state = BankHolidayYears()
         val asking = mutableSetOf<Int>()
@@ -214,7 +237,7 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
                 // askAgain.
                 if (!lock.withLock { year !in state.loaded && asking.add(year) }) continue
                 launch {
-                    val rows = source.publicHolidays(year, region.country)
+                    val rows = if (now) source.publicHolidaysNow(year, region.country) else source.publicHolidays(year, region.country)
                     val holidays = rows?.let { r ->
                         engine.bankHolidaysForRegion(r, region.region)?.let { list ->
                             list.map { BankHoliday(it.text("dayKey") ?: return@let null, it.text("name").orEmpty()) }

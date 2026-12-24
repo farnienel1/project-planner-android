@@ -1418,7 +1418,7 @@ object DataModule {
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
-    fun provideNagerDateSource(@ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(context.cacheDir)
+    fun provideNagerDateSource(engine: RulebookEngine, @ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(engine, context.cacheDir)
 
     /** The maps' pictures from OpenStreetMap (no key), kept in the app's cache folder as its tile policy asks. */
     @Provides @Singleton
