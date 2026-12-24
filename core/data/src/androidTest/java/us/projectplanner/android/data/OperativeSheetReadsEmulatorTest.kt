@@ -227,7 +227,7 @@ class OperativeSheetReadsEmulatorTest {
 
     @Test fun myTimesheetsIsUpToDateForSomeoneWithAnOlderLogin() = runBlocking<Unit> {
         rig()
-        for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline } }
+        for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline && it.value.ownPay == null } }
     }
 
     /** An old build stored it without `userId`: found by its document id, which the rules let an admin ask for. */
@@ -264,7 +264,7 @@ class OperativeSheetReadsEmulatorTest {
         rig()
         for (enforced in listOf(true, false)) pages(tom, enforced) { p ->
             assertEquals("switches $enforced", listOf("claim-tom"), shown("claims, switches $enforced", p.pay.claims(tom.uid, "priceWork", FROM, TO)) { !it.offline }.rows.map { it.id })
-            shown("My Timesheets, switches $enforced", p.pay.myTimesheets) { !it.offline }
+            shown("My Timesheets, switches $enforced", p.pay.myTimesheets) { !it.offline && it.value.ownPay == null }
         }
     }
 

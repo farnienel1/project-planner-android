@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +22,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MyTimesheets
+import us.projectplanner.android.data.OwnPayWait
+import us.projectplanner.android.data.OwnSheetChange
 import us.projectplanner.android.data.PayRun
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.ui.PhoneCondition
@@ -44,6 +49,10 @@ class MyTimesheetsContentTest {
     )
     private val opened = mutableListOf<String>()
 
+    /** Both apps' words (`SIGNED_TIMESHEET_CHANGED_…`, `TIMESHEET_REVISION_DUE_…`). */
+    private val again = OwnSheetChange("Bookings changed — sign again", "Bookings changed since you signed", "One or more bookings have changed since you signed your timesheet.")
+    private val update = OwnSheetChange("Update to sign", "Update to your exported timesheet", "A booking has changed since this timesheet was exported.")
+
     private fun to(card: String) = rule.onNodeWithTag("pay.mine.page").performScrollToNode(hasTestTag(card)).let { rule.onNodeWithTag(card) }
     private fun status(run: SheetRow) = to("pay.mine.past.${run.key}").let { rule.onNodeWithTag("pay.mine.past.${run.key}.status", useUnmergedTree = true) }
 
@@ -61,6 +70,51 @@ class MyTimesheetsContentTest {
         )
     }
 
+    /**
+     * iOS `hubCard` and `SignedTimesheetChangedTriangle` (known issue #837): a sheet whose bookings changed says so in both
+     * lists, and its yellow triangle, not the card under it, says why. Fails without the fix: the row read "Signed off".
+     */
+    @Test fun aSheetWhoseBookingsChangedSaysSoWithATriangle() {
+        val signed = row("2026-11-30", "2026-12-06", "sheet30", "signed").copy(change = again)
+        val due = fortnight.copy(change = update)
+        val now = row("2026-12-07", "2026-12-13", "sheet7", "awaiting", "REV 2").copy(change = again)
+        rule.setContent {
+            MyTimesheetsContent(PageState.Ready(mine.copy(current = now, pending = listOf(now, signed, due), past = listOf(signed, untouched, due))), onBack = {}, onOpen = { doc, _, _ -> opened += doc })
+        }
+        fun says(card: String, status: String, change: OwnSheetChange) {
+            to(card)
+            rule.onNodeWithTag("$card.status", useUnmergedTree = true).assertTextEquals(status)
+            rule.onNodeWithTag("$card.changed").performClick()
+            // A pending row says the message too, so look in the pop-up.
+            for (words in listOf(change.label, change.message)) rule.onNode(hasText(words) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            rule.onNodeWithTag("$card.changed.ok").performClick()
+            rule.onNodeWithTag("$card.changed.ok").assertDoesNotExist()
+        }
+        says("pay.mine.current", mine.run.label, again)
+        rule.onNodeWithTag("pay.mine.current.rev", useUnmergedTree = true).assertTextEquals("REV 2")
+        for (list in listOf("pending", "past")) {
+            says("pay.mine.$list.${signed.key}", "Bookings changed — sign again", again)
+            says("pay.mine.$list.${due.key}", "Update to sign", update)
+        }
+        to("pay.mine.past.${untouched.key}")
+        rule.onNodeWithTag("pay.mine.past.${untouched.key}.changed").assertDoesNotExist()
+        assertEquals("the triangle opens no sheet", emptyList<String>(), opened)
+        to("pay.mine.past.${due.key}").performClick()
+        assertEquals(listOf("sheet1"), opened)
+    }
+
+    /** iOS `ownPayReady`: no list, and no count, before the person's own pay is known. */
+    @Test fun whileTheirOwnPayIsNotKnownThePageSaysSo() {
+        var wait by mutableStateOf(OwnPayWait(failed = false, "Loading pay details…"))
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(pending = emptyList(), past = emptyList(), ownPay = wait)), onBack = {}, onOpen = { _, _, _ -> }) }
+        rule.onNodeWithText("Loading pay details…").assertIsDisplayed()
+        rule.onNodeWithTag("pay.mine.current").assertDoesNotExist()
+        assertEquals(2, rule.onAllNodesWithText("–", useUnmergedTree = true).fetchSemanticsNodes().size)
+        wait = wait.copy(failed = true)
+        rule.onNodeWithTag("pay.mine.ownPay.failed").assertIsDisplayed()
+        rule.onNodeWithTag("pay.mine.current").assertDoesNotExist()
+    }
+
     /** iOS leaves the heading out with nothing under it: the words are then only the count's in the header. */
     @Test fun withNoRunBeforeThisOneThereIsNoPastHeading() {
         var shown by mutableStateOf(mine.copy(pending = emptyList(), past = emptyList()))
@@ -72,10 +126,14 @@ class MyTimesheetsContentTest {
     }
 
     @Test fun theListStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val changed = row("2026-11-16", "2026-11-22", "sheet16", "signed", "REV 1").copy(change = again)
         rule.showUnderEachCondition(content = {
-            MyTimesheetsContent(PageState.Ready(mine), onBack = {}, onOpen = { doc, _, _ -> opened += doc })
+            MyTimesheetsContent(PageState.Ready(mine.copy(past = mine.past + changed)), onBack = {}, onOpen = { doc, _, _ -> opened += doc })
         }) {
-            for (tag in listOf("pay.mine.current.open", "pay.mine.pending.${waiting.key}", "pay.mine.past.${untouched.key}", "pay.mine.past.${week.key}")) {
+            to("pay.mine.past.${changed.key}")
+            rule.onNodeWithTag("pay.mine.past.${changed.key}.changed").assertUsable()
+            rule.assertTextsNotCut("pay.mine.past.${changed.key}")
+            for (tag in listOf("pay.mine.current", "pay.mine.pending.${waiting.key}", "pay.mine.past.${untouched.key}", "pay.mine.past.${week.key}")) {
                 to(tag).assertUsable().performClick()
                 rule.assertTextsNotCut(tag)
             }

@@ -101,6 +101,12 @@ suspend fun RulebookEngine.showsMyTimesheets(user: JsonObject, startDayKey: Stri
         args(user, options("startDayKey" to JsonPrimitive(startDayKey), "endDayKey" to JsonPrimitive(endDayKey)), JsonPrimitive(timeZone)),
     ).valueOrNull().boolValue()
 
+/** [showsMyTimesheets] of [user] for each of [periods] (first and last day), in their order: a list of pay runs in one call. */
+suspend fun RulebookEngine.showsMyTimesheetsEach(user: JsonObject, periods: List<Pair<String, String>>, timeZone: String): List<Boolean>? =
+    each("showsMyTimesheets", periods.map { (start, end) ->
+        args(user, options("startDayKey" to JsonPrimitive(start), "endDayKey" to JsonPrimitive(end)), JsonPrimitive(timeZone))
+    })?.map { it.boolValue() ?: return null }
+
 // MARK: - Payment runs and periods
 
 /** `formatPaymentRunDay(dayKey)`: "Fri 6 Nov". */
@@ -160,9 +166,13 @@ suspend fun RulebookEngine.resolveTimesheetPeriod(start: String, end: String?, c
 suspend fun RulebookEngine.parseTimesheetStatusFields(data: JsonObject): JsonObject? =
     call("parseTimesheetStatusFields", args(data)).valueOrNull() as? JsonObject
 
-/** `timesheetListBucket(fields, hasLineManager)`: `unsigned`, `awaiting`, `signed` or `exported`. */
-suspend fun RulebookEngine.timesheetListBucket(fields: JsonObject, hasLineManager: Boolean): String? =
-    call("timesheetListBucket", args(fields, JsonPrimitive(hasLineManager))).valueOrNull().textValue()
+/**
+ * `timesheetListBucket(fields, hasLineManager, change)`: `unsigned`, `awaiting`, `signed` or `exported`. [change]: the
+ * sheet's booking change, when it has one; it moves a signed sheet back to whoever has to sign it again. iOS:
+ * `TimesheetDraftStore.listBucket`.
+ */
+suspend fun RulebookEngine.timesheetListBucket(fields: JsonObject, hasLineManager: Boolean, change: JsonObject? = null): String? =
+    call("timesheetListBucket", JsonArray(listOfNotNull(fields, JsonPrimitive(hasLineManager), change))).valueOrNull().textValue()
 
 /** `isTimesheetOperativeSigned(fields)`. */
 suspend fun RulebookEngine.isTimesheetOperativeSigned(fields: JsonObject): Boolean? =

@@ -130,6 +130,9 @@ class PayDataTest {
         return (result as PayLoad.Ready).value
     }
 
+    /** My Timesheets, once their own pay is known. */
+    private suspend fun list(pay: PayData): MyTimesheets = ready(pay.myTimesheets.filter { it !is PayLoad.Ready || it.value.ownPay == null })
+
     @Test fun aManagerSeesOperativeTimesheetsWithTheirCounts() = runTest(timeout = 120.seconds) {
         val landing = ready(data("mia").landing.filter { (it as? PayLoad.Ready)?.value?.awaiting != null || it is PayLoad.RulesUnavailable })
         assertEquals("Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec", landing.run.label)
@@ -157,7 +160,7 @@ class PayDataTest {
         val landing = ready(pay.landing.filter { (it as? PayLoad.Ready)?.value?.ownPay == null })
         assertEquals(true, landing.showsMine)
         assertEquals(false, landing.showsUsers)
-        val mine = ready(pay.myTimesheets)
+        val mine = list(pay)
         assertEquals(engine.timesheetDocumentId("ollie", "2026-12-07", zone), mine.currentDocumentId)
         assertEquals(listOf("awaiting"), mine.pending.map { it.bucket })
         // Every run before this one, a run nobody opened too (iOS `selectablePayPeriods`): the waiting one, then the rest.
@@ -180,8 +183,8 @@ class PayDataTest {
         )
         val exported = doc(original, *week, "managerSignedAt" to at("2026-12-08T09:00:00Z"), "managerSignedByName" to "Mia Manager", "exportedAt" to at("2026-12-08T09:30:00Z"))
         val revision = doc("${original}_rev1", *week, "revision" to 1, "revisionOf" to original)
-        assertEquals(original, ready(data("ollie", change = mapOf("settings" to listOf(exported))).myTimesheets).currentDocumentId)
-        assertEquals("${original}_rev1", ready(data("ollie", change = mapOf("settings" to listOf(exported, revision))).myTimesheets).currentDocumentId)
+        assertEquals(original, list(data("ollie", change = mapOf("settings" to listOf(exported)))).currentDocumentId)
+        assertEquals("${original}_rev1", list(data("ollie", change = mapOf("settings" to listOf(exported, revision)))).currentDocumentId)
     }
 
     /** iOS `PersonTimesheetLookup.exportedPlan`: a revision started since does not take the exported pay run off the list. */
@@ -221,27 +224,61 @@ class PayDataTest {
         assertEquals("only an admin's page reads by pay run", emptyList<SheetRow>(), ready(data("mia", change = change).userTimesheets).awaiting)
     }
 
-    /**
-     * Parity A66 (iOS `operativeSummary`, `queueChange`, `statusPillCore`): Ollie signed a Monday and a Tuesday. A row has
-     * its figures once the pay run's bookings are asked for and here; when the Tuesday then moves, the sheet is back with
-     * him and leaves the list, and an exported one has an update due.
-     */
-    @Test fun aRowHasItsFiguresAndFollowsWhatItsBookingsDidSince() = runTest(timeout = 240.seconds) {
+    /** Ollie signed a Monday and Tuesday 1 December; the second booking is on [tuesday] now. [exported]: signed off and exported since. */
+    private suspend fun olliesSignedWeek(tuesday: String, exported: Boolean): Map<String, List<StoredDocument>> {
         val sheet = stored().getValue("settings").single()
         fun signed(id: String, day: String) = mapOf("bookingId" to id, "collection" to "bookings", "fingerprint" to "$day|FULL DAY|||||confirmed", "personId" to "ollie", "place" to "job|job-1")
         val record = doc(
             sheet.id, "operativeSignedBookings" to listOf(signed("b1", "2026-11-30"), signed("b2", "2026-12-01")),
             "operativeSignedBookingsSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedBookingsAt" to at("2026-12-07T09:00:00Z"),
         ).data
+        val extra = if (!exported) emptyMap() else doc("x", "managerSignedAt" to at("2026-12-07T10:00:00Z"), "managerSignedByName" to "Mia Manager", "exportedAt" to at("2026-12-07T11:00:00Z")).data
         fun booking(id: String, day: String) = doc(id, "operativeId" to "ollie", "projectId" to "job-1", "date" to at("${day}T00:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")
+        return mapOf(
+            "settings" to listOf(StoredDocument(sheet.id, JsonObject(sheet.data + record + extra))),
+            "bookings" to listOf(booking("b1", "2026-11-30"), booking("b2", tuesday)),
+            "projects" to listOf(doc("job-1", "jobNumber" to "C1", "siteName" to "One")),
+        )
+    }
+
+    /**
+     * Parity A65, known issue #837 (iOS `mustSignAgain`, `revisionDue`): the same sheet on Ollie's own list. Its Tuesday
+     * moved, so he signs again, or signs the update of the exported one; in the rulebook's words, and under Pending.
+     */
+    @Test fun anOwnSheetWhoseBookingsChangedSaysSoAndIsPending() = runTest(timeout = 240.seconds) {
+        for ((exported, words) in listOf(
+            false to OwnSheetChange(
+                "Bookings changed — sign again", "Bookings changed since you signed",
+                "One or more bookings have changed since you signed your timesheet. Please review and sign again, or speak to your line manager if something isn't correct.",
+            ),
+            true to OwnSheetChange(
+                "Update to sign", "Update to your exported timesheet",
+                "A booking has changed since this timesheet was exported. The exported timesheet stays as it was; please review and sign the update (a revision), or speak to your line manager if something isn't correct.",
+            ),
+        )) {
+            val mine = ready(data("ollie", change = olliesSignedWeek("2026-12-02", exported)).myTimesheets.filter { it !is PayLoad.Ready || it.value.pending.any { row -> row.change != null } })
+            assertEquals(listOf("2026-11-30" to words), mine.pending.map { it.startDayKey to it.change })
+            assertEquals(words, mine.past.first().change)
+        }
+    }
+
+    /** RULEBOOK §8 (1.11.0): Pat, PAYE until 2 December, has no timesheet for the runs before that day. */
+    @Test fun aRunThePersonWasPayeThroughoutIsNotOnTheirList() = runTest(timeout = 120.seconds) {
+        val change = arrayOf<Pair<String, Any?>>("employmentType" to "self_employed", "employmentTypeTransitionFrom" to "paye", "employmentTypeEffectiveAt" to at("2026-12-02T00:00:00Z"))
+        val people = users.map { if (it.id == "pat") StoredDocument("pat", JsonObject(it.data + doc("pat", *change).data)) else it }
+        val mine = ready(data("pat", change = mapOf("users" to people)).myTimesheets.filter { it !is PayLoad.Ready || it.value.ownPay == null })
+        assertEquals(listOf("2026-11-30" to "2026-12-06"), mine.past.map { it.startDayKey to it.endDayKey })
+    }
+
+    /**
+     * Parity A66 (iOS `operativeSummary`, `queueChange`, `statusPillCore`): Ollie signed a Monday and a Tuesday. A row has
+     * its figures once the pay run's bookings are asked for and here; when the Tuesday then moves, the sheet is back with
+     * him and leaves the list, and an exported one has an update due.
+     */
+    @Test fun aRowHasItsFiguresAndFollowsWhatItsBookingsDidSince() = runTest(timeout = 240.seconds) {
         suspend fun lists(tuesday: String, exported: Boolean, until: (UserTimesheets) -> Boolean): UserTimesheets {
-            val extra = if (!exported) emptyMap() else doc("x", "managerSignedAt" to at("2026-12-07T10:00:00Z"), "managerSignedByName" to "Mia Manager", "exportedAt" to at("2026-12-07T11:00:00Z")).data
             val days = MutableStateFlow(emptyList<String>())
-            val pay = data("mia", neededDays = days, change = mapOf(
-                "settings" to listOf(StoredDocument(sheet.id, JsonObject(sheet.data + record + extra))),
-                "bookings" to listOf(booking("b1", "2026-11-30"), booking("b2", tuesday)),
-                "projects" to listOf(doc("job-1", "jobNumber" to "C1", "siteName" to "One")),
-            ))
+            val pay = data("mia", neededDays = days, change = olliesSignedWeek(tuesday, exported))
             return ready(pay.userTimesheets.filter { it !is PayLoad.Ready || until(it.value) }).also { assertEquals("the page asked for the pay run's bookings", listOf("2026-11-30"), days.value) }
         }
         val same = lists("2026-12-01", exported = false) { lists -> lists.awaiting.any { it.figures != null } }
@@ -280,9 +317,9 @@ class PayDataTest {
             engine.timesheetDocumentId("ada", "2026-11-30", zone)!!, "userId" to "ada", "weekStart" to at("2026-11-30T00:00:00Z"), "weekEnd" to at("2026-12-06T23:59:00Z"),
             "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06", "operativeSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedByName" to "Ada Admin",
         )
-        suspend fun buckets(vararg creator: Pair<String, Any?>) = ready(data("ada", change = mapOf(
+        suspend fun buckets(vararg creator: Pair<String, Any?>) = list(data("ada", change = mapOf(
             "settings" to listOf(sheet), "organization" to listOf(organization.copy(data = JsonObject(organization.data + doc("orgA", *creator).data))),
-        )).myTimesheets).let { mine -> (mine.pending + mine.past).filter { it.documentId == sheet.id }.map { it.bucket }.distinct() }
+        ))).let { mine -> (mine.pending + mine.past).filter { it.documentId == sheet.id }.map { it.bucket }.distinct() }
         assertEquals("an admin with a line manager's signature to come", listOf("awaiting"), buckets("creatorUserId" to "mia"))
         assertEquals(listOf("signed"), buckets("creatorUserId" to "ada"))
     }
@@ -332,7 +369,7 @@ class PayDataTest {
         val sheet = doc(id, "userId" to "old-ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06")
         val people = users.map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("old-ollie")))))) else it }
         val pay = data("ollie", change = mapOf("users" to people, "settings" to listOf(sheet)))
-        val mine = ready(pay.myTimesheets)
+        val mine = list(pay)
         val row = (mine.pending + mine.past).single { it.documentId == id }
         assertTrue("that run once, not an empty one beside it", mine.past.count { it.startDayKey == row.startDayKey } == 1)
         assertEquals(listOf(id, "ollie"), listOf(row.documentId, row.personId))

@@ -24,6 +24,9 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
@@ -93,6 +96,7 @@ import us.projectplanner.android.data.MyTimesheets
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.OwnPayWait
+import us.projectplanner.android.data.OwnSheetChange
 import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PersonRow
@@ -583,9 +587,9 @@ internal fun TimesheetsLandingContent(
 
 /** The viewer's own pay details being read, or not readable (iOS `ownPayWaitingCard`). */
 @Composable
-private fun OwnPayWaitCard(wait: OwnPayWait) {
-    if (!wait.failed) return LoadingRow("pay.landing.ownPay", wait.loadingText)
-    PPCard(tag = "pay.landing.ownPay.failed") {
+private fun OwnPayWaitCard(wait: OwnPayWait, tag: String = "pay.landing.ownPay") {
+    if (!wait.failed) return LoadingRow(tag, wait.loadingText)
+    PPCard(tag = "$tag.failed") {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(Icons.Rounded.WifiOff, PPInk.Ink3, PPInk.SlateTint)
             Spacer(Modifier.width(12.dp))
@@ -612,44 +616,50 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 // iOS `PPNavyPageTitle(eyebrow: "Current pay run period", title:)` (InvoicingView.swift:2645): rounded bold.
                 Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HeroTile("${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), if (ready.pending.isNotEmpty()) PPInk.Amber else PPInk.Ink3, Modifier.weight(1f), tag = "pay.mine.pendingCount")
-                    HeroTile("${ready.past.size}", stringResource(R.string.pay_past_timesheets), PPInk.Blue, Modifier.weight(1f), tag = "pay.mine.pastCount")
+                    val dash = stringResource(R.string.pay_count_unknown).takeIf { ready.ownPay != null }
+                    HeroTile(dash ?: "${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), if (ready.pending.isNotEmpty()) PPInk.Amber else PPInk.Ink3, Modifier.weight(1f), tag = "pay.mine.pendingCount")
+                    HeroTile(dash ?: "${ready.past.size}", stringResource(R.string.pay_past_timesheets), PPInk.Blue, Modifier.weight(1f), tag = "pay.mine.pastCount")
                 }
             }
         },
     ) {
         stateItems(state, "pay.mine") { mine ->
+            mine.ownPay?.let { wait ->
+                item { OwnPayWaitCard(wait, "pay.mine.ownPay") }
+                return@stateItems
+            }
             item {
-                PPCard(tag = "pay.mine.current") {
-                    MenuRow(
-                        stringResource(R.string.pay_current_pay_run_period),
-                        Icons.Rounded.CalendarMonth,
-                        "pay.mine.current.open",
-                        { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) },
-                        family = PPFamily.Plan,
-                        // iOS `hubCard`: `.body` semibold (InvoicingView.swift:2682).
-                        titleWeight = FontWeight.SemiBold,
-                        subtitle = "${mine.run.label}\n${stringResource(R.string.pay_current_period_detail)}",
-                    )
-                }
+                HubCard(
+                    stringResource(R.string.pay_current_pay_run_period), mine.run.label, stringResource(R.string.pay_current_period_detail),
+                    Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current,
+                ) { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) }
             }
             if (mine.pending.isNotEmpty()) {
                 item { GroupTitle(stringResource(R.string.pay_pending_timesheets)) }
                 items(mine.pending.size) { i ->
                     val row = mine.pending[i]
-                    OwnSheetCard(row, "pay.mine.pending.${row.key}", Icons.Rounded.WatchLater, stringResource(R.string.pay_timesheet_pending_manager_signature), stringResource(R.string.pay_you_signed_waiting), PPFamily.Trade, onOpen)
+                    HubCard(
+                        PayFormat.compactRun(row.startDayKey, row.endDayKey),
+                        row.change?.status ?: stringResource(R.string.pay_timesheet_pending_manager_signature),
+                        row.change?.message ?: stringResource(R.string.pay_you_signed_waiting),
+                        Icons.Rounded.WatchLater, PPFamily.Trade, "pay.mine.pending.${row.key}", row,
+                    ) { onOpen(row.documentId, row.startDayKey, row.endDayKey) }
                 }
             }
             if (mine.past.isNotEmpty()) item { GroupTitle(stringResource(R.string.pay_past_timesheets)) }
             items(mine.past.size) { i ->
                 val row = mine.past[i]
-                val subtitle = when (row.bucket) {
+                // iOS `pastSubtitle`. Its "Partially signed" never comes: the rulebook lists every sheet the person signed as signed or awaiting.
+                val status = row.change?.status ?: when (row.bucket) {
                     "exported" -> stringResource(R.string.pay_exported)
                     "signed" -> stringResource(R.string.pay_signed_off)
                     "awaiting" -> stringResource(R.string.pay_timesheet_pending_manager_signature)
                     else -> stringResource(R.string.pay_saved_draft)
                 }
-                OwnSheetCard(row, "pay.mine.past.${row.key}", Icons.Rounded.History, subtitle, stringResource(R.string.pay_past_detail), PPFamily.System, onOpen)
+                HubCard(
+                    PayFormat.compactRun(row.startDayKey, row.endDayKey), status, stringResource(R.string.pay_past_detail),
+                    Icons.Rounded.History, PPFamily.System, "pay.mine.past.${row.key}", row,
+                ) { onOpen(row.documentId, row.startDayKey, row.endDayKey) }
             }
         }
     }
@@ -659,26 +669,48 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
     repeat(count) { i -> item { content(i) } }
 }
 
+/** iOS `hubCard` (`InvoicingView.swift:2679`): this pay run in plan, pending in trade, past in system, at 38; [sheet] is the stored one, if any. */
 @Composable
-private fun OwnSheetCard(row: SheetRow, tag: String, icon: ImageVector, subtitle: String, detail: String, family: PPFamily, onOpen: (String, String, String) -> Unit) {
-    PPCard(tag = tag, onClick = { onOpen(row.documentId, row.startDayKey, row.endDayKey) }) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            // iOS `hubCard` (`InvoicingView.swift:2679`): pending in trade, past in system, at 38; "REV 1" beside the status.
-            IconTile(icon, family, size = 38.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(PayFormat.compactRun(row.startDayKey, row.endDayKey), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                // Under the status when there is no room beside it: at the largest text a word is never split.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.status"))
-                    RevisionBadge(row.revisionLabel, "$tag.rev", start = 0.dp)
+private fun HubCard(title: String, status: String, detail: String, icon: ImageVector, family: PPFamily, tag: String, sheet: SheetRow?, onOpen: () -> Unit) {
+    Box {
+        PPCard(tag = tag, onClick = onOpen) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon, family, size = 38.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    // "REV 1" goes under the status when there is no room beside it: at the largest text a word is never split.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text(status, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.status"))
+                        RevisionBadge(sheet?.revisionLabel.orEmpty(), "$tag.rev", start = 0.dp)
+                    }
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                Spacer(Modifier.width(8.dp))
+                IosRowChevron()
             }
-            Spacer(Modifier.width(8.dp))
-            IosRowChevron()
         }
+        // The card's own margins ([PPCard]).
+        sheet?.change?.let { ChangedTriangle(it, "$tag.changed", Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 16.dp)) }
     }
+}
+
+/**
+ * iOS `SignedTimesheetChangedTriangle` (SignedTimesheetChangeViews.swift:12–46), 6 from the card's top right corner: a
+ * yellow triangle whose tap says what changed, with OK. The words are the rulebook's; the tap area is Android's 48.
+ */
+@Composable
+private fun ChangedTriangle(change: OwnSheetChange, tag: String, modifier: Modifier) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.testTag(tag), contentAlignment = Alignment.TopEnd) {
+        Icon(Icons.Rounded.Warning, contentDescription = change.label, tint = PPInk.Amber, modifier = Modifier.padding(top = 12.dp, end = 12.dp).size(16.dp))
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(change.label) },
+        text = { Text(change.message) },
+        confirmButton = { TextButton(onClick = { open = false }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 // MARK: - A66 User / Operative Timesheets

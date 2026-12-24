@@ -106,6 +106,15 @@ class PayTimesheetWrappersTest {
         )
     }
 
+    /** RULEBOOK §8 (1.11.0): PAYE until 2 December, so the run that holds that day has a timesheet and the ones before it none. */
+    @Test fun aRunThePersonWasPayeThroughoutHasNoTimesheet() = runTest {
+        val sam = objOf("""{"id":"sam","employmentType":"self_employed","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-12-02T00:00:00Z"}""")
+        val runs = listOf("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-23" to "2026-11-29")
+        assertEquals(listOf(true, true, false), engine.showsMyTimesheetsEach(sam, runs, zone))
+        assertEquals("many at once, as one by one", runs.map { (start, end) -> engine.showsMyTimesheets(sam, start, end, zone) }, engine.showsMyTimesheetsEach(sam, runs, zone))
+        assertEquals(emptyList<Boolean>(), engine.showsMyTimesheetsEach(sam, emptyList(), zone))
+    }
+
     @Test fun theLatestVersionOfEachStoredRunIsKept() = runTest {
         val documents = listOf(
             StoredDocument("timesheet_sam_1796601600", objOf("""{"userId":"sam","weekStartKey":"2026-12-07"}""")),
