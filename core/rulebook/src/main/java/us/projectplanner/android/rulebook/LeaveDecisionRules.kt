@@ -230,3 +230,40 @@ suspend fun RulebookEngine.leaveDecisionRequester(record: JsonObject, roster: Li
         is JsonObject -> Answered(answer)
         else -> null
     }
+
+/**
+ * `leaveDecisionPeerNotices(input)` (§13, P664): after a leave decision, the requester's other active line managers'
+ * inbox rows, whole and ready to save (`line_manager_peer_update`: fixed id, title, message, userId, relatedId). Never
+ * the decider or the person; an empty list is an answer (nobody to tell). [kind] is one of [HolidayDecisionNoticeKind];
+ * both names are `personSignatureName`'s, as they are part of the row's id. Null without an answer. iOS:
+ * `notifyAnnualLeavePeerManagers` and `HolidayView.notifyPeerLineManagers`, in Swift.
+ */
+suspend fun RulebookEngine.leaveDecisionPeerNotices(
+    kind: String,
+    holidayId: String,
+    subject: JsonObject,
+    subjectName: String,
+    decider: JsonObject,
+    decidedByName: String,
+    startDayKey: String?,
+    endDayKey: String?,
+    timeSlot: String?,
+    roster: List<JsonObject>,
+): List<JsonObject>? {
+    val input = JsonObject(
+        mapOf(
+            "kind" to JsonPrimitive(kind),
+            "holidayId" to JsonPrimitive(holidayId),
+            "subject" to subject,
+            "subjectName" to JsonPrimitive(subjectName),
+            "decider" to decider,
+            "decidedByName" to JsonPrimitive(decidedByName),
+            "startDayKey" to JsonPrimitive(startDayKey),
+            "endDayKey" to JsonPrimitive(endDayKey),
+            "timeSlot" to JsonPrimitive(timeSlot),
+            "roster" to JsonArray(roster),
+        ),
+    )
+    val rows = call("leaveDecisionPeerNotices", args(input)).valueOrNull() as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
+}

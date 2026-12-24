@@ -24,10 +24,12 @@ import us.projectplanner.android.rulebook.holidayDecisionRecipients
 import us.projectplanner.android.rulebook.holidayDecisionServerTimeFields
 import us.projectplanner.android.rulebook.holidayDecisionWriteFields
 import us.projectplanner.android.rulebook.leaveDecisionActions
+import us.projectplanner.android.rulebook.leaveDecisionPeerNotices
 import us.projectplanner.android.rulebook.leaveDecisionRequester
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHolidays
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.text
 
 /** What a manager decides on a waiting leave record (iOS `HolidayView.approveRequest` / `declineRequest`). */
@@ -128,8 +130,9 @@ interface LeaveDeciding {
  * - **The requester's notice** (P274, RULEBOOK §13): once the server has the decision, `holidayDecisionNotice` for each
  *   of `holidayDecisionRecipients(leaveDecisionRequester(record), decider, roster)`, written through [notices] as every
  *   other rulebook-worded row ([BookingLeaveNotices.companyActivity]: `notificationCreateDocument` at the rulebook's id).
- *   Best effort, as iOS: a notice that fails never undoes the decision. The line managers' peer notice is not sent
- *   (no rulebook words; known issue #203, web P300).
+ *   Best effort, as iOS: a notice that fails never undoes the decision.
+ * - **The other line managers' notice** (P664, RULEBOOK §13): `leaveDecisionPeerNotices`, whole rows, sent on its own
+ *   beside the requester's, best effort too.
  */
 class LeaveDecider(
     private val engine: RulebookEngine,
@@ -237,14 +240,15 @@ class LeaveDecider(
 
     /**
      * Who hears of a decision the server has, whoever's leave [record] is (`leaveDecisionRequester`): the requester
-     * ([requesterRows]). Best effort: nothing here undoes the decision, and no answer writes nothing.
+     * ([requesterRows]) and their other line managers ([peerRows]), each sent on its own, so neither stops the other.
+     * Best effort: nothing here undoes the decision, and no answer writes nothing.
      */
     private suspend fun tell(session: Session, basis: LeaveDecisionBasis, record: JsonObject, decision: LeaveDecision) {
-        send(session) {
-            val requester = engine.leaveDecisionRequester(record, basis.roster)?.value
-            if (requester == null) emptyList() else requesterRows(session, basis, record, requester, decision)
-        }
+        send(session) { requester(basis, record)?.let { requesterRows(session, basis, record, it, decision) }.orEmpty() }
+        send(session) { requester(basis, record)?.let { peerRows(session, basis, record, it, decision) }.orEmpty() }
     }
+
+    private suspend fun requester(basis: LeaveDecisionBasis, record: JsonObject): JsonObject? = engine.leaveDecisionRequester(record, basis.roster)?.value
 
     /** Writes [rows] as made in this organisation by this decider. A failure is left there, as iOS: the decision is saved, its notice is not retried. */
     private suspend fun send(session: Session, rows: suspend () -> List<JsonObject>) {
@@ -283,6 +287,29 @@ class LeaveDecider(
                 reason = (decision as? LeaveDecision.Decline)?.note,
             )?.value
         }
+    }
+
+    /**
+     * The other line managers' rows (iOS `notifyPeerLineManagers` / `notifyAnnualLeavePeerManagers` →
+     * `notifyLineManagerPeerAction`): `leaveDecisionPeerNotices` whole. Both names are `personSignatureName`, the
+     * decider's from their roster row (ids without case), else the signed-in account.
+     */
+    private suspend fun peerRows(session: Session, basis: LeaveDecisionBasis, record: JsonObject, requester: JsonObject, decision: LeaveDecision): List<JsonObject> {
+        val none = emptyList<JsonObject>()
+        val holidayId = record.text("id") ?: return none
+        val me = basis.roster.firstOrNull { it.text("id").equals(session.uid, ignoreCase = true) } ?: session.user
+        return engine.leaveDecisionPeerNotices(
+            kind = noticeKindOf(decision),
+            holidayId = holidayId,
+            subject = requester,
+            subjectName = engine.personSignatureName(requester) ?: return none,
+            decider = JsonObject(mapOf("id" to JsonPrimitive(session.uid))),
+            decidedByName = engine.personSignatureName(me) ?: return none,
+            startDayKey = record.text("startDayKey"),
+            endDayKey = record.text("endDayKey"),
+            timeSlot = record.text("timeSlot"),
+            roster = basis.roster,
+        ) ?: none
     }
 
     companion object {
