@@ -73,8 +73,8 @@ class ClientsJobTypesRulesEmulatorTest {
         override fun keepAside(text: String) = Unit
     }
 
-    /** What the page passes: the signed-in person as `canOpenClients` takes them. */
-    private suspend fun user(who: WriterRulesRig.Person) = JsonObject(rig().session(who).user + ("id" to JsonPrimitive(who.uid)))
+    /** What the page passes: the signed-in person's stored document, as `canOpenClients` takes them. */
+    private fun user(who: WriterRulesRig.Person) = JsonObject(who.document + ("id" to JsonPrimitive(who.uid)))
 
     private fun clients(who: WriterRulesRig.Person, notices: ClientCreatedNotices = ClientCreatedNotices.None) =
         ClientEditor(engine, rig().writer(who.db), OfflineGate(engine), MutableStateFlow(true), notices)

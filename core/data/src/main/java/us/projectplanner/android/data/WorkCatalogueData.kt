@@ -57,8 +57,8 @@ data class JobTypesList(val names: List<String>, val removable: Set<String>)
 data class SubcontractorsPage(val firms: List<JsonObject>, val canManage: Boolean, val stored: List<StoredDocument> = emptyList())
 
 /**
- * What Clients, Job types and Sub contractors read (the writes are [ClientEditor] and [JobTypesEditor]). iOS: `ClientsView` / `ClientDetailsView` (`ProjectStore.clients`
- * through `parseClientDocument`; here `clientsListOrder` and `clientJobs`, 1.158.0), `JobTypesManagementView`
+ * What Clients, Job types and Sub contractors read (the writes are [ClientEditor] and [JobTypesEditor]). iOS:
+ * `ClientsView` / `ClientDetailsView` (`ProjectStore.clients` through `parseClientDocument`; here `clientsListOrder` and `clientJobs`, 1.158.0), `JobTypesManagementView`
  * (`settings/jobTypes` through `parseJobTypesDocument`, `jobTypesRecoveredFromJobs` and `mergeJobTypeCatalogues`), `SubcontractorsView`
  * (`SubcontractorStore` through `parseSubcontractorDocument`, `canManageSubcontractors`). Kotlin decides nothing.
  */
