@@ -161,6 +161,18 @@ class OwnEntriesContentTest {
         assertEquals(listOf("edit priceWork l1 true", "delete expense l2 true", "add expense true"), done)
     }
 
+    /** Known issue #810: Android closed the app over the form and the rulebook has no words for it at that moment. */
+    @Test fun aFormThatCannotComeBackYetOffersTryAgainOnEveryPhone() {
+        rule.showUnderEachCondition(content = { EntryFormWaiting(onRetry = { done += "again" }, onDismiss = { done += "cancel" }) }) { _ ->
+            rule.onNodeWithTag("pay.entry.reopen.rulesUnavailable").assertIsDisplayed()
+            rule.assertTextsNotCut("pay.entry.reopen.rulesUnavailable")
+            done.clear()
+            rule.onNodeWithTag("pay.entry.reopen.retry").performClick()
+            rule.onNodeWithTag("pay.entry.reopen.cancel").performClick()
+            assertEquals(listOf("again", "cancel"), done)
+        }
+    }
+
     @Test fun anExportedSheetSaysWhyNothingMayBeAdded() {
         val closed = open.copy(mayAdd = false, mayEdit = false, lockedMessage = "This timesheet has been exported.")
         var ui by mutableStateOf(OwnEntriesUi())

@@ -615,11 +615,17 @@ class PayViewModel @Inject constructor(
         // A new entry's id is made once, as iOS (`UUID().uuidString`; `NEW_DOCUMENT_ID_FORM`).
         openEntryForm(entries, edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late), isNew = edit == null)
 
-    /** Opens the form again as [filled] ([OwnEntryForm.filled]) left it, with the same entry, so saving it again replaces it. */
+    /**
+     * Opens the form again as [filled] ([OwnEntryForm.filled]) left it, with the same entry, so saving it again replaces it.
+     * With no answer to its words it waits ([OwnEntriesUi.waiting]) and the sheet offers Try again.
+     */
     fun reopenEntry(entries: OwnSheetEntries, filled: String) {
-        val before = OwnEntryForm.before(filled) ?: return
-        openEntryForm(entries, before.entry, before.isNew, before.form)
+        val before = OwnEntryForm.before(filled) ?: return dropWaitingEntry()
+        openEntryForm(entries, before.entry, before.isNew, filled)
     }
+
+    /** Cancel on that Try again, or the page is left: what was typed goes. */
+    fun dropWaitingEntry() = entriesState.update { it.copy(waiting = null) }
 
     private fun openEntryForm(entries: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
         val session = session ?: return
@@ -627,11 +633,11 @@ class PayViewModel @Inject constructor(
         if (entriesState.value.busy || entryFormState.value != null) return
         val start = if (isNew) null else entries.starts[entry] ?: return
         val sheetId = entries.request.documentId
-        entriesState.value = OwnEntriesUi(sheetId, busy = true)
+        entriesState.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
         viewModelScope.launch {
             val look = OwnEntryFormLook.load(engine, entry.kind, editing = !isNew)
             val words = look?.let { ClaimWords.load(engine, entry.kind) }
-            entriesState.value = OwnEntriesUi(sheetId, message = if (words == null) context.getString(R.string.engine_failed) else null)
+            entriesState.update { it.afterWords(answered = words != null, noAnswer = context.getString(R.string.engine_failed)) }
             if (look == null || words == null) return@launch
             val work = OwnEntryFormWork(
                 engine, entriesSaver, session, entries.request, entry, start, entries.form,
@@ -639,7 +645,7 @@ class PayViewModel @Inject constructor(
                 onSaved = { message -> entriesState.value = OwnEntriesUi(sheetId, message = message) },
             )
             val form = claimFormController(work)
-            if (filled == null || !form.reopen(filled)) form.open(if (isNew) null else JsonObject(emptyMap()))
+            if (filled == null || OwnEntryForm.before(filled)?.form?.let(form::reopen) != true) form.open(if (isNew) null else JsonObject(emptyMap()))
             entryFormState.value = OwnEntryForm(sheetId, entry, isNew, form, words, look)
         }
     }
@@ -651,6 +657,7 @@ class PayViewModel @Inject constructor(
     override fun startAgain() {
         claimForms.values.forEach { (_, form) -> if (form.ui.value?.saving == null) form.close() }
         if (entryFormState.value?.form?.ui?.value?.saving == null) closeEntryForm()
+        dropWaitingEntry()
         if (hoursState.value?.sheet?.ui?.value?.review?.saving != true) hoursState.value = null
         // The question, not what an answer said: that is still to be read.
         if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()
