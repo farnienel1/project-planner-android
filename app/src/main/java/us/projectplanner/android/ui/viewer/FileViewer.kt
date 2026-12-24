@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -97,9 +99,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.theme.PPSystem
 import java.io.File
 import kotlin.math.ceil
@@ -114,9 +119,11 @@ interface FileViewerEntryPoint {
 /**
  * Shows [request] full screen over the app (iOS presents both viewers as a sheet). The file is fetched through the
  * rulebook's link rules ([StoredFileFetcher]); its temporary copy is deleted when the viewer closes. Read only.
+ * [onReport] opens the report sheet for a request that has a [FileViewerRequest.report]: the screen draws that sheet after
+ * this one, so it lies over the open viewer, as on the iPhone.
  */
 @Composable
-fun FileViewerDialog(request: FileViewerRequest, onClose: () -> Unit) {
+fun FileViewerDialog(request: FileViewerRequest, onReport: (FileReportTarget) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
     val fetcher = remember {
         EntryPointAccessors.fromApplication(context.applicationContext, FileViewerEntryPoint::class.java).storedFileFetcher()
@@ -124,7 +131,7 @@ fun FileViewerDialog(request: FileViewerRequest, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val controller = remember(request) { FileViewerController(request, scope, fetcher::fetch, AndroidFileInspector) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FileViewerScreen(controller, onClose)
+        FileViewerScreen(controller, onClose, onReport = onReport)
     }
 }
 
@@ -137,6 +144,7 @@ fun FileViewerScreen(
     controller: FileViewerController,
     onClose: () -> Unit,
     openElsewhere: (Context, File, String) -> Boolean = ::openViewerFile,
+    onReport: (FileReportTarget) -> Unit = {},
 ) {
     DisposableEffect(controller) {
         controller.load()
@@ -156,6 +164,7 @@ fun FileViewerScreen(
         },
         // The same for a file another app opened; one that no app took is deleted on close.
         onOpen = { file, type -> openElsewhere(context, file, type).also { if (it) controller.shared() } },
+        onReport = onReport,
     )
 }
 
@@ -164,7 +173,9 @@ fun FileViewerScreen(
  * title, Share once the file is shown, "Loading {noun}…", the PDF's pages one under the other or the image fitted,
  * "Couldn’t open {noun}" with the reason. Attachment style: iOS `TaskAttachmentViewerSheet` — "Close", "Opening…",
  * "This file can't be opened. Check your connection and try again." with Try again. A kind the app can't show itself
- * (Quick Look can) goes to the phone's own app through [onOpen], which answers whether an app took it.
+ * (Quick Look can) goes to the phone's own app through [onOpen], which answers whether an app took it. A request with a
+ * [FileViewerRequest.report] has iOS's "…" with "Report a problem with this file" in every phase, once the rulebook
+ * offers it (SiteAuditView.swift:2310).
  */
 @Composable
 fun FileViewerContent(
@@ -174,8 +185,10 @@ fun FileViewerContent(
     onRetry: () -> Unit,
     onShare: (File, String) -> Unit,
     onOpen: (File, String) -> Boolean = { _, _ -> false },
+    onReport: (FileReportTarget) -> Unit = {},
 ) {
     val document = request.style == ViewerStyle.Document
+    val more = rememberFileReportMenu(request.report)
     Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp)) {
@@ -198,9 +211,19 @@ fun FileViewerContent(
                     is ViewerPhase.Failed -> phase.file?.let { it to (phase.mimeType ?: "application/octet-stream") }
                     ViewerPhase.Loading, ViewerPhase.RulesUnavailable -> null
                 }
-                if (shown != null) {
-                    IconButton(onClick = { onShare(shown.first, shown.second) }, modifier = Modifier.align(Alignment.CenterEnd).testTag("fileViewer.share")) {
-                        Icon(Icons.Rounded.IosShare, contentDescription = stringResource(R.string.viewer_share), tint = PPInk.Blue)
+                Row(Modifier.align(Alignment.CenterEnd)) {
+                    if (shown != null) {
+                        IconButton(onClick = { onShare(shown.first, shown.second) }, modifier = Modifier.testTag("fileViewer.share")) {
+                            Icon(Icons.Rounded.IosShare, contentDescription = stringResource(R.string.viewer_share), tint = PPInk.Blue)
+                        }
+                    }
+                    if (more.offered) {
+                        Box {
+                            IconButton(onClick = { more.open = true }, modifier = Modifier.testTag("fileViewer.more")) {
+                                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.viewer_more), tint = PPInk.Blue)
+                            }
+                            FileReportMenu(more, "fileViewer.more", onReport)
+                        }
                     }
                 }
             }
@@ -513,9 +536,16 @@ class ViewerFileProvider : FileProvider(R.xml.viewer_file_paths)
 
 /** Keeps an open viewer's request across a rotation (the file is downloaded again). */
 val FileViewerRequestSaver: Saver<FileViewerRequest?, Any> = listSaver(
-    save = { request -> request?.let { listOf(it.ref, it.title, it.noun, it.style.name) } ?: emptyList() },
+    save = { request ->
+        request?.let {
+            listOf(it.ref, it.title, it.noun, it.style.name) + (it.report?.run { listOf(surface, parentId, fileRef, fileName) } ?: emptyList())
+        } ?: emptyList()
+    },
     restore = { saved ->
-        if (saved.size < 4) null else FileViewerRequest(saved[0], saved[1], saved[2], ViewerStyle.valueOf(saved[3]))
+        if (saved.size < 4) null else FileViewerRequest(
+            saved[0], saved[1], saved[2], ViewerStyle.valueOf(saved[3]),
+            report = if (saved.size < 8) null else FileReportTarget(saved[4], saved[5], saved[6], saved[7]),
+        )
     },
 )
 

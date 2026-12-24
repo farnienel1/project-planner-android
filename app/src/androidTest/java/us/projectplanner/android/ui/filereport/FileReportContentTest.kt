@@ -35,6 +35,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.FetchMode
+import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.data.FileReportForm
 import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.FileReportReason
@@ -67,6 +69,10 @@ import us.projectplanner.android.ui.site.VariationDetailContent
 import us.projectplanner.android.ui.tasks.TaskCardUi
 import us.projectplanner.android.ui.tasks.TaskDetailContent
 import us.projectplanner.android.ui.tasks.TaskDetailUi
+import us.projectplanner.android.ui.viewer.AndroidFileInspector
+import us.projectplanner.android.ui.viewer.FileViewerController
+import us.projectplanner.android.ui.viewer.FileViewerScreen
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 
 /**
  * "Report this file" (parity A24 / D1, iOS `FileReportSheet` and `FileReportMenuButton`): the sheet's states and the long
@@ -321,6 +327,38 @@ class FileReportContentTest {
         rule.onNodeWithTag("siteAuditDetail.item.i1.report").performClick()
         // The stored reference as written (iOS passes the raw imageURL), not the safe link the photo opens.
         assertEquals(listOf(FileReportTarget("site_audit", "a1", "gs://bucket/organizations/org1/siteAudits/crack.jpg", "")), reported)
+    }
+
+    /** iOS opens the photo in a sheet of its own with "…" (SiteAuditView.swift:2297–2326); Android opened the web browser. */
+    @Test fun aSiteAuditPhotoOpensInTheAppAndItsMenuOffersTheReport() {
+        val reported = mutableListOf<FileReportTarget>()
+        val asked = mutableListOf<Pair<String, FetchMode>>()
+        val audit = SiteAuditView(
+            id = "a1", type = "Snags", customTitle = "", jobNumber = "P1", jobName = "High Street", authorName = "Bo Boss",
+            dayKey = "2026-12-07", dayText = "7 Dec 2026", createdAtMs = 1796634000000,
+            items = listOf(SiteAuditItemView("i1", "Crack", "Hall", "", "Fill it", "https://files.test/crack.jpg", photoRef = "https://files.test/crack.jpg?as=stored")),
+        )
+        rule.setContent {
+            var viewing by rememberFileViewerRequest()
+            CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {
+                SiteAuditDetailContent(PageState.Ready(SiteAuditsPage(SiteJob("p1", "projects", "P1", "High Street"), listOf(audit))), "a1", onBack = {}, onOpenPhoto = { viewing = it })
+                viewing?.let { request ->
+                    val scope = rememberCoroutineScope()
+                    // Offline: the viewer's own words and Try again, as for its other files.
+                    val controller = remember { FileViewerController(request, scope, { ref, mode -> asked += ref to mode; FetchOutcome.Unreachable }, AndroidFileInspector) }
+                    FileViewerScreen(controller, onClose = { viewing = null }, onReport = { reported += it })
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("This file can't be opened. Check your connection and try again.").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.more").performClick()
+        rule.onNodeWithTag("fileViewer.more.report").performClick()
+        assertEquals(listOf("https://files.test/crack.jpg" to FetchMode.Attachment), asked)
+        assertEquals(listOf(FileReportTarget("site_audit", "a1", "https://files.test/crack.jpg?as=stored", "")), reported)
+        rule.onNodeWithTag("fileViewer.close").performClick()
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
     }
 
     @Test fun aLongPressOnVariationEvidenceOffersTheReport() {

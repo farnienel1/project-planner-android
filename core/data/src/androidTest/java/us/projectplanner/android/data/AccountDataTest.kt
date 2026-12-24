@@ -155,6 +155,7 @@ class AccountDataTest {
         assertEquals("Acme Build", settings.name)
         assertEquals("United Kingdom", settings.company.countryTitle)
         assertEquals("GBP", settings.currency.code)
+        assertEquals("no abbreviation is saved: the name's letters", "AB", settings.logoLetters)
         assertEquals("the default day, in the rulebook's words", "8", settings.hours.paidHours)
     }
 

@@ -29,6 +29,14 @@ class OwnAccountRulesTest {
         )
     }
 
+    /** As iOS `OrganizationDocumentAbbreviation.display` (the Organisation settings hub's letters, known issue #741). */
+    @Test fun threeLettersForAnOrganisation() = runTest {
+        assertEquals(
+            mapOf("Sarah James Electrical" to "SJE", "Acme Build" to "AB", "Planner" to "PLA", "A B C D" to "ABC"),
+            engine.nameInitials(listOf("Sarah James Electrical", "Acme Build", "Planner", "A B C D"), max = 3),
+        )
+    }
+
     @Test fun aNewMobileNumberIsTheOnlyFieldSet() = runTest {
         val before = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700"), "firstName" to JsonPrimitive("Ann")))
         val answer = engine.userProfileWriteFields(before, JsonObject(mapOf("mobileNumber" to JsonPrimitive("0712"))))

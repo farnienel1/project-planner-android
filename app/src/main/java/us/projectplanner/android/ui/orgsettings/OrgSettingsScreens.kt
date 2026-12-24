@@ -380,11 +380,10 @@ internal fun OrgWarningsHeading(tag: String) =
 private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(17.dp)
-        val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
         RemotePhoto(s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp) {
             Box(Modifier.size(60.dp).clip(shape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
                 // iOS `orgInitialsBadge` and `PPNavyPageTitle` (OrganisationSettingsHubView.swift:355, :438): rounded bold.
-                Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
+                Text(s.logoLetters, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
             }
         }
         Spacer(Modifier.width(14.dp))

@@ -43,11 +43,13 @@ private suspend fun RulebookEngine.optionalText(function: String, vararg values:
 
 /**
  * `nameInitials(name)` for each of [names], in trips of 100: two words' first letters, a single word's first two, "?" for
- * none. iOS: `PlannerUIInitials.from` (Swift, the same answer). Null when any had no answer.
+ * none. With [max], `nameInitials(name, max)`: that many letters at most. iOS: `PlannerUIInitials.from` (Swift, the same
+ * answer) and, for 3, `OrganizationDocumentAbbreviation.display`. Null when any had no answer.
  */
-suspend fun RulebookEngine.nameInitials(names: List<String>): Map<String, String>? {
+suspend fun RulebookEngine.nameInitials(names: List<String>, max: Int? = null): Map<String, String>? {
     val asked = names.distinct()
-    val answers = batchInTrips(asked.map { RuleCall("nameInitials", args(JsonPrimitive(it))) }, perTrip = 100)
+    val calls = asked.map { RuleCall("nameInitials", if (max == null) args(JsonPrimitive(it)) else args(JsonPrimitive(it), JsonPrimitive(max))) }
+    val answers = batchInTrips(calls, perTrip = 100)
     if (answers.size != asked.size) return null
     return asked.withIndex().associate { (n, name) -> name to (answers[n].valueOrNull().asText() ?: return null) }
 }
