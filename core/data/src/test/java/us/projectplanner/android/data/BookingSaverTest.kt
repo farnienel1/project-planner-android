@@ -469,17 +469,66 @@ class BookingSaverTest {
         assertEquals("fp-B-9", payload.replaced.single().fingerprint)
     }
 
-    /** The new booking of a waiting Replace can be chosen since it stands in the lists: the first Replace is kept as it was (P60: no words yet). */
-    @Test fun replacingAnotherWaitingReplacesNewBookingIsNotSaved() = runTest {
+    /**
+     * The new booking of a waiting Replace can be chosen, as it stands in the lists: the first Replace is kept as it was
+     * and the booker is told why and the way out (1.175.0, P60; iOS `replaceOfUnsentReplaceMessage`).
+     */
+    @Test fun replacingAnotherWaitingReplacesNewBookingSaysWhy() = runTest {
         online.value = false
         val engine = engine()
         val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
         store.enqueueBookingReplace(replaceEntry(newId = "B-9", id = "first"))
         val before = store.entries.value
         val report = saver(engine, store).first.save(session, input("CLASH_REPLACE"))
-        assertTrue("${report.results}", report.results.values.single() is BookingRequestResult.NotSaved)
+        val words = constant("OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE")
+        assertEquals(BookingRequestResult.NotSaved(words), report.results.values.single())
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, report.outcome, words)
+        assertFalse(report.outcome.closesScreen)
         assertEquals(before, store.entries.value)
         assertTrue(sink.committed.isEmpty())
+    }
+
+    /** Its own change is on its way at this moment: nothing is queued, and once it has gone the same Replace is kept (P60). */
+    @Test fun replacingABookingBeingSentSaysTryAgainInAMoment() = runTest {
+        online.value = false
+        val engine = engine()
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "B-9"), id = "e1"))
+        store.claim("e1")
+        val before = store.entries.value
+        val report = saver(engine, store).first.save(session, input("CLASH_REPLACE"))
+        val words = constant("OFFLINE_REPLACE_WHILE_SENDING_MESSAGE")
+        assertEquals(BookingRequestResult.NotSaved(words), report.results.values.single())
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, report.outcome, words)
+        assertFalse(report.outcome.closesScreen)
+        assertEquals(before, store.entries.value)
+        assertTrue(sink.committed.isEmpty())
+        store.release("e1")
+        assertEquals(BookingRequestResult.Pending(null), saver(engine, store).first.save(session, input("CLASH_REPLACE")).results.values.single())
+    }
+
+    /** With a signal a change still on its way is answered the same: the Replace would have gone behind it in the queue. */
+    @Test fun withASignalABookingBeingSentSaysTheSame() = runTest {
+        val engine = engine()
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "B-9"), id = "e1"))
+        store.claim("e1")
+        val report = saver(engine, store).first.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingRequestResult.NotSaved(constant("OFFLINE_REPLACE_WHILE_SENDING_MESSAGE")), report.results.values.single())
+        assertEquals(listOf("e1"), store.entries.value.map { it.id })
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    /** No words from the rulebook: the screen says the rules did not load, never a sentence of the app's own. */
+    @Test fun withoutTheWordsAnOfflineReplaceSaysTheRulesDidNotLoad() = runTest {
+        online.value = false
+        val engine = engine("OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE" to { _ -> JsonNull })
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        store.enqueueBookingReplace(replaceEntry(newId = "B-9", id = "first"))
+        val report = saver(engine, store).first.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingRequestResult.NotSaved(null, rulesUnavailable = true), report.results.values.single())
+        assertTrue((report.outcome as BookingSaveOutcome.Finished).rulesUnavailable)
+        assertEquals(listOf("first"), store.entries.value.map { it.id })
     }
 
     @Test fun aPhoneThatGoesOfflineMidSaveQueuesTheRest() = runTest {
