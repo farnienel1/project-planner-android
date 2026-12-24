@@ -236,7 +236,7 @@ fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
 }
 
 /** The photos shown lately, for every page ([RecentPhotos]). */
-private val recentPhotos = RecentPhotos<ImageBitmap>(max = 32)
+internal val recentPhotos = RecentPhotos<ImageBitmap>(max = 32)
 
 /**
  * A round photo from [url] (already checked by the rulebook's `safeExternalUrl`), with [placeholder] until it loads or
@@ -250,6 +250,10 @@ fun RemotePhoto(
     shapeRadius: Dp? = null,
     /** How the photo fills [size]: cropped (an avatar) or whole (a logo, iOS `scaledToFit`). */
     contentScale: ContentScale = ContentScale.Crop,
+    /** Space kept around the photo itself (iOS `.padding` on a logo); none round the [placeholder]. */
+    inset: Dp = 0.dp,
+    /** What the photo is, spoken once it shows; null where the words beside it say so. */
+    description: String? = null,
     placeholder: @Composable () -> Unit,
 ) {
     val targetPx = with(LocalDensity.current) { size.roundToPx() }
@@ -267,7 +271,7 @@ fun RemotePhoto(
     Box(modifier.size(size).clip(shape), contentAlignment = Alignment.Center) {
         val shown = image
         if (shown != null) {
-            Image(shown, contentDescription = null, contentScale = contentScale, modifier = Modifier.size(size))
+            Image(shown, contentDescription = description, contentScale = contentScale, modifier = Modifier.size(size).padding(inset))
         } else {
             placeholder()
         }

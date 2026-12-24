@@ -15,8 +15,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.BeachAccess
+import androidx.compose.material.icons.rounded.CurrencyPound
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -39,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +59,7 @@ import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.OrganisationHubData
 import us.projectplanner.android.data.OrganisationHubPeople
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import java.io.File
@@ -275,7 +278,7 @@ internal fun OrgSettingsHubContent(
                 SettingsCard {
                     FamilyMenuRow(stringResource(R.string.org_company_details), Icons.Rounded.Apartment, PPFamily.Plan, "organisationSettingsHub.companyDetails", { page(OrgSection.Company) }, stringResource(R.string.org_company_details_subtitle))
                     CardDivider(60.dp)
-                    FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.AttachMoney, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
+                    FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.CurrencyPound, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
                 }
             }
             compliance?.let { c ->
@@ -287,13 +290,14 @@ internal fun OrgSettingsHubContent(
                             { onOpen(Routes.INSURANCE_ACCREDITATIONS, emptyMap()) }, c.hubSubtitle,
                             trailing = {
                                 if (c.counts.attention > 0) {
+                                    val spoken = stringResource(R.string.org_compliance_attention, c.counts.attention)
                                     Text(
                                         c.counts.attention.toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = PPInk.OnAmberFill,
                                         modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(50)).background(PPColor.WarningAmber)
-                                            .padding(horizontal = 7.dp, vertical = 2.dp).testTag("organisationSettingsHub.complianceAttention"),
+                                            .padding(horizontal = 7.dp, vertical = 2.dp).testTag("organisationSettingsHub.complianceAttention").semantics { contentDescription = spoken },
                                     )
                                 }
                             },
@@ -339,7 +343,8 @@ internal fun OrgSettingsHubContent(
                     FamilyMenuRow(
                         stringResource(R.string.org_payment_runs), Icons.Rounded.Description, PPFamily.Plan, "organisationSettingsHub.docTextFill", { page(OrgSection.PayRuns) },
                         if (p.runMode == "recurring_timeframe") stringResource(R.string.org_recurring_subtitle, p.recurringStart, p.recurringEnd)
-                        else p.rangeDays.joinToString(" · ") { (a, b) -> "$a-$b" },
+                        // A run whose days are not set yet is read as 0 to 0 and not listed (iOS `invoicingSettings(from:)`).
+                        else p.rangeDays.filter { (a, b) -> a >= 1 && b >= 1 }.joinToString(" · ") { (a, b) -> "$a-$b" }.ifEmpty { null },
                     )
                 }
             }
@@ -383,10 +388,21 @@ private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(17.dp)
         val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
-        RemotePhoto(s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp) {
+        // iOS `orgLogoBadge`: the whole logo, 6 in from the edges, on white.
+        RemotePhoto(
+            s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp,
+            contentScale = ContentScale.Fit, inset = 6.dp, description = stringResource(R.string.org_logo_preview),
+        ) {
             Box(Modifier.size(60.dp).clip(shape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
                 // iOS `orgInitialsBadge` and `PPNavyPageTitle` (OrganisationSettingsHubView.swift:355, :438): rounded bold.
-                Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
+                val style = if (initials.length >= 3) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall
+                val spoken = stringResource(R.string.org_initials, initials)
+                Text(
+                    initials, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1,
+                    // iOS stops at 0.7, where three wide letters are cut at the largest text; here they shrink until they are whole.
+                    autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.5f),
+                    modifier = Modifier.testTag("organisationSettingsHub.initials").semantics { contentDescription = spoken },
+                )
             }
         }
         Spacer(Modifier.width(14.dp))
