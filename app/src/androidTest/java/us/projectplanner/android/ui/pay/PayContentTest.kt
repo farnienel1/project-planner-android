@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
@@ -199,6 +200,27 @@ class PayContentTest {
         assertEquals(listOf(ollie), opened)
         rule.onNodeWithTag("pay.users.tab.exported").performClick()
         assertEquals(UserTimesheetsTab.Exported, tab)
+    }
+
+    /** Parity A66: the pay period above the counts, a row's figures, and an exported sheet with an update due (iOS `operativeSummary`, `statusPillCore`). */
+    @Test fun userTimesheetsShowsThePayPeriodTheFiguresAndAnUpdateDue() {
+        val figures = ollie.copy(key = "figures", figures = "Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00", lineManager = "Mia Manager")
+        val due = ollie.copy(key = "due", bucket = "exported", exportedAtMs = 1796724000000.0, updateDue = "Update to sign")
+        val users = UserTimesheets("2026-12-08", true, listOf(figures, ollie), emptyList(), listOf(due), run = PayRun("2026-12-07", "2026-12-13", ""))
+        var tab by mutableStateOf(UserTimesheetsTab.Awaiting)
+        rule.showUnderEachCondition(content = { UserTimesheetsContent(PageState.Ready(users), tab, "Europe/London", onTab = {}, onBack = {}, onOpen = {}) }) {
+            tab = UserTimesheetsTab.Awaiting
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.users.run").assertTextContains("7–13 Dec 2026")
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.list"))
+            rule.onNodeWithTag("pay.users.row.figures.meta", useUnmergedTree = true).performScrollTo().assertTextNotCut().assertTextContains("30 Nov – 6 Dec 2026 · Hrs 42.5 · OT 3 · PW £120.00 · Exp £0.00")
+            // Not known yet: the pay run alone, never "Hrs 0".
+            rule.onNodeWithTag("pay.users.row.${ollie.key}.meta", useUnmergedTree = true).performScrollTo().assertTextContains("30 Nov – 6 Dec 2026")
+            tab = UserTimesheetsTab.Exported
+            rule.waitForIdle()
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.due"))
+            rule.onNodeWithText("Update to sign", useUnmergedTree = true).assertExists()
+        }
     }
 
     /** The Signed tab's note is the iPhone's; Review Timesheet's still promises no counter-signature on Android (#410). */

@@ -181,7 +181,7 @@ class PayrunSnapshotData(
         val viewer = people.firstOrNull { it.text("id") == session.uid }
             ?: builder.people(listOf(session.user), bySubject, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return PayrunSnapshotLoad.RulesUnavailable
-        val downloaded = downloadedFrom(listOf(labour, site)) ?: return PayrunSnapshotLoad.RulesUnavailable
+        val downloaded = engine.bookingsHeldFrom(listOf(labour, site), zone) ?: return PayrunSnapshotLoad.RulesUnavailable
         // Only bookings the server gave can say a sheet changed (iOS `PayInputsLoad.periodBookings`, `serverCoverage`).
         val fromServer = listOf(labour, site).all { it.serverAnswered && it.failedSources == 0 }
         val changes = builder.bookingChanges(
@@ -198,19 +198,19 @@ class PayrunSnapshotData(
         )
     }
 
-    /** The first organisation day every one of [lists] holds: `""` for every day, null while a download is not known. */
-    private suspend fun downloadedFrom(lists: List<Live.Rows>): Answered<String>? {
-        var from = ""
-        for (rows in lists) {
-            val window = rows.window ?: return Answered(null)
-            val startMs = window.fromMs ?: continue
-            from = maxOf(from, engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(startMs), zone) ?: return null)
-        }
-        return Answered(from)
-    }
-
     /** The roster's pay profiles while `privatePay` is on ([RosterPayOverlay], shared with Manage Users). */
     private fun profiles(b: PayData.Base): Flow<RosterPayProfiles> = overlay.profiles(b.users, b.organization)
+}
+
+/** The first organisation day every one of [lists] holds: `""` for every day, null while a download is not known. */
+internal suspend fun RulebookEngine.bookingsHeldFrom(lists: List<Live.Rows>, timeZone: String): Answered<String>? {
+    var from = ""
+    for (rows in lists) {
+        val window = rows.window ?: return Answered(null)
+        val startMs = window.fromMs ?: continue
+        from = maxOf(from, dayKeyInOrganizationZone(DailyOverviewInput.iso(startMs), timeZone) ?: return null)
+    }
+    return Answered(from)
 }
 
 /** One person as their timesheets are read: every id they go by and the name a failure is said with. */

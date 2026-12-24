@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -348,8 +349,10 @@ private fun SignaturePill(text: String, colour: Color, tag: String) {
  * `fixedSize()`: in a row it gives up width down to its symbol and "…" ([iosShrinksTo]).
  */
 @Composable
-private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
-    val look = bucketLook(bucket)
+private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier, updateDue: String? = null) {
+    // iOS: `.systemYellow` with `exclamationmark.triangle.fill` on an exported sheet a booking changed since; the app's
+    // amber here, whose words read at 4.5:1.
+    val look = updateDue?.let { BucketLook(it, PPInk.Amber, PPInk.AmberTint, Icons.Rounded.Warning) } ?: bucketLook(bucket)
     val style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -622,6 +625,11 @@ internal fun UserTimesheetsContent(
         onBack = onBack,
         header = {
             val dash = stringResource(R.string.pay_count_unknown)
+            // iOS `userTimesheetsNavyHeader`: `PPNavyPageTitle(eyebrow: "Pay period", title: week.title)`.
+            ready?.run?.let { run ->
+                NavyEyebrow(stringResource(R.string.pay_period))
+                Text(PayFormat.compactRun(run.startDayKey, run.endDayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("pay.users.run"))
+            }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeroTile(ready?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.Amber, Modifier.weight(1f), tag = "pay.users.tab.awaiting") { onTab(UserTimesheetsTab.Awaiting) }
                 HeroTile(ready?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.users.tab.signed") { onTab(UserTimesheetsTab.Signed) }
@@ -690,8 +698,8 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
-            } else period
-            Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            } else row.figures?.let { stringResource(R.string.pay_sheet_figures, period, it) } ?: period
+            Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.users.row.${row.key}.meta"))
             row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
         // iOS's `Spacer()` keeps about 8 in an `HStack`; here it keeps none, so the row still fits at the largest text
@@ -701,7 +709,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
         // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
         IosHStack(Modifier.iosShrinksTo().testTag("pay.users.row.${row.key}.group"), spacing = 4.dp) {
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
-            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
+            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status", updateDue = row.updateDue)
         }
         if (row.left == null) IosRowChevron()
     }

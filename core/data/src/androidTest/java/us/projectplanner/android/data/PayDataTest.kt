@@ -105,7 +105,7 @@ class PayDataTest {
      */
     private suspend fun data(
         uid: String, fromCache: Boolean = false, drop: Set<String> = emptySet(), change: Map<String, List<StoredDocument>> = emptyMap(),
-        config: JsonObject? = JsonObject(emptyMap()),
+        config: JsonObject? = JsonObject(emptyMap()), neededDays: MutableStateFlow<List<String>> = MutableStateFlow(emptyList()),
     ): PayData {
         val all = stored() + change
         val docs = all.mapValues { (k, v) -> if (k in drop) emptyList() else v }
@@ -117,8 +117,11 @@ class PayDataTest {
         val listener = Listener(docs, fromCache)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
-        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
-        return PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200, platformConfig = config?.let { flowOf(PlatformConfigSnapshot(it, fromCache = false, failed = false)) })
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), neededDays, scope, nowMs = now)
+        return PayData(
+            engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200, needDays = { neededDays.value = it },
+            platformConfig = config?.let { flowOf(PlatformConfigSnapshot(it, fromCache = false, failed = false)) },
+        )
     }
 
     private suspend fun <T> ready(flow: Flow<PayLoad<T>>): T {
@@ -207,6 +210,38 @@ class PayDataTest {
             ready(data("ada", change = change).userTimesheets).awaiting.map { it.personId to it.startDayKey }.toSet(),
         )
         assertEquals("only an admin's page reads by pay run", emptyList<SheetRow>(), ready(data("mia", change = change).userTimesheets).awaiting)
+    }
+
+    /**
+     * Parity A66 (iOS `operativeSummary`, `queueChange`, `statusPillCore`): Ollie signed a Monday and a Tuesday. A row has
+     * its figures once the pay run's bookings are asked for and here; when the Tuesday then moves, the sheet is back with
+     * him and leaves the list, and an exported one has an update due.
+     */
+    @Test fun aRowHasItsFiguresAndFollowsWhatItsBookingsDidSince() = runTest(timeout = 240.seconds) {
+        val sheet = stored().getValue("settings").single()
+        fun signed(id: String, day: String) = mapOf("bookingId" to id, "collection" to "bookings", "fingerprint" to "$day|FULL DAY|||||confirmed", "personId" to "ollie", "place" to "job|job-1")
+        val record = doc(
+            sheet.id, "operativeSignedBookings" to listOf(signed("b1", "2026-11-30"), signed("b2", "2026-12-01")),
+            "operativeSignedBookingsSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedBookingsAt" to at("2026-12-07T09:00:00Z"),
+        ).data
+        fun booking(id: String, day: String) = doc(id, "operativeId" to "ollie", "projectId" to "job-1", "date" to at("${day}T00:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")
+        suspend fun lists(tuesday: String, exported: Boolean, until: (UserTimesheets) -> Boolean): UserTimesheets {
+            val extra = if (!exported) emptyMap() else doc("x", "managerSignedAt" to at("2026-12-07T10:00:00Z"), "managerSignedByName" to "Mia Manager", "exportedAt" to at("2026-12-07T11:00:00Z")).data
+            val days = MutableStateFlow(emptyList<String>())
+            val pay = data("mia", neededDays = days, change = mapOf(
+                "settings" to listOf(StoredDocument(sheet.id, JsonObject(sheet.data + record + extra))),
+                "bookings" to listOf(booking("b1", "2026-11-30"), booking("b2", tuesday)),
+                "projects" to listOf(doc("job-1", "jobNumber" to "C1", "siteName" to "One")),
+            ))
+            return ready(pay.userTimesheets.filter { it !is PayLoad.Ready || until(it.value) }).also { assertEquals("the page asked for the pay run's bookings", listOf("2026-11-30"), days.value) }
+        }
+        val same = lists("2026-12-01", exported = false) { lists -> lists.awaiting.any { it.figures != null } }
+        assertEquals("Hrs 16 · OT 0 · PW £0.00 · Exp £20.00", same.awaiting.single().figures)
+        assertEquals("2026-12-07" to "2026-12-13", same.run?.let { it.startDayKey to it.endDayKey })
+        val moved = lists("2026-12-02", exported = false) { it.awaiting.isEmpty() }
+        assertEquals("back with Ollie to sign again", emptyList<SheetRow>(), moved.awaiting + moved.signed + moved.exported)
+        val due = lists("2026-12-02", exported = true) { lists -> lists.exported.any { it.updateDue != null } }
+        assertEquals("Update to sign", due.exported.single().updateDue)
     }
 
     /** Web `loadExportedTimesheetHistory`: an exported sheet stays listed after its person has left the organisation. */
