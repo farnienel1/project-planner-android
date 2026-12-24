@@ -57,7 +57,7 @@ suspend fun menuStateFor(engine: RulebookEngine, session: Session, creatorUserId
         ?: return MenuState.RulesUnavailable
     return MenuState.Ready(
         pages = pages.toSet(),
-        operativeMode = session.permissionLevel == OPERATIVE_LEVEL,
+        operativeMode = session.operativeMode,
         tiles = tiles.toSet(),
         rowWords = engine.menuItemLabels() ?: return MenuState.RulesUnavailable,
         pageWords = engine.navigationPageLabels() ?: return MenuState.RulesUnavailable,
@@ -103,3 +103,6 @@ internal fun organizationCreator(rows: PlannedRows): OrganizationCreator {
 
 /** `permissionLevelOf`'s answer for operative mode. */
 private const val OPERATIVE_LEVEL = "operative"
+
+/** The rulebook's `permissionLevelOf` answer for the person signed in (see [menuStateFor]). */
+internal val Session.operativeMode get() = permissionLevel == OPERATIVE_LEVEL

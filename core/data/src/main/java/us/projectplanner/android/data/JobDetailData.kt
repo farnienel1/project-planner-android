@@ -136,7 +136,7 @@ class JobDetailData(
                 JobTile.Materials.takeIf { permissions.flag("materials") == true },
                 JobTile.HealthSafety,
                 JobTile.Deadlines,
-                JobTile.SiteAudit.takeIf { permissions.flag("siteAudit") == true },
+                // Site audit is left out: which audits an operative may see has no rulebook function yet (known issue #25).
             )
         } else {
             listOfNotNull(

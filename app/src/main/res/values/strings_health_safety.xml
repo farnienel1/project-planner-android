@@ -19,14 +19,14 @@
     <string name="hs_status_scheduled">Scheduled</string>
     <string name="hs_rams">RAMS</string>
     <string name="hs_no_rams">No RAMS yet</string>
-    <string name="hs_no_rams_message">Upload a risk assessment and method statement so the team can preview and share it.</string>
+    <string name="hs_no_rams_message">Risk assessments and method statements added on the iPhone or web app show here.</string>
     <string name="hs_rams_meta">%1$s · v%2$s</string>
     <string name="hs_uploaded">Uploaded %1$s</string>
     <string name="hs_view">View</string>
     <string name="hs_no_file">No file</string>
     <string name="hs_other_title">Other H&amp;S documents</string>
     <string name="hs_no_documents">No documents yet</string>
-    <string name="hs_no_documents_message">Add Safe Isolation, COSHH, permits and other trade-specific files here.</string>
+    <string name="hs_no_documents_message">Safe Isolation, COSHH, permits and other files added on the iPhone or web app show here.</string>
     <string name="hs_general">General</string>
     <!-- Signing a toolbox talk or RAMS (parity A54): iOS ProjectHealthSafetyView.swift operativeContent, operativeToolboxList, HSSignTalkView, HSSignaturePad, HSSignedTalkView. -->
     <string name="hs_tab_toolbox">Toolbox</string>
@@ -62,7 +62,7 @@
     <string name="hs_change_not_saved">Your change was not saved. Try again.</string>
     <!-- Hub (iOS managerHub, HSStatTile). -->
     <string name="hs_manager_access">Manager access</string>
-    <string name="hs_manager_access_message">Add, edit, issue &amp; track all H&amp;S records</string>
+    <string name="hs_manager_access_message">Issue toolbox talks &amp; track all H&amp;S records</string>
     <string name="hs_my_talks">My toolbox talks</string>
     <string name="hs_nothing_to_sign">Nothing to sign</string>
     <string name="hs_nothing_to_sign_message">Toolbox talks issued to you will appear here for sign-off.</string>

@@ -83,6 +83,16 @@ class SiteAuditContentTest {
         assertEquals(1, personal)
     }
 
+    /** An operative's audits have no rule yet: the two lists that could only fail are not offered (known issue #25). */
+    @Test fun anOperativeIsOfferedOnlyTheirOwnAudits() {
+        var personal = 0
+        rule.setContent { SiteAuditHubScreen(onBack = {}, onBrowse = {}, onPersonal = { personal++ }, browse = false) }
+        rule.onNodeWithTag("siteAudit.projects").assertDoesNotExist()
+        rule.onNodeWithTag("siteAudit.smallWorks").assertDoesNotExist()
+        rule.onNodeWithTag("siteAudit.personal").performClick()
+        assertEquals(1, personal)
+    }
+
     @Test fun personalAuditsWithTheRulebooksNote() {
         val personal = PersonalAuditsPage(
             "Personal", "Only you can see your personal site audits.",
