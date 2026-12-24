@@ -145,9 +145,9 @@ class PayrunSnapshotContentTest {
     }
 
     @Test fun payThatCannotBeReadOffersTryAgain() {
-        show(PayrunSnapshotUiState.PayUnavailable(offline = true))
-        rule.onNodeWithTag("payrunSnapshot.payUnavailable").assertIsDisplayed()
-        rule.onNodeWithTag("payrunSnapshot.payRetry").performClick()
+        show(PayrunSnapshotUiState.Stopped("Could not load pay details, so this report cannot be built yet. Try again."))
+        rule.onNodeWithTag("payrunSnapshot.stopped").assertIsDisplayed()
+        rule.onNodeWithTag("payrunSnapshot.stoppedRetry").performClick()
         assertEquals(1, retries)
     }
 

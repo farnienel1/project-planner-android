@@ -31,6 +31,7 @@ import us.projectplanner.android.ui.pay.TimesheetExportFiles
 import us.projectplanner.android.ui.push.PushChannel
 import us.projectplanner.android.ui.reminders.cancelWithTheAccount
 import us.projectplanner.android.ui.report.CacheWeeklyReportFiles
+import us.projectplanner.android.ui.site.ToolboxTalkPdfFiles
 import java.io.File
 import javax.inject.Inject
 
@@ -112,5 +113,7 @@ class ProjectPlannerApp : Application() {
         appScope.launch(Dispatchers.IO) { storedFiles.sweepStale() }
         // A Weekly report's files hold everyone's pay: they go with every sign-out, ours or Firebase's (A35).
         appScope.launch { CacheWeeklyReportFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
+        // A toolbox talk's PDF holds signatures (A54).
+        appScope.launch { ToolboxTalkPdfFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
     }
 }

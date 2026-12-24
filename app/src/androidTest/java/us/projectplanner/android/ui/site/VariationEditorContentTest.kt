@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -37,6 +38,7 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Add variation, Edit and the status control (parity A52; iOS `VariationEditorSheet`, `VariationDetailView.statusControl`). */
@@ -64,7 +66,7 @@ class VariationEditorContentTest {
     private val empty = VariationEditorUi(
         editingId = null, jobName = "J-1 · Station Road", number = "VO-002", numberNote = VariationNumberNote.NEXT, heading = "Extra lighting",
         materialComposer = MaterialComposer(unit = "no"), units = listOf("no", "m", "box", "kg"), trades = listOf("Electrician", "Plumber"),
-        fullDayHours = 8.0, canSeeCosts = true, currencySymbol = "£",
+        fullDayHours = 8.0, canSeeCosts = true, currencySymbol = "£", evidenceLimit = 10,
         figures = VariationFigures(labourHours = 0.0, customTotal = "£0.00", subcontractorTotal = "£0.00", customComposerTotal = "£0.00", subcontractorComposerTotal = "£0.00"),
     )
 
@@ -73,7 +75,7 @@ class VariationEditorContentTest {
         materials = listOf(json("""{"id":"M1","name":"Cable","quantity":"2.5m","quantityValue":2.5,"unit":"m"}""")),
         customLines = listOf(json("""{"id":"C1","name":"Skip","description":"Eight yard","quantity":2,"cost":150}""")),
         subcontractorLines = listOf(json("""{"id":"S1","subcontractorId":"f1","name":"Acme","quoteNumber":"Q-9","quantity":1,"cost":99.5}""")),
-        evidence = listOf("photo.jpg"),
+        evidence = listOf(VariationEvidenceRow("E1", "photo.jpg"), VariationEvidenceRow("E2", "A plan of the riser cupboard on level 4.pdf", queued = true)),
         firms = listOf("f1" to "Acme", "f2" to "Bolt Ltd"),
         figures = VariationFigures(
             labourHours = 11.0, crewTexts = mapOf("L1" to "2 × 4h = 8h"), customTotal = "£300.00", subcontractorTotal = "£99.50",
@@ -91,6 +93,56 @@ class VariationEditorContentTest {
     }
 
     private fun reach(tag: String) = rule.onNodeWithTag("variationEditor.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+
+    // MARK: - Evidence (iOS `evidenceCard`)
+
+    private val picked = mutableListOf<String>()
+    private val picker = AttachmentPicker({ picked += "camera" }, { picked += "library" }, { picked += "files" })
+
+    @Test fun evidenceIsAddedFromTheCameraTheLibraryOrFiles() {
+        rule.setContent { VariationEditorContent(empty, actions, picker) }
+        rule.onNodeWithTag("variationEditor.page").performScrollToNode(hasText("Please upload any supporting evidence here"))
+        reach("variationEditor.evidence.note").assertTextEquals("Add as many as you need — up to 10 photos or PDFs per variation.")
+        for (tag in listOf("takePhoto", "photoLibrary", "chooseFiles")) {
+            reach("variationEditor.takePhotosOrChooseFiles").performClick()
+            rule.onNodeWithTag("variationEditor.$tag").performClick()
+            rule.onNodeWithTag("variationEditor.$tag").assertDoesNotExist()
+        }
+        reach("variationEditor.takePhotosOrChooseFiles").performClick()
+        rule.onNodeWithTag("variationEditor.cancel2").performClick()
+        assertEquals(listOf("camera", "library", "files"), picked)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun filesAreListedAndRemoved() {
+        var ui by mutableStateOf(full.copy(evidenceNotice = "The file itself is kept."))
+        rule.setContent { VariationEditorContent(ui, actions, picker) }
+        rule.onNodeWithTag("variationEditor.page").performScrollToNode(hasTestTag("variationEditor.evidence.note"))
+        rule.onNodeWithTag("variationEditor.evidence.total", useUnmergedTree = true).assertTextEquals("2 files")
+        rule.onNodeWithTag("variationEditor.evidence.0.name", useUnmergedTree = true).assertTextEquals("photo.jpg")
+        rule.onNodeWithTag("variationEditor.evidence.1.name", useUnmergedTree = true).assertTextEquals("A plan of the riser cupboard on level 4.pdf — queued")
+        rule.onNodeWithTag("variationEditor.evidence.note").assertTextEquals("2 of 10 added. Photos and PDFs.")
+        reach("variationEditor.evidence.0.remove").performClick()
+        assertEquals(listOf("removeEvidence(E1)"), calls)
+        reach("variations.evidence.keptNotice").assertTextEquals("The file itself is kept.")
+        ui = full.copy(evidence = List(10) { VariationEvidenceRow("E$it", "$it.jpg") })
+        reach("variationEditor.evidence.note").assertTextEquals("10 of 10 added — that is the limit")
+        reach("variationEditor.addMoreEvidence").assertIsNotEnabled()
+    }
+
+    @Test fun whatWentWrongWithTheFiles() {
+        var error by mutableStateOf<VariationEditorError>(VariationEditorError.SavedWithoutFiles(1, null))
+        rule.setContent { VariationEditorContent(empty.copy(error = error), actions) }
+        for ((why, words) in listOf(
+            VariationEditorError.SavedWithoutFiles(1, null) to "The variation was saved. One file did not upload.",
+            VariationEditorError.SavedWithoutFiles(2, null) to "The variation was saved. 2 files did not upload.",
+            VariationEditorError.SavedWithoutFiles(2, VariationEditorError.EvidenceOverLimit(10, 2)) to "The variation was saved. Up to 10 files per variation. 2 files were not added.",
+            VariationEditorError.FileNotRemoved(VariationEditorError.Words("No permission.")) to "Could not remove this file. No permission.",
+        )) {
+            error = why
+            reach("variationEditor.error").assertTextEquals(words)
+        }
+    }
 
     // MARK: - The form
 
@@ -355,7 +407,7 @@ class VariationEditorContentTest {
                 "variationEditor.number", "variationEditor.heading", "variationEditor.labour.0.edit", "variationEditor.labour.0.remove", "variationEditor.labour.trade",
                 "variationEditor.labour.operatives", "variationEditor.labour.hours.more", "variationEditor.labour.commit", "variationEditor.material.name", "variationEditor.material.quantity",
                 "variationEditor.material.unit.box", "variationEditor.custom.cost", "variationEditor.custom.commit", "variationEditor.subcontractor.pick", "variationEditor.subcontractor.commit",
-                "variationEditor.evidence.note",
+                "variationEditor.evidence.0.remove", "variationEditor.evidence.1.remove", "variationEditor.addMoreEvidence", "variationEditor.evidence.note",
             )) reach(tag).assertUsable()
         }
     }

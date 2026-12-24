@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 
 /**
  * The Daily Overview screen's label wrappers answer as the rulebook does in Node (web `lib/canonical`):
- * `dailyOverviewStandardHoursLabel`, `leaveHalfDayLabel` (also behind `leaveHalfDayLabelEach`), `siteMapLeaveSummary`
+ * `overviewDayWords`, `dailyOverviewStandardHoursLabel`, `leaveHalfDayLabel`, `siteMapLeaveSummary`
  * and `addCalendarDayKeysEach`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -37,6 +37,13 @@ class DailyOverviewLabelsTest {
         assertEquals("Standard hrs", label?.text("label"))
     }
 
+    @Test fun theDaysOwnWords() = runTest {
+        val words = engine.overviewDayWords(listOf("Una Booked (missing 8h)", "Cher", "Una Booked (missing 8h)"))!!
+        assertEquals("Half-day unbooked", words.halfDayUnbookedTitle)
+        assertEquals(listOf("Standard", "Std + OT", "OT only", "Ann. leave", "Half day"), words.legend)
+        assertEquals(mapOf("Una Booked (missing 8h)" to "UB", "Cher" to "CH"), words.initials)
+    }
+
     /** The policy as `dailyOverviewSettings` gives it, on a Saturday with a set window: the label and hint change. */
     @Test fun standardHoursLabelOnASetWindowSaturday() = runTest {
         val settings = engine.dailyOverviewSettings(
@@ -57,13 +64,7 @@ class DailyOverviewLabelsTest {
     @Test fun leaveSlotsUnderTheDefaultHours() = runTest {
         assertEquals("AM 07:30–11:45", engine.leaveHalfDayLabel("am", JsonNull))
         assertEquals("Full day", engine.leaveHalfDayLabel("", JsonNull))
-    }
-
-    /** `leaveHalfDayLabelEach`: the single answers, in order, in one trip (node: "AM 07:30–11:45", "Full day", "PM 11:45–16:00"). */
-    @Test fun manyLeaveSlotsAreLabelledInOneTripAsOneByOne() = runTest {
-        val slots = listOf("am", "", "PM")
-        assertEquals(listOf("AM 07:30–11:45", "Full day", "PM 11:45–16:00"), engine.leaveHalfDayLabelEach(slots, JsonNull))
-        assertEquals(slots.map { engine.leaveHalfDayLabel(it, JsonNull) }, engine.leaveHalfDayLabelEach(slots, JsonNull))
+        assertEquals("PM 11:45–16:00", engine.leaveHalfDayLabel("PM", JsonNull))
     }
 
     /** `addCalendarDayKeysEach`: the single answers, in order, in one trip, across a year and a month end (node). */

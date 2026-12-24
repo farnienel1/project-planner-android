@@ -36,6 +36,14 @@ class LeaveDisplayReadersTest {
         assertNull(readLeavePersonRows(json("""{"upcoming":[],"requests":[],"declined":[],"months":[${month.replace("2.5,", "\"2.5\",")}]}""")))
     }
 
+    @Test fun aPersonsPageLists() {
+        val list = """{"title":"Booked annual leave","note":"","emptyText":"No booked annual leave.","rows":[$row]}"""
+        val read = LeavePageList("Booked annual leave", "No booked annual leave.", listOf(LeavePageRow("a", "Thu 24 Dec – Tue 29 Dec · 2 days", "Full day", "approved", "Approved", "green")))
+        assertEquals(LeavePersonPageLists(read, read, read), readLeavePersonPageLists(json("""{"booked":$list,"pending":$list,"upcomingBooked":$list}""")))
+        assertNull(readLeavePersonPageLists(json("""{"booked":$list,"pending":$list}""")))
+        assertNull(readLeavePersonPageLists(json("""{"booked":$list,"pending":$list,"upcomingBooked":${list.replace("\"slotText\":\"Full day\",", "")}}""")))
+    }
+
     @Test fun whoIsAwaySoonAndAlsoOff() {
         assertEquals(
             TeamLeaveSoon(listOf("U-1"), listOf("U-1", "u-2", "u-3"), 1, 3, "3 soon"),

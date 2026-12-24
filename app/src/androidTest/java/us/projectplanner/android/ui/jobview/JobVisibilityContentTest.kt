@@ -12,6 +12,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -63,6 +66,25 @@ class JobVisibilityContentTest {
         rule.onNodeWithTag("projectVisibilitySettings.filter.all").performClick()
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.row.olga").assertIsDisplayed()
+    }
+
+    /** iOS `showSearch` / `filteredUsers`: by name or email, in the chosen segment; closing it shows everybody again. */
+    @Test fun searchNarrowsTheListAndClosingItEmptiesTheField() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextInput(" ANN ")
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextReplacement("ollie@example")
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextReplacement("olga")
+        rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsDisplayed()
     }
 
     @Test fun notAllowedShowsNoList() {

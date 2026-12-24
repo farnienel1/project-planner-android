@@ -172,7 +172,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
             val id = page.arg("id").orEmpty()
-            EditUserScreen(session, shared, vm, id, onBack = nav::back, onQualifications = { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to id) })
+            EditUserScreen(
+                session, shared, vm, id, onBack = nav::back, onQualifications = { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to id) },
+                onLeaveReport = { nav.open(Routes.LEAVE_REPORT, "id" to id) },
+            )
         }
         Routes.PERSON_QUALIFICATIONS -> PersonQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         // Who may open these three is the rulebook's (`canOpenClients`, `canOpenJobTypes`): ClientsScreens.kt asks before it
@@ -308,8 +311,12 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             )
         }
         Routes.BOOK_LABOUR -> {
-            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
-            BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
+            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there; a warning's, with
+            // the people it names first (`focusedUserIds`).
+            BookLabourScreen(
+                session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back,
+                focusedUserIds = page.arg("focus")?.split(",")?.filter(String::isNotBlank).orEmpty(),
+            )
         }
         Routes.BOOK_YOURSELF -> {
             // My Schedule's "+ Add booking" (iOS `ManagerSelfBookingLocationPickerSheet`): the day shown there, or the days

@@ -25,6 +25,7 @@ import us.projectplanner.android.data.OvertimeActions
 import us.projectplanner.android.data.OvertimeChoices
 import us.projectplanner.android.data.OvertimeLineItem
 import us.projectplanner.android.data.OvertimePage
+import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.OfflineGate
@@ -128,6 +129,39 @@ class OvertimeCogControllerTest {
         assertEquals("the choice stays as it was", emptyList<Any>(), engine.saved())
         // Their own line: nothing was asked for by anybody else.
         assertEquals(JsonNull, (engine.asked.single { it.function == "overtimeCogStart" }.args.single() as JsonObject)["requestLine"])
+    }
+
+    /** A manager's own line changes at once: `overtimeDirectWrites` refuses without a reason, so the rulebook is asked for it first. */
+    @Test fun aDirectChangeIsCheckedOnItsBookingBeforeItIsSaved() = runTest {
+        val direct = OvertimeLineItem(line.line, booking, OvertimeWork.DIRECT)
+        fun RuleCall.action() = (args.single() as JsonObject)["action"]
+
+        val refusing = Engine(mapOf("overtimeEditValidationError" to JsonPrimitive(refused)))
+        val stopped = page(refusing)
+        stopped.openCog(direct)
+        runCurrent()
+        stopped.saveCog("07:20", "17:00", null)
+        runCurrent()
+        assertEquals(OvertimeMessage.Text(refused), stopped.state.value.message)
+        assertEquals(emptyList<Any>(), refusing.asked.filter { it.function == "overtimeDirectWrites" })
+        // The booking's own times go with the question: one that stays as it was may be on any minute.
+        assertEquals(
+            Json.parseToJsonElement("""[{"start":"07:30","end":"17:00"}]"""),
+            refusing.asked.last { it.function == "overtimeEditValidationError" }.args[1],
+        )
+
+        val allowing = Engine(mapOf(
+            "offlineAvailability" to JsonPrimitive("onlineOnly"), "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to JsonPrimitive("Gone"),
+            "OVERTIME_LINE_STATE_LABELS" to obj("""{"reopened":"Changed"}"""), "overtimeDirectWrites" to JsonNull,
+        ))
+        val asked = page(allowing)
+        asked.openCog(direct)
+        runCurrent()
+        asked.saveCog("07:15", "17:00", 2.0)
+        runCurrent()
+        assertEquals(obj("""{"action":"edit","start":"07:15","end":"17:00","multiplier":2.0}"""), allowing.asked.single { it.function == "overtimeDirectWrites" }.action())
+        assertEquals(OvertimeMessage.Kind.NotAllowed, asked.state.value.message)
+        assertEquals("never kept as a choice", emptyList<Any>(), allowing.saved())
     }
 
     @Test fun aChangeTheRulebookCannotCheckIsNotKept() = runTest {

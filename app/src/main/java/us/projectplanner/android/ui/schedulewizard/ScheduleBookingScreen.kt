@@ -1,5 +1,10 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.rounded.CheckCircle
+import us.projectplanner.android.ui.booking.TimelineBar
+import us.projectplanner.android.ui.booking.HoursBreakdownCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -175,6 +180,7 @@ fun ScheduleBookingScreen(
             onToggle = m::togglePicked,
             onRemove = m::removePerson,
             onDecide = m::decide,
+            onTrade = m::trade,
         )
     } else {
         Box(Modifier.fillMaxSize()) {
@@ -256,6 +262,9 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
     }
     val ready = ui as? ScheduleBookingUi.Ready
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var folded by rememberSaveable { mutableStateOf(ArrayList<Int>()) }
+    val fold: (Int) -> Unit = { folded = ArrayList(folded + it) }
+    val unfold: (Int) -> Unit = { step -> folded = ArrayList(folded.filter { it != step }) }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(
@@ -267,8 +276,21 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
                 if (ui == ScheduleBookingUi.NotFound) {
                     item { EmptyCard(stringResource(R.string.schedule_booking_not_found), "scheduleOperative.notFound") }
                 } else stateItems(state, "scheduleOperative") { r ->
-                    item { DatesSection(r, actions) }
-                    item { HoursSection(r, actions) }
+                    item {
+                        if (1 !in folded || r.readyToReview || r.selectedDays.isEmpty()) DatesSection(r, actions, fold)
+                        else StepSummary(1, pluralStringResource(R.plurals.schedule_booking_dates_summary, r.selectedDays.size, r.selectedDays.size), rangeText(r.range), unfold)
+                    }
+                    item {
+                        val day = r.firstDay
+                        if (2 !in folded || r.readyToReview || r.selectedDays.isEmpty() || day == null) HoursSection(r, actions, fold)
+                        else {
+                            val dash = stringResource(R.string.schedule_booking_dash)
+                            StepSummary(
+                                2, stringResource(R.string.schedule_booking_hours_summary, slotName(r.slot)),
+                                stringResource(R.string.schedule_booking_hours_value, day.start ?: dash, day.end ?: dash, day.label), unfold,
+                            )
+                        }
+                    }
                     item {
                         PeopleSection(r, expanded, actions, onExpand = { key ->
                             expanded = ArrayList(if (key in expanded) expanded - key else expanded + key)
@@ -377,12 +399,45 @@ private fun Step(number: Int, title: String, done: Boolean, current: Boolean) {
 
 // MARK: - Dates
 
+/** The two steps folded into a summary while the booking is in progress (iOS `collapsedBookingSteps`, 1 Dates, 2 Hours). */
+@Composable
+private fun StepSummary(step: Int, title: String, value: String, onEdit: (Int) -> Unit) {
+    PPCard(Modifier.padding(top = 14.dp), tag = "scheduleOperative.step$step.summary") {
+        TextThenControls(Modifier.fillMaxWidth().padding(14.dp), text = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckCircle, null, tint = PPInk.Green, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+                    Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                }
+            }
+        }) {
+            TextButton(onClick = { onEdit(step) }, modifier = Modifier.testTag("scheduleOperative.step$step.edit")) {
+                Text(stringResource(R.string.schedule_booking_step_edit), fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
+            }
+        }
+    }
+}
+
+/** "Done": folds a step into its summary. */
+@Composable
+private fun StepDone(step: Int, onDone: (Int) -> Unit) {
+    val hint = stringResource(R.string.schedule_booking_step_done_hint)
+    TextButton(onClick = { onDone(step) }, modifier = Modifier.semantics { onClick(label = hint, action = null) }.testTag("scheduleOperative.step$step.done")) {
+        Text(stringResource(R.string.done), fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingActions) {
+private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingActions, onDone: (Int) -> Unit) {
     TextThenControls(Modifier.fillMaxWidth(), text = { SectionTitle(stringResource(R.string.schedule_booking_dates)) }) {
         if (r.selectedDays.isNotEmpty()) {
-            Chip(stringResource(R.string.schedule_booking_selected, r.selectedDays.size), PPInk.Blue, Modifier.padding(end = 16.dp).testTag("scheduleOperative.selectedCount"))
+            Row(Modifier.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Chip(stringResource(R.string.schedule_booking_selected, r.selectedDays.size), PPInk.Blue, Modifier.testTag("scheduleOperative.selectedCount"))
+                if (!r.readyToReview) StepDone(1, onDone)
+            }
         } else {
             Spacer(Modifier)
         }
@@ -408,16 +463,25 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
             }
         }
         Column(Modifier.padding(8.dp)) {
-            for (week in month.weeks) {
+            val shown = month.allDays.flatten()
+            month.allDays.forEachIndexed { row, week ->
                 Row(Modifier.fillMaxWidth()) {
-                    for (day in week) {
-                        Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp), contentAlignment = Alignment.Center) {
+                    week.forEachIndexed { column, day ->
+                        val at = row * week.size + column
+                        fun picked(i: Int) = shown.getOrNull(i)?.key in r.selectedDays
+                        Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                             if (day != null) {
                                 val selected = day.key in r.selectedDays
                                 val today = day.key == r.todayKey
                                 val spoken = if (selected) stringResource(R.string.schedule_booking_day_selected, day.spoken) else day.spoken
+                                // iOS's light band joining days picked one after the other.
+                                if (selected) Row(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
+                                    for (joined in listOf(picked(at - 1), picked(at + 1))) {
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(if (joined) PPInk.BlueTint else Color.Transparent))
+                                    }
+                                }
                                 Box(
-                                    Modifier.fillMaxSize().clip(CircleShape)
+                                    Modifier.fillMaxSize().padding(2.dp).clip(CircleShape)
                                         .background(if (selected) PPInk.Blue else Color.Transparent)
                                         .then(if (today && !selected) Modifier.border(1.5.dp, PPInk.Blue, CircleShape) else Modifier)
                                         .clickable(role = Role.Button) { actions.onDay(day.key) }
@@ -425,7 +489,11 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                                         .testTag("scheduleOperative.day.${day.key}"),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(day.number, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected || today) FontWeight.Bold else FontWeight.Normal, color = if (selected) Color.White else PPInk.Ink)
+                                    Text(
+                                        day.number, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected || today) FontWeight.Bold else FontWeight.Normal,
+                                        // The months before and after are faded, and can be picked, as iOS.
+                                        color = if (selected) Color.White else if (month.holds(day)) PPInk.Ink else PPInk.Ink2,
+                                    )
                                 }
                             }
                         }
@@ -467,8 +535,10 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
 // MARK: - Hours
 
 @Composable
-private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingActions) {
-    SectionTitle(stringResource(R.string.schedule_booking_hours))
+private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingActions, onDone: (Int) -> Unit) {
+    TextThenControls(Modifier.fillMaxWidth(), text = { SectionTitle(stringResource(R.string.schedule_booking_hours)) }) {
+        if (!r.readyToReview && r.firstDay != null) Box(Modifier.padding(end = 16.dp)) { StepDone(2, onDone) } else Spacer(Modifier)
+    }
     PPCard(tag = "scheduleOperative.hours") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // iOS `PPSegmentedPills` (ScheduleOperativeView.swift:1082–1092): navy capsule on a grey capsule track,
@@ -491,12 +561,17 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
             if (r.blocked == ConfirmBlocked.NO_HOURS) {
                 Text(stringResource(R.string.schedule_booking_set_hours), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.setHours"))
             }
-            r.firstDay?.let { day ->
+            r.timeline?.let { TimelineBar(it, onNavy = false, tag = "scheduleOperative.timeline") }
+            for (breakdown in r.breakdowns) HoursBreakdownCard(breakdown)
+            // A selection with a Saturday or Sunday shows how the hours add up only, as iOS.
+            r.firstDay?.takeIf { r.breakdowns.isEmpty() }?.let { day ->
                 // iOS `bulkHoursConfirmationText`: the hours, "9h on site" (`bookingOnSiteHours`, P211), then the break.
                 val onSite = r.firstDayOnSite ?: if (r.firstDayOnSiteUnavailable) stringResource(R.string.engine_failed) else null
                 val withOnSite = onSite?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
-                val line = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, withOnSite, it) } ?: withOnSite
-                Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
+                val withBreak = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, withOnSite, it) } ?: withOnSite
+                // Amber with the overtime's sum when the day has some, as iOS.
+                val line = day.overtimeText?.let { stringResource(R.string.schedule_booking_hours_line, withBreak, stringResource(R.string.schedule_booking_overtime, it)) } ?: withBreak
+                Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (day.overtimeText == null) PPInk.GreenText else PPInk.AmberText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
             }
         }
     }

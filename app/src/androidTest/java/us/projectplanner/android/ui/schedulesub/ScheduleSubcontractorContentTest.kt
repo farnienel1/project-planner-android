@@ -1,12 +1,16 @@
 package us.projectplanner.android.ui.schedulesub
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -23,6 +27,7 @@ import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.dates.PickerDay
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.dates.PickerWeekday
@@ -204,6 +209,36 @@ class ScheduleSubcontractorContentTest {
         rule.onNodeWithTag("scheduleSubcontractor.summary").assertTextEquals("Acme Roofing · Custom hours")
     }
 
+    /** A Custom day's start and finish (P220): a tile opens its wheel, a wheel row gives the new time, 24:00 only when offered. */
+    @Test fun aCustomDaysTimesAreSetOnBookLaboursTilesAndWheels() {
+        val told = mutableListOf<String>()
+        var times by mutableStateOf(SubDayTimesUi("08:00", "13:00", 8 * 60, 13 * 60))
+        val day = "2026-12-19"
+        rule.setContent {
+            ScheduleSubcontractorContent(
+                ready(firmName = "Acme Roofing", days = listOf(monday, saturday.copy(times = times)), blocked = times.error?.let(SubBlocked::Times), summary = SubSlotSummary.MIXED),
+                ScheduleSubcontractorActions(
+                    onTimeField = { key, field -> told += "$key $field" }, onStart = { key, m -> told += "$key start $m" }, onEnd = { key, m -> told += "$key end $m" },
+                ),
+            )
+        }
+        rule.onNodeWithTag("scheduleSubcontractor.date.2026-12-14.start").assertDoesNotExist()
+        on("scheduleSubcontractor.date.$day.start").assertUsable().assertTextContains("08:00").performClick()
+        on("scheduleSubcontractor.date.$day.end").assertUsable().assertTextContains("13:00").performClick()
+        assertEquals(listOf("$day START", "$day END"), told)
+        told.clear()
+        times = times.copy(openField = TimeField.START)
+        on("bookingEditor.$day.start.minute.45").assertUsable().performClick()
+        rule.onNodeWithTag("bookingEditor.$day.start.hour.24").assertDoesNotExist()
+        times = times.copy(openField = TimeField.END, midnightFinish = true)
+        on("bookingEditor.$day.end.hour.12").assertUsable().performClick()
+        on("bookingEditor.$day.end.hour.24").assertUsable().performClick()
+        assertEquals(listOf("$day start ${8 * 60 + 45}", "$day end ${12 * 60}", "$day end ${24 * 60}"), told)
+        times = times.copy(openField = null, end = "07:00", endMinutes = 7 * 60, error = "Choose an end time after the start time.")
+        on("scheduleSubcontractor.date.$day.timesError").assertTextEquals("Choose an end time after the start time.")
+        rule.onNodeWithTag("scheduleSubcontractor.booking").assertIsNotEnabled().assertTextEquals("Choose an end time after the start time.")
+    }
+
     @Test fun offlineConfirmIsGreyedWithTheRulebooksWords() {
         rule.setContent {
             ScheduleSubcontractorContent(
@@ -243,7 +278,7 @@ class ScheduleSubcontractorContentTest {
     @Test fun underEachCondition() {
         rule.showUnderEachCondition(content = {
             ScheduleSubcontractorContent(
-                ready(firms = listOf(acme, volt.copy(selected = true)), firmName = volt.name, days = listOf(monday, saturday.copy(dayKey = "2026-12-15", label = "Tue 15 Dec")), blocked = null, summary = SubSlotSummary.MIXED, general = false, people = steeles),
+                ready(firms = listOf(acme, volt.copy(selected = true)), firmName = volt.name, days = listOf(monday, saturday.copy(dayKey = "2026-12-15", label = "Tue 15 Dec", times = SubDayTimesUi("07:30", "16:00", 7 * 60 + 30, 16 * 60))), blocked = null, summary = SubSlotSummary.MIXED, general = false, people = steeles),
                 ScheduleSubcontractorActions(),
             )
         }) { condition ->
@@ -255,6 +290,8 @@ class ScheduleSubcontractorContentTest {
             on("scheduleSubcontractor.day.2026-12-14").assertUsable()
             on("scheduleSubcontractor.date.2026-12-14.slot.CUSTOM").assertUsable()
             on("scheduleSubcontractor.date.2026-12-15.clear").assertUsable()
+            on("scheduleSubcontractor.date.2026-12-15.start").assertUsable()
+            on("scheduleSubcontractor.date.2026-12-15.end").assertUsable()
             rule.onNodeWithTag("scheduleSubcontractor.booking").assertUsable()
             rule.assertTextsNotCut("scheduleSubcontractor.page")
             rule.assertTextsNotCut("scheduleSubcontractor.footer")

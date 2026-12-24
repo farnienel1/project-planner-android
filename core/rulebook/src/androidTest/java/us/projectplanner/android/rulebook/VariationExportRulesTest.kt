@@ -4,16 +4,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * The variations workbook wrappers (VariationRules.kt "Workbook", parity A52) answer from the real packed rulebook
  * (RULEBOOK §22): `variationExportRows` with `VARIATION_EXPORT_COST_KEYS`, `variationExportFileName`, `currencySymbol`, and
- * `variationDateText` for the "Generated" day. iOS twins: `CanonicalBusinessEngine.variationExportRows`,
- * `variationExportFileName`, `OrgMoney.symbol`, `variationDateText`. Expected values are what the packed
+ * `variationWorkbookText` with `VARIATION_WORKBOOK_TEXT` (1.166.0) for the words around the rows. iOS twins: `CanonicalBusinessEngine.variationExportRows`,
+ * `variationExportFileName`, `OrgMoney.symbol`. Expected values are what the packed
  * `canonical-business.js` 1.122.2 answered under node.
  */
 @RunWith(AndroidJUnit4::class)
@@ -75,12 +80,36 @@ class VariationExportRulesTest {
         assertEquals(n(300.0), rows.lineRows[4]["lineTotal"])
     }
 
+    /** Every sample the contract gives of the words. */
+    @Test fun theWordsAroundTheRowsAreTheContracts() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "variationWorkbookText" }
+        assertTrue(samples.isNotEmpty())
+        for (sample in samples) {
+            val input = sample.getValue("args").jsonArray.single().jsonObject
+            fun word(key: String) = input[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val expected = sample.getValue("expected").jsonObject
+            fun said(key: String) = expected.getValue(key).jsonPrimitive.content
+            assertEquals(
+                sample.getValue("name").toString(),
+                VariationWorkbookText(
+                    "Variations", "Line items", "Company logo", said("summaryTitle"),
+                    expected.getValue("header").jsonArray.map { it.jsonObject.text("label")!! to it.jsonObject.text("value")!! },
+                    said("totalsLabel"), said("linesTitle"), said("linesSubtitle"),
+                ),
+                engine.variationWorkbookText(
+                    word("companyName"), word("jobNumber"), word("jobName"), input.getValue("generatedAtMs").jsonPrimitive.long, word("generatedBy"),
+                    word("timeZone"), input.getValue("count").jsonPrimitive.double,
+                ),
+            )
+        }
+    }
+
     @Test fun fileNameSymbolAndDay() = runTest {
         assertEquals("P-1-2-variations.xlsx", engine.variationExportFileName("P 1/2"))
         assertEquals("variations-variations.xlsx", engine.variationExportFileName(""))
         assertEquals("£", engine.currencySymbol("GBP"))
         assertEquals("€", engine.currencySymbol("EUR"))
-        // The "Generated" line's day (the time waits for P28 item 51, known issue #79).
         assertEquals(listOf("1 Dec 2026"), engine.variationDateTextEach(listOf(1796115600000.0), "Pacific/Auckland"))
     }
 }

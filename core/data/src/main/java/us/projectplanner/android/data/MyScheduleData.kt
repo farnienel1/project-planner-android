@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.DayTotalHours
+import us.projectplanner.android.rulebook.ScheduleDayHoursInput
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.canViewStaffWarnings
@@ -32,14 +34,22 @@ import us.projectplanner.android.rulebook.leaveDayKind
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.myScheduleClashMarkers
+import us.projectplanner.android.rulebook.normalizeHolidayTimeSlot
+import us.projectplanner.android.rulebook.organizationWarningDetection
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.parseInvoicing
-import us.projectplanner.android.rulebook.parseWarningDetection
+import us.projectplanner.android.rulebook.scheduleDayHours
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningScopeFor
 
 /** The person's leave on one day: `leaveDayKind`'s record and its slot (`leaveHalfDayLabel`). */
-data class ScheduleLeave(val record: JsonObject, val pending: Boolean, val slotLabel: String)
+data class ScheduleLeave(
+    val record: JsonObject,
+    val pending: Boolean,
+    val slotLabel: String,
+    /** "FULL DAY", "AM" or "PM" (`normalizeHolidayTimeSlot`): which part of the hours bar the leave fills. */
+    val slot: String = "FULL DAY",
+)
 
 /** One day of My Schedule. */
 data class ScheduleDay(
@@ -50,6 +60,8 @@ data class ScheduleDay(
     val attendance: List<PricedBooking>,
     /** The person's own labour bookings (`bookings`): "Project / small works" / "On-site bookings". */
     val onSite: List<PricedBooking>,
+    /** The "Total hours" card's figures ([scheduleDayHours]); null only in tests. */
+    val hours: DayTotalHours? = null,
 )
 
 sealed interface MyScheduleState {
@@ -294,13 +306,13 @@ class MyScheduleData(
         val operativeRows = operatives.items.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
         val myLeave = engine.leaveRecordsForAccount(leave.items, account, operativeRows) ?: return unavailable
 
-        val days = dayKeys.map { key ->
+        val plainDays = dayKeys.map { key ->
             // The region's bank holidays loaded so far are the non-working days (iOS `OrganizationBankHolidays.dayKeys`).
             val kind = engine.leaveDayKind(myLeave, key, zone, nonWorking) ?: return unavailable
             val record = kind.text("recordId")?.let { id -> myLeave.firstOrNull { it.text("id") == id } }
             val scheduleLeave = record?.let {
                 val slot = engine.leaveHalfDayLabel(it.text("timeSlot").orEmpty(), policyOn(key)) ?: return unavailable
-                ScheduleLeave(it, pending = kind.text("kind")?.startsWith("pending") == true, slotLabel = slot)
+                ScheduleLeave(it, pending = kind.text("kind")?.startsWith("pending") == true, slotLabel = slot, slot = engine.normalizeHolidayTimeSlot(it.text("timeSlot")) ?: return unavailable)
             }
             ScheduleDay(
                 dayKey = key,
@@ -310,6 +322,10 @@ class MyScheduleData(
                 onSite = pricedLabour.filter { it.dayKey == key },
             )
         }
+
+        // "Total hours" for each day, asked for the whole week at once.
+        val hours = engine.scheduleDayHours(plainDays.map { hoursInput(it, policyOn(it.dayKey) as? JsonObject ?: return unavailable) }, zone) ?: return unavailable
+        val days = plainDays.zip(hours) { day, h -> day.copy(hours = h) }
 
         val markers = markers(orgData, settings.getValue(weekStart), mineLabour, mineSchedule, places, users.items, operatives.items, jobs.items, managers.items, decisions, read, viewerIds, now)
             ?: return unavailable
@@ -336,6 +352,23 @@ class MyScheduleData(
             policyState = settings.getValue(weekStart).policyState(),
             bookings = arrived(listOf(bookings, managerBookings), dayKeys, values[12] as Boolean),
             bankHolidayStatus = holidaysLoaded.status(years),
+        )
+    }
+
+    /**
+     * What [scheduleDayHours] is asked for [day]: the bookings shown on it, each under the id it is stored with (the
+     * rulebook said they are the viewer's), and its overtime when only one booking has any. iOS `mergedDaySegments` adds
+     * several together in Swift; the rulebook has no sum for that yet (web proposal P688, known issue #678).
+     */
+    private fun hoursInput(day: ScheduleDay, policy: JsonObject): ScheduleDayHoursInput {
+        val rows = day.onSite.map { ScheduleQuickAddData.dayRow(it.booking, "operativeId", day.dayKey) } +
+            day.attendance.map { ScheduleQuickAddData.dayRow(it.booking, "userId", day.dayKey) }
+        return ScheduleDayHoursInput(
+            dayKey = day.dayKey,
+            personIds = rows.mapNotNull { it.text("personId") }.distinct(),
+            bookings = rows,
+            policy = policy,
+            overtime = (day.onSite + day.attendance).mapNotNull { it.overtime }.singleOrNull(),
         )
     }
 
@@ -501,9 +534,7 @@ internal fun scopeInputFor(read: ReadViewer, users: List<JsonObject>, people: Js
 /**
  * `clashScanDays` for the organisation's settings today (iOS `CanonicalBusinessEngine.warningScanWindow`): the warning
  * detection (`parseWarningDetection`) and invoicing (`parseInvoicing`) settings from the organisation document.
- *
- * The rulebook's `resolveWarningDetectionRaw` (top-level `warningDetection`, else `settings.warningDetection`) is not
- * exported; the lookahead fields read here come from the top-level map when there is one, as that function does.
+ * An organisation that keeps its warning settings in the older place is read as web and iOS do ([organizationWarningDetection]).
  */
 internal suspend fun clashScanDaysFor(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? =
     engine.clashScanDays(windowInput(engine, orgData, bookedDayKeys, now, zone) ?: return null)
@@ -517,8 +548,7 @@ internal suspend fun coverageWindowFor(engine: RulebookEngine, orgData: JsonObje
 
 /** The stored detection and invoicing settings, through their readers, as `clashScanDays` / `coverageWindow` take them. */
 private suspend fun windowInput(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? {
-    val raw = (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
-    val detection = engine.parseWarningDetection(raw) ?: return null
+    val detection = engine.organizationWarningDetection(orgData) ?: return null
     val invoicing = engine.parseInvoicing(orgData["invoicing"] as? JsonObject) ?: return null
     return JsonObject(buildMap {
         put("referenceIso", JsonPrimitive(DailyOverviewInput.iso(now)))

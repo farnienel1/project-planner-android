@@ -58,7 +58,14 @@ class VariationEditorTest {
     private inner class Canned(private val silent: Set<String> = emptySet(), private val also: Map<String, (JsonArray) -> JsonElement> = emptyMap()) : RulebookEngine {
         val missed = mutableListOf<String>()
         /** The job's log, read inside the transaction, holds what the page shows unless a test says otherwise. */
-        private val pageLog = mapOf<String, (JsonArray) -> JsonElement>("parseVariationLogDocument" to { _ -> JsonArray(existing) })
+        private val pageLog = mapOf<String, (JsonArray) -> JsonElement>("parseVariationLogDocument" to { _ -> JsonArray(existing) },
+            // timesheetNotices.ts `personSignatureName`: first name and surname, else the email.
+            "personSignatureName" to { a ->
+                val user = a[0].jsonObject
+                fun word(key: String) = (user[key] as? JsonPrimitive)?.content.orEmpty()
+                JsonPrimitive("${word("firstName")} ${word("surname")}".trim().ifEmpty { word("email") })
+            },
+        )
         private val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -92,7 +99,7 @@ class VariationEditorTest {
 
     private val session = Session(
         uid = "u1", email = "s@x.test", organizationId = "org1", organizationName = "Test organisation", timeZone = "Europe/London",
-        permissionLevel = "admin", user = JsonObject(mapOf("displayName" to JsonPrimitive("Sam Lee"))), userDocument = JsonObject(emptyMap()),
+        permissionLevel = "admin", user = JsonObject(mapOf("firstName" to JsonPrimitive("Sam"), "surname" to JsonPrimitive("Lee"))), userDocument = JsonObject(emptyMap()),
     )
     private val job = VariationJob("j1", "projects", "J-1 · Station Road")
 
@@ -165,12 +172,24 @@ class VariationEditorTest {
         assertEquals(listOf(job to ref("added")), told)
     }
 
-    /** What is stored for a person with no name is not in the rulebook (P596): not their email, not "Unknown". */
-    @Test fun aPersonWithNoNameSavesNothingThatStoresOne() = runTest {
+    /** As web and the iPhone: a person with no name is stored by their email (`personSignatureName`). */
+    @Test fun aPersonWithNoNameIsStoredByTheirEmail() = runTest {
+        val engine = Canned()
+        assertEquals("Sam Lee", variationActorName(engine, session))
+        assertEquals("s@x.test", variationActorName(engine, session.copy(user = JsonObject(mapOf("email" to JsonPrimitive("s@x.test"))))))
+        val silent = Canned(silent = setOf("personSignatureName"))
+        val sink = storedSink()
+        assertEquals(VariationSave.RulesUnavailable, editor(silent, sink).addTo())
+        assertEquals(VariationSave.RulesUnavailable, editor(silent, sink).setStatus(session, "v1", "submitted"))
+        assertEquals(0, sink.transactionRuns)
+    }
+
+    /** With neither a name nor an email, web stores "Someone" and iOS "Unknown", and no rule says which (P596): nothing is saved. */
+    @Test fun aPersonWithNeitherSavesNothingThatStoresOne() = runTest {
         val engine = Canned()
         val sink = storedSink()
         val editor = editor(engine, sink)
-        for (user in listOf("{}", """{"displayName":" ","email":"s@x.test"}""")) {
+        for (user in listOf("{}", """{"firstName":" ","email":""}""")) {
             val nameless = session.copy(user = Json.parseToJsonElement(user).jsonObject)
             assertEquals(VariationSave.NoName, editor.add(nameless, "NEW-1", job, form, existing, "VO-", 3))
             assertEquals(VariationSave.NoName, editor.setStatus(nameless, "v1", "submitted"))
@@ -454,6 +473,120 @@ class VariationEditorTest {
     @Test fun theSameStatusAgainWritesNothing() = runTest {
         val sink = storedSink()
         assertEquals(VariationSave.Unchanged, editor(Canned(), sink).setStatus(session, "v1", "open"))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    // MARK: - Evidence (hand-made answers; the rulebook's own: `VariationSaveRulesTest`, `AttachmentRulesEmulatorTest`)
+
+    private fun file(id: String, at: Long) = VariationEvidenceFile(id, "$id.jpg", "image/jpeg", 6, "path/$id", "https://x.test/$id", at)
+
+    private fun JsonObject.evidence() = (this["evidence"] as? JsonArray).orEmpty().map { it.jsonObject }
+
+    private fun evidenceSet(files: List<JsonObject>, removed: JsonElement? = null) = JsonObject(
+        listOfNotNull("evidence" to JsonArray(files), "evidenceCount" to JsonPrimitive(files.size), removed?.let { "removedEvidence" to JsonArray(listOf(it)) }).toMap(),
+    )
+
+    /** What the builders were given, by function; a list holds [room] files at most. */
+    private inner class EvidenceRules(val room: Int = 10) {
+        val given = mutableListOf<Pair<String, JsonArray>>()
+        val answers: Map<String, (JsonArray) -> JsonElement> = mapOf(
+            "variationEvidenceAddWriteFields" to { a ->
+                given += "add" to a
+                val stored = a[0].jsonObject.evidence()
+                val on = stored.mapNotNull { it.text("storagePath") }
+                val (linked, new) = a[1].jsonArray.map { it.jsonObject }.partition { it.text("storagePath") in on }
+                val added = new.take((room - stored.size).coerceAtLeast(0))
+                fun paths(files: List<JsonObject>) = JsonArray(files.map { it.getValue("storagePath") })
+                JsonObject(mapOf(
+                    "set" to if (added.isEmpty()) JsonNull else evidenceSet(stored + added),
+                    "added" to paths(added), "alreadyLinked" to paths(linked), "refused" to paths(new - added.toSet()),
+                ))
+            },
+            "variationEvidenceRemovalWriteFields" to { a ->
+                given += "remove" to a
+                val stored = a[0].jsonObject.evidence()
+                val off = stored.firstOrNull { it.text("id") == a[1].jsonObject.text("evidenceId") }
+                if (off == null) JsonNull else JsonObject(mapOf("set" to evidenceSet(stored - off, JsonObject(mapOf("path" to off.getValue("storagePath"), "removedAt" to a[1].jsonObject.getValue("removedAt"))))))
+            },
+            "variationEvidenceKeys" to { a -> JsonArray(a[0].jsonObject.evidence().map { it.getValue("storagePath") }) },
+            "variationSaveRow" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+            "variationLogEntryFields" to { a -> JsonObject(mapOf("fields" to JsonObject(mapOf("id" to a[1].jsonObject.getValue("id"), "evidenceCount" to a[1].jsonObject.getValue("evidenceCount"))), "timestampFields" to JsonArray(emptyList()))) },
+            "variationLogSave" to { a -> JsonObject(mapOf("fields" to JsonObject(mapOf("items" to JsonArray(listOf(a[1].jsonObject.getValue("fields"))))), "timestampFields" to JsonArray(emptyList()))) },
+        )
+    }
+
+    /** As stored: every date a Timestamp to the nanosecond. */
+    private val wall = mapOf(
+        "id" to "E1", "fileName" to "wall.jpg", "contentType" to "image/jpeg", "storagePath" to "organizations/org1/variations/v1/wall.jpg",
+        "downloadURL" to "https://x.test/wall.jpg", "uploadedByUid" to "u2", "uploadedAt" to "TIMESTAMP(1797000000123)",
+    )
+
+    @Test fun uploadedFilesGoOnTheVariationItsCopyAndTheLog() = runTest {
+        val rules = EvidenceRules()
+        val engine = Canned(also = rules.answers)
+        // The copy has a file of its own: it is kept, as each document's list is worked out from its own.
+        val old = JsonObject(ref("stored").jsonObject.evidence().single() + ("id" to JsonPrimitive("OLD")))
+        val sink = storedSink().apply { docs["$base/settings/variationItem_v1"] = JsonObject(ref("stored").jsonObject + evidenceSet(listOf(old))) }
+        val link = editor(engine, sink).linkEvidence(session, "v1", listOf(file("N1", now - 1_500), file("N2", now)))
+        assertEquals(VariationEvidenceLink(linked = setOf("path/N1", "path/N2")), link)
+        assertEquals("one transaction", 1, sink.transactionRuns)
+        assertEquals(emptyList<String>(), engine.missed)
+        val updates = sink.committedUpdates.toMap()
+        fun stored(id: String, at: Long) = mapOf(
+            "id" to id, "fileName" to "$id.jpg", "contentType" to "image/jpeg", "sizeBytes" to 6L, "storagePath" to "path/$id",
+            "downloadURL" to "https://x.test/$id", "uploadedByUid" to "u1", "uploadedAt" to "TIMESTAMP($at)",
+        )
+        val new = listOf(stored("N1", now - 1_500), stored("N2", now))
+        assertEquals(mapOf("evidence" to listOf(wall) + new, "evidenceCount" to 3L, "updatedByUid" to "u1") + stamped, updates["$base/variations/v1"])
+        assertEquals(listOf(wall + ("id" to "OLD")) + new, updates["$base/settings/variationItem_v1"]!!["evidence"])
+        assertEquals(listOf(mapOf("id" to "v1", "evidenceCount" to 3L)), updates["$base/settings/variations_j1"]!!["items"])
+    }
+
+    @Test fun aFileOverTheLimitMayBeDeletedAgain() = runTest {
+        val sink = storedSink()
+        val link = editor(Canned(also = EvidenceRules(room = 2).answers), sink).linkEvidence(session, "v1", listOf(file("N1", now), file("N2", now)))
+        assertEquals(VariationEvidenceLink(linked = setOf("path/N1"), notLinked = setOf("path/N2"), overLimit = 1), link)
+    }
+
+    /** Tried twice; then a server read says which files are on it. A file nothing is known of is in neither list, so it is kept. */
+    @Test fun aLinkThatFailsTwiceIsCheckedOnTheServer() = runTest {
+        val files = listOf(file("N1", now), file("N2", now))
+        fun failing() = storedSink().apply { repeat(2) { transactionErrors += Refusal("aborted") } }
+        val rules = EvidenceRules()
+        val onServer = JsonObject(ref("stored").jsonObject + evidenceSet(listOf(JsonObject(mapOf("id" to JsonPrimitive("N1"), "storagePath" to JsonPrimitive("path/N1"))))))
+        val sink = failing()
+        val link = editor(Canned(also = rules.answers), sink, Reader(mapOf("$base/variations/v1" to found(onServer)))).linkEvidence(session, "v1", files)
+        assertEquals(2, sink.transactionRuns)
+        assertEquals(setOf("path/N1") to setOf("path/N2"), link.linked to link.notLinked)
+        assertTrue(link.problem is VariationSave.Failed)
+        val unread = editor(Canned(also = rules.answers), failing(), Reader(mapOf("$base/variations/v1" to DocumentRead.Failed(Refusal("unavailable"))))).linkEvidence(session, "v1", files)
+        assertEquals(emptySet<String>() to emptySet<String>(), unread.linked to unread.notLinked)
+        // No answer from the rulebook: nothing is written, and nothing is called unlinked.
+        val silent = editor(Canned(silent = setOf("variationEvidenceAddWriteFields", "variationEvidenceKeys"), also = rules.answers), storedSink()).linkEvidence(session, "v1", files)
+        assertEquals(VariationEvidenceLink(problem = VariationSave.RulesUnavailable), silent)
+    }
+
+    @Test fun aRemovedFileIsRecordedOnTheVariationAndItsCopy() = runTest {
+        val rules = EvidenceRules()
+        val sink = storedSink()
+        assertEquals(VariationSave.Saved("v1"), editor(Canned(also = rules.answers), sink).removeEvidence(session, "v1", "E1"))
+        val updates = sink.committedUpdates.toMap()
+        val change = mapOf(
+            "evidence" to emptyList<Any>(), "evidenceCount" to 0L, "updatedByUid" to "u1",
+            "removedEvidence" to listOf(mapOf("path" to "organizations/org1/variations/v1/wall.jpg", "removedAt" to "TIMESTAMP($now)")),
+        )
+        assertEquals(change + stamped, updates["$base/variations/v1"])
+        assertEquals(change + stamped, updates["$base/settings/variationItem_v1"])
+        val input = rules.given.first().second[1].jsonObject
+        assertEquals(listOf("E1", "u1", "v1"), listOf("evidenceId", "removedBy", "variationId").map { input.text(it) })
+    }
+
+    @Test fun aFileNoLongerOnItOrNoAnswerWritesNothing() = runTest {
+        val rules = EvidenceRules()
+        val sink = storedSink()
+        assertEquals(VariationSave.Unchanged, editor(Canned(also = rules.answers), sink).removeEvidence(session, "v1", "gone"))
+        assertEquals(VariationSave.RulesUnavailable, editor(Canned(silent = setOf("variationEvidenceRemovalWriteFields")), sink).removeEvidence(session, "v1", "E1"))
+        assertTrue(editor(Canned(also = rules.answers), sink, online = false).removeEvidence(session, "v1", "E1") is VariationSave.Offline)
         assertTrue(sink.committedUpdates.isEmpty())
     }
 

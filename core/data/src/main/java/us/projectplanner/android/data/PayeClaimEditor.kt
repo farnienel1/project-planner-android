@@ -140,12 +140,15 @@ class PayeClaimEditor(
     /** Whether [action] (a [PayeClaimActions] id) may be pressed now. */
     suspend fun gate(action: String): ActionGate = gate.gate(action, online.value)
 
-    /** The pick-time check of one evidence file (`uploadAllowed` for `paye_claim_evidence`, `photoPrepareRefusal`). */
+    /** The pick-time check of one evidence file, before its photo is redrawn (`uploadAllowed`, `photoPrepareRefusal`). */
+    suspend fun checkPick(source: UploadSource): UploadCheckResult = files.checkPick(source)
+
+    /** The check of one evidence file as it will be uploaded (`uploadAllowed` for `paye_claim_evidence`, `photoPrepareRefusal`). */
     suspend fun checkEvidence(source: UploadSource): UploadCheckResult = files.check(source)
 
     /**
-     * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a file over the
-     * 10 MB cap is refused before it is copied. Null: go on and copy it.
+     * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a PDF over the
+     * 10 MB cap, or a photo too big to redraw (`photoPrepareRefusal`), is refused before it is copied. Null: go on and copy it.
      */
     suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
         files.checkBeforeCopy(fileName, declaredType, sizeBytes)

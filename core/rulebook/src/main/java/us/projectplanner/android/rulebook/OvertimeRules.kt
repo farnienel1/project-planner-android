@@ -341,3 +341,28 @@ suspend fun RulebookEngine.overtimeReturnedMessage(deciderName: String?, decider
 
 /** `OVERTIME_REQUEST_SUBMITTED_TYPE` / `OVERTIME_REQUEST_REVIEWED_TYPE`: the inbox row types. iOS: `AppNotificationType`. */
 suspend fun RulebookEngine.overtimeNoticeType(name: String): String? = constant(name).valueOrNull().textOf()
+
+// MARK: - A direct change (a person who may change their own booking at once)
+
+/**
+ * `overtimeDirectWrites({ booking, action, userId, reviewerId, organization, timeZone, platform: 'android' })`: a tick, ✕
+ * or ⚙ on the person's own booking as its writes, `{ bookingWrite, bookingDelete, reviewWrite, hoursChanged }`.
+ * [Answered.value] null: not allowed on this booking. [action] is `{ action: 'approve' | 'strike' }` or
+ * `{ action: 'edit', start, end, multiplier }`. iOS: `CanonicalBusinessEngine.overtimeDirectWrites`.
+ */
+suspend fun RulebookEngine.overtimeDirectWrites(booking: JsonObject, action: JsonObject, userId: String, organization: JsonObject, timeZone: String): Answered<JsonObject>? =
+    call("overtimeDirectWrites", args(obj(
+        "booking" to booking, "action" to action, "userId" to JsonPrimitive(userId), "reviewerId" to JsonPrimitive(userId),
+        "organization" to organization, "timeZone" to JsonPrimitive(timeZone), "platform" to JsonPrimitive("android"),
+    ))).valueOrNull().orNone()
+
+/**
+ * `bookingHoursChangedNotice({ owner, booking, removed })`: the inbox row (`{ type, title, message, relatedId, dayKey }`)
+ * for each of `bookingHoursChangedRecipients`. iOS words it in Swift (`notifyBookingHoursChangedByOwner`), the same text.
+ */
+suspend fun RulebookEngine.bookingHoursChangedNotice(owner: JsonObject, booking: JsonObject, removed: Boolean): JsonObject? =
+    call("bookingHoursChangedNotice", args(obj("owner" to owner, "booking" to booking, "removed" to JsonPrimitive(removed)))).valueOrNull() as? JsonObject
+
+/** `OVERTIME_LINE_STATE_LABELS.reopened`: "Booking changed — check it again". iOS: the line's `stateLabel`. */
+suspend fun RulebookEngine.overtimeBookingChangedLabel(): String? =
+    (constant("OVERTIME_LINE_STATE_LABELS").valueOrNull() as? JsonObject)?.text("reopened")

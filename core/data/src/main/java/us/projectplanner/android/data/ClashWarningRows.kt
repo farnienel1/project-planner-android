@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.isClashApproved
@@ -132,14 +133,17 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
     private fun card(kind: String, row: JsonObject, group: JsonObject, dayKey: String, pairs: List<ClashPair>, ownKey: String?): ClashCard? {
         val words = row["card"] as? JsonObject ?: return null
         val overlap = words["overlap"] as? JsonObject
+        val entries = (row["entries"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         return ClashCard(
             key = group.text("resolutionKey")?.takeIf { it.isNotEmpty() } ?: return null,
             kind = kind,
             dayKey = dayKey,
             personName = row.text("name") ?: return null,
-            bookings = (words["entries"] as? JsonArray)?.map { entry ->
+            bookings = (words["entries"] as? JsonArray)?.mapIndexed { i, entry ->
                 entry as? JsonObject ?: return null
                 ClashBooking(
+                    // `ClashCardEntry.managerBookingId` is only on a manager site booking.
+                    collection = if (entries.getOrNull(i)?.text("managerBookingId") != null) BookingCollection.MANAGER_SCHEDULE else BookingCollection.LABOUR,
                     id = entry.text("bookingId") ?: return null,
                     jobNumber = entry.text("jobNumber"),
                     title = entry.text("title") ?: return null,
@@ -157,6 +161,7 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
             note = words.text("note"),
             dismiss = WarningCards.ask(row["dismiss"] as? JsonObject ?: return null) ?: return null,
             cardId = group.text("pairKey")?.takeIf { it.isNotEmpty() } ?: return null,
+            entries = entries,
         )
     }
 

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -196,7 +197,8 @@ fun AnnualLeaveScreen(
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
-        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askBankHolidaysAgain) },
+        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askAgain) },
+        onRetry = viewModel::askAgain,
         book = BookActions(
             onDay = viewModel::tapDay,
             onSlot = viewModel::pickSlot,
@@ -219,6 +221,7 @@ fun AnnualLeaveScreen(
             onConfirmRemove = viewModel.changes::confirmRemove,
             onKeep = viewModel.changes::keep,
         ),
+        teamList = TeamListActions(onSearch = viewModel::searchTeam, onSort = viewModel::sortTeam, onTrade = viewModel::filterTeam),
     )
     decisions?.let { LeaveDecisionDialogs(it) }
 }
@@ -240,6 +243,7 @@ internal fun AnnualLeaveContent(
     onTeamMonth: (Int) -> Unit = {},
     onPerson: (String) -> Unit = {},
     refresh: PageRefresh? = null,
+    onRetry: () -> Unit = {},
     book: BookActions = BookActions(),
     tooltip: DayTooltip? = null,
     onTooltipClosed: () -> Unit = {},
@@ -249,6 +253,7 @@ internal fun AnnualLeaveContent(
     decisions: LeaveDecisionsBinding? = null,
     changes: LeaveChangesUi = LeaveChangesUi(),
     changeActions: LeaveChangeActions = LeaveChangeActions(),
+    teamList: TeamListActions = TeamListActions(),
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -267,10 +272,11 @@ internal fun AnnualLeaveContent(
                         Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
                     }
                     is LeaveUi.Ready -> {
-                        if (ui.offline) item {
+                        if (ui.leaveFailed) item { LeaveNotRead(onRetry) }
+                        else if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
-                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions, teamList) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }
@@ -290,6 +296,18 @@ internal fun AnnualLeaveContent(
             },
             modifier = Modifier.testTag("leave.book.error"),
         )
+    }
+}
+
+/** iOS `HolidayView`'s card over either page while the leave could not be read: what the phone holds stays below it. */
+@Composable
+private fun LeaveNotRead(onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).clip(RoundedCornerShape(18.dp)).background(LeavePalette.Card).padding(14.dp).testTag("leave.syncFailed"),
+    ) {
+        Text(stringResource(R.string.leave_sync_failed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.syncFailed.title"))
+        Text(stringResource(R.string.leave_sync_failed_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("leave.syncFailed.note"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("leave.retry2")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
     }
 }
 
@@ -425,9 +443,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(
     selectedDay: String?,
     onPerson: (String) -> Unit,
     decisions: LeaveDecisionsBinding?,
+    listActions: TeamListActions,
     onDay: (String) -> Unit,
 ) {
-    item { TeamHero(ui) }
+    ui.teamHero?.let { hero -> item { TeamHero(hero) } }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
@@ -448,36 +467,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(
         }
     }
     item { SectionTitle(stringResource(R.string.leave_people_title)) }
-    if (ui.people.isEmpty()) {
-        item { EmptyCard(ui.teamEmptyMessage, "leave.people.empty") }
-    } else {
-        items(ui.people, key = { "person." + it.id }) { person ->
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
-                    .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).clickable(role = Role.Button) { onPerson(person.id) }
-                    .padding(14.dp).testTag("leave.person.${person.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // iOS `teamPersonRow` (HolidayView.swift:1095–1100): `HStack(spacing: 11)`; the initials in
-                // `.subheadline` bold (15 pt), white, in a fixed 38 pt circle of `PPFamily.people.gradient`, no line limit
-                // and no scale factor, so at the largest text they end in "…" as on the iPhone. iOS's rounded design
-                // (SF Rounded) is drawn in Nunito ([PPFont.Rounded]).
-                Box(Modifier.size(38.dp).clip(CircleShape).background(PPFamily.People.gradient), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
-                }
-                Spacer(Modifier.width(11.dp))
-                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): `.body.weight(.semibold)` (17 pt), no line
-                // limit. iOS's trade line under it (:1105–1107) needs a rulebook answer: owner question in this PR.
-                Text(person.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
-                // iOS `HStack(spacing: 11)` puts the stack's 11 on each side of its `Spacer(minLength: 0)`, so at least 22
-                // between the name and the chevron (HolidayView.swift:1095, :1109). The chevron is iOS's `chevron.right`
-                // in `.footnote.weight(.semibold)`, `AnnualLeavePalette.ink3` (:1129–1131): [IosRowChevron], drawn in
-                // [PPInk.Ink3], the same colour as [LeavePalette.Ink3] in both modes.
-                Spacer(Modifier.width(22.dp))
-                Box(Modifier.testTag("leave.person.${person.id}.chevron")) { IosRowChevron() }
-            }
-        }
-    }
+    teamPeople(ui.team, ui.teamEmptyMessage, listActions, onPerson)
 }
 
 @Composable
@@ -537,12 +527,15 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
             hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
             modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("$tag.balance.year"),
         )
-        Column {
-            Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
-            Text(
-                stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
+                Text(
+                    stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+                )
+            }
+            BalanceRing(hero, "$tag.balance.ring")
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -553,6 +546,26 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
         hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White) }
         hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("$tag.balance.adjusted")) }
         hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White) }
+    }
+}
+
+/** iOS `AnnualLeaveBalanceHero`'s ring: 86 points, an 8-point track, the arc from the top, the days taken in the middle. */
+@Composable
+private fun BalanceRing(hero: BalanceHero, tag: String) {
+    val spoken = stringResource(R.string.leave_balance_ring, hero.taken)
+    Box(Modifier.size(86.dp).testTag(tag).clearAndSetSemantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 8.dp.toPx()
+            val topLeft = Offset(stroke / 2, stroke / 2)
+            val arc = Size(size.width - stroke, size.height - stroke)
+            drawArc(Color.White.copy(alpha = 0.28f), 0f, 360f, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke))
+            if (hero.ring > 0f) drawArc(Color.White, -90f, 360f * hero.ring, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        // iOS keeps the number inside the ring at large text (`dynamicTypeSize(… .accessibility1)`).
+        Text(
+            hero.taken, Modifier.padding(horizontal = 14.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium, autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f, lines = 1),
+        )
     }
 }
 
@@ -607,17 +620,17 @@ private fun BalanceTile(value: String, label: String, tag: String, modifier: Mod
 }
 
 /**
- * iOS `teamHero`: TEAM · leave year, who is away today with the ring and "N soon" (`teamLeaveSoon`), requests waiting and
- * people. No "Days booked" tile: iOS adds the team's days up in Swift (known issue #482).
+ * iOS `teamHero`, every word and figure `teamLeaveHero`'s (1.152.0, P20): TEAM · leave year, who is away today with the
+ * ring and "N soon", then requests waiting, people and days booked. A figure not known yet is a dash.
  */
 @Composable
-private fun TeamHero(ui: LeaveUi.Ready) {
+private fun TeamHero(hero: TeamHeroUi) {
     Column(
         Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).ppNavyBackdrop().padding(18.dp).testTag("leave.teamHero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            stringResource(R.string.leave_team_year, ui.teamYearLabel),
+            hero.eyebrow,
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
             modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
         )
@@ -625,34 +638,33 @@ private fun TeamHero(ui: LeaveUi.Ready) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f)) {
                 // iOS: `.largeTitle` rounded bold (HolidayView.swift:696–698).
-                Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
-                Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
+                Text(hero.awayToday, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
+                Text(hero.awayTodayLabel, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
             }
-            TeamRing(away = ui.awayToday, people = ui.people.size, text = ui.soonText)
+            TeamRing(hero.ring, hero.soonText)
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeroStat("${ui.waitingCount}", stringResource(R.string.leave_requests_waiting), Modifier.weight(1f))
-            HeroStat("${ui.people.size}", stringResource(R.string.leave_people_count), Modifier.weight(1f))
+            hero.tiles.forEach { tile -> HeroStat(tile.value, tile.label, "leave.teamHero.${tile.key}", Modifier.weight(1f)) }
         }
     }
 }
 
 /**
- * iOS `teamHero`'s ring: 86 points, an 8-point track and arc from the top, away today out of the people listed, the
+ * iOS `teamHero`'s ring: 86 points, an 8-point track and arc from the top, [fraction] of the team away today, the
  * rulebook's "3 soon" in the middle. The words shrink to stay whole inside it (iOS caps their size at `.accessibility1`).
  */
 @Composable
-private fun TeamRing(away: Int, people: Int, text: String) {
+private fun TeamRing(fraction: Float, text: String) {
     Box(Modifier.size(86.dp).testTag("leave.teamHero.ring"), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 8.dp.toPx()
             val topLeft = Offset(stroke / 2, stroke / 2)
             val arc = Size(size.width - stroke, size.height - stroke)
             drawArc(PPColor.OnNavyFill, 0f, 360f, useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke))
-            if (people > 0 && away > 0) {
+            if (fraction > 0f) {
                 drawArc(
-                    Brush.verticalGradient(listOf(PPColor.Glow, Color.White)), -90f, (360f * away / people).coerceAtMost(360f),
+                    Brush.verticalGradient(listOf(PPColor.Glow, Color.White)), -90f, 360f * fraction,
                     useCenter = false, topLeft = topLeft, size = arc, style = Stroke(stroke, cap = StrokeCap.Round),
                 )
             }
@@ -665,12 +677,18 @@ private fun TeamRing(away: Int, people: Int, text: String) {
 }
 
 @Composable
-private fun HeroStat(value: String, label: String, modifier: Modifier) {
+private fun HeroStat(value: String?, label: String, tag: String, modifier: Modifier) {
+    val unknown = stringResource(R.string.leave_team_figure_unknown)
     // iOS `teamHeroTile` (HolidayView.swift:734–748): the words at least 72 high (:746) inside padding 10 (:747), so the
     // tile is at least 92; the name at most two lines (`lineLimit(2)`, :743) shrinking to 70 % (:744), then "…".
     Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp).heightIn(min = 72.dp)) {
         // `.title3` rounded bold (HolidayView.swift:736–739).
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
+        Text(
+            value ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+            // "18.5" stays on one line at the largest text on a small phone.
+            maxLines = 1, autoSize = WholeWordsAutoSize(MaterialTheme.typography.titleLarge.fontSize, minScale = 0.7f, lines = 1),
+            modifier = Modifier.testTag(tag).then(if (value == null) Modifier.semantics { contentDescription = unknown } else Modifier),
+        )
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
             label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnGlowSecondary,
@@ -788,7 +806,7 @@ private fun TeamDaySummary(cell: TeamDayCell) {
     }
 }
 
-private fun initials(name: String): String =
+internal fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 
 // iOS `HolidayView` section headings (HolidayView.swift:756/875/1041/1406/1438): `.title3` rounded, bold.
@@ -798,7 +816,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun EmptyCard(text: String, tag: String) {
+internal fun EmptyCard(text: String, tag: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -871,7 +889,8 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
     // its column is drawn smaller, never split. iOS's `muted` ink is under 4.5:1 at this size (known issue #23): Ink2.
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
-    Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
+    // iOS draws the month on a card; the days keep the width they had.
+    Column(Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(horizontal = 4.dp, vertical = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
             weekdays.forEach {
                 Text(
@@ -955,8 +974,8 @@ internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
 /**
  * iOS `teamRequestCard`: initials, name, a violet "Cancellation" tag, the dates and day count with "Also off: …"
  * (`leaveAlsoOff`, 1.144.0 P20) in a soft box, a left stripe (amber for a request, violet for a cancellation) and the
- * decision buttons ([WaitingDecisionButtons], when [decisions] is given). No trade or "Remaining after" (worked out in
- * Swift on iOS: known issue #482).
+ * decision buttons ([WaitingDecisionButtons], when [decisions] is given). The trade is the person's Team row's, and
+ * "Remaining after" is `leaveRemainingAfterText`'s, there once their balance is in.
  */
 @Composable
 private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBinding? = null) {
@@ -973,8 +992,11 @@ private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBin
                     Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.LeaveText)
                 }
                 Spacer(Modifier.width(10.dp))
-                // iOS `Text(name)` (HolidayView.swift:791): no line limit.
-                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("$tag.name"))
+                // iOS `Text(name)` (HolidayView.swift:791): no line limit; the trade under it in `.footnote`.
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.name"))
+                    row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.trade")) }
+                }
                 if (cancellation) {
                     Text(
                         stringResource(R.string.leave_cancellation_tag),
@@ -985,6 +1007,7 @@ private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBin
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Soft).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(row.dates, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.dates"))
+                row.remainingAfter?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.remainingAfter")) }
                 // iOS: `.footnote.weight(.semibold)`, amber.
                 row.alsoOff?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(LeavePalette.Amber), modifier = Modifier.testTag("$tag.alsoOff")) }
             }

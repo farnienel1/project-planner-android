@@ -335,7 +335,7 @@ private val SignTotalNavy = Color(0xFF0E1F33)
 
 /** iOS `TimesheetSignaturePad`: "Signature" and Clear over a dashed box 120 high. */
 @Composable
-private fun TimesheetSignaturePad(state: SignaturePadState) {
+internal fun TimesheetSignaturePad(state: SignaturePadState, label: String = stringResource(R.string.pay_sign_your_signature)) {
     val ink = ppDynamic(SignaturePng.INK, Color(0xFFF2F5F9))
     val edge = PPInk.Ink2.copy(alpha = 0.45f)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -346,7 +346,6 @@ private fun TimesheetSignaturePad(state: SignaturePadState) {
                 Text(stringResource(R.string.pay_sign_clear), fontWeight = FontWeight.SemiBold, color = if (state.hasDrawing) PPInk.BlueText else PPInk.Ink2)
             }
         }
-        val label = stringResource(R.string.pay_sign_your_signature)
         Box(
             Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.SlateTint)
                 .pointerInput(state) {
