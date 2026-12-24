@@ -123,3 +123,43 @@ suspend fun RulebookEngine.timesheetExportIsRebuilt(sheet: JsonObject): Boolean?
 /** `timesheetExportRebuiltNote(dateText)`: "Rebuilt on … — may differ from the original export." */
 suspend fun RulebookEngine.timesheetExportRebuiltNote(dateText: String): String? =
     answerOf("timesheetExportRebuiltNote", JsonPrimitive(dateText)).textOrNull()
+
+// MARK: - The export itself (parity A66, part 2)
+
+/**
+ * `timesheetExportWriteFields(exportedAtMs)`: `{ exportedAtMs, set: { exportedAt }, timestampFields, serverTimestampFields }`,
+ * what the stamp writes besides the signed copy. iOS: `CanonicalBusinessEngine.timesheetExportWriteFields`.
+ */
+suspend fun RulebookEngine.timesheetExportWriteFields(exportedAtMs: Long): JsonObject? =
+    answerOf("timesheetExportWriteFields", JsonPrimitive(exportedAtMs)) as? JsonObject
+
+/**
+ * `exportIncludesSensitiveFields({ requested, canView })`: whether an export carries the UTR and VAT number — only when
+ * asked for and the exporter may see them. iOS: `CanonicalBusinessEngine.exportIncludesSensitiveFields`.
+ */
+suspend fun RulebookEngine.exportIncludesSensitiveFields(requested: Boolean, canView: Boolean): Boolean? =
+    (answerOf("exportIncludesSensitiveFields", JsonObject(mapOf("requested" to JsonPrimitive(requested), "canView" to JsonPrimitive(canView)))) as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.booleanOrNull
+
+/**
+ * `timesheetExportOwnSheetNotice({ ownSheetSigned, ownSheetExported })`: "Your own timesheet is not in this export …", or
+ * the rule's own null. iOS: `CanonicalBusinessEngine.timesheetExportOwnSheetNotice`.
+ */
+suspend fun RulebookEngine.timesheetExportOwnSheetNotice(ownSheetSigned: Boolean, ownSheetExported: Boolean): RuleAnswer =
+    call("timesheetExportOwnSheetNotice", args(JsonObject(mapOf("ownSheetSigned" to JsonPrimitive(ownSheetSigned), "ownSheetExported" to JsonPrimitive(ownSheetExported)))))
+
+/**
+ * `timesheetRevisionDocId(baseDocumentId, revision)`: the stored id of a pay run's REV N (its original for 0), '' when
+ * there is none. iOS: `CanonicalBusinessEngine.timesheetRevisionDocId`.
+ */
+suspend fun RulebookEngine.timesheetRevisionDocId(baseDocumentId: String, revision: Int): String? =
+    answerOf("timesheetRevisionDocId", JsonPrimitive(baseDocumentId), JsonPrimitive(revision)).textOrNull()
+
+/**
+ * `timesheetVersionsForPeriod([{ documentId, data }])`: the stored versions grouped by original, each chain oldest
+ * first — the `chain` of [timesheetRevisionCopy]. iOS: `CanonicalBusinessEngine.timesheetVersionsForPeriod`.
+ */
+suspend fun RulebookEngine.timesheetVersionsForPeriod(documents: List<Pair<String, JsonObject>>): List<JsonArray>? {
+    val rows = JsonArray(documents.map { (id, data) -> JsonObject(mapOf("documentId" to JsonPrimitive(id), "data" to data)) })
+    return (answerOf("timesheetVersionsForPeriod", rows) as? JsonArray)?.map { it as? JsonArray ?: return null }
+}
