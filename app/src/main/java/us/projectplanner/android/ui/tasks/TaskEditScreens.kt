@@ -406,6 +406,7 @@ internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: (
         )
         is TaskAlert.Failed -> AlertDialog(
             onDismissRequest = onDismiss,
+            title = alert.title?.let { title -> { Text(title, modifier = Modifier.testTag("task.alert.title")) } },
             text = { Text(alert.message, modifier = Modifier.testTag("task.alert.message")) },
             confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("task.alert.ok")) { Text(stringResource(R.string.task_edit_ok)) } },
         )

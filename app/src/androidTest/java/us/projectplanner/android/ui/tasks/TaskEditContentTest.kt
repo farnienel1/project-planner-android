@@ -197,6 +197,18 @@ class TaskEditContentTest {
         }
     }
 
+    /** A save refused after its page was left names its task: another task's page may be the one showing. */
+    @Test fun theAlertOfALeftSaveNamesItsTaskOnEveryPhone() {
+        val said = "The task wasn\u2019t saved. Check your connection and try again."
+        rule.showUnderEachCondition(content = { TaskAlertDialog(TaskAlert.Failed(said, "Replace the fuse board on the third floor"), {}, {}) }) { _ ->
+            rule.onNodeWithTag("task.alert.title").assertIsDisplayed().assertTextEquals("Replace the fuse board on the third floor")
+            rule.onNodeWithTag("task.alert.message").assertIsDisplayed().assertTextEquals(said)
+            rule.assertTextsNotCut("task.alert.title")
+            rule.assertTextsNotCut("task.alert.message")
+            rule.onNodeWithTag("task.alert.ok").assertIsDisplayed()
+        }
+    }
+
     @Test fun theCompletePageNamesTheTaskAndItsJob() {
         rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, hero = "Fit lights" to "J-104 · High Street") }
         rule.onNodeWithTag("taskComplete.hero.title", useUnmergedTree = true).assertTextEquals("Fit lights")

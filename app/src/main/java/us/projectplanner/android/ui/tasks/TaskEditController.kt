@@ -4,8 +4,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -151,7 +155,8 @@ data class TaskCardWrites(val saving: Set<String> = emptySet(), val refused: Map
 
 /** What a task write tells the person when it did not go through. */
 sealed interface TaskAlert {
-    data class Failed(val message: String) : TaskAlert
+    /** [title]: the task it is about, when its page was left while it was saved. */
+    data class Failed(val message: String, val title: String? = null) : TaskAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
     data class RulesUnavailable(val retry: () -> Unit) : TaskAlert
@@ -405,20 +410,33 @@ class TaskEditController(
         return true
     }
 
-    /** The answer of a save whose page was left: its files stay or are taken back, and the page underneath says it. */
-    private suspend fun afterLeaving(settle: (saved: Boolean) -> Unit, result: TaskSave, key: String) {
-        Feedback.saved(FeedbackOutcomes.task(result))
-        when (result) {
-            TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> {
-                settle(true)
-                toast(result, key)
+    /** One left save's answer at a time ([afterLeaving]). */
+    private val saying = Mutex()
+
+    /**
+     * The answer of a save of [title] whose page was left: its files stay or are taken back at once. What became of it is said
+     * by the page underneath, with the task's name, once no form or step is open and no alert is showing: until then the
+     * words would read as another task's.
+     */
+    private suspend fun afterLeaving(settle: (saved: Boolean) -> Unit, result: TaskSave, key: String, title: String) {
+        val saved = when (result) {
+            TaskSave.Saved, is TaskSave.SavedWith, TaskSave.PendingSync, TaskSave.NothingToSave -> true
+            else -> false
+        }
+        settle(saved || result.maybeSaved)
+        val words = if (saved) toastText(result, key) else null
+        val refusal = if (saved) null else {
+            // There is no page left to tick a line or try again on: "The task wasn't saved."
+            val said = alertFor(result) {}.takeUnless { result is TaskSave.NotReady }
+            ((said as? TaskAlert.Failed)?.message ?: engine.taskCopy("errors", "saveFailed"))?.let { TaskAlert.Failed(it, title) } ?: said ?: TaskAlert.RulesUnavailable {}
+        }
+        saying.withLock {
+            while (_form.value != null || _complete.value != null || _alert.value != null) {
+                combine(_form, _complete, _alert) { form, step, alert -> form == null && step == null && alert == null }.first { it }
             }
-            else -> {
-                settle(result.maybeSaved)
-                // There is no page left to try again from: "The task wasn't saved."
-                val said = alertFor(result) {}
-                _alert.value = if (said is TaskAlert.RulesUnavailable) engine.taskCopy("errors", "saveFailed")?.let { TaskAlert.Failed(it) } ?: said else said
-            }
+            Feedback.saved(FeedbackOutcomes.task(result))
+            if (refusal != null) _alert.value = refusal
+            if (words != null) _toast.value = "$title · $words"
         }
     }
 
@@ -478,7 +496,7 @@ class TaskEditController(
             run.sent = true
             val result = if (ui.task == null) editing.create(session, draft) else editing.update(session, ui.task, draft)
             run.sent = false
-            run.left?.let { return@launch afterLeaving(it, result, if (ui.editingId == null) "created" else "saved") }
+            run.left?.let { return@launch afterLeaving(it, result, if (ui.editingId == null) "created" else "saved", ui.task?.text("title") ?: draft.title.trim()) }
             if (result.maybeSaved) files?.keepSent()
             _form.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
@@ -619,7 +637,7 @@ class TaskEditController(
             val result = if (completing) editing.complete(session, opened, ui.ticks, ui.notes, ui.isAssignee, proof)
             else editing.saveProgress(session, opened, ui.ticks, ui.notes, ui.isAssignee, proof)
             run.sent = false
-            run.left?.let { return@launch afterLeaving(it, result, if (completing) "completed" else "progressSaved") }
+            run.left?.let { return@launch afterLeaving(it, result, if (completing) "completed" else "progressSaved", opened.text("title").orEmpty()) }
             if (result.maybeSaved) files?.keepSent()
             _complete.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
@@ -630,7 +648,7 @@ class TaskEditController(
                     toast(result, if (completing) "completed" else "progressSaved")
                 }
                 is TaskSave.NotReady -> {
-                    result.task?.let { showLines(it) }
+                    result.task?.let { showLines(it, result.stored) }
                     _alert.value = result.hint?.let { TaskAlert.Failed(it) } ?: return@launch rulesUnavailable { finish(completing) }
                 }
                 else -> show(result) { finish(completing) }
@@ -639,14 +657,16 @@ class TaskEditController(
     }
 
     /**
-     * The checklist as it is stored now, with a line a colleague added since the step opened, so it can be ticked (iOS and
-     * web show the live lines). The save is still judged against the task as the step opened it.
+     * The checklist of [task], as it would have been stored: with a line a colleague added since the step opened, or one they
+     * unticked, so it can be ticked (iOS and web show the live lines). The next save is judged against the lines and ticks as
+     * they are [stored] now, so ticking a line they unticked is this person's change; all else against the task as the step
+     * opened it.
      */
-    private suspend fun showLines(task: JsonObject) {
+    private suspend fun showLines(task: JsonObject, stored: JsonObject?) {
         val items = itemsOf(task)
         val ticks = strings(task, "completedItemIds")
         val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return
-        _complete.update { it?.copy(items = items, ticks = ticks, step = step) }
+        _complete.update { ui -> ui?.copy(items = items, ticks = ticks, step = step, task = ui.task?.let { if (stored == null) it else JsonObject(it + stored) }) }
     }
 
     // MARK: - Delete
@@ -702,11 +722,13 @@ class TaskEditController(
 
     /** What [result] says once the page has closed: the rulebook's own message in place of "Changes saved", else `TASK_COPY.toasts` [key]. */
     private suspend fun toast(result: TaskSave, key: String) {
-        when (result) {
-            TaskSave.NothingToSave -> Unit
-            is TaskSave.SavedWith -> _toast.value = result.message
-            else -> toast(key)
-        }
+        if (result != TaskSave.NothingToSave) _toast.value = toastText(result, key)
+    }
+
+    private suspend fun toastText(result: TaskSave, key: String): String? = when (result) {
+        TaskSave.NothingToSave -> null
+        is TaskSave.SavedWith -> result.message
+        else -> engine.taskCopy("toasts", key)
     }
 
     private suspend fun toast(key: String) {

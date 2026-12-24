@@ -116,7 +116,7 @@ class TaskMaterialNoticeRulesEmulatorTest {
     private suspend fun tasks(who: WriterRulesRig.Person, id: String, work: suspend (TaskEditor) -> TaskSave): TaskSave =
         withNotices(who) { rosters, rows, context, scope ->
             work(TaskEditor(
-                engine, rig().writer(who.db), MutableStateFlow(true), scope,
+                engine, rig().writer(who.db), MutableStateFlow(true), scope, { who.uid },
                 TaskNotifier(engine, context, rosters, rows, scope) { log += it }, newId = { id },
             ))
         }
@@ -152,7 +152,7 @@ class TaskMaterialNoticeRulesEmulatorTest {
         // Reopened and completed again: the creator has that notice already, so there is still one.
         assertEquals(TaskSave.Saved, tasks(operative, id) { it.act(ollie, onScreen(operative, id), "reopen", isAssignee = true) })
         assertEquals(TaskSave.Saved, withNotices(operative) { rosters, rows, context, scope ->
-            TaskEditor(engine, r.writer(operative.db), MutableStateFlow(true), scope, TaskNotifier(engine, context, rosters, rows, scope))
+            TaskEditor(engine, r.writer(operative.db), MutableStateFlow(true), scope, { operative.uid }, TaskNotifier(engine, context, rosters, rows, scope))
                 .complete(ollie, onScreen(operative, id), listOf("i1"), "Done", isAssignee = true)
         })
         assertEquals(1, inbox(manager, id).size)
@@ -220,6 +220,26 @@ class TaskMaterialNoticeRulesEmulatorTest {
         assertEquals("Completed", now.text("status"))
         assertEquals(2, (now["completedItemIds"] as JsonArray).size)
         assertEquals(2, (now["items"] as JsonArray).size)
+    }
+
+    /** A line that opened ticked was unticked meanwhile: ticking it again, against the ticks as they are stored, completes the task. */
+    @Test fun aLineUntickedMeanwhileCanBeTickedAgain() = runBlocking<Unit> {
+        val r = rig()
+        val id = "UNTICK-${r.run.uppercase()}"
+        val mia = r.session(manager)
+        val ollie = r.session(operative)
+        assertEquals(TaskSave.Saved, tasks(manager, id) { it.create(mia, TaskDraft(title = "Fit sockets", locationId = "JOB-1", operativeIds = listOf("row-ollie"), dueDayKey = "2027-01-08", items = listOf(TaskDraftItem("i1", "First fix"), TaskDraftItem("i2", "Second fix")))) })
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.saveProgress(ollie, onScreen(operative, id), listOf("i2"), "", isAssignee = true) })
+        val onHisPhone = onScreen(operative, id)
+        assertEquals(TaskSave.Saved, tasks(manager, id) { it.saveProgress(mia, onScreen(manager, id), emptyList(), "", isAssignee = false) })
+
+        val refused = tasks(operative, id) { it.complete(ollie, onHisPhone, listOf("i1", "i2"), "Done", isAssignee = true) }
+        assertTrue("got $refused", refused is TaskSave.NotReady)
+        assertEquals(0, ((refused as TaskSave.NotReady).stored!!["completedItemIds"] as JsonArray).size)
+        val asStored = JsonObject(onHisPhone + refused.stored!!)
+        assertEquals(TaskSave.Saved, tasks(operative, id) { it.complete(ollie, asStored, listOf("i1", "i2"), "Done", isAssignee = true) })
+        assertEquals("Completed", onScreen(manager, id).text("status"))
+        assertEquals(2, (onScreen(manager, id)["completedItemIds"] as JsonArray).size)
     }
 
     @Test fun theJobsManagerIsToldOfAMaterialSomebodyElseAdds() = runBlocking<Unit> {
