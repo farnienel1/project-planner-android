@@ -74,10 +74,18 @@ class ToolboxTalkPdfTest {
         assertEquals("nobody else's ink", 0, drawn(talk.copy(signers = listOf(jo, sam.copy(signed = false)))).dark())
     }
 
+    /** As the iPhone and web: a signed talk's table has the newest signature first, whatever order they are stored in. */
+    @Test fun theNewestSignatureIsFirstAndWhoHasNotSignedLast() {
+        val people = listOf(sam.copy(name = "Ann Early", signedAtMs = 1_000), jo, sam, sam.copy(name = "Lee Late", signedAtMs = 3_000))
+        val names = people.map { it.name }.toSet()
+        assertEquals(listOf("Lee Late", "Sam Site", "Ann Early", "Jo Bloggs"), drawn(talk.copy(signers = people)).texts.map { it.text }.filter { it in names })
+    }
+
     @Test fun aLibraryTalkAndTheBlankTemplateHaveNoOne() {
         val library = drawn(talk.copy(project = null, weekText = null, signers = emptyList())).words()
-        assertTrue(library, "PROJECT Library talk WEEK COMMENCING W/C — PRESENTED BY" in library && library.endsWith("DATE & TIME"))
+        assertTrue(library, "PROJECT Library talk WEEK COMMENCING W/C — PRESENTED BY" in library && library.endsWith("DATE & TIME 0 of 1 operatives signed."))
         val blank = drawn(ToolboxTalkDocument.blank(words)).words()
+        assertTrue(blank, blank.endsWith("0 of 1 operatives signed."))
         for (text in listOf("TBT-BLANK", "Toolbox Talk — blank template", "v1 Draft", "Write the purpose of this talk here.", "Key control point 1 Key control point 2 Key control point 3")) {
             assertTrue("$text in $blank", text in blank)
         }

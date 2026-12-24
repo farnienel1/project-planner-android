@@ -15,9 +15,13 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsScheduledTalk
+import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.SiteJob
 import java.io.File
 import java.io.IOException
 
@@ -38,6 +42,14 @@ class ToolboxTalkPdfsTest {
         assertEquals("before signing it: the talk alone", talk.copy(project = null, weekText = null, signers = emptyList()), ToolboxTalkDocument.of(issue))
         assertEquals(true, ToolboxTalkDocument.signed(issue.copy(customTalk = true), "High Street")!!.custom)
         assertNull("RAMS, or a talk no longer found", ToolboxTalkDocument.signed(issue.copy(talkFacts = null), "High Street"))
+    }
+
+    /** The iPhone's page of a talk still scheduled has no "View signed toolbox talk". */
+    @Test fun aTalkStillScheduledHasNoSignedTalkToView() {
+        val page = HealthSafetyPage(SiteJob("j1", "project", "P1", "High Street"), operativeMode = false, issues = listOf(issue), rams = emptyList(), others = emptyList())
+        assertEquals(talk, ToolboxTalkDocument.toView(page, issue))
+        val waiting = page.copy(issues = emptyList(), scheduled = HsScheduledTalks(talks = listOf(HsScheduledTalk(issue, "Ladders", "Scheduled for 17 Dec 2026, 08:00", "1 recipient"))))
+        assertNull(ToolboxTalkDocument.toView(waiting, issue))
     }
 
     @Test fun oneIsMadeAtATimeThenSharedOrShown() = runTest(UnconfinedTestDispatcher()) {

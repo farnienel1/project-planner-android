@@ -13,6 +13,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.Base64
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkFacts
@@ -36,6 +37,10 @@ data class ToolboxTalkDocument(
     val custom: Boolean = false,
 ) {
     companion object {
+        /** What "View signed toolbox talk" opens: none for a talk still [scheduled][HealthSafetyPage.scheduled], as on the iPhone. */
+        fun toView(page: HealthSafetyPage, issue: HsIssueView): ToolboxTalkDocument? =
+            if (page.scheduled.talks.any { it.issue.id == issue.id }) null else signed(issue, page.job.siteName)
+
         /** The issued talk with everybody it was sent to; null for RAMS and for a talk that is no longer found. */
         fun signed(issue: HsIssueView, siteName: String): ToolboxTalkDocument? = of(issue)?.copy(project = siteName, weekText = issue.weekText, signers = issue.signers)
 
@@ -311,8 +316,10 @@ object ToolboxTalkPdf {
                 y += 32
             }
             tableHead()
-            // Two empty rows to sign on paper when nobody was sent it, as the iPhone and web print.
-            val rows: List<HsSignerView?> = document.signers + List((2 - document.signers.size).coerceAtLeast(0)) { null }
+            // The newest signature first and whoever has not signed last; two empty rows to sign on paper when nobody was
+            // sent it. As the iPhone and web print.
+            val people = document.signers.sortedByDescending { it.signedAtMs ?: Long.MIN_VALUE }
+            val rows: List<HsSignerView?> = people + List((2 - people.size).coerceAtLeast(0)) { null }
             rows.forEachIndexed { index, signer ->
                 val name = laid(signer?.name.orEmpty(), 11.5f, true, INK, widths[0] - 20)
                 val trade = laid(signer?.let(::tradeOf).orEmpty(), 11f, false, SLATE, widths[1] - 20)
@@ -347,10 +354,10 @@ object ToolboxTalkPdf {
             image.recycle()
         }
 
+        /** "0 of 1 operatives signed." when nobody was sent it, as the iPhone and web print. */
         private fun signedLine() {
-            if (document.signers.isEmpty()) return
             room(24f)
-            text(word(R.string.hs_operatives_signed, document.signers.count { it.signed }, document.signers.size) + ".", MARGIN, y + 6, paint(10.5f, true, SLATE))
+            text(word(R.string.hs_operatives_signed, document.signers.count { it.signed }, maxOf(document.signers.size, 1)) + ".", MARGIN, y + 6, paint(10.5f, true, SLATE))
         }
 
         /** iOS `HSCustomSignedTalkPDFBuilder`: what the uploaded talk is, then a card a person. */

@@ -439,7 +439,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
                 onTakeOff = if (page.scheduled.talks.any { it.issue.id == issue.id }) { signer -> viewModel.takeOff(session, jobId, kind, issue, signer.userId) } else null,
                 takingOff = takingOff.filter { it.first == issue.id }.map { it.second }.toSet(),
                 // iOS closes the page first, then opens the PDF or, for an uploaded talk, its signatures.
-                onViewSigned = ToolboxTalkDocument.signed(issue, page.job.siteName)?.let { document ->
+                onViewSigned = ToolboxTalkDocument.toView(page, issue)?.let { document ->
                     {
                         trackingId = null
                         if (document.custom) signaturesId = issue.id else pdfs?.make(document)
