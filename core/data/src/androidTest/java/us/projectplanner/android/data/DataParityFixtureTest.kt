@@ -217,6 +217,8 @@ class DataParityFixtureTest {
                 val jobRows = (jobs.get() as Live.Rows).everyJob
                 // Everything else reads each job once, the project kept (`workDocuments`): the fixture stores one in both lists.
                 val once = ids((jobs.get() as Live.Rows).items)
+                val twins = (jobs.get() as Live.Rows).twinSmallWorks
+                assertEquals("$stepId: the copies kept apart are small works", twins.map { "smallWorks" }, twins.map { it.text("collection") })
                 assertEquals("$stepId: each job once", ids(jobRows).map(String::lowercase).distinct().sorted(), once.map(String::lowercase).sorted())
                 val held = mutableMapOf(
                     "projects" to lowerSorted(org.parity.snapshot("projects")!!.readerKeptIds!!),

@@ -25,3 +25,12 @@ uses (`tsIdIsCallers`), for the single read and for the list (`userId ==` one of
 **Android then:** `OwnTimesheetEntriesRulesEmulatorTest.aSheetUnderALoginThatIsGoneIsNotSaidToBeSaved` and
 `OwnTimesheetSignRulesEmulatorTest.aSheetUnderALoginThatIsGoneIsNotSaidToBeSigned` fail and are changed to expect the save and the signature.
 No app change: My Timesheets already asks for every id.
+
+## A second question for the same session: whose managers may change a booking on a job stored twice
+
+Some older jobs are stored in both `projects` and `smallWorks` under one id (known issue #842). Who may change a booking on
+one has three answers today: §16 "Booking kind" and `firestore.rules` `managerMayWriteBookingData` go by the job the booking
+names (`jobCollection`), and the security rules by the managers of either when it names none; the iPhone goes by the project's managers, except on
+a job's own Schedule page, where it goes by that page's job (`ProjectDetailView.swift:1641`); `canWriteBooking` leaves the
+choice of job to each app. **Proposal:** one function in `lib/canonical` that takes the booking and the stored jobs with its id
+and answers whose managers may change it, the booking that names none included, used by all three apps.
