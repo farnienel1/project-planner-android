@@ -89,7 +89,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.ClashBooking
 import us.projectplanner.android.data.ClashCard
+import us.projectplanner.android.data.ClashOverlap
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.EmptyCard
@@ -117,8 +119,12 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
     val nav = LocalNavigator.current
-    WarningsContent(
+    WarningsPage(
         ui,
+        // Not over another visit's page: [WarningsViewModel.open] forgets the last visit's question.
+        question = question?.takeIf { shown == visit },
+        message = message,
+        commands = viewModel,
         onClose = onClose,
         organisationName = session.organizationName,
         // iOS `warningsNavBar`: the gear only for admin access (`userStore.hasAdminAccess()`, the session's
@@ -126,19 +132,50 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         onSettings = if (session.permissionLevel == ADMIN_LEVEL) {
             { nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to OrgSection.Warnings.id) }
         } else null,
-        onSort = viewModel::sort,
+        // iOS `BookingClashWarningCard` footer "Open daily overview": Daily Overview on the clash's day.
+        onOpenDay = { dayKey -> nav.open(Routes.DAILY_OVERVIEW, "dayKey" to dayKey) },
+    )
+}
+
+/** What the page's buttons ask for, each with the key of its card ([WarningsViewModel] does it). */
+interface WarningsCommands {
+    fun sort(next: String)
+    fun approve(key: String)
+    fun unapprove(key: String)
+    fun dismiss(key: String)
+    fun confirmDismiss()
+    fun keepWarning()
+    fun messageShown(id: Long)
+}
+
+/** The page and the Dismiss question over it, each button joined to its command. */
+@Composable
+internal fun WarningsPage(
+    ui: WarningsUi,
+    question: DismissQuestion?,
+    message: WarningsMessage?,
+    commands: WarningsCommands,
+    onClose: () -> Unit,
+    organisationName: String,
+    onSettings: (() -> Unit)?,
+    onOpenDay: (String) -> Unit,
+) {
+    WarningsContent(
+        ui,
+        onClose = onClose,
+        organisationName = organisationName,
+        onSettings = onSettings,
+        onSort = commands::sort,
         actions = WarningsContentActions(
-            onApprove = viewModel::approve,
-            onUnapprove = viewModel::unapprove,
-            // iOS `BookingClashWarningCard` footer "Open daily overview": Daily Overview on the clash's day.
-            onOpenDay = { dayKey -> nav.open(Routes.DAILY_OVERVIEW, "dayKey" to dayKey) },
-            onDismiss = viewModel::dismiss,
+            onApprove = commands::approve,
+            onUnapprove = commands::unapprove,
+            onOpenDay = onOpenDay,
+            onDismiss = commands::dismiss,
         ),
         message = message,
-        onMessageShown = viewModel::messageShown,
+        onMessageShown = commands::messageShown,
     )
-    // Not over another visit's page: [WarningsViewModel.open] forgets the last visit's question.
-    question?.takeIf { shown == visit }?.let { DismissQuestionSheet(it, onConfirm = viewModel::confirmDismiss, onKeep = viewModel::keepWarning) }
+    question?.let { DismissQuestionSheet(it, onConfirm = commands::confirmDismiss, onKeep = commands::keepWarning) }
 }
 
 /**
@@ -150,7 +187,7 @@ internal data class WarningsContentActions(
     val onUnapprove: (String) -> Unit = {},
     /** A card's "Open daily overview", with its organisation day (`YYYY-MM-DD`). */
     val onOpenDay: (String) -> Unit = {},
-    /** A card's Dismiss, with [NoticeCard.key]. */
+    /** A card's Dismiss, with [NoticeCard.key] or [ClashCard.cardId]. */
     val onDismiss: (String) -> Unit = {},
 )
 
@@ -232,8 +269,8 @@ internal fun WarningsContent(
                 val drawn = HashSet<String>()
                 for (row in rows) {
                     when (row) {
-                        is ClashCard -> item(key = "a-${row.key}") {
-                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) }, onOpenDay = { actions.onOpenDay(row.dayKey) })
+                        is ClashCard -> item(key = "a-${row.cardId}") {
+                            ClashCardView(row, r, onApprove = { actions.onApprove(row.cardId) }, onOpenDay = { actions.onOpenDay(row.dayKey) }, onDismiss = { actions.onDismiss(row.cardId) })
                         }
                         is NoticeRow -> {
                             val card = r.cards.byRow[row.key]
@@ -304,7 +341,7 @@ private fun LazyListScope.approvedItems(r: WarningsUi.Ready, actions: WarningsCo
     item {
         Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
     }
-    for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
+    for (card in r.approved) item(key = "ok-${card.cardId}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.cardId) }) }
 }
 
 /**
@@ -583,38 +620,38 @@ private fun GateReason(gate: ActionGate, tag: String) {
 private fun ControlReason(text: String, tag: String) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp).testTag(tag))
 
-/** iOS clash card: title, lede, one line per booking, then Approve. */
+/**
+ * iOS `BookingClashWarningCard`, every word the rulebook's (`operativeClashCards` / `managerClashCards`, 1.159.0 P544):
+ * the title and priority, who is booked in how many places on which day, the approve note, the person with the day, how
+ * long the bookings overlap, each booking with its time and its own share of the clash, then Approve, and "Open daily
+ * overview" beside Dismiss. Not here: the timeline and iOS's coloured header (known issue #395) and the trash on a
+ * booking (known issue #67).
+ */
 @Composable
-private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit = {}) {
-    StripeCard(severityStripe(card.severity), tag = "warnings.clash.${card.key}") {
+private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit, onDismiss: () -> Unit) {
+    val tag = "warnings.clash.${card.cardId}"
+    StripeCard(severityStripe(card.severity), tag = tag) {
         Column(Modifier.padding(14.dp)) {
-            WarningCardTop(Icons.Rounded.Warning, card.severity, "warnings.clash.${card.key}.priority", Modifier.testTag("warnings.clash.${card.key}.top")) {
-                Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            WarningCardTop(Icons.Rounded.Warning, card.severity, "$tag.priority", Modifier.testTag("$tag.top")) {
+                Text(card.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.title"))
             }
-            Text(
-                stringResource(R.string.warnings_clash_lede, card.personName, card.bookings.size, ScheduleFormat.fullDay(card.dayKey)),
-                style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 10.dp).testTag("warnings.clash.${card.key}.lede"),
-            )
-            card.bookings.forEachIndexed { i, b ->
+            Text(cardWords(card.sentence), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(top = 10.dp).testTag("$tag.sentence"))
+            card.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp).testTag("$tag.note")) }
+            CardPersonRow(card.personName, badge = null, tag = "$tag.person", day = card.dayText)
+            card.overlap?.let { ClashOverlapLine(it, "$tag.overlap") }
+            card.bookings.forEachIndexed { i, booking ->
                 if (i > 0) RowDivider(start = 0.dp)
-                Row(Modifier.padding(vertical = 8.dp).testTag("warnings.clash.${card.key}.booking.${b.id}"), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(b.place, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        val (start, end) = b.start to b.end
-                        Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                    }
-                }
+                ClashBookingRow(booking, "$tag.booking.${booking.id}")
             }
             if (r.approveGate !is ActionGate.RulesUnavailable) {
-                val busy = card.key in r.approving
+                val busy = card.cardId in r.approving
                 TextButton(
                     onClick = onApprove,
                     enabled = r.approveGate == ActionGate.Enabled && !busy,
-                    modifier = Modifier.padding(top = 4.dp).testTag("warnings.clash.${card.key}.approve"),
+                    modifier = Modifier.padding(top = 4.dp).testTag("$tag.approve"),
                 ) {
                     if (busy) {
-                        CircularProgressIndicator(Modifier.size(18.dp).testTag("warnings.clash.${card.key}.approve.busy"), strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(18.dp).testTag("$tag.approve.busy"), strokeWidth = 2.dp)
                     } else {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -622,20 +659,47 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Text(stringResource(R.string.warnings_approve), fontWeight = FontWeight.SemiBold)
                 }
             }
-            GateReason(r.approveGate, "warnings.clash.${card.key}.approve")
-            // iOS `BookingClashWarningCard.footer`: "Open daily overview" on the clash's day (the sheet iOS opens is a
-            // page here), under a hairline. Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
-            // iOS's "Dismiss" beside it waits for the rulebook's clash entries (P544).
-            if (card.dayKey.isNotEmpty()) {
-                RowDivider(start = 0.dp)
-                TextButton(
-                    onClick = onOpenDay,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("warnings.clash.${card.key}.openDailyOverview"),
-                ) {
-                    Text(stringResource(R.string.warnings_open_daily_overview), fontWeight = FontWeight.Medium)
-                }
-            }
+            GateReason(r.approveGate, "$tag.approve")
+            // Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
+            CardFooter(
+                r, tag, opensDay = card.dayKey.isNotEmpty(), dismissible = card.dismiss != null, busy = false,
+                onOpenDay = onOpenDay, onDismiss = onDismiss, reasonGiven = r.approveGate,
+            )
         }
+    }
+}
+
+/** iOS `summaryRow`: "3h overlap · 13:00–16:00 · up to 3 at once", the first part bold, on red. */
+@Composable
+private fun ClashOverlapLine(overlap: ClashOverlap, tag: String) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PPInk.RedText)) { append(overlap.text) }
+            listOfNotNull(overlap.window, overlap.peak).forEach { append(" · $it") }
+        },
+        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = PPInk.Ink,
+        modifier = Modifier.fillMaxWidth().background(PPInk.RedTint, RoundedCornerShape(9.dp)).padding(horizontal = 11.dp, vertical = 8.dp).testTag(tag),
+    )
+}
+
+/** iOS `bookingRow`: the job's number and site name, else the place; its time and how much of it clashes. */
+@Composable
+private fun ClashBookingRow(booking: ClashBooking, tag: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}.testTag(tag)) {
+        Text(
+            buildAnnotatedString {
+                booking.jobNumber?.takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$it ") } }
+                append(booking.title)
+            },
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.place"),
+        )
+        Text(
+            buildAnnotatedString {
+                append("${booking.time} · ")
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = PPInk.RedText)) { append(booking.clashing) }
+            },
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.time"),
+        )
     }
 }
 
@@ -676,7 +740,10 @@ private fun NoticeCardView(card: NoticeCard, r: WarningsUi.Ready, onOpenDay: () 
                     CardPersonRow(person.name, person.badge, "$tag.person.$i")
                 }
             }
-            NoticeCardFooter(card, r, tag, onOpenDay, onDismiss)
+            CardFooter(
+                r, tag, opensDay = card.kind in OPENS_DAY && card.dayKey.isNotEmpty(), dismissible = card.dismiss != null,
+                busy = card.key in r.dismissing, onOpenDay = onOpenDay, onDismiss = onDismiss,
+            )
         }
     }
 }
@@ -687,11 +754,12 @@ private fun cardWords(runs: List<CardWords>) = buildAnnotatedString {
 }
 
 /**
- * iOS `unbookedCard`'s person: initials, name and the missing hours on red. With the phone's text well above standard
- * the name goes under the other two, at the card's full width, so a surname is never split mid-word. Layout only.
+ * iOS `unbookedCard`'s person: initials, name and the missing hours on red ([badge]); a clash's person has the [day]
+ * there instead (iOS `BookingClashWarningCard.personRow`). With the phone's text well above standard the name goes under
+ * the other two, at the card's full width, so a surname is never split mid-word. Layout only.
  */
 @Composable
-private fun CardPersonRow(name: String, badge: String?, tag: String) {
+private fun CardPersonRow(name: String, badge: String?, tag: String, day: String? = null) {
     val nameText: @Composable (Modifier) -> Unit = { modifier ->
         Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = modifier.testTag("$tag.name"))
     }
@@ -702,6 +770,7 @@ private fun CardPersonRow(name: String, badge: String?, tag: String) {
                 modifier = Modifier.background(PPInk.RedTint, RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 3.dp).testTag("$tag.badge"),
             )
         }
+        day?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.day")) }
     }
     val row = Modifier.fillMaxWidth().padding(vertical = 9.dp).semantics(mergeDescendants = true) {}.testTag(tag)
     if (LocalDensity.current.fontScale > 1.3f) {
@@ -722,18 +791,27 @@ private fun CardPersonRow(name: String, badge: String?, tag: String) {
 }
 
 /**
- * iOS's card footer: "Open daily overview" (unbooked and leave cards) beside Dismiss, a hairline between them; one
- * under the other when the phone's text is well above standard. Dismiss only where the rulebook gives one ([NoticeCard.dismiss])
- * and its action is known; greyed with the rulebook's words offline, and "Couldn't load the rules — try again" in its
- * place when the rulebook had no answer for it.
+ * iOS's card footer: "Open daily overview" ([opensDay]: clash, unbooked and leave cards) beside Dismiss, a hairline
+ * between them; one under the other when the phone's text is well above standard. Dismiss only where the rulebook gives
+ * one ([dismissible]) and its action is known; greyed with the rulebook's words offline, and "Couldn't load the rules —
+ * try again" in its place when the rulebook had no answer for it. The reason is not said again when it is the
+ * one just above ([reasonGiven], a clash's Approve). [busy]: "Dismissing…" (a qualification, which asks no question).
  */
 @Composable
-private fun NoticeCardFooter(card: NoticeCard, r: WarningsUi.Ready, tag: String, onOpenDay: () -> Unit, onDismiss: () -> Unit) {
-    val opensDay = card.kind in OPENS_DAY && card.dayKey.isNotEmpty()
+private fun CardFooter(
+    r: WarningsUi.Ready,
+    tag: String,
+    opensDay: Boolean,
+    dismissible: Boolean,
+    busy: Boolean,
+    onOpenDay: () -> Unit,
+    onDismiss: () -> Unit,
+    reasonGiven: ActionGate? = null,
+) {
     // Without the question's words there is nothing to ask with, as with no answer for the action itself.
     val gate = if (r.cards.copy == null) ActionGate.RulesUnavailable else r.dismissGate
-    val copy = r.cards.copy?.takeIf { card.dismiss != null && gate !is ActionGate.RulesUnavailable }
-    if (!opensDay && card.dismiss == null) return
+    val copy = r.cards.copy?.takeIf { dismissible && gate !is ActionGate.RulesUnavailable }
+    if (!opensDay && !dismissible) return
     val open: @Composable (Modifier) -> Unit = { modifier ->
         TextButton(onClick = onOpenDay, modifier = modifier.heightIn(min = 46.dp).testTag("$tag.openDailyOverview")) {
             Text(stringResource(R.string.warnings_open_daily_overview), fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
@@ -741,7 +819,6 @@ private fun NoticeCardFooter(card: NoticeCard, r: WarningsUi.Ready, tag: String,
     }
     val dismiss: @Composable (Modifier) -> Unit = { modifier ->
         copy?.let {
-            val busy = card.key in r.dismissing
             TextButton(
                 onClick = onDismiss, enabled = r.dismissGate == ActionGate.Enabled && !busy,
                 modifier = modifier.heightIn(min = 46.dp).testTag("$tag.dismiss"),
@@ -767,10 +844,10 @@ private fun NoticeCardFooter(card: NoticeCard, r: WarningsUi.Ready, tag: String,
             if (copy != null) dismiss(Modifier.weight(1f))
         }
     }
-    if (card.dismiss != null) GateReason(gate, "$tag.dismiss")
+    if (dismissible && gate != reasonGiven) GateReason(gate, "$tag.dismiss")
 }
 
-/** The cards with "Open daily overview", as on the iPhone. */
+/** The cards other than a clash's with "Open daily overview", as on the iPhone. */
 private val OPENS_DAY = setOf(NoticeRow.UNBOOKED, NoticeRow.LEAVE)
 
 /**
@@ -838,7 +915,7 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
         val unknown = stringResource(R.string.warnings_filter_count_unknown)
         listOf(
             FILTER_ALL to stringResource(R.string.warnings_filter_all, r.activeCount),
-            FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
+            FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, r.chipCount(FILTER_CLASHES, clashes, unknown)),
             // A check that could not run has no count: "–", never a 0 it has not counted.
             FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, r.chipCount(FILTER_UNBOOKED, unbooked, unknown)),
             FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, r.chipCount(FILTER_ANNUAL_LEAVE, onLeave, unknown)),
@@ -892,27 +969,27 @@ private fun SortRow(direction: String, onSort: (String) -> Unit) {
 
 @Composable
 private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () -> Unit) {
-    StripeCard(PPInk.Slate, tag = "warnings.approved.${card.key}") {
+    StripeCard(PPInk.Slate, tag = "warnings.approved.${card.cardId}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
                 if (r.approveGate !is ActionGate.RulesUnavailable) {
-                    if (r.unapproving == card.key) {
-                        CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.key}.busy"), strokeWidth = 2.dp)
+                    if (r.unapproving == card.cardId) {
+                        CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.cardId}.busy"), strokeWidth = 2.dp)
                     } else {
                         TextButton(
                             onClick = onUnapprove,
                             enabled = r.approveGate == ActionGate.Enabled && r.unapproving == null,
-                            modifier = Modifier.testTag("warnings.approved.${card.key}.unapprove"),
+                            modifier = Modifier.testTag("warnings.approved.${card.cardId}.unapprove"),
                         ) {
                             Text(stringResource(R.string.warnings_unapprove), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-            GateReason(r.approveGate, "warnings.approved.${card.key}")
+            GateReason(r.approveGate, "warnings.approved.${card.cardId}")
         }
     }
 }
@@ -934,9 +1011,10 @@ private fun WarningsUi.Ready.notRun(check: String) = check in skipped || check i
 
 /**
  * Each chip's checks: when one of them could not run or is still loading, the chip has no count and no "No active
- * warnings" (review of #382: Materials and Qualifications too).
+ * warnings" (review of #382: every chip but All).
  */
 private val SKIPPED_BY_FILTER = mapOf(
+    FILTER_CLASHES to listOf(WarningsData.CHECK_OPERATIVE_CLASHES, WarningsData.CHECK_MANAGER_CLASHES),
     FILTER_UNBOOKED to listOf(WarningsData.CHECK_UNBOOKED),
     FILTER_ANNUAL_LEAVE to listOf(WarningsData.CHECK_ANNUAL_LEAVE),
     FILTER_MATERIALS to listOf(WarningsData.CHECK_MATERIALS),

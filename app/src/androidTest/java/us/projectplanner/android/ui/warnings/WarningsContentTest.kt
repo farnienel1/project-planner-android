@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.warnings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
@@ -29,6 +30,7 @@ import us.projectplanner.android.data.ClashBooking
 import us.projectplanner.android.data.CardPerson
 import us.projectplanner.android.data.CardWords
 import us.projectplanner.android.data.ClashCard
+import us.projectplanner.android.data.ClashOverlap
 import us.projectplanner.android.data.NoticeCard
 import us.projectplanner.android.data.NoticeCards
 import us.projectplanner.android.data.NoticeDismiss
@@ -52,11 +54,37 @@ import us.projectplanner.android.ui.showUnderEachCondition
 class WarningsContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val clash = ClashCard("b1|b2", "operative", "2026-12-08", "Ollie Op", listOf(
-        ClashBooking("b1", "C1 One", "07:30", "16:00", "8h"),
-        ClashBooking("b2", "C2 Two", "07:30", "16:00", "8h"),
-    ))
-    private val old = ClashCard("b3|b4", "operative", "2026-12-01", "Mia Manager", emptyList())
+    // The rulebook's own card (`operativeClashCards`, node, packed 1.161.0; `clash-cards-canned.json`).
+    private val clash = ClashCard(
+        "b1|b2", "operative", "2026-12-08", "Ollie Op",
+        listOf(ClashBooking("b1", "C1", "One", "All day", "8.5h clashing"), ClashBooking("b2", "C2", "Two", "All day", "8.5h clashing")),
+        severity = "high", title = "Operative booking clash",
+        sentence = listOf(CardWords("Ollie Op", true), CardWords(" is booked in two places on Tue 8 Dec.", false)),
+        dayText = "Tue 8 Dec", overlap = ClashOverlap("8.5h overlap", "07:30–16:00", null),
+        note = "Approve if it's intentional and it'll be noted on the weekly report.",
+        dismiss = NoticeDismiss.Ask(JsonObject(emptyMap()), listOf("b1|b2"), "Operative booking clash", "Ollie Op on Tue 8 Dec 2026: Operative booking clash. C1 (One) · C2 (Two). 8.5h overlap."),
+    )
+    private val threeAtOnce = ClashCard(
+        "b3|b4", "operative", "2026-12-09", "Ollie Op",
+        listOf(
+            ClashBooking("b3", "C1", "One", "07:30–12:00", "2h clashing"), ClashBooking("b4", "C2", "Two", "10:00–16:00", "4h clashing"),
+            ClashBooking("b5", "C1", "One", "11:00–14:00", "3h clashing"),
+        ),
+        severity = "high", title = "Operative booking clash",
+        sentence = listOf(CardWords("Ollie Op", true), CardWords(" is booked in three places on Wed 9 Dec.", false)),
+        dayText = "Wed 9 Dec", overlap = ClashOverlap("4h overlap", "10:00–14:00", "up to 3 at once"),
+        note = clash.note, dismiss = ask("b3|b4", "b3|b5", "b4|b5"),
+    )
+    /** `managerClashCards`: a manager's office morning and an all-day job (no job number on the office). */
+    private val managerClash = ClashCard(
+        "mgr-clash-mia-2026-12-10-0", "manager", "2026-12-10", "Mia Manager",
+        listOf(ClashBooking("m1", null, "Office", "07:30–12:00", "4.5h clashing"), ClashBooking("b10", "C1", "One", "All day", "4.5h clashing")),
+        ownKey = "mgr-clash-mia-2026-12-10-0", severity = "medium", title = "Manager booking clash",
+        sentence = listOf(CardWords("Mia Manager", true), CardWords(" is booked in two places on Thu 10 Dec.", false)),
+        dayText = "Thu 10 Dec", overlap = ClashOverlap("4.5h overlap", "07:30–12:00", null),
+        note = clash.note, dismiss = ask("mgr-clash-mia-2026-12-10-0"),
+    )
+    private val old = ClashCard("old", "operative", "2026-12-01", "Mia Manager", emptyList())
 
     private val sorts = mutableListOf<String>()
     private val approved = mutableListOf<String>()
@@ -84,8 +112,25 @@ class WarningsContentTest {
     }
 
     @Test fun aClashWithNoDayHasNoDailyOverviewButton() {
-        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false))
+        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", cardId = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.clash.m1.openDailyOverview").assertDoesNotExist()
+    }
+
+    /** Two days of night bookings can share a `resolutionKey`: both cards are drawn (one key twice would stop the app), each with its own buttons. */
+    @Test fun twoCardsWithOneResolutionKeyAreBothDrawn() {
+        val later = threeAtOnce.copy(key = clash.key, cardId = "b3|b4|b5")
+        show(WarningsUi.Ready(listOf(clash, later), listOf(old.copy(cardId = "o1"), old.copy(cardId = "o2")), "oldest", null, false, cards = cards()))
+        for (id in listOf(clash.cardId, later.cardId)) {
+            scrollTo("warnings.clash.$id.approve")
+            rule.onNodeWithTag("warnings.clash.$id.approve").performClick()
+            scrollTo("warnings.clash.$id.dismiss")
+            rule.onNodeWithTag("warnings.clash.$id.dismiss").performClick()
+        }
+        scrollTo("warnings.approved.o2.unapprove")
+        rule.onNodeWithTag("warnings.approved.o2.unapprove").performClick()
+        assertEquals(listOf("b1|b2", "b3|b4|b5"), approved)
+        assertEquals(listOf("b1|b2", "b3|b4|b5"), dismissed)
+        assertEquals(listOf("o2"), unapproved)
     }
 
     @Test fun aClashCardListsItsBookings() {
@@ -94,8 +139,101 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.hero").assertIsDisplayed()
         rule.onNodeWithText("All · 1").assertIsDisplayed()
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2"))
-        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2").assertIsDisplayed()
-        rule.onNodeWithText("C2 Two").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2.place", useUnmergedTree = true).assertTextEquals("C2 Two")
+        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2.time", useUnmergedTree = true).assertTextEquals("All day · 8.5h clashing")
+        // TalkBack reads a booking as one item.
+        rule.onNode(hasText("C2 Two") and hasText("All day · 8.5h clashing")).assertExists()
+    }
+
+    /** Every word of a double booking's card is the rulebook's (1.159.0, P544). Failed before: a fixed title and lede. */
+    @Test fun aClashCardSaysTheRulebooksWords() {
+        show(WarningsUi.Ready(listOf(clash, threeAtOnce, managerClash), emptyList(), "oldest", null, false))
+        fun words(card: ClashCard, sentence: String, overlap: String) {
+            val tag = "warnings.clash.${card.key}"
+            scrollTo(tag)
+            rule.onNodeWithTag("$tag.title", useUnmergedTree = true).assertTextEquals(card.title)
+            rule.onNodeWithTag("$tag.sentence", useUnmergedTree = true).assertTextEquals(sentence)
+            rule.onNodeWithTag("$tag.note", useUnmergedTree = true).assertTextEquals("Approve if it's intentional and it'll be noted on the weekly report.")
+            rule.onNodeWithTag("$tag.person.name", useUnmergedTree = true).assertTextEquals(card.personName)
+            rule.onNodeWithTag("$tag.person.day", useUnmergedTree = true).assertTextEquals(card.dayText!!)
+            rule.onNodeWithTag("$tag.overlap", useUnmergedTree = true).assertTextEquals(overlap)
+        }
+        words(clash, "Ollie Op is booked in two places on Tue 8 Dec.", "8.5h overlap · 07:30–16:00")
+        words(threeAtOnce, "Ollie Op is booked in three places on Wed 9 Dec.", "4h overlap · 10:00–14:00 · up to 3 at once")
+        words(managerClash, "Mia Manager is booked in two places on Thu 10 Dec.", "4.5h overlap · 07:30–12:00")
+    }
+
+    /** iOS `BookingClashWarningCard`'s Dismiss beside "Open daily overview": it asks with the clash's own key. */
+    @Test fun aClashIsDismissedFromItsCard() {
+        show(WarningsUi.Ready(listOf(clash, managerClash), emptyList(), "oldest", null, false, cards = cards()))
+        listOf(clash, managerClash).forEach { card ->
+            scrollTo("warnings.clash.${card.key}.dismiss")
+            rule.onNodeWithTag("warnings.clash.${card.key}.dismiss").assertTextEquals("Dismiss").assertIsEnabled().performClick()
+        }
+        assertEquals(listOf("b1|b2", "mgr-clash-mia-2026-12-10-0"), dismissed)
+        assertTrue(approved.isEmpty() && openedDays.isEmpty())
+    }
+
+    /**
+     * The page as [WarningsScreen] shows it (review of #394, Low 3): a card's Dismiss, the question's two buttons,
+     * Approve and Un-approve each reach their own command, with the card's key.
+     */
+    @Test fun eachButtonReachesItsOwnCommand() {
+        val asked = mutableListOf<String>()
+        val question = mutableStateOf<DismissQuestion?>(null)
+        val commands = object : WarningsCommands {
+            override fun sort(next: String) { asked += "sort $next" }
+            override fun approve(key: String) { asked += "approve $key" }
+            override fun unapprove(key: String) { asked += "unapprove $key" }
+            override fun dismiss(key: String) {
+                asked += "dismiss $key"
+                question.value = DismissQuestion(clash.dismiss!!.title, clash.dismiss!!.detail, copy)
+            }
+            override fun confirmDismiss() { asked += "confirm" }
+            override fun keepWarning() {
+                asked += "keep"
+                question.value = null
+            }
+            override fun messageShown(id: Long) = Unit
+        }
+        rule.setContent {
+            WarningsPage(
+                WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, cards = cards()), question.value, message = null, commands = commands,
+                onClose = {}, organisationName = "Acme", onSettings = null, onOpenDay = { openedDays += it },
+            )
+        }
+        rule.onNodeWithTag("warnings.sort.newest").performClick()
+        scrollTo("warnings.clash.b1|b2.approve")
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve").performClick()
+        scrollTo("warnings.clash.b1|b2.dismiss")
+        rule.onNodeWithTag("warningDismiss.title").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.clash.b1|b2.dismiss").performClick()
+        rule.onNodeWithTag("warningDismiss.warning.detail").assertTextEquals("Ollie Op on Tue 8 Dec 2026: Operative booking clash. C1 (One) · C2 (Two). 8.5h overlap.")
+        rule.onNodeWithTag("warningDismiss.confirm").performScrollTo().performClick()
+        rule.onNodeWithTag("warningDismiss.keep").performScrollTo().performClick()
+        rule.onNodeWithTag("warningDismiss.title").assertDoesNotExist()
+        scrollTo("warnings.approved.old.unapprove")
+        rule.onNodeWithTag("warnings.approved.old.unapprove").performClick()
+        assertEquals(listOf("sort newest", "approve b1|b2", "dismiss b1|b2", "confirm", "keep", "unapprove old"), asked)
+    }
+
+    /** Offline both buttons are greyed and the reason is said once, under Approve. */
+    @Test fun offlineAClashSaysWhyOnce() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, cards = cards(), approveGate = offline, dismissGate = offline))
+        scrollTo("warnings.clash.b1|b2.dismiss")
+        rule.onNodeWithTag("warnings.clash.b1|b2.dismiss").assertIsNotEnabled()
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertIsNotEnabled()
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve.offline").assertTextEquals("Connect to the internet to change this")
+        rule.onNodeWithTag("warnings.clash.b1|b2.dismiss.offline").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").assertIsEnabled()
+    }
+
+    /** Approve known and Dismiss not: the card says so where Dismiss would be, and Approve still works. */
+    @Test fun aClashSaysWhenItsDismissCouldNotBeLoaded() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, cards = cards(), dismissGate = ActionGate.RulesUnavailable))
+        assertNoDismissBut("warnings.clash.b1|b2.dismiss.noRules")
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve").performScrollTo().assertIsEnabled()
     }
 
     @Test fun theSortChipsAskForTheOtherOrder() {
@@ -176,6 +314,13 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.filter.materials").assertTextEquals("Materials · –")
         rule.onNodeWithTag("warnings.filter.qualifications").assertTextEquals("Qualifications · –")
         rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
+    /** The same for the Clashes chip when either clash check had no answer (review of #382, Low). */
+    @Test fun clashesThatCouldNotRunAreNeverNone() {
+        show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false, skipped = listOf("manager clashes")))
+        rule.onNodeWithTag("warnings.filter.clashes").assertTextEquals("Clashes · –").performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
 
@@ -274,7 +419,7 @@ class WarningsContentTest {
         failed = "Could not dismiss this warning. Try again.",
     )
     private val unbookedBobTuesday = NoticeRow("unbooked-2026-12-15-u-bob", NoticeRow.UNBOOKED, "2026-12-15", "", "Bob Free is missing 3.5h on Tuesday 15 December.", severity = "high")
-    private fun ask(vararg keys: String) = NoticeDismiss.Ask(kotlinx.serialization.json.JsonObject(emptyMap()), keys.toList(), "title", "detail")
+    private fun ask(vararg keys: String) = NoticeDismiss.Ask(JsonObject(emptyMap()), keys.toList(), "title", "detail")
     private fun plain(text: String) = listOf(CardWords(text, false))
     private val dayCard = NoticeCard(
         "unbooked-day-2026-12-15", NoticeRow.UNBOOKED, "2026-12-15", "Unbooked labour", "high",
@@ -343,7 +488,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.card.${soon.key}.dismiss").assertDoesNotExist()
     }
 
-    /** No Dismiss on a clash (P544). With no answer for the action, a card says so where its Dismiss would be. */
+    /** With no answer for the action, a card says so where its Dismiss would be. */
     @Test fun aCardSaysWhenTheRulesCouldNotBeLoaded() {
         val soon = expiredCard.copy(key = qualification.key, note = null, dismiss = null)
         show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false, cards = cards(materialCard, soon), dismissGate = ActionGate.RulesUnavailable))
@@ -377,9 +522,9 @@ class WarningsContentTest {
         scrollTo("warnings.clash.b1|b2.approve.noRules")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.noRules").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertDoesNotExist()
-        scrollTo("warnings.approved.b3|b4.noRules")
-        rule.onNodeWithTag("warnings.approved.b3|b4.noRules").assertTextEquals("Couldn't load the rules — try again")
-        rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertDoesNotExist()
+        scrollTo("warnings.approved.old.noRules")
+        rule.onNodeWithTag("warnings.approved.old.noRules").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("warnings.approved.old.unapprove").assertDoesNotExist()
     }
 
     private fun assertNoDismissBut(tag: String) {
@@ -427,20 +572,17 @@ class WarningsContentTest {
         show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", "Couldn't use the saved number of days.", false))
         rule.onNodeWithText("No active warnings").assertIsDisplayed()
         rule.onNodeWithTag("warnings.fallback").assertIsDisplayed()
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
         rule.onNodeWithText("Approved clashes").assertIsDisplayed()
     }
 
-    @Test fun aBookingWithNoTimesShowsItsHoursOnly() {
-        // `slotInterval` null (an overtime slot when the day ends at 20:00 or later): no time range, never a blank screen.
-        val late = ClashCard("b5|b6", "operative", "2026-12-08", "Ollie Op", listOf(
-            ClashBooking("b5", "C1 One", null, null, "2h"),
-            ClashBooking("b6", "C2 Two", "07:30", "16:00", "8h"),
-        ))
-        show(WarningsUi.Ready(listOf(late), emptyList(), "oldest", null, false))
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b5|b6"))
-        rule.onNodeWithTag("warnings.clash.b5|b6.booking.b5").assertIsDisplayed()
-        rule.onNodeWithText("2h").assertIsDisplayed()
+    @Test fun aBookingOffAJobShowsItsPlaceAlone() {
+        show(WarningsUi.Ready(listOf(managerClash), emptyList(), "oldest", null, false))
+        val tag = "warnings.clash.${managerClash.key}.booking"
+        scrollTo("warnings.clash.${managerClash.key}")
+        rule.onNodeWithTag("$tag.m1.place", useUnmergedTree = true).assertTextEquals("Office")
+        rule.onNodeWithTag("$tag.m1.time", useUnmergedTree = true).assertTextEquals("07:30–12:00 · 4.5h clashing")
+        rule.onNodeWithTag("$tag.b10.place", useUnmergedTree = true).assertTextEquals("C1 One")
     }
 
     @Test fun approveForWeeklyReportAsksWithTheClashKey() {
@@ -458,24 +600,24 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.offline").assertIsDisplayed()
         // Scroll to the reason itself: it sits under Un-approve, so scrolling only to the button can leave it just
         // below the fold now that a clash card is taller ("Open daily overview", CI 21 Dec).
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4.offline"))
-        rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertIsNotEnabled()
-        rule.onNodeWithTag("warnings.approved.b3|b4.offline").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old.offline"))
+        rule.onNodeWithTag("warnings.approved.old.unapprove").assertIsNotEnabled()
+        rule.onNodeWithTag("warnings.approved.old.offline").assertIsDisplayed()
     }
 
     @Test fun unapproveAsksWithTheKeyAndSpinsWhileItRuns() {
         show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, false))
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4.unapprove"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old.unapprove"))
         rule.onNodeWithText("Un-approve").assertIsEnabled()
-        rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").performClick()
-        assertEquals(listOf("b3|b4"), unapproved)
+        rule.onNodeWithTag("warnings.approved.old.unapprove").performClick()
+        assertEquals(listOf("old"), unapproved)
     }
 
     @Test fun anUnapproveRunningShowsProgress() {
         val other = ClashCard("b7|b8", "operative", "2026-12-02", "Ollie Op", emptyList())
-        show(WarningsUi.Ready(emptyList(), listOf(old, other), "oldest", null, false, unapproving = "b3|b4"))
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4.busy"))
-        rule.onNodeWithTag("warnings.approved.b3|b4.busy").assertIsDisplayed()
+        show(WarningsUi.Ready(emptyList(), listOf(old, other), "oldest", null, false, unapproving = "old"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old.busy"))
+        rule.onNodeWithTag("warnings.approved.old.busy").assertIsDisplayed()
         // One at a time (iOS `unapprovingKey`).
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b7|b8.unapprove"))
         rule.onNodeWithTag("warnings.approved.b7|b8.unapprove").assertIsNotEnabled()
@@ -597,7 +739,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
         rule.onNodeWithTag("warnings.notice.unverified-o1").assertDoesNotExist()
         // Approved clashes belong to All and Clashes only.
-        rule.onNodeWithTag("warnings.approved.b3|b4").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.approved.old").assertDoesNotExist()
         rule.onNodeWithTag("warnings.filter.qualifications").performScrollTo().performClick()
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.unverified-o1"))
         rule.onNodeWithTag("warnings.notice.unverified-o1").assertExists()
@@ -628,12 +770,12 @@ class WarningsContentTest {
 
     /**
      * Launch checklist 6.7: Warnings at the largest text, in dark mode, on a small phone and all together: the hero,
-     * the filter and sort chips, a clash card with its bookings and Approve, a material and a qualification row, and an
+     * the filter and sort chips, a clash card with its bookings, Approve and Dismiss, a material and a qualification row, and an
      * approved clash with Un-approve, each drawn whole and reachable, the chips and buttons pressable.
      */
     @Test fun warningsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            WarningsContent(WarningsUi.Ready(listOf(clash, material, qualification), listOf(old), "oldest", null, false), onClose = {}, onSort = { sorts += it }, actions = actions)
+            WarningsContent(WarningsUi.Ready(listOf(clash, threeAtOnce, material, qualification), listOf(old), "oldest", null, false, cards = cards()), onClose = {}, onSort = { sorts += it }, actions = actions)
         }) { condition ->
             rule.onNodeWithTag("warnings.back").assertUsable()
             rule.onNodeWithTag("warnings.title").assertUsable().assertTextNotCut()
@@ -645,29 +787,39 @@ class WarningsContentTest {
             // iOS `sortDirectionButton`: a fixed 32 pt high capsule (WarningsDetailView.swift:542–546), so one line, then "…".
             listOf("oldest", "newest").forEach { chip -> rule.onNodeWithTag("warnings.sort.$chip").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true) }
             rule.onNodeWithTag("warnings.sort.newest").performClick()
+            listOf("warnings.clash.b1|b2", "warnings.clash.b3|b4").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
             scrollTo("warnings.clash.b1|b2")
-            rule.onNodeWithTag("warnings.clash.b1|b2").assertUsable()
-            rule.assertTextsNotCut("warnings.clash.b1|b2")
-            if (condition.dark) rule.onNode(hasText("C2 Two") and hasAnyAncestor(hasTestTag("warnings.clash.b1|b2")), useUnmergedTree = true).assertStandsOutInDark()
+            if (condition.dark) {
+                listOf("sentence", "note", "person.name", "person.day", "overlap", "booking.b2.place", "booking.b2.time").forEach { part ->
+                    rule.onNodeWithTag("warnings.clash.b1|b2.$part", useUnmergedTree = true).performScrollTo().assertStandsOutInDark()
+                }
+            }
             scrollTo("warnings.clash.b1|b2.approve")
             rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertUsable().performClick()
             scrollTo("warnings.clash.b1|b2.openDailyOverview")
             rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").assertUsable().assertTextNotCut().performClick()
+            scrollTo("warnings.clash.b1|b2.dismiss")
+            rule.onNodeWithTag("warnings.clash.b1|b2.dismiss").assertUsable().assertTextNotCut().performClick()
             listOf("warnings.notice.${material.key}", "warnings.notice.${qualification.key}").forEach { row ->
                 scrollTo(row)
                 rule.onNodeWithTag(row).assertUsable()
                 rule.assertTextsNotCut(row)
             }
-            scrollTo("warnings.approved.b3|b4")
-            rule.onNodeWithTag("warnings.approved.b3|b4").assertUsable()
+            scrollTo("warnings.approved.old")
+            rule.onNodeWithTag("warnings.approved.old").assertUsable()
             // iOS approved row: name, day and Un-approve with no line limit and no scale (WarningsDetailView.swift:1364–1380).
-            rule.assertTextsMatchIosLimit("warnings.approved.b3|b4", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
-            rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertUsable().performClick()
+            rule.assertTextsMatchIosLimit("warnings.approved.old", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.onNodeWithTag("warnings.approved.old.unapprove").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { "newest" }, sorts)
         assertEquals(List(times) { "b1|b2" }, approved)
-        assertEquals(List(times) { "b3|b4" }, unapproved)
+        assertEquals(List(times) { "b1|b2" }, dismissed)
+        assertEquals(List(times) { "old" }, unapproved)
     }
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag(tag))
@@ -699,7 +851,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.sort").assertDoesNotExist()
         // Every family is listed since 1.148.0: no not-listed note under "No active warnings".
         rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old"))
     }
 
     /** iOS `emptyState` before the scan answers: the spinner, "Loading warnings…" and what it waits for. */

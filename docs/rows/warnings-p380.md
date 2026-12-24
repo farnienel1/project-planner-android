@@ -1,8 +1,0 @@
-# Rows from branch warnings-p380
-
-## docs/ANDROID_PARITY_CHECKLIST.md
-
-
-## docs/ANDROID_KNOWN_ISSUES.md
-
-| 395 | Warnings' cards (parity A34, branch `warnings-p380`; iOS `BookingClashWarningCard`, `ManagerClashWarningCard`, `WarningsDetailView.materialsCard` / `qualificationCard`, `WarningPriorityBadge`) differ from iOS here: (1) [Certain] iOS draws each card with a coloured header (red high, orange medium, graphite low) holding the title and a white badge; Android keeps its card with a coloured edge by priority and the badge in that colour's readable ink beside the title (white on a 0.18 white capsule would not reach 4.5:1 on Android's card). (2) [Certain] the clash card's overlap summary, micro strip and full timeline are worked out in Swift (`WarningTimelineMath`) with no rulebook export, so they stay off (a second calculator otherwise). (3) [Certain] the qualification card's "Open user" (`openOperativeTarget`) is not built. (4) [Certain] the badge is drawn only for a `severity` that is exactly "high", "medium" or "low" as the rulebook's rows give it; `warningSeverityCounts` also trims and lower-cases it before counting, so a row stored as " High " would be counted but get no badge (no rulebook row does this today; Kotlin does not normalise it, that would be a rule). (5) [Certain] the hero's "High" / "Medium" / "Low" labels and the badge words are the page's own copies of iOS's Swift labels over the rulebook's `severity` value. | Same priorities and figures as the iPhone; the cards look plainer | (2) needs a web export of the clash timeline figures (no P number yet); (3) next Warnings PR. |

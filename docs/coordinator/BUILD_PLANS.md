@@ -16,7 +16,7 @@ and `core/*/src/main/java/us/projectplanner/android/`.
    question, no notice.
 3. `ui/warnings`: the card words, the Dismiss button and its question (`WARNING_DISMISS_COPY`) on the unbooked, leave, materials and
    unverified cards, and the expired qualification's Dismiss, with screen and phone-condition tests.
-4. Clash cards wait for P544.
+4. Clash cards: done in branch `clash-cards` (`ClashWarningRows.kt`, rulebook 1.159.0). All of this section is built.
 
 ## Signing your own timesheet (web 1.151.0, once it is synced)
 

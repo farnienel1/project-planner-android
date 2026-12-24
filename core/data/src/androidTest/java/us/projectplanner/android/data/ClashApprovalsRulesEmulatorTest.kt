@@ -244,6 +244,27 @@ class ClashApprovalsRulesEmulatorTest {
         }
     }
 
+    /**
+     * A double booking's Dismiss (P544): one document for each overlapping pair, in one accepted batch. A pair somebody
+     * has approved meanwhile keeps its approval (`warningDismissWrites` leaves a resolved key out).
+     */
+    @Test fun aDismissedClashIsOneAcceptedBatchThatKeepsAnApproval() = runBlocking<Unit> {
+        val db = manager()
+        val who = session(managerUid, "manager")
+        val card = cluster()
+        val keys = card.pairs.map { it.resolutionKey!! }
+        val request = JsonObject(mapOf(
+            "kind" to JsonPrimitive("operativeClash"), "label" to JsonPrimitive("Operative booking clash"), "keys" to JsonArray(keys.map(::JsonPrimitive)),
+            "title" to JsonPrimitive("Operative booking clash"), "detail" to JsonPrimitive("Ollie Op on Mon 14 Dec 2026: Operative booking clash."),
+        ))
+        val ask = WarningCards.ask(request)!!
+        assertEquals(ClashApprovalResult.Saved, approvals(db).approve(who, card.copy(pairs = card.pairs.take(1))))
+        assertEquals(ClashApprovalResult.Saved, dismissals(db).dismiss(who, ask, keys.take(1)))
+        suspend fun status(key: String) = db.document("organizations/$ORG/warningResolutions/$key").get().await().getString("status")
+        assertEquals("approved", status(keys.first()))
+        assertEquals("dismissed", status(keys.last()))
+    }
+
     /** An expired qualification: `dismissedWarnings`, and again over the same document (another person's phone). */
     @Test fun anExpiredQualificationIsDismissedAndMayBeDismissedAgain() = runBlocking<Unit> {
         val db = manager()

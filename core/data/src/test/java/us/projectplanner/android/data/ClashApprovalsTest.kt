@@ -161,7 +161,8 @@ class ClashApprovalsTest {
                 StoredDocument("b1|b3", JsonObject(mapOf("resolutionKey" to JsonPrimitive("b1|b3"), "status" to JsonPrimitive("approved")))),
             ),
         )
-        assertEquals(ClashApprovalResult.Saved, approvals().unapprove(session("manager"), cluster, decisions))
+        // The page's own id for the card names no document.
+        assertEquals(ClashApprovalResult.Saved, approvals().unapprove(session("manager"), cluster.copy(cardId = "b1|b2|b3"), decisions))
         assertEquals(listOf(
             SinkOp.DeleteDoc("$org/acceptedBookingClashes/b1|b2"),
             SinkOp.DeleteDoc("$org/acceptedBookingClashes/b2|b3"),

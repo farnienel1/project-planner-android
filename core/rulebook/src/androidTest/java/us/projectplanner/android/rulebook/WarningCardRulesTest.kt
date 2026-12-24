@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -14,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The 1.149.0 card and Dismiss wrappers (WarningCardRules.kt, P63 / P64) answer from the real packed rulebook exactly as
+ * The 1.149.0 card and Dismiss wrappers and the 1.159.0 clash cards (WarningCardRules.kt, P63 / P64, P544) answer from the real packed rulebook exactly as
  * the contract's own samples (`ruleCalls`), and the batched ones give the single calls' answers in order.
  */
 @RunWith(AndroidJUnit4::class)
@@ -46,6 +47,22 @@ class WarningCardRulesTest {
             val rows = sample.getValue("args").jsonArray[0].jsonArray.map { it.jsonObject }
             assertEquals(sample.name(), sample["expected"], engine.unbookedWarningDays(rows)?.let(::JsonArray))
         }
+    }
+
+    @Test fun everyClashCardSampleAnswersAsTheContract() = runTest {
+        samples("operativeClashCards").forEach { assertEquals(it.name(), it["expected"], engine.operativeClashCards(it.input())?.let(::JsonArray)) }
+        samples("managerClashCards").forEach { assertEquals(it.name(), it["expected"], engine.managerClashCards(it.input())?.let(::JsonArray)) }
+    }
+
+    /** P598 (owner, 23 Dec): a person whose account was erased is never a warning; the same bookings of a kept person are. */
+    @Test fun anErasedPersonsDoubleBookingIsNoCard() = runTest {
+        val sample = samples("operativeClashCards").first().input()
+        assertEquals(listOf("Pat Lee"), engine.operativeClashCards(sample)?.map { it.getValue("name").jsonPrimitive.content })
+        val erased = JsonArray(sample.getValue("users").jsonArray.map { user ->
+            val row = user.jsonObject
+            if (row.getValue("id").jsonPrimitive.content == "OP-1") JsonObject(row + mapOf("firstName" to JsonPrimitive("Deleted"), "surname" to JsonPrimitive("User"))) else row
+        })
+        assertEquals(emptyList<JsonObject>(), engine.operativeClashCards(JsonObject(sample + ("users" to erased))))
     }
 
     @Test fun everyDismissWritesSampleAnswersAsTheContract() = runTest {

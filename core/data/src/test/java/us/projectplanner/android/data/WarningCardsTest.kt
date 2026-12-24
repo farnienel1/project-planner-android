@@ -65,7 +65,7 @@ class WarningCardsTest {
     @Test fun aDaysUnbookedPeopleShareOneCardThatDismissesThemAll() = runTest {
         val cards = WarningCards.of(CannedEngine(answers), listOf(ada, clash, bob))
         val day = cards.byRow.getValue(ada.key)
-        // The same card for both rows, and none for the clash (P544).
+        // The same card for both rows, and none for the clash: it brings its own (P544, [ClashWarningRows]).
         assertEquals(day, cards.byRow.getValue(bob.key))
         assertEquals(setOf(ada.key, bob.key), cards.byRow.keys)
         assertEquals("unbooked-day-2026-12-15", day.key)
@@ -115,9 +115,15 @@ class WarningCardsTest {
         assertTrue(cards.byRow.values.all { it.dismiss != null })
     }
 
-    @Test fun nothingButClashesAsksNothing() = runTest {
+    /** A clash brings its own card, so only the question's words are asked for; with nothing active, nothing is. */
+    @Test fun nothingButClashesAsksOnlyForTheQuestionsWords() = runTest {
         val engine = CannedEngine(answers)
-        assertEquals(NoticeCards(), WarningCards.of(engine, listOf(clash)))
-        assertEquals(emptyList<String>(), engine.calls)
+        val cards = WarningCards.of(engine, listOf(clash))
+        assertEquals(emptyMap<String, NoticeCard>(), cards.byRow)
+        assertEquals("Dismiss permanently", cards.copy!!.confirm)
+        assertEquals(listOf("WARNING_DISMISS_COPY"), engine.calls)
+        val none = CannedEngine(answers)
+        assertEquals(NoticeCards(), WarningCards.of(none, emptyList()))
+        assertEquals(emptyList<String>(), none.calls)
     }
 }

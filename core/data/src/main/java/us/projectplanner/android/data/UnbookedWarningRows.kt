@@ -45,7 +45,7 @@ internal class UnbookedWarningRows(private val engine: RulebookEngine, private v
     ): List<NoticeRow>? {
         val start = window.text("startDayKey") ?: return null
         val end = window.text("endDayKey") ?: return null
-        val folded = engine.rosterPeople(users) ?: return null
+        val folded = engine.rosterPeople(withAdminMarks(users)) ?: return null
         val people = folded.people ?: return null
         val aliases = folded.userIdAliases ?: return null
         val input = engine.unbookedLabourInputFromRecords(UnbookedLabourInput.records(

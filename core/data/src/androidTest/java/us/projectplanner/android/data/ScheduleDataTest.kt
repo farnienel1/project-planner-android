@@ -322,6 +322,55 @@ class ScheduleDataTest {
         // P380: an operative booking clash is High (`operativeClashGroups`' `severity`).
         assertEquals("high", card.severity)
         assertTrue(state.approved.isEmpty())
+        // P544 (1.159.0): the card's words and its Dismiss are the rulebook's (`operativeClashCards`).
+        assertEquals("Operative booking clash", card.title)
+        assertEquals("Ollie Op is booked in two places on Tue 8 Dec.", card.sentence.joinToString("") { it.text })
+        assertEquals("Tue 8 Dec", card.dayText)
+        assertEquals(ClashOverlap("8.5h overlap", "07:30–16:00", null), card.overlap)
+        assertEquals("Approve if it's intentional and it'll be noted on the weekly report.", card.note)
+        assertEquals(
+            setOf(ClashBooking("b1", "C1", "One", "All day", "8.5h clashing"), ClashBooking("b2", "C2", "Two", "All day", "8.5h clashing")),
+            card.bookings.toSet(),
+        )
+        val ask = card.dismiss!!
+        assertEquals(listOf("b1|b2"), ask.keys)
+        assertEquals("Operative booking clash", ask.title)
+        assertTrue(ask.detail, ask.detail.startsWith("Ollie Op on Tue 8 Dec 2026: Operative booking clash.") && ask.detail.endsWith("8.5h overlap."))
+    }
+
+    /**
+     * An admin with two logins on one email, the plain one written last, and one booking under each: one admin's card
+     * (Medium), as on web and iOS, never none (review of #396). The overlap is on the organisation's own working day.
+     */
+    @Test fun anAdminWithTwoLoginsKeepsTheirClash() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "payrollTimePolicy" to mapOf("standardDayStart" to "08:00", "standardDayEnd" to "17:00"))),
+            "users" to stored.getValue("users") + listOf(
+                doc("amy", "organizationId" to "orgA", "email" to "amy@example.test", "role" to "admin", "firstName" to "Amy", "surname" to "Two", "passwordSet" to true, "updatedAt" to day("2026-01-01")),
+                doc("amy2", "organizationId" to "orgA", "email" to "amy@example.test", "role" to "operative", "firstName" to "Amy", "surname" to "Two", "passwordSet" to true, "updatedAt" to day("2026-12-01")),
+            ),
+            "bookings" to listOf(
+                doc("b1", "operativeId" to "amy", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+                doc("b2", "operativeId" to "amy2", "projectId" to "job-2", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            ),
+        )
+        val state = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled()
+        assertTrue("got $state", state is WarningsState.Ready)
+        val card = (state as WarningsState.Ready).active.single() as ClashCard
+        assertEquals("manager" to "medium", card.kind to card.severity)
+        assertEquals("Admin booking clash", card.title)
+        assertEquals("Amy Two is booked in two places on Tue 8 Dec.", card.sentence.joinToString("") { it.text })
+        assertEquals(setOf("b1", "b2"), card.bookings.map { it.id }.toSet())
+        assertEquals(ClashOverlap("9h overlap", "08:00–17:00", null), card.overlap)
+    }
+
+    /** A dismissed double booking is on neither list (`isClashGroupApproved` over every resolved key). */
+    @Test fun aDismissedClashIsGone() = runTest(timeout = 120.seconds) {
+        val ask = ((warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready).active.single() as ClashCard).dismiss!!
+        val docs = stored + ("warningResolutions" to ask.keys.map { doc(it, "resolutionKey" to it, "status" to "dismissed") })
+        val state = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertTrue("got $state", state.active.isEmpty())
+        assertTrue(state.approved.isEmpty())
     }
 
     @Test fun anApprovedClashMovesToApproved() = runTest(timeout = 120.seconds) {
@@ -504,14 +553,14 @@ class ScheduleDataTest {
         assertTrue(after.active.any { it.key == "unbooked-2026-12-10-ollie" })
     }
 
-    /** Without the bank holidays or the leave the check can't run: it is named, never an empty list or a 0. */
     /** The page's cards with the real rulebook: each unbooked day is one card that dismisses everyone on it (P63 / P64). */
     @Test fun theCardsAndTheirDismissAreTheRulebooks() = runTest(timeout = 120.seconds) {
         val ready = warnings(sources("ada"), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true), cards = true).settled() as WarningsState.Ready
         val rows = ready.active.filterIsInstance<NoticeRow>()
         assertTrue("no rows", rows.any { it.kind == NoticeRow.UNBOOKED })
-        // Every row but a clash has its card.
+        // Every row but a clash has its card; a clash brings its own.
         assertEquals(rows.map { it.key }.toSet(), ready.cards.byRow.keys)
+        assertEquals(listOf("b1|b2"), ready.active.filterIsInstance<ClashCard>().single().dismiss!!.keys)
         assertEquals("Dismiss", ready.cards.copy!!.button)
         val wednesday = rows.filter { it.kind == NoticeRow.UNBOOKED && it.dayKey == "2026-12-10" }.map { it.key }.toSet()
         val card = ready.cards.byRow.getValue(wednesday.first())
@@ -526,6 +575,7 @@ class ScheduleDataTest {
         assertEquals(NoticeCards(), counted.cards)
     }
 
+    /** Without the bank holidays or the leave the check can't run: it is named, never an empty list or a 0. */
     @Test fun unbookedLabourThatCantBeCheckedIsNamedNeverNone() = runTest(timeout = 120.seconds) {
         val noHolidays = warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
         assertTrue("skipped ${noHolidays.skipped}", WarningsData.CHECK_UNBOOKED in noHolidays.skipped)

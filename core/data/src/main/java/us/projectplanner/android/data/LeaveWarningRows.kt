@@ -50,7 +50,7 @@ internal class LeaveWarningRows(private val engine: RulebookEngine, private val 
         /** The job a booking is on (`bookingJobId`, [ScheduleSources.jobIdOf]); null without an answer. */
         jobIdOf: suspend (booking: JsonObject, collection: String) -> Maybe<String>?,
     ): List<NoticeRow>? {
-        val folded = engine.rosterPeople(users) ?: return null
+        val folded = engine.rosterPeople(withAdminMarks(users)) ?: return null
         val people = folded.people ?: return null
         val aliases = folded.userIdAliases ?: return null
         val leave = engine.labourHolidayInputs(holidays) ?: return null

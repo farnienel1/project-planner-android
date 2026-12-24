@@ -10,8 +10,6 @@ Do these after the next combined run has merged, in one docs PR: `python3 script
 
 **Known issues (`docs/ANDROID_KNOWN_ISSUES.md`)**
 - #145 is stale: the booking toast is built (#287, `BookingToastTracker`). Left: which notice raises it is copied from Swift until P217.
-- New Low from #382's review: the Clashes chip on Warnings still shows "· 0" and "No active warnings" when its check was skipped
-  (`WarningsScreen.kt`, `SKIPPED_BY_FILTER`).
 
 **Web requests (`docs/reports/WEB_ASKS_FOR_LAUNCH.md`)**
 - Drop P14, P161 (iPhone only), P8 and P560, and every number shipped in 1.144.0-1.149.0. Move P217 and P77 out of the blocking group.
