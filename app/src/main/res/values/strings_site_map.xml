@@ -1,22 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Site map (A44): the iPhone's wording (OrgSitesMapView info card). -->
+<!-- Site map (A44): the iPhone's wording (OrgSitesMapView). -->
 <resources>
     <string name="site_map_title">Site Map</string>
-    <string name="site_map_list_note">The map view comes in a later update. These are the jobs the map holds for this day.</string>
     <string name="site_map_project">Project</string>
     <string name="site_map_small_works">Small works</string>
+    <string name="site_map_small_works_kind">Small Works</string>
+    <string name="site_map_key">Map key: blue pins are projects, red pins are small works</string>
+    <string name="site_map_show_completed">Show completed jobs</string>
+    <string name="site_map_see_which">See which</string>
+    <string name="site_map_hint">Tap a pin to view job info</string>
+    <string name="site_map_empty">No jobs to show.</string>
+    <string name="site_map_locating">Finding the jobs on the map…</string>
+    <string name="site_map_pin">%1$s, %2$s</string>
+    <string name="site_map_untitled">Untitled site</string>
     <string name="site_map_previous">Previous</string>
     <string name="site_map_next">Next</string>
     <string name="site_map_job_number">Job Number</string>
     <string name="site_map_job_name">Job Name</string>
     <string name="site_map_client">Client</string>
     <string name="site_map_manager">Manager</string>
-    <string name="site_map_address">Address</string>
     <string name="site_map_na">N/A</string>
     <string name="site_map_on_site">On site</string>
-    <string name="site_map_empty">No jobs to show.</string>
-    <string name="site_map_status_active">Active</string>
-    <string name="site_map_status_upcoming">Upcoming</string>
-    <string name="site_map_status_completed">Completed</string>
-    <string name="site_map_status_inactive">Inactive</string>
+    <string name="site_map_hours">Hours</string>
+    <string name="site_map_overtime">Overtime</string>
+    <string name="site_map_on_leave">On leave</string>
+    <string name="site_map_hours_value">%1$sh</string>
+    <string name="site_map_overtime_value">%1$sh × %2$s</string>
+    <string name="site_map_leave_names">On annual leave: %1$s</string>
+    <string name="site_map_unknown_person">Unknown person</string>
+    <string name="site_map_no_bookings">No bookings for this day.</string>
+    <string name="site_map_unplaced_title">Jobs without an address</string>
+    <string name="site_map_unplaced_done">Done</string>
+    <string name="site_map_unplaced_none">Every job is on the map.</string>
+    <string name="site_map_no_address">No address</string>
+    <string name="site_map_retry">Retry</string>
+    <string name="site_map_set_pin">Set pin</string>
+    <string name="site_map_ask_admin">Ask an admin to set the pin</string>
+    <plurals name="site_map_unplaced_footer">
+        <item quantity="one">This job could not be placed on the map from its address. Set the pin by hand and it is saved to the job.</item>
+        <item quantity="other">These %1$d jobs could not be placed on the map from their addresses. Set the pin by hand and it is saved to the job.</item>
+    </plurals>
+    <string name="site_map_pin_unusable">That pin could not be used. Try again.</string>
+    <string name="site_map_pin_failed">The pin was not saved. Try again.</string>
 </resources>

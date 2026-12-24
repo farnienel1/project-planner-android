@@ -68,7 +68,8 @@ class JobFormContentTest {
     private var saves = 0
     private var cancels = 0
     private val picks = mutableListOf<Set<String>>()
-    private val actions = JobFormActions(onCancel = { cancels++ }, onSave = { saves++ }, onApplyPicks = { picks += it })
+    private val edits = mutableListOf<(JobFormInput) -> JobFormInput>()
+    private val actions = JobFormActions(onCancel = { cancels++ }, onSave = { saves++ }, onApplyPicks = { picks += it }, onEdit = { edits += it })
 
     private fun show(ui: JobFormUi.Ready) = rule.setContent { JobFormContent(ui, creating = ui.creating, smallWorks = ui.smallWorks, actions = actions) }
 
@@ -139,16 +140,40 @@ class JobFormContentTest {
         show(ready(creating = false, input = filled.copy(usesPin = true, addressLine1 = "", townCity = "", postcode = "", latitude = 51.5, longitude = -0.12)))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.pin"))
         rule.onNodeWithTag("jobForm.pin").assertTextEquals("Pinned at 51.50000, -0.12000")
-        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.pinElsewhere"))
-        rule.onNodeWithTag("jobForm.pinElsewhere").assertTextEquals("To set or move the pin, use the iPhone or web app.")
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.setPin"))
+        rule.onNodeWithTag("jobForm.setPin").performClick()
+        // The picker opens on the pin as it is; "Use this pin" puts it in the form, saved with the job.
+        rule.onNodeWithTag("pinPicker.use").assertIsEnabled().performClick()
+        rule.onNodeWithTag("pinPicker").assertDoesNotExist()
+        val form = edits.single()(filled)
+        assertEquals(Triple(true, 51.5, -0.12), Triple(form.usesPin, form.latitude, form.longitude))
     }
 
-    /** Known issue #148: no map on Android yet, so a new job shows no grey "Set pin on map" row that can't be pressed. */
-    @Test fun createHasNoPinRowWithoutAPin() {
+    /** iOS `setPinOnMapRow`: a new job can be given a pin; Cancel changes nothing. */
+    @Test fun createOffersThePinAndCancelLeavesTheFormAlone() {
         show(ready(creating = true))
-        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.timeline"))
-        rule.onNodeWithTag("jobForm.setPin").assertDoesNotExist()
-        rule.onNodeWithText("Set pin on map").assertDoesNotExist()
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.setPin"))
+        rule.onNodeWithText("Set pin on map").assertIsDisplayed()
+        rule.onNodeWithTag("jobForm.setPin.state", useUnmergedTree = true).assertTextEquals("Place exact site location · Optional")
+        rule.onNodeWithTag("jobForm.setPin").performClick()
+        rule.onNodeWithTag("pinPicker.use").assertIsNotEnabled()
+        rule.onNodeWithTag("pinPicker.cancel").performClick()
+        rule.onNodeWithTag("pinPicker").assertDoesNotExist()
+        assertEquals(0, edits.size)
+    }
+
+    /** iOS `expandAddressFieldsRow`: a pin just set folds the address away behind a row that shows it again. */
+    @Test fun aPinJustSetFoldsTheAddressAway() {
+        show(ready(creating = true, input = filled.copy(usesPin = true, latitude = 51.5, longitude = -0.12)))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.setPin"))
+        rule.onNodeWithTag("jobForm.setPin.state", useUnmergedTree = true).assertTextEquals("Map Pin has been set.")
+        rule.onNodeWithTag("jobForm.setPin").performClick()
+        rule.onNodeWithTag("pinPicker.use").performClick()
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.openAddress"))
+        rule.onNodeWithTag("jobForm.address1").assertDoesNotExist()
+        rule.onNodeWithTag("jobForm.openAddress").performClick()
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.address1"))
+        rule.onNodeWithTag("jobForm.address1").assertIsDisplayed()
     }
 
     @Test fun createUnderEachCondition() {
@@ -161,7 +186,7 @@ class JobFormContentTest {
             rule.onNodeWithTag("jobForm.required.count").assertUsable().assertTextNotCut()
             // Checked while it is on screen, before the page scrolls (a capture needs the node drawn).
             if (condition.dark) rule.onNodeWithTag("jobForm.required.count").assertStandsOutInDark()
-            listOf("jobForm.reference", "jobForm.siteName", "jobForm.postcode", "jobForm.timeline", "jobForm.classification", "jobForm.managers").forEach { tag ->
+            listOf("jobForm.reference", "jobForm.siteName", "jobForm.postcode", "jobForm.setPin", "jobForm.timeline", "jobForm.classification", "jobForm.managers").forEach { tag ->
                 rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }

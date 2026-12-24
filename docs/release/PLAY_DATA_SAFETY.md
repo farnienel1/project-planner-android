@@ -171,6 +171,7 @@ Web's `lib/legal/processors.ts` is the list our terms page shows. It doesn't nam
 - FCM: "iOS only" (:38). Android uses it too.
 - App Check: "Web" (:45). Android uses it with Play Integrity, and iOS with App Attest.
 - One service Android calls is not on web's list: `date.nager.at` for bank holidays (`BankHolidays.kt` :89). It receives only a country and a year, no personal data, so it is not a data type on this form. [Likely] It is a question for P145's list, not for Play.
+- Two more, since the site map (24 Dec): OpenStreetMap's tile server, which receives the map squares looked at, and `api.postcodes.io`, which receives the postcodes of jobs with no pin (`MapTiles.kt`, `PostcodeLookup.kt`). Neither gets a name, an account, a job's details or the phone's position (the app asks for no location permission). They are company site postcodes, not the user's own location, so no data type on this form changes. [Likely] Web's list already has both ("OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", surfaces "Web"); Android belongs on that row (P145).
 
 None of these change a Play answer. They only change who web's page says processes the data. [Certain]
 

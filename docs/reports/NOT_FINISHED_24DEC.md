@@ -7,7 +7,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Home and the menus
 - The Clients and Job types pages, with their menu rows and Home tiles: use the iPhone or web app; a "New client" notice says so (37, 560).
-- Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
 
 ## Schedule and bookings
 - Changing a whole group booking in one go: change it on the iPhone, or change each booking on Android (92, 139).
@@ -54,12 +53,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Taking one person off a scheduled talk: use the iPhone, or remove the talk and issue it again (580).
 
 ## Site audits and the map
-- Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
 - Creating a site audit on a job, and drafts: use the iPhone or web app. Your own audits can be created on
   Android, but always of the type "General", and their photos get no date stamp (25, 78).
 - Site audits on jobs, for operatives: use the iPhone or web app (25, 630).
-- The map itself, with a pin for each job: use the iPhone or web app; Android shows a list (25).
-- The small map on a job's Location page: use the Maps button there (171).
+- A job whose address has no postcode is not on the map: press "See which" on the Site map, then "Set pin" (689).
 
 ## Jobs and tasks
 - "Create client", "Manage job types" and "Create manager" inside the job form: use the iPhone or web app first (149).

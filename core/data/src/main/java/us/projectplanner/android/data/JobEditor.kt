@@ -419,6 +419,35 @@ class JobEditor(
         return withContext(NonCancellable) { writeEdit(session, collection, id, write) }
     }
 
+    /**
+     * A pin set by hand for a job the site map could not place (iOS `OrgSitesMapView` "Set pin", web `SetSitePinButton`).
+     * [job] is the `parseJobDocument` row as the map read it. The write is `jobSaveFields` with only `useMapPin`,
+     * `latitude` and `longitude` given and `mayChangeManagers` false, so the rulebook decides the pin's fields and nothing
+     * else on the job is written; plus `writeMetadataFields(uid, 'android')` and the server `updatedAt`. A place the
+     * rulebook does not take as a pin (`siteMapPlacement`: 0, 0 or off the map) is [JobSaveOutcome.NothingChanged].
+     *
+     * Online only, as an edit of the job ([JOB_EDIT_ACTION], P225).
+     */
+    suspend fun setPin(session: Session, job: JsonObject, collection: String, latitude: Double, longitude: Double): JobSaveOutcome {
+        when (val g = gate(creating = false)) {
+            ActionGate.Enabled -> Unit
+            is ActionGate.Disabled -> return JobSaveOutcome.Offline(g.message)
+            ActionGate.RulesUnavailable -> return JobSaveOutcome.RulesUnavailable
+        }
+        val id = job.text("id") ?: return JobSaveOutcome.RulesUnavailable
+        val pin = engine.siteMapStoredPin(JsonPrimitive(latitude), JsonPrimitive(longitude)) ?: return JobSaveOutcome.NothingChanged
+        val saveContext = JsonObject(mapOf(
+            "collection" to JsonPrimitive(collection),
+            "timeZone" to JsonPrimitive(session.timeZone),
+            "mayChangeManagers" to JsonPrimitive(false),
+            "managers" to JsonArray(emptyList()),
+            "accounts" to JsonArray(emptyList()),
+        ))
+        val input = JsonObject(pin.json() + ("useMapPin" to JsonPrimitive(true)))
+        val write = engine.jobSaveFields(storedAsOpened(job), input, saveContext) ?: return JobSaveOutcome.RulesUnavailable
+        return withContext(NonCancellable) { writeEdit(session, collection, id, write) }
+    }
+
     /** An edit's partial update ([JobSaveWrite]) to `{collection}/{id}`, with the write metadata and its Timestamps. */
     private suspend fun writeEdit(session: Session, collection: String, id: String, write: JobSaveWrite): JobSaveOutcome {
         if (!write.changed) return JobSaveOutcome.NothingChanged
