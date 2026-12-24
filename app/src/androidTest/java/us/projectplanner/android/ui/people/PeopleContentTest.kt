@@ -294,6 +294,13 @@ class PeopleContentTest {
         rule.onNodeWithTag("userProfile.detail.employment").assertDoesNotExist()
     }
 
+    @Test fun payThatCouldNotBeReadIsSaidNotLeftOut() {
+        rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.NotLoaded)), {}) }
+        rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.pay"))
+        rule.onNodeWithText("Pay details not loaded").assertIsDisplayed()
+        rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
+    }
+
     @Test fun aRemovedPersonIsNotFound() {
         rule.setContent { PersonContent(PageState.Ready(PersonUi.NotFound), {}) }
         rule.onNodeWithText("User not found").assertIsDisplayed()

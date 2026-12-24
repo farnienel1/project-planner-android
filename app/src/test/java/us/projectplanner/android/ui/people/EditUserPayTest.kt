@@ -219,6 +219,92 @@ class EditUserPayTest {
         assertFalse(run.controller.closed.value)
     }
 
+    /** A save that did not go through can be sent again as it is (iOS turns its Save off for no message). */
+    @Test fun afterAFailedSaveTheSameChangeCanBeSavedAgain() = runTest {
+        val answers = listOf(
+            UserEditSave.Failed("The server did not confirm the save."), UserEditSave.RulesUnavailable, UserEditSave.Offline,
+            UserEditSave.Refused("Pay history could not be loaded. Check your connection and save again."),
+        )
+        for (answer in answers) {
+            val run = start(editing = FakeEditing(answer))
+            act(run) { setRate("220") }
+            act(run) { save() }
+            act(run) { startPayChange("2026-12-31") }
+            assertTrue("$answer", run.ui.blockingMessage != null && run.ui.canSave)
+            assertEquals("220", run.ui.pay!!.rateText)
+            run.editing.answer = UserEditSave.Saved()
+            act(run) { save() }
+            act(run) { startPayChange("2026-12-31") }
+            assertEquals(run.editing.saves[0].pay, run.editing.saves[1].pay)
+            assertTrue(run.controller.closed.value)
+        }
+    }
+
+    // MARK: Somebody else's change while the question is open
+
+    private fun TestScope.askedTheDay(run: Run) {
+        act(run) { setRate("220") }
+        act(run) { save() }
+        assertTrue(run.ui.question is PayQuestion.RateStart)
+    }
+
+    @Test fun theSameRateSavedByAnotherMeanwhileIsSaid() = runTest {
+        val run = start()
+        askedTheDay(run)
+        run.states.value = ready(pay(amount = 220.0))
+        runCurrent()
+        act(run) { startPayChange("2026-12-31") }
+        assertEquals(PayQuestion.AlreadySaved, run.ui.question)
+        assertTrue(run.editing.saves.isEmpty())
+        assertEquals("220.00", run.ui.pay!!.rateText)
+        act(run) { closeQuestion() }
+        assertNull(run.ui.question)
+        assertFalse(run.ui.canSave)
+    }
+
+    @Test fun whatElseChangedIsStillSavedThen() = runTest {
+        val run = start()
+        act(run) { setSurname("Opp") }
+        askedTheDay(run)
+        run.states.value = ready(pay(amount = 220.0))
+        runCurrent()
+        act(run) { startPayChange("2026-12-31") }
+        assertNull(run.editing.saves.single().pay)
+        assertEquals(NameEdit("Olly", "Opp"), run.editing.saves.single().name)
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test fun payThatCouldNoLongerBeReadIsNotSaved() = runTest {
+        val run = start()
+        askedTheDay(run)
+        run.states.value = ready(pay = null)
+        runCurrent()
+        assertNull(run.ui.pay)
+        act(run) { startPayChange("2026-12-31") }
+        assertNull("not said to be saved: nobody knows", run.ui.question)
+        assertFalse(run.ui.canSave)
+        assertTrue(run.editing.saves.isEmpty())
+        run.states.value = ready()
+        runCurrent()
+        assertEquals("what was typed is kept", "220", run.ui.pay!!.rateText)
+        assertTrue(run.ui.canSave)
+    }
+
+    /** The rate typed before is not in that save: closing the page would drop it without a word. */
+    @Test fun aRateThatCouldNotBeSavedKeepsThePageOpen() = runTest {
+        val run = start()
+        act(run) { setRate("210") }
+        run.states.value = ready(pay = null)
+        runCurrent()
+        act(run) { setFirstName("Oliver") }
+        act(run) { save() }
+        assertEquals(listOf(true to null), run.editing.saves.map { (it.name != null) to it.pay })
+        assertFalse(run.controller.closed.value)
+        run.states.value = ready()
+        runCurrent()
+        assertEquals("the rate waits to be saved", "210", run.ui.pay!!.rateText)
+    }
+
     @Test fun withNoTodayFromTheRulesNothingIsAskedOrSaved() = runTest {
         val run = start(rules = FakeRules(days = null))
         act(run) { setRate("220") }

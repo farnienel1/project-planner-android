@@ -130,6 +130,33 @@ class ProfilePhotoSaverTest {
         assertTrue(sink.sets.isEmpty())
     }
 
+    /** Edit user (parity A56): the photo and its link go to the person it is of; "changed by" stays the one who did it. */
+    @Test fun anAdminChangesSomebodyElsesPhoto() = runTest {
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session, jpeg(), "o1"))
+        val theirs = "organizations/org1/userProfiles/o1/profile.jpg"
+        assertEquals(listOf(theirs to "image/jpeg"), store.puts)
+        assertEquals(listOf(theirs), linksAsked)
+        val (doc, fields) = sink.written.single()
+        assertEquals("users/o1", doc)
+        assertEquals(url, fields["profilePhotoURL"])
+        assertEquals("u1", fields["updatedBy"])
+    }
+
+    /** Who may: §24's answer for that person's own photo path, asked as the viewer. No answer is never a yes. */
+    @Test fun whoMayReplaceAPhotoIsAskedForItsPath() = runTest {
+        val admin = JsonObject(mapOf("isAdmin" to JsonPrimitive(true)))
+        val asked = mutableListOf<JsonObject>()
+        val rules = answers() + mapOf<String, (JsonArray) -> JsonElement>("fileDeletePermission" to { a ->
+            asked += a[0].jsonObject
+            JsonObject(mapOf("allowed" to JsonPrimitive(a[0].jsonObject["viewerRole"] == admin)))
+        })
+        assertEquals(true, mayReplaceProfilePhoto(CannedEngine(rules), session, "o1", admin, 5))
+        assertEquals(false, mayReplaceProfilePhoto(CannedEngine(rules), session, "o1", JsonObject(emptyMap()), 5))
+        assertEquals("organizations/org1/userProfiles/o1/profile.jpg", asked.first()["storagePath"]!!.jsonPrimitive.content)
+        assertEquals("u1", asked.first()["viewerUserId"]!!.jsonPrimitive.content)
+        assertNull(mayReplaceProfilePhoto(CannedEngine(answers()), session, "o1", admin, 5))
+    }
+
     @Test fun offlineNothingIsSentAndTheRulebooksWordsAreShown() = runTest {
         online.value = false
         assertEquals(ProfilePhotoOutcome.Offline("You're offline. This needs the internet."), saver().save(session, jpeg()))

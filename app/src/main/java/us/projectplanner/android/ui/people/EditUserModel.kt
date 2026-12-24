@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,6 +25,7 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
@@ -30,6 +34,8 @@ import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.profile.PhotoTarget
+import us.projectplanner.android.ui.profile.ProfilePhotoChange
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -44,6 +50,7 @@ class EditUserViewModel @Inject constructor(
     private val adder: UserAdder,
     private val auth: AuthRepository,
     private val connectivity: Connectivity,
+    photos: ProfilePhotoSaver,
     private val serverReads: UserDeleteReads,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -77,8 +84,19 @@ class EditUserViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountActionsUi())
     val accountActions: AccountActions get() = accountController.value ?: NoAccountActions
 
+    private var photoTarget: PhotoTarget? = null
+
+    /**
+     * The camera on the person's photo (iOS `uploadPickedProfilePhoto`). An upload goes on when the page is left, as the
+     * iPhone's does.
+     */
+    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { photoTarget }
+
+    override fun onCleared() = photoChange.close()
+
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (controller.value != null) return
+        photoTarget = PhotoTarget(session, shared.engine, id)
         val people = peopleData(session, shared, config, this)
         val data = EditUserData(
             shared.engine, shared.listener, session, people, shared.organization(session),

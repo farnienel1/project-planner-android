@@ -9,9 +9,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 
 // Edit user's pay, employment type and name (RULEBOOK §8, §11). Web lib/canonical: userProfile.ts
-// (`employmentEffectiveLabel`, `applyEmploymentTypeChange`), payRate.ts (`payRateChangeWrites`), timesheetPayroll.ts
-// (`personRateHistoryIds`) and memberNames.ts (`memberNameEditPlan`, `memberNameValidationError`, `memberNameWriteFields`,
-// `memberNamePath`). Kotlin passes the inputs and reads the answers back; a null return is "no answer".
+// (`employmentEffectiveLabel`, `applyEmploymentTypeChange`), payRate.ts (`payRateChangeWrites`, `exclusiveRates`),
+// operationsDocuments.ts (`operativeProfileWriteFields`), timesheetPayroll.ts (`personRateHistoryIds`) and memberNames.ts
+// (`memberNameEditPlan`, `memberNameValidationError`, `memberNameWriteFields`, `memberNamePath`). Kotlin passes the inputs
+// and reads the answers back; a null return is "no answer".
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 
@@ -136,6 +137,28 @@ suspend fun RulebookEngine.payRateChangeWrites(
         null -> null
     }
 }
+
+/**
+ * `exclusiveRates({ payBasis, dayRate, hourlyRate })` for [amount] paid by [basis]: `{ payBasis, dayRate, hourlyRate }`,
+ * the one basis and the one amount a rate save writes, the other amount null (§8). iOS:
+ * `CanonicalBusinessEngine.exclusiveRates`, in `FirebaseBackend.exclusivePayFields`.
+ */
+suspend fun RulebookEngine.exclusiveRates(basis: String, amount: Double): JsonObject? = answer(
+    "exclusiveRates",
+    JsonObject(mapOf(
+        "payBasis" to JsonPrimitive(basis),
+        "dayRate" to number(amount.takeUnless { basis == "hourly" }),
+        "hourlyRate" to number(amount.takeIf { basis == "hourly" }),
+    )),
+) as? JsonObject
+
+/**
+ * `operativeProfileWriteFields(before, next)` → `{ set, remove }`: the partial update of the person's pay copy,
+ * `operativeProfiles/{uid}` (§1; "Atomic saves"). [before] is the document the server has, null when there is none. iOS:
+ * `CanonicalBusinessEngine` through `FirebaseBackend.writeOperationsDocument("operativeProfileWriteFields")`.
+ */
+suspend fun RulebookEngine.operativeProfileWriteFields(before: JsonObject?, next: JsonObject): JsonObject? =
+    answer("operativeProfileWriteFields", before ?: JsonNull, next) as? JsonObject
 
 /** The ids a person's pay-rate history may be filed under. */
 data class RateHistoryIds(val userIds: List<String>, val operativeIds: List<String>)
