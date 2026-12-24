@@ -1,0 +1,227 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The toolbox talk issuing wrappers (ToolboxIssueRules.kt, rulebook 1.162.0 P470 and the scheduled talks of 1.152.0
+ * P360) answer from the real packed rulebook exactly as the contract's own samples (`ruleCalls`). The picker's and the
+ * talk reader's samples pass their own small `library`, which the app never does (the built-in talks are inside the
+ * script), so those two are read against the engine's own answer without one.
+ */
+@RunWith(AndroidJUnit4::class)
+class ToolboxIssueRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }
+        .filter { it["function"]?.jsonPrimitive?.content == function }
+        .also { assertTrue("the contract has samples of $function", it.isNotEmpty()) }
+
+    private fun JsonObject.name() = getValue("name").jsonPrimitive.content
+    private fun JsonObject.input() = getValue("input").jsonObject
+    private fun JsonObject.args() = getValue("args").jsonArray
+    private fun JsonObject.expected() = getValue("expected").jsonObject
+    private fun JsonObject.words(name: String) = this[name]?.jsonPrimitive?.contentOrNull
+    private fun JsonObject.array(name: String) = this[name] as? JsonArray ?: JsonArray(emptyList())
+    private fun JsonObject.texts(name: String) = array(name).map { it.jsonPrimitive.content }
+    private fun JsonObject.objects(name: String) = array(name).map { it.jsonObject }
+
+    // MARK: The writes
+
+    private fun assertWrite(sample: JsonObject, answer: ToolboxTalkWrite?) {
+        val expected = sample.expected()
+        assertNotNull(sample.name(), answer)
+        assertEquals(sample.name(), expected, answer!!.plan)
+        assertEquals(sample.name(), expected.words("action"), answer.action)
+        assertEquals(sample.name(), expected.getValue("withWriteMetadata").jsonPrimitive.boolean, answer.withWriteMetadata)
+        assertEquals(sample.name(), expected.words("refusal"), answer.refusal)
+        assertEquals(sample.name(), expected.words("message"), answer.message)
+        assertEquals(sample.name(), expected.objects("notices"), answer.notices)
+    }
+
+    @Test fun everyIssueSampleAnswersAsTheContract() = runTest {
+        samples("toolboxTalkIssueWrite").forEach { assertWrite(it, engine.toolboxTalkIssueWrite(it.input())) }
+    }
+
+    /** The same issue id with other people picked: nothing is written, and only the people on the stored talk are told. */
+    @Test fun aRetryWithOtherPeopleTellsOnlyTheStoredOnes() = runTest {
+        val sample = samples("toolboxTalkIssueWrite").single { it.name().startsWith("a retry with other people") }
+        val answer = engine.toolboxTalkIssueWrite(sample.input())
+        assertEquals(ToolboxWriteAction.NONE, answer?.action)
+        assertEquals(null, answer?.message)
+        assertEquals(listOf("U-2"), answer?.notices?.map { it.text("userId") })
+    }
+
+    @Test fun everyAddPeopleSampleAnswersAsTheContract() = runTest {
+        samples("toolboxTalkAddRecipientsWrite").forEach { assertWrite(it, engine.toolboxTalkAddRecipientsWrite(it.input())) }
+    }
+
+    // MARK: The people
+
+    @Test fun everyPeopleSampleAnswersAsTheContract() = runTest {
+        samples("toolboxTalkRecipientChoices").forEach { sample ->
+            val input = sample.input()
+            val expected = sample.expected()
+            val answer = engine.toolboxTalkRecipientChoices(
+                ToolboxPeopleSources(input.array("users"), input.array("operatives"), input.array("managers"), input.array("bookings"), input.array("managerSiteBookings")),
+                jobId = input.words("jobId").orEmpty(),
+                alreadySentUserIds = input.texts("alreadySentUserIds"),
+                search = input.words("search").orEmpty(),
+                trade = input.words("trade"),
+            )
+            val wanted = ToolboxRecipientChoices(
+                trades = expected.texts("trades"),
+                groups = expected.objects("groups").map { group ->
+                    ToolboxPeopleGroup(group.words("trade")!!, group.objects("people").map { person ->
+                        ToolboxPerson(person.words("userId")!!, person.words("name")!!, person.words("trade")!!, person.getValue("live").jsonPrimitive.boolean)
+                    })
+                },
+                eligibleUserIds = expected.texts("eligibleUserIds"),
+                emptyText = expected.words("emptyText")!!,
+            )
+            assertEquals(sample.name(), wanted, answer)
+        }
+    }
+
+    @Test fun everySelectedTextSampleAnswersAsTheContract() = runTest {
+        samples("toolboxRecipientsSelectedText").forEach {
+            assertEquals(it.name(), it["expected"]?.jsonPrimitive?.content, engine.toolboxRecipientsSelectedText(it.args()[0].jsonPrimitive.int))
+        }
+    }
+
+    // MARK: When
+
+    @Test fun everyScheduleSampleAnswersAsTheContract() = runTest {
+        samples("toolboxScheduleDefaults").forEach {
+            val expected = it.expected()
+            assertEquals(
+                it.name(), ToolboxScheduleChoice(expected.words("dayKey")!!, expected.words("time")!!),
+                engine.toolboxScheduleDefaults(it.args()[0].jsonPrimitive.long, it.args()[1].jsonPrimitive.content),
+            )
+        }
+        samples("toolboxScheduleTime").forEach {
+            val input = it.input()
+            val expected = it.expected()
+            assertEquals(
+                it.name(),
+                ToolboxScheduleTime(
+                    publishAtMs = expected.getValue("publishAtMs").jsonPrimitive.longOrNull,
+                    isPast = expected.getValue("isPast").jsonPrimitive.boolean,
+                    buttonText = expected.words("buttonText")!!,
+                    goesLiveText = expected.words("goesLiveText")!!,
+                ),
+                engine.toolboxScheduleTime(
+                    ToolboxScheduleChoice(input.words("dayKey").orEmpty(), input.words("time").orEmpty()),
+                    input.getValue("nowMs").jsonPrimitive.long, input.words("timeZone")!!,
+                ),
+            )
+        }
+    }
+
+    @Test fun scheduledTalksAnswerAsTheContract() = runTest {
+        samples("toolboxScheduledTalks").forEach { sample ->
+            val input = sample.input()
+            val expected = sample.expected()
+            // The sample passes its own `libraryTalks`, for titles only; the job's talks and the library's are one list here.
+            val answer = engine.toolboxScheduledTalks(
+                input.objects("issues"), input.objects("talks") + input.objects("libraryTalks"), input.objects("ramsDocuments"),
+                input.getValue("nowMs").jsonPrimitive.long, input.words("timeZone")!!,
+            )
+            assertEquals(sample.name(), expected.words("title"), answer?.title)
+            assertEquals(sample.name(), expected.words("emptyText"), answer?.emptyText)
+            assertEquals(sample.name(), expected.objects("rows").map { it.words("issueId") to it.words("whenText") }, answer?.rows?.map { it.issueId to it.whenText })
+            assertEquals(sample.name(), expected.objects("rows").map { it.words("recipientsText") }, answer?.rows?.map { it.recipientsText })
+        }
+    }
+
+    // MARK: The library
+
+    @Test fun thePlatformsTalksAnswerAsTheContract() = runTest {
+        samples("toolboxPlatformLibraryTalks").forEach { assertEquals(it.name(), it["expected"], engine.toolboxPlatformLibraryTalks(it.input())) }
+        assertEquals(listOf("toolboxTalkLibrary", "toolboxLibrary", "healthSafetyLibrary"), engine.toolboxPlatformLibraryDocIds())
+    }
+
+    private val none = JsonArray(emptyList())
+    private val uploaded = JsonArray(listOf(objOf("""{"id":"up-1","title":"Hot works","category":"General","isGeneral":true,"source":"uploaded"}""")))
+
+    /** RULEBOOK §39: 568 built-in talks, and the job's own upload with them. */
+    @Test fun thePickerHoldsTheBuiltInTalksAndTheJobsOwn() = runTest {
+        val builtIn = engine.toolboxTalkPicker(none, none, "", null)!!
+        assertEquals("568 talks", builtIn.countText)
+        assertEquals(listOf("All", "General"), builtIn.trades.take(2))
+        assertEquals(568, builtIn.groups.sumOf { it.talks.size })
+        assertEquals("Search toolbox talks", builtIn.searchPlaceholder)
+        val withUpload = engine.toolboxTalkPicker(none, uploaded, "hot works", "General")!!
+        assertTrue(withUpload.groups.flatMap { it.talks }.any { it.id == "up-1" && it.title == "Hot works" })
+        val nothing = engine.toolboxTalkPicker(none, none, "no talk is called this", null)!!
+        assertEquals(emptyList<ToolboxPickerGroup>(), nothing.groups)
+        assertEquals("No talks match this search.", nothing.emptyText)
+    }
+
+    @Test fun thePickerReadsTheEnginesOwnAnswer() = runTest {
+        val input = objOf("""{"platformTalks":[],"storedTalks":[],"search":"ladder","trade":null}""")
+        val raw = engine.call("toolboxTalkPicker", JsonArray(listOf(input))).valueOrNull()!!.jsonObject
+        val read = engine.toolboxTalkPicker(none, none, "ladder", null)!!
+        assertTrue(read.groups.isNotEmpty())
+        assertEquals(raw.objects("groups").map { it.words("category") }, read.groups.map { it.category })
+        assertEquals(
+            raw.objects("groups").flatMap { it.objects("talks") }.map { listOf(it.words("id"), it.words("reference"), it.words("title"), it.words("detailText")) },
+            read.groups.flatMap { it.talks }.map { listOf(it.id, it.reference, it.title, it.detailText) },
+        )
+    }
+
+    @Test fun aTalkIsFoundByItsIdInAnyCase() = runTest {
+        val id = engine.toolboxTalkPicker(none, none, "", null)!!.groups.first().talks.first().id
+        val talk = engine.toolboxTalkById(none, none, id.lowercase())?.value
+        assertEquals(id, talk?.text("id"))
+        assertTrue(talk?.text("purpose").orEmpty().isNotEmpty())
+        assertEquals(Maybe(null), engine.toolboxTalkById(none, none, "no such talk"))
+        assertEquals("Hot works", engine.toolboxTalkById(none, uploaded, "UP-1")?.value?.text("title"))
+    }
+
+    @Test fun everyTradeTextSampleAnswersAsTheContract() = runTest {
+        samples("toolboxTalkTradeText").forEach { assertEquals(it.name(), it["expected"]?.jsonPrimitive?.content, engine.toolboxTalkTradeText(it.args()[0].jsonObject)) }
+    }
+
+    // MARK: Words
+
+    @Test fun theScreensWordsAreTheRulebooks() = runTest {
+        assertEquals(
+            ToolboxIssueCopy(
+                issueTitle = "Issue toolbox talk",
+                scheduleTitle = "Schedule toolbox talk",
+                issueNow = "Issue now",
+                addTitle = "Send to further operatives",
+                addHeading = "People who have not received this talk yet",
+                addRecipients = "Add recipients",
+                signAsIssuer = "Sign as issuer",
+                searchPeople = "Search people or trade",
+                selectAll = "Select all",
+                clearGroup = "Clear",
+                liveChip = "Live",
+            ),
+            engine.toolboxIssueCopy(),
+        )
+    }
+
+    /** Issuing is on no offline list, so it is online only (RULEBOOK §2), as every action the rulebook does not name. */
+    @Test fun issuingIsOnlineOnly() = runTest {
+        assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("health_safety.issue_toolbox_talk"))
+    }
+}

@@ -1,0 +1,334 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+// Issuing a toolbox talk (rulebook 1.162.0, P470; RULEBOOK §39; parity A54). Web lib/canonical/toolboxTalkLibrary.ts and
+// toolboxTalkIssuing.ts, and the scheduled talks of toolboxTalkSigning.ts (1.152.0, P360). iOS has no wrapper for any of
+// them yet: it does the same in Swift (`HSIssueTalkSheet`, `HSAddRecipientsSheet`, `HSScheduledTalksView`,
+// `ProjectHealthSafetyViewModel.issueTalk` / `addRecipients`, `NotificationService.notifyToolboxTalkIssued`). Kotlin only
+// passes inputs and returns answers; a null return means the engine had no answer ("Couldn't load the rules — try again").
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun strings(values: Collection<String>) = JsonArray(values.map(::JsonPrimitive))
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asStrings(): List<String>? = (this as? JsonArray)?.map { it.asText() ?: return null }
+
+private fun JsonElement?.longOrNull(): Long? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toLong()
+
+private fun JsonElement?.boolean(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+// MARK: - Words
+
+/** The issuing screens' words (`TOOLBOX_ISSUE_COPY`, `TOOLBOX_TALK_PICKER_COPY.searchPlaceholder`, `TOOLBOX_LIVE_CHIP`). */
+data class ToolboxIssueCopy(
+    val issueTitle: String,
+    val scheduleTitle: String,
+    val issueNow: String,
+    val addTitle: String,
+    val addHeading: String,
+    val addRecipients: String,
+    val signAsIssuer: String,
+    val searchPeople: String,
+    val selectAll: String,
+    val clearGroup: String,
+    /** The people chip that lists only those booked on the job; never one of `trades`, so the app adds it. */
+    val liveChip: String,
+)
+
+suspend fun RulebookEngine.toolboxIssueCopy(): ToolboxIssueCopy? {
+    val copy = constant("TOOLBOX_ISSUE_COPY").valueOrNull() as? JsonObject ?: return null
+    val live = constantText("TOOLBOX_LIVE_CHIP") ?: return null
+    return ToolboxIssueCopy(
+        issueTitle = copy.text("issueTitle") ?: return null,
+        scheduleTitle = copy.text("scheduleTitle") ?: return null,
+        issueNow = copy.text("issueNow") ?: return null,
+        addTitle = copy.text("addTitle") ?: return null,
+        addHeading = copy.text("addHeading") ?: return null,
+        addRecipients = copy.text("addRecipients") ?: return null,
+        signAsIssuer = copy.text("signAsIssuer") ?: return null,
+        searchPeople = copy.text("searchPeople") ?: return null,
+        selectAll = copy.text("selectAll") ?: return null,
+        clearGroup = copy.text("clearGroup") ?: return null,
+        liveChip = live,
+    )
+}
+
+// MARK: - The library
+
+/** `TOOLBOX_PLATFORM_LIBRARY_DOC_IDS`: the documents under `platformConfig`; the first one with talks is used. */
+suspend fun RulebookEngine.toolboxPlatformLibraryDocIds(): List<String>? = constantStrings("TOOLBOX_PLATFORM_LIBRARY_DOC_IDS")
+
+/** `toolboxPlatformLibraryTalks(data)`: the talks one of those documents holds. */
+suspend fun RulebookEngine.toolboxPlatformLibraryTalks(data: JsonObject): JsonArray? =
+    call("toolboxPlatformLibraryTalks", args(data)).valueOrNull() as? JsonArray
+
+/** One talk on the picker. */
+data class ToolboxPickerTalk(val id: String, val reference: String, val title: String, val detailText: String)
+
+/** One heading of the picker and its talks, A to Z. */
+data class ToolboxPickerGroup(val category: String, val talks: List<ToolboxPickerTalk>)
+
+/** `toolboxTalkPicker`'s answer. */
+data class ToolboxTalkPicker(
+    val countText: String,
+    /** The chips: "All", "General", then the trades. */
+    val trades: List<String>,
+    val groups: List<ToolboxPickerGroup>,
+    val searchPlaceholder: String,
+    val emptyText: String,
+)
+
+private fun libraryInput(platformTalks: JsonArray, storedTalks: JsonArray, vararg more: Pair<String, JsonElement>) =
+    JsonObject(mapOf("platformTalks" to platformTalks, "storedTalks" to storedTalks) + more)
+
+/**
+ * `toolboxTalkPicker({ platformTalks, storedTalks, search, trade })`: the talks that can be issued on the job. The
+ * built-in library is inside the packed script and is never passed. [storedTalks] is the job's `talks` as stored;
+ * [trade] is a chip as the answer gave it (null: all).
+ */
+suspend fun RulebookEngine.toolboxTalkPicker(platformTalks: JsonArray, storedTalks: JsonArray, search: String, trade: String?): ToolboxTalkPicker? {
+    val input = libraryInput(
+        platformTalks, storedTalks,
+        "search" to JsonPrimitive(search), "trade" to (trade?.let(::JsonPrimitive) ?: JsonNull),
+    )
+    val answer = call("toolboxTalkPicker", args(input)).valueOrNull() as? JsonObject ?: return null
+    return ToolboxTalkPicker(
+        countText = answer.text("countText") ?: return null,
+        trades = answer["trades"].asStrings() ?: return null,
+        groups = (answer["groups"] as? JsonArray)?.map { row ->
+            val group = row as? JsonObject ?: return null
+            ToolboxPickerGroup(
+                category = group.text("category") ?: return null,
+                talks = (group["talks"] as? JsonArray)?.map { item ->
+                    val talk = item as? JsonObject ?: return null
+                    ToolboxPickerTalk(
+                        id = talk.text("id") ?: return null,
+                        reference = talk.text("reference").orEmpty(),
+                        title = talk.text("title") ?: return null,
+                        detailText = talk.text("detailText").orEmpty(),
+                    )
+                } ?: return null,
+            )
+        } ?: return null,
+        searchPlaceholder = answer.text("searchPlaceholder") ?: return null,
+        emptyText = answer.text("emptyText") ?: return null,
+    )
+}
+
+/** `toolboxTalkById({ platformTalks, storedTalks, talkId })`: the whole talk to issue; [Maybe] of null when there is none. */
+suspend fun RulebookEngine.toolboxTalkById(platformTalks: JsonArray, storedTalks: JsonArray, talkId: String): Maybe<JsonObject>? =
+    when (val answer = call("toolboxTalkById", args(libraryInput(platformTalks, storedTalks, "talkId" to JsonPrimitive(talkId)))).valueOrNull()) {
+        null -> null
+        JsonNull -> Maybe(null)
+        is JsonObject -> Maybe(answer)
+        else -> null
+    }
+
+/** `toolboxTalkTradeText(talk)`: "General", or the talk's trades. */
+suspend fun RulebookEngine.toolboxTalkTradeText(talk: JsonObject): String? = call("toolboxTalkTradeText", args(talk)).valueOrNull().asText()
+
+// MARK: - The people
+
+data class ToolboxPerson(val userId: String, val name: String, val trade: String, val live: Boolean)
+
+data class ToolboxPeopleGroup(val trade: String, val people: List<ToolboxPerson>)
+
+/** `toolboxTalkRecipientChoices`' answer. */
+data class ToolboxRecipientChoices(
+    /** The chips: "All", then "General" and the trades. [ToolboxIssueCopy.liveChip] is the app's to add. */
+    val trades: List<String>,
+    val groups: List<ToolboxPeopleGroup>,
+    val eligibleUserIds: List<String>,
+    val emptyText: String,
+)
+
+/** The lists `toolboxTalkRecipientChoices` reads: every users document of the organisation (never one per email), the Operatives and managers rows and both booking lists. */
+data class ToolboxPeopleSources(
+    val users: JsonArray,
+    val operatives: JsonArray,
+    val managers: JsonArray,
+    val bookings: JsonArray,
+    val managerSiteBookings: JsonArray,
+)
+
+/**
+ * `toolboxTalkRecipientChoices({ users, jobId, bookings, managerSiteBookings, operatives, managers, alreadySentUserIds,
+ * search, trade })`: who a talk can be sent to, one entry per person. [alreadySentUserIds] is who already has the talk
+ * ("Send to further operatives"); [trade] is a chip of the answer or [ToolboxIssueCopy.liveChip] (null: all).
+ */
+suspend fun RulebookEngine.toolboxTalkRecipientChoices(
+    sources: ToolboxPeopleSources,
+    jobId: String,
+    alreadySentUserIds: List<String>,
+    search: String,
+    trade: String?,
+): ToolboxRecipientChoices? {
+    val input = JsonObject(mapOf(
+        "users" to sources.users,
+        "operatives" to sources.operatives,
+        "managers" to sources.managers,
+        "bookings" to sources.bookings,
+        "managerSiteBookings" to sources.managerSiteBookings,
+        "jobId" to JsonPrimitive(jobId),
+        "alreadySentUserIds" to strings(alreadySentUserIds),
+        "search" to JsonPrimitive(search),
+        "trade" to (trade?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    val answer = call("toolboxTalkRecipientChoices", args(input)).valueOrNull() as? JsonObject ?: return null
+    return ToolboxRecipientChoices(
+        trades = answer["trades"].asStrings() ?: return null,
+        groups = (answer["groups"] as? JsonArray)?.map { row ->
+            val group = row as? JsonObject ?: return null
+            ToolboxPeopleGroup(
+                trade = group.text("trade") ?: return null,
+                people = (group["people"] as? JsonArray)?.map { item ->
+                    val person = item as? JsonObject ?: return null
+                    ToolboxPerson(
+                        userId = person.text("userId") ?: return null,
+                        name = person.text("name") ?: return null,
+                        trade = person.text("trade").orEmpty(),
+                        live = person["live"].boolean() ?: return null,
+                    )
+                } ?: return null,
+            )
+        } ?: return null,
+        eligibleUserIds = answer["eligibleUserIds"].asStrings() ?: return null,
+        emptyText = answer.text("emptyText") ?: return null,
+    )
+}
+
+/** `toolboxRecipientsSelectedText(count)`: the prompt while nobody is chosen, then "3 selected". */
+suspend fun RulebookEngine.toolboxRecipientsSelectedText(count: Int): String? =
+    call("toolboxRecipientsSelectedText", args(JsonPrimitive(count))).valueOrNull().asText()
+
+// MARK: - When
+
+/** A day of the organisation's calendar and a clock time of its day ("08:00"). */
+data class ToolboxScheduleChoice(val dayKey: String, val time: String)
+
+/** `toolboxScheduleDefaults(nowMs, timeZone)`: what the date and time open on. */
+suspend fun RulebookEngine.toolboxScheduleDefaults(nowMs: Long, timeZone: String): ToolboxScheduleChoice? {
+    val answer = call("toolboxScheduleDefaults", args(JsonPrimitive(nowMs), JsonPrimitive(timeZone))).valueOrNull() as? JsonObject ?: return null
+    return ToolboxScheduleChoice(answer.text("dayKey") ?: return null, answer.text("time") ?: return null)
+}
+
+/** `toolboxScheduleTime`'s answer: [publishAtMs] null when the choice is no time, [buttonText] what the button does then. */
+data class ToolboxScheduleTime(val publishAtMs: Long?, val isPast: Boolean, val buttonText: String, val goesLiveText: String)
+
+/** `toolboxScheduleTime({ dayKey, time, nowMs, timeZone })`: the choice as a moment, on the organisation's clock. */
+suspend fun RulebookEngine.toolboxScheduleTime(choice: ToolboxScheduleChoice, nowMs: Long, timeZone: String): ToolboxScheduleTime? {
+    val input = JsonObject(mapOf(
+        "dayKey" to JsonPrimitive(choice.dayKey), "time" to JsonPrimitive(choice.time),
+        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
+    ))
+    val answer = call("toolboxScheduleTime", args(input)).valueOrNull() as? JsonObject ?: return null
+    return ToolboxScheduleTime(
+        publishAtMs = answer["publishAtMs"].longOrNull(),
+        isPast = answer["isPast"].boolean() ?: return null,
+        buttonText = answer.text("buttonText") ?: return null,
+        goesLiveText = answer.text("goesLiveText").orEmpty(),
+    )
+}
+
+/** One scheduled talk (`toolboxScheduledTalks`): "Scheduled for 17 Dec 2026, 08:00", "3 recipients". */
+data class ToolboxScheduledTalk(val issueId: String, val title: String, val whenText: String, val recipientsText: String)
+
+data class ToolboxScheduledTalks(val title: String, val emptyText: String, val rows: List<ToolboxScheduledTalk>)
+
+/**
+ * `toolboxScheduledTalks({ issues, talks, ramsDocuments, nowMs, timeZone })`: the talks still waiting for their time, the
+ * soonest first. Every issue not among them has been issued: nobody is asked to sign, counted or reminded for a
+ * scheduled one (RULEBOOK §39). The lists are the health & safety reader's rows.
+ */
+suspend fun RulebookEngine.toolboxScheduledTalks(
+    issues: List<JsonObject>,
+    talks: List<JsonObject>,
+    ramsDocuments: List<JsonObject>,
+    nowMs: Long,
+    timeZone: String,
+): ToolboxScheduledTalks? {
+    val input = JsonObject(mapOf(
+        "issues" to JsonArray(issues), "talks" to JsonArray(talks), "ramsDocuments" to JsonArray(ramsDocuments),
+        "nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone),
+    ))
+    val answer = call("toolboxScheduledTalks", args(input)).valueOrNull() as? JsonObject ?: return null
+    return ToolboxScheduledTalks(
+        title = answer.text("title") ?: return null,
+        emptyText = answer.text("emptyText") ?: return null,
+        rows = (answer["rows"] as? JsonArray)?.map { item ->
+            val row = item as? JsonObject ?: return null
+            ToolboxScheduledTalk(
+                issueId = row.text("issueId") ?: return null,
+                title = row.text("title") ?: return null,
+                whenText = row.text("whenText") ?: return null,
+                recipientsText = row.text("recipientsText") ?: return null,
+            )
+        } ?: return null,
+    )
+}
+
+// MARK: - The writes
+
+/** What `toolboxTalkIssueWrite` / `toolboxTalkAddRecipientsWrite` say to do (`action`). */
+object ToolboxWriteAction {
+    /** The job's H&S document does not exist yet: a merge write with the same fields. */
+    const val CREATE = "create"
+    const val UPDATE = "update"
+
+    /** Nothing to write: the same issue is stored already, or nobody new was added. */
+    const val NONE = "none"
+    const val REFUSED = "refused"
+}
+
+/**
+ * A toolbox talk write. [plan] is the whole answer, in `timesheetSavePlan`'s form (`update`, `deleteKeys`,
+ * `timestampFields`, `serverTimestampFields`, `withWriteMetadata`). [message] are the words of a refusal. [notices] are
+ * `{ id, type, title, message, userId, relatedId, catalogue }`, to write once the server has the save.
+ */
+data class ToolboxTalkWrite(
+    val action: String,
+    val plan: JsonObject,
+    val withWriteMetadata: Boolean,
+    val refusal: String?,
+    val message: String?,
+    val notices: List<JsonObject>,
+)
+
+private fun JsonElement?.asToolboxTalkWrite(): ToolboxTalkWrite? {
+    val answer = this as? JsonObject ?: return null
+    return ToolboxTalkWrite(
+        action = answer.text("action")?.takeIf {
+            it == ToolboxWriteAction.CREATE || it == ToolboxWriteAction.UPDATE || it == ToolboxWriteAction.NONE || it == ToolboxWriteAction.REFUSED
+        } ?: return null,
+        plan = answer,
+        withWriteMetadata = answer["withWriteMetadata"].boolean() ?: return null,
+        refusal = answer.text("refusal"),
+        message = answer.text("message"),
+        notices = (answer["notices"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null,
+    )
+}
+
+/**
+ * `toolboxTalkIssueWrite(input)`: `input` is `{ stored (the document read in the same transaction, null when missing),
+ * issueId (one per opened form, never per attempt), talk (from [toolboxTalkById]), recipientUserIds, includeIssuer,
+ * issuer (with their own names), scheduled, publishAt, jobId, jobCollection, siteName, roster, nowMs, timeZone }`. The
+ * same `issueId` again writes nothing and gives the notices of the people on the stored issue only.
+ */
+suspend fun RulebookEngine.toolboxTalkIssueWrite(input: JsonObject): ToolboxTalkWrite? =
+    call("toolboxTalkIssueWrite", args(input)).valueOrNull().asToolboxTalkWrite()
+
+/**
+ * `toolboxTalkAddRecipientsWrite(input)`: `input` is `{ stored, issueId, addedUserIds, sender, talkTitle, jobId,
+ * jobCollection, siteName, roster, nowMs }`. Only people the talk has not gone to; nobody new writes nothing.
+ */
+suspend fun RulebookEngine.toolboxTalkAddRecipientsWrite(input: JsonObject): ToolboxTalkWrite? =
+    call("toolboxTalkAddRecipientsWrite", args(input)).valueOrNull().asToolboxTalkWrite()
