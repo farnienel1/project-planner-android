@@ -24,6 +24,7 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.payeClaimEvidencePath
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
 
 /**
  * Price work, expenses and late extras on your own timesheet, against **web's real security rules** on the Firebase emulator:
@@ -84,7 +85,7 @@ class OwnTimesheetEntriesRulesEmulatorTest {
     private fun Map<String, Any?>.rows(field: String) = (this[field] as? List<Map<String, Any?>>).orEmpty()
 
     private suspend fun request(who: WriterRulesRig.Person, start: String, end: String, selfSigned: Boolean = false, warned: Boolean = false) =
-        OwnEntriesRequest(engine.timesheetDocumentId(who.uid, start, WriterRulesRig.ZONE)!!, who.uid, listOf(who.uid), start, end, selfSigned, warned)
+        OwnEntriesRequest(engine.timesheetDocumentId(who.uid, start, WriterRulesRig.ZONE)!!, who.uid, listOf(who.uid), start, end, selfSigned, shown = null, warned = warned)
 
     private suspend fun evidence(who: WriterRulesRig.Person) = rigObj(
         "path" to engine.payeClaimEvidencePath(rig().org, who.uid, System.currentTimeMillis(), "jpg")!!.value!!, "name" to "Receipt", "kind" to "photo", "contentType" to "image/jpeg",
@@ -96,11 +97,22 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         return use(saver).also { scope.coroutineContext.job.children.toList().joinAll() }
     }
 
+    /** [request] as a form opened now has it: the sheet the page shows, null while nothing is stored ([OwnEntriesRequest.shown]). */
+    private suspend fun opened(request: OwnEntriesRequest) = request.copy(shown = rig().stored(ada.db, path(request.documentId))?.let {
+        engine.timesheetLoadedSheet(it, request.documentId, WriterRulesRig.ZONE, request.ownerUserIds, System.currentTimeMillis())!!
+    })
+
+    /** [save] in a form that is opened now. */
     private suspend fun save(
+        who: WriterRulesRig.Person, request: OwnEntriesRequest, entry: OwnEntryRef, input: OwnEntryInput, isNew: Boolean = true, evidence: List<JsonObject> = emptyList(),
+    ) = saveFrom(who, opened(request), entry, input, isNew, evidence)
+
+    /** [save] in the form that opened with [request]. */
+    private suspend fun saveFrom(
         who: WriterRulesRig.Person, request: OwnEntriesRequest, entry: OwnEntryRef, input: OwnEntryInput, isNew: Boolean = true, evidence: List<JsonObject> = emptyList(),
     ) = saver(who) { it.save(rig().session(who), request, entry, isNew, input, evidence, emptyList()) }
 
-    private suspend fun delete(who: WriterRulesRig.Person, request: OwnEntriesRequest, entry: OwnEntryRef) = saver(who) { it.delete(rig().session(who), request, entry) }
+    private suspend fun delete(who: WriterRulesRig.Person, request: OwnEntriesRequest, entry: OwnEntryRef) = saver(who) { it.delete(rig().session(who), opened(request), entry) }
 
     private val skirting = OwnEntryInput("Skirting", "Plot 4", "J-1", "120.50", "2026-12-02", endDateKey = "2026-12-03", agreedManagerName = "Pat Tester")
     private val parking = OwnEntryInput("Parking", "", "", "12", "2026-12-04")
@@ -126,6 +138,57 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         assertEquals(OwnEntryOutcome.Saved(), delete(sam, sheet, expense))
         assertTrue(fields(sam, sheet.documentId).rows("expenseEntries").isEmpty())
         assertEquals(1, fields(sam, sheet.documentId).rows("priceWorkEntries").size)
+    }
+
+    /**
+     * RULEBOOK §8 1.171.0 (P763, known issue #641 (5)): Sam's form is open while he uses another phone. What each changed in one
+     * entry stays, and so does the entry the other phone added.
+     */
+    @Test fun twoPhonesChangeOneEntryAndBothStay() = runBlocking<Unit> {
+        rig()
+        val sheet = request(sam, "2026-08-01", "2026-08-15")
+        val typed = skirting.copy(dateKey = "2026-08-04", endDateKey = null)
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, priceWork, typed))
+        val form = opened(sheet)
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, priceWork, typed.copy(details = "Plot 5"), isNew = false))
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, expense, parking.copy(dateKey = "2026-08-05"), evidence = listOf(evidence(sam))))
+
+        assertEquals(OwnEntryOutcome.Saved(), saveFrom(sam, form, priceWork, typed.copy(amount = "130"), isNew = false))
+        val saved = fields(sam, sheet.documentId)
+        val row = saved.rows("priceWorkEntries").single()
+        assertEquals("Plot 5" to 130.0, row["details"] to (row["amount"] as Number).toDouble())
+        assertEquals("Parking", saved.rows("expenseEntries").single()["title"])
+    }
+
+    /** RULEBOOK §8 1.171.0: an entry deleted on another phone and changed here is saved again; one neither changed stays deleted. */
+    @Test fun anEntryDeletedElsewhereAndChangedHereIsSaved() = runBlocking<Unit> {
+        rig()
+        val sheet = request(sam, "2026-08-16", "2026-08-31")
+        val typed = skirting.copy(dateKey = "2026-08-18", endDateKey = null)
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, priceWork, typed))
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, expense, parking.copy(dateKey = "2026-08-19"), evidence = listOf(evidence(sam))))
+        val form = opened(sheet)
+        assertEquals(OwnEntryOutcome.Saved(), delete(sam, sheet, priceWork))
+        assertEquals(OwnEntryOutcome.Saved(), delete(sam, sheet, expense))
+
+        assertEquals(OwnEntryOutcome.Saved(), saveFrom(sam, form, priceWork, typed.copy(amount = "130"), isNew = false))
+        val saved = fields(sam, sheet.documentId)
+        assertEquals(130.0, (saved.rows("priceWorkEntries").single()["amount"] as Number).toDouble(), 0.0)
+        assertTrue(saved.rows("expenseEntries").isEmpty())
+    }
+
+    /** RULEBOOK §8 1.171.0: nothing was stored when this form opened, and the other phone made the sheet since. */
+    @Test fun aSheetMadeOnAnotherPhoneMeanwhileKeepsItsEntries() = runBlocking<Unit> {
+        rig()
+        val sheet = request(sam, "2026-06-01", "2026-06-15")
+        val form = opened(sheet)
+        assertNull(form.shown)
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, priceWork, skirting.copy(dateKey = "2026-06-02", endDateKey = null)))
+        assertEquals(OwnNoteOutcome.Saved, note(sam, sheet, "Late on Monday", ""))
+
+        assertEquals(OwnEntryOutcome.Saved(), saveFrom(sam, form, expense, parking.copy(dateKey = "2026-06-03"), evidence = listOf(evidence(sam))))
+        val saved = fields(sam, sheet.documentId)
+        assertEquals(listOf("Skirting", "Parking", "Late on Monday"), listOf(saved.rows("priceWorkEntries").single()["title"], saved.rows("expenseEntries").single()["title"], saved["managerNote"]))
     }
 
     /** Signed, and not by the line manager yet: the signature goes with the change, and a page that had not asked says so. */

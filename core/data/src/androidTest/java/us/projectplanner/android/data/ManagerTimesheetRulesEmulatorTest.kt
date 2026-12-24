@@ -48,6 +48,7 @@ import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesConfirmMessage
 import us.projectplanner.android.rulebook.timesheetRevisionCancelOutcome
 import us.projectplanner.android.rulebook.timesheetSignedNoticeKey
@@ -201,8 +202,16 @@ class ManagerTimesheetRulesEmulatorTest {
     private suspend fun change(id: String, vararg extra: Pair<String, JsonElement>) =
         rig().seed("organizations/${rig().org}/settings", id, JsonObject((asSeed(rig().stored(sam.db, path(id))!!) as JsonObject) + mapOf(*extra)))
 
-    /** [who] saves [action] as the app does; the notice has been sent (or refused) by the time this returns. */
-    private suspend fun save(who: WriterRulesRig.Person, request: ManagerSheetRequest, action: ManagerAction): ManagerSaveOutcome {
+    /** The sheet as a page that has loaded it shows it: what is stored now. */
+    private suspend fun loaded(id: String, owners: List<String>): JsonObject =
+        engine.timesheetLoadedSheet(rig().stored(sam.db, path(id))!!, id, WriterRulesRig.ZONE, owners, System.currentTimeMillis())!!
+
+    /** [save] from a page that shows the last save by now, as the next press on it waits to ([ManagerSheetRequest.shown]). */
+    private suspend fun save(who: WriterRulesRig.Person, request: ManagerSheetRequest, action: ManagerAction): ManagerSaveOutcome =
+        saveFrom(who, request.copy(shown = loaded(request.documentId, request.ownerUserIds)), action)
+
+    /** [who] saves [action] from the page of [request] as the app does; the notice has been sent (or refused) by the time this returns. */
+    private suspend fun saveFrom(who: WriterRulesRig.Person, request: ManagerSheetRequest, action: ManagerAction): ManagerSaveOutcome {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val rosters = NoticeRosterSource { roster() }
         val writer = rig().writer(who.db)
@@ -294,8 +303,111 @@ class ManagerTimesheetRulesEmulatorTest {
         val id = signedSheet(period)
         val request = patReviews(id, period).request
         val words = engine.textConstant("TIMESHEET_COUNTER_SIGN_CHANGED_MESSAGE")!!
-        assertEquals(ManagerSaveOutcome.Refused(words), save(pat, request.copy(shownPersonSignedAt = "2026-10-15T08:00:00.000Z"), ManagerAction.SignOff("cGF0")))
+        val earlier = JsonObject(request.shown + ("operativeSignedAt" to JsonPrimitive("2026-10-15T08:00:00.000Z")))
+        assertEquals(ManagerSaveOutcome.Changed(words), saveFrom(pat, request.copy(shown = earlier), ManagerAction.SignOff("cGF0")))
         assertNull(fields(sam, id)["managerSignedAt"])
+    }
+
+    /** The stored expenses, as another app would write them back. */
+    private suspend fun expenses(id: String): List<JsonElement> = (asSeed(rig().stored(sam.db, path(id))!!) as JsonObject).getValue("expenseEntries").jsonArray
+
+    /** The expense [entryId] as it is stored now. */
+    private suspend fun storedExpense(id: String, entryId: String): Map<*, *> =
+        (fields(sam, id)["expenseEntries"] as List<*>).map { it as Map<*, *> }.single { it["id"] == entryId }
+
+    private fun decide(entryId: String, decision: String) = ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, entryId, decision)
+
+    /**
+     * RULEBOOK §8 1.171.0 (P763, known issues #641 (5), #152 (9)): an expense added and approved on another device after this
+     * page opened is not on it, so its signature would leave it out of what is paid. Nothing is signed until the page shows it.
+     */
+    @Test fun anExpenseAddedSinceThePageOpenedIsNotSignedOff() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-05-16", "2026-05-31", "2026-05-19")
+        val id = signedSheet(period)
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, patReviews(id, period).request, decide("EXP-1", TimesheetEntryDecisions.APPROVED)))
+        val opened = patReviews(id, period) { it.signOff == ManagerSignOff.Open(again = false, enabled = true, decisionsPending = false) }.request
+        change(id, "expenseEntries" to JsonArray(expenses(id) + expense("EXP-2", period.day, "title" to "Tolls", "amount" to 4)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, opened, decide("EXP-2", TimesheetEntryDecisions.APPROVED)))
+
+        assertEquals(ManagerSaveOutcome.Changed(engine.textConstant("TIMESHEET_SIGN_CHANGED_MESSAGE")!!), saveFrom(pat, opened, ManagerAction.SignOff("cGF0")))
+        assertNull(fields(sam, id)["managerSignedAt"])
+        assertNull(fields(sam, id)["weeklyReportOverride"])
+
+        val now = patReviews(id, period) { it.signOff == ManagerSignOff.Open(again = false, enabled = true, decisionsPending = false) }.request
+        assertEquals(ManagerSaveOutcome.Saved, saveFrom(pat, now, ManagerAction.SignOff("cGF0")))
+        val paid = rig().stored(sam.db, path(id))!!.getValue("weeklyReportOverride").jsonObject.getValue("expenses").jsonArray.map { it.jsonObject.text("id") }
+        assertEquals(listOf("EXP-1", "EXP-2"), paid.map { it!! }.sorted())
+    }
+
+    /** RULEBOOK §8 1.171.0: the second of two reviewers, whose page is older, leaves the first one's decision as it is. */
+    @Test fun aSecondReviewersOlderPageDoesNotApproveAgain() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-04-01", "2026-04-15", "2026-04-07")
+        val id = signedSheet(period)
+        val older = patReviews(id, period).request
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, older, decide("EXP-1", TimesheetEntryDecisions.DECLINED)))
+        val declined = fields(sam, id)
+
+        assertEquals(ManagerSaveOutcome.Saved, saveFrom(pat, older, ManagerAction.ApproveLine("op-b-2026-04-07-normal")))
+        val saved = fields(sam, id)
+        assertEquals("approved", ((saved["payrollLineReviews"] as Map<*, *>)["op-b-2026-04-07-normal"] as Map<*, *>)["decision"])
+        for (field in listOf("extraEntryReviews", "expenseEntries")) assertEquals(field, declined[field], saved[field])
+        assertEquals("declined", ((saved["extraEntryReviews"] as Map<*, *>)["EXP-1"] as Map<*, *>)["decision"])
+    }
+
+    /** RULEBOOK §8 1.171.0: a new amount decided on £12.50 the person has made £80 since: their £80 stays, and it waits to be decided. */
+    @Test fun aNewAmountOnAChangedAmountWaits() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-04-16", "2026-04-30", "2026-04-21")
+        val id = signedSheet(period)
+        val older = patReviews(id, period).request
+        change(id, "expenseEntries" to JsonArray(listOf(expense("EXP-1", period.day, "amount" to 80))))
+
+        assertEquals(ManagerSaveOutcome.Saved, saveFrom(pat, older, ManagerAction.Amount(TimesheetAmountEditLists.EXPENSES, "EXP-1", "10")))
+        val stored = storedExpense(id, "EXP-1")
+        assertEquals(80.0, (stored["amount"] as Number).toDouble(), 0.0)
+        assertEquals("pending" to null, stored["managerDecision"] to stored["managerRevisedAmount"])
+        val again = patReviews(id, period) { it.signOff == ManagerSignOff.Open(again = false, enabled = true, decisionsPending = true) }
+        assertEquals(ManagerSaveOutcome.DecisionsPending, saveFrom(pat, again.request, ManagerAction.SignOff("cGF0")))
+    }
+
+    /** RULEBOOK §8 1.171.0: failed before, when the reviewer's whole list went over the entry the person was adding. */
+    @Test fun aDeclineWhileThePersonAddsAnEntryKeepsBoth() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-03-01", "2026-03-15", "2026-03-03")
+        val id = signedSheet(period)
+        val older = patReviews(id, period).request
+        change(id, "expenseEntries" to JsonArray(expenses(id) + expense("EXP-2", period.day, "title" to "Tolls", "amount" to 4)))
+        val added = storedExpense(id, "EXP-2")
+
+        assertEquals(ManagerSaveOutcome.Saved, saveFrom(pat, older, decide("EXP-1", TimesheetEntryDecisions.DECLINED)))
+        assertEquals("declined", storedExpense(id, "EXP-1")["managerDecision"])
+        assertEquals("exactly as it was stored, its day a time", added, storedExpense(id, "EXP-2"))
+        assertTrue(added["date"] is Timestamp)
+        assertFalse("nobody has decided on it", "EXP-2" in (fields(sam, id)["extraEntryReviews"] as Map<*, *>).keys)
+    }
+
+    /** The page without the labour ([TimesheetEntryReviewer], [TimesheetEntryAmountEditor]): the same plan, and what is added meanwhile stays. */
+    @Test fun aPageWithoutTheLabourDecidesThroughTheSamePlan() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-05-01", "2026-05-15", "2026-05-05")
+        val id = signedSheet(period)
+        val page = patReviews(id, period).request
+        val request = EntryReviewRequest(id, page.personId, page.ownerUserIds, page.startDayKey, page.endDayKey, page.who, page.shown)
+        change(id, "expenseEntries" to JsonArray(expenses(id) + expense("EXP-2", period.day, "title" to "Tolls", "amount" to 4)))
+        val writer = rig().writer(pat.db)
+        val gate = OfflineGate(engine)
+        val online = MutableStateFlow(true)
+
+        assertEquals(EntryReviewOutcome.Saved, TimesheetEntryReviewer(engine, writer, gate, online).decide(session(pat), request, TimesheetEntryKinds.EXPENSE, "EXP-1", TimesheetEntryDecisions.DECLINED))
+        assertEquals("declined", storedExpense(id, "EXP-1")["managerDecision"])
+        assertEquals("pending", storedExpense(id, "EXP-2")["managerDecision"])
+        val next = request.copy(shown = loaded(id, page.ownerUserIds))
+        assertEquals(AmountEditOutcome.Saved, TimesheetEntryAmountEditor(engine, writer, gate, online).edit(session(pat), next, TimesheetEntryKinds.EXPENSE, "EXP-2", "3"))
+        val review = (fields(sam, id)["extraEntryReviews"] as Map<*, *>)["EXP-2"] as Map<*, *>
+        assertEquals(listOf<Any?>("edited", 3.0, pat.uid), listOf(review["decision"], (review["revisedAmount"] as Number).toDouble(), review["reviewedByUserId"]))
+        assertEquals(4.0, (storedExpense(id, "EXP-2")["amount"] as Number).toDouble(), 0.0)
     }
 
     /** The security rules themselves: a line manager who is not this person's writes nothing, and their page offers nothing. */

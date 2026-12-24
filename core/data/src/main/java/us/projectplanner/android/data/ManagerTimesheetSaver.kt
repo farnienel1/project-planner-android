@@ -116,8 +116,9 @@ sealed interface ManagerSaveOutcome {
  *
  * 1. the sheet is read fresh (`timesheetLoadedSheet`) and [reviewStanding] asked again over the pay run's live bookings
  *    (`signedTimesheetChangeForPeriod`): what may no longer be done writes nothing;
- * 2. the action is put on the sheet as the page showed it ([ManagerSheetRequest.shown]): `timesheetSignOffWriteFields` for the signature (never while something waits for a decision),
- *    a `payrollLineReviews` approval, an entry's decision, or `timesheetReviewAmountEdit`;
+ * 2. the action is put on the sheet as the page showed it ([ManagerSheetRequest.shown]): `timesheetSignOffWriteFields` for the
+ *    signature (never while something waits for a decision), a `payrollLineReviews` approval, an entry's decision, or
+ *    `timesheetReviewAmountEdit`;
  * 3. `timesheetSnapshotStep` and `timesheetSignedSnapshot` build, keep or clear the signed copy;
  * 4. `timesheetSavePlan` as the reviewer, given the stored sheet, the page's and the changed one, says what is written: its
  *    reviews (`extraEntryReviews`), its undo records (`timesheetReviewerReviewRecord`), and what another device stored since

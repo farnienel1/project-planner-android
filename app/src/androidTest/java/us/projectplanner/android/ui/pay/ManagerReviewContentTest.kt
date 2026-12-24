@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,7 +88,7 @@ class ManagerReviewContentTest {
             operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = JsonObject(emptyMap()), bookingsLoaded = true,
             bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
         ),
-        who, "2026-12-07T09:00:00.000Z",
+        who, shown = JsonObject(mapOf("operativeSignedAt" to JsonPrimitive("2026-12-07T09:00:00.000Z"))),
     )
     private val monday = ManagerLabourLine(
         "op-b1-normal", "2026-11-30", "J-1 · Station Road refurbishment", "Full day 07:30–16:00", "", overlapping = false, removed = false, decision = "",
@@ -556,6 +557,67 @@ class ManagerReviewContentTest {
         // Other figures, or another signature of the person: the drawing was not made for them.
         state = PageState.Ready(sheet(managed.copy(totals = managed.totals!!.copy(total = "£1,323.75"))))
         onSign("pay.managerSign.confirm").assertIsNotEnabled()
+    }
+
+    /** A page of [request] that loaded a newer sheet: Ollie changed the note meanwhile. */
+    private val newer = request.copy(shown = JsonObject(request.shown + ("managerNote" to JsonPrimitive("Three sites"))))
+
+    /**
+     * RULEBOOK §8 1.171.0: the signature is for the sheet the page opened with, so the rule can say that it changed since. Failed
+     * before: whatever the page had loaded meanwhile was signed for.
+     */
+    @Test fun theSignOffPageSignsTheSheetItOpenedWith() {
+        var signing by mutableStateOf(true)
+        var state by mutableStateOf(sheet())
+        val asked = mutableListOf<ManagerSheetRequest>()
+        rule.setContent {
+            SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(signOpen = signing, onSignOpen = { signing = it }, onSave = { request, _, _, _ -> asked += request }))
+        }
+        draw()
+        state = sheet(managed.copy(request = newer))
+        onSign("pay.managerSign.confirm").assertIsEnabled().performClick()
+        assertEquals(request, asked.single())
+        // Closed and opened again: the sheet of now.
+        rule.runOnIdle { signing = false }
+        rule.waitForIdle()
+        rule.runOnIdle { signing = true }
+        draw()
+        onSign("pay.managerSign.confirm").performClick()
+        assertEquals(newer, asked.last())
+    }
+
+    /** The sheet changed since the page opened: the page goes, and the rulebook's words stand by the button, over the new figures. */
+    @Test fun aSheetThatChangedClosesTheSignOffPageAndSaysWhy() {
+        var signing by mutableStateOf(true)
+        var ui by mutableStateOf(SheetReviewUi())
+        val words = "This timesheet changed after you opened it, so nothing was saved."
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet()), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(
+                signOpen = signing, onSignOpen = { signing = it },
+                onSave = { _, key, _, onDone -> onDone(); ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = words, entryKey = key) },
+            ))
+        }
+        draw()
+        onSign("pay.managerSign.confirm").performClick()
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        onSheet("pay.manager.signOff.message").assertTextEquals(words).assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.message").assertDoesNotExist()
+    }
+
+    /** The late extra's box: the amount and the sheet it opened with, whatever the page loads while the reviewer types. */
+    @Test fun aLateExtrasBoxSavesOverTheSheetItOpenedWith() {
+        val asked = mutableListOf<ManagerSheetRequest>()
+        val late = managed.copy(lateExtras = listOf(tolls))
+        var state by mutableStateOf(sheet(late))
+        rule.setContent {
+            SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(editing = "late:l1", onSave = { request, _, _, _ -> asked += request }))
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("5")
+        state = sheet(late.copy(request = newer, lateExtras = listOf(tolls.copy(entry = tolls.entry.copy(editAmount = 90.0, editAmountText = "£90.00")))))
+        rule.onNodeWithText("Original: £9.00").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        assertEquals(request, asked.single())
     }
 
     @Test fun thePageGoesWhenTheSheetMayNoLongerBeSigned() {
