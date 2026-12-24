@@ -26,6 +26,7 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
+import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
 import us.projectplanner.android.data.QUALIFICATIONS_SAVE_ACTION
 import us.projectplanner.android.data.QUALIFICATION_CERTIFICATE_UPLOAD_KIND
 import us.projectplanner.android.data.QualificationDraftRow
@@ -90,8 +91,8 @@ sealed interface QualificationsFormUi {
     data class Listed(val form: QualificationsForm) : QualificationsFormUi
 }
 
-/** The picker: the library less what the person already has, and what was picked this time. */
-data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: Set<String>, val query: String, val keepsLibrary: Boolean = false)
+/** The picker: the library less what the person already has, and what was picked this time. [keeper]: its "Add", a new library entry. */
+data class QualificationPickerUi(val library: PageState<LibraryUi>, val picked: Set<String>, val query: String, val keeper: LibraryKeeperUi = LibraryKeeperUi())
 
 /**
  * One person's qualifications and the changes to them (iOS `OperativeQualificationsEditorView`): My Qualifications, or,
@@ -120,7 +121,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val problem: String? = null,
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
-        val keepsLibrary: Boolean = false,
+        val keeper: LibraryKeeperUi = LibraryKeeperUi(),
     )
 
     private val working = MutableStateFlow(Working())
@@ -148,7 +149,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             engine?.qualificationsFiltered(now.draft.rows(value.items), filter) ?: return@combine PageState.RulesUnavailable,
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = (templates as? ReadState.Ready)?.let { it.value.total == 0 && it.failedSources == 0 && !it.fromCache } == true,
-                            keepsLibrary = now.keepsLibrary, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
+                            keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
                             certificatePeople = certificatePeople,
                         ),
                     )
@@ -165,7 +166,7 @@ class QualificationsEditorViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
     val picker: StateFlow<QualificationPickerUi> = combine(shown, working, search) { state, now, (query, _) ->
-        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query, now.keepsLibrary)
+        QualificationPickerUi(libraryPage(state, query), now.draft.changes.added.map { it.id }.toSet(), query, now.keeper)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QualificationPickerUi(PageState.Loading, emptySet(), ""))
 
     /** [personId] null: the signed-in person. */
@@ -181,8 +182,11 @@ class QualificationsEditorViewModel @Inject constructor(
             working.update { it.copy(hint = hint) }
         }
         viewModelScope.launch {
-            val keeps = shared.engine.canManageOrganisationQualifications(session.userDocument) == true
-            working.update { it.copy(keepsLibrary = keeps) }
+            when (shared.engine.canManageOrganisationQualifications(session.userDocument)) {
+                true -> editor.online.collect { val keeper = libraryKeeper(editor.gate(QUALIFICATIONS_LIBRARY_ACTION), context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
+                null -> working.update { it.copy(keeper = LibraryKeeperUi(message = context.getString(R.string.engine_failed))) }
+                false -> Unit
+            }
         }
         viewModelScope.launch { editor.online.collect { val gate = editor.gate(QUALIFICATIONS_SAVE_ACTION); working.update { it.copy(gate = gate) } } }
         viewModelScope.launch(Dispatchers.IO) {
@@ -239,6 +243,7 @@ class QualificationsEditorViewModel @Inject constructor(
         cancel()
         listFilter.value = ""
         search.value = "" to null
+        entry.close()
     }
 
     /** Counts the times the page was opened anew: a file still being made ready for the last one is not this one's. */
@@ -334,6 +339,9 @@ class QualificationsEditorViewModel @Inject constructor(
     }
 
     // MARK: - The picker
+
+    /** The picker's "Add" (iOS `showingAddOrganisationType`): the library's own form. A new entry is listed, not picked. */
+    internal val entry = libraryEntryController(viewModelScope, editor, context, session = { session }, library = { library.value })
 
     fun openPicker() {
         held.value = ((stored.value as? ReadState.Ready)?.value as? MyQualifications.Listed)

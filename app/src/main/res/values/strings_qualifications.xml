@@ -50,8 +50,9 @@
     <!-- iOS AssignQualificationsPickerView. -->
     <string name="qualifications_pick_done">Done</string>
     <string name="qualifications_pick_hint">Search or filter, tap + to choose a qualification, then Done. Set expiry dates and certificates on the cards after you return.</string>
-    <!-- For whoever keeps the library: on the iPhone "Tap Add…" in the picker, which Android does not have yet (known issue #657). -->
-    <string name="qualifications_keeper_no_templates">No qualification templates yet. To create one for the organisation, tap Add in Organisation Qualifications.</string>
+    <!-- For whoever keeps the library: on the form, then in the picker. -->
+    <string name="qualifications_keeper_no_templates">No qualification templates yet. Tap Add qualifications, then Add, to create one for the organisation.</string>
+    <string name="qualifications_pick_keeper_none">No qualification templates yet. Tap Add to create one for the organisation.</string>
     <string name="qualifications_pick_none">No qualification templates yet. Ask someone who can manage qualifications to add them.</string>
     <string name="qualifications_pick_all_held">Every organisation qualification is already on this profile.</string>
     <!-- iOS AddQualificationView and EditOrganisationQualificationView. -->

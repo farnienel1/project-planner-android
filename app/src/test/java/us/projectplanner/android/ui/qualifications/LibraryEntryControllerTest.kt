@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.QualificationOutcome
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.QualificationNameCheck
 
 /** The add and edit form of the company's qualifications (parity A59): the rulebook's answers in, what is sent out. */
@@ -109,5 +110,12 @@ class LibraryEntryControllerTest {
         advanceUntilIdle()
         assertNull(c.ui.value)
         assertEquals(listOf<Pair<String?, String>>("Q1" to "deleted"), sent)
+    }
+
+    /** "Add" on the library page and in the picker: on, or off with the rulebook's words or that there were none. */
+    @Test fun addIsOffWithTheReasonWhenItCannotBeDone() {
+        assertEquals(LibraryKeeperUi(allowed = true, enabled = true), libraryKeeper(ActionGate.Enabled, "no rules"))
+        assertEquals(LibraryKeeperUi(allowed = true, message = "Connect to the internet"), libraryKeeper(ActionGate.Disabled("Connect to the internet"), "no rules"))
+        assertEquals(LibraryKeeperUi(allowed = true, message = "no rules"), libraryKeeper(ActionGate.RulesUnavailable, "no rules"))
     }
 }

@@ -375,20 +375,49 @@ class QualificationsContentTest {
         assertEquals("gold", applied)
     }
 
-    /** Whoever keeps the library is told where to fill it, on the form and in the picker, not whom to ask. */
+    /** Whoever keeps the library is told where to fill it, on the form and in the picker, not whom to ask (iOS's words). */
     @Test fun aKeeperWithAnEmptyLibraryIsToldWhereToFillIt() {
-        val words = "No qualification templates yet. To create one for the organisation, tap Add in Organisation Qualifications."
+        val words = "No qualification templates yet. Tap Add qualifications, then Add, to create one for the organisation."
         var mine by mutableStateOf(true)
+        var added = 0
         var picker by mutableStateOf(false)
         rule.setContent {
-            if (picker) QualificationPickerContent(QualificationPickerUi(PageState.Ready(LibraryUi(0, emptyList(), "", false, emptyList())), emptySet(), "", keepsLibrary = true), {}, {}, {}, {})
+            if (picker) QualificationPickerContent(QualificationPickerUi(library(rows = emptyList(), total = 0), emptySet(), "", keeper), {}, {}, {}, {}, onAdd = { added++ })
             else MyQualificationsContent(listed(form().copy(libraryEmpty = true, keepsLibrary = true)), onBack = {}, mine = mine)
         }
         rule.onNodeWithTag("myQualifications.empty").assertTextEquals(words)
         mine = false
         rule.onNodeWithTag("personQualifications.empty").assertTextEquals(words)
         picker = true
-        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals(words)
+        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals("No qualification templates yet. Tap Add to create one for the organisation.")
+        rule.onNodeWithTag("qualificationPicker.add").performClick()
+        assertEquals(1, added)
+    }
+
+    /** iOS `AssignQualificationsPickerView`: "Add" beside "Done" for whoever keeps the library, off with the reason while it cannot be done. */
+    @Test fun thePickerHasAddForWhoeverKeepsTheLibrary() {
+        val done = mutableListOf<String>()
+        var ui by mutableStateOf(QualificationPickerUi(library(), emptySet(), "", keeper))
+        rule.setContent { QualificationPickerContent(ui, {}, {}, { done += it }, { done += "done" }, onAdd = { done += "add" }) }
+        rule.onNodeWithTag("qualificationPicker.add").assertTextEquals("Add").performClick()
+        rule.onNodeWithTag("qualificationPicker.row.Q1").performClick()
+        rule.onNodeWithTag("qualificationPicker.done").performClick()
+        assertEquals(listOf("add", "Q1", "done"), done)
+        ui = ui.copy(keeper = LibraryKeeperUi(allowed = true, message = "Connect to the internet to change this"))
+        rule.onNodeWithTag("qualificationPicker.add").assertIsNotEnabled()
+        rule.onNodeWithTag("qualificationPicker.message").assertTextEquals("Connect to the internet to change this")
+        ui = ui.copy(library = PageState.Loading, keeper = keeper)
+        rule.onNodeWithTag("qualificationPicker.add").assertIsNotEnabled()
+        ui = QualificationPickerUi(library(rows = emptyList(), total = 0), emptySet(), "")
+        rule.onNodeWithTag("qualificationPicker.add").assertDoesNotExist()
+        rule.onNodeWithTag("qualificationPicker.empty").assertTextEquals("No qualification templates yet. Ask someone who can manage qualifications to add them.")
+    }
+
+    @Test fun thePickerFitsEveryPhone() {
+        val ui = QualificationPickerUi(library(), setOf("Q1"), "", LibraryKeeperUi(allowed = true, enabled = true, message = "Connect to the internet to change this"))
+        rule.showUnderEachCondition(content = { QualificationPickerContent(ui, {}, {}, {}, {}) }) { _ ->
+            for (tag in listOf("done", "add", "message", "hint", "row.Q1")) reach("qualificationPicker", tag).assertUsable()
+        }
     }
 
     /** Somebody else's certificate can be reported from a long press; your own cannot (iOS `isMyQualifications`). */
