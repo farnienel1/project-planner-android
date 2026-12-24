@@ -4,6 +4,7 @@ import java.text.Collator
 import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
@@ -342,7 +344,8 @@ data class SheetDetail(
     val exists: Boolean,
     /**
      * Nobody could say whether this sheet is stored: its read failed, or a phone with no signal holds no copy. Never shown
-     * as a new, empty sheet (iOS `periodLoadFailed`).
+     * as a new, empty sheet (iOS `periodLoadFailed`). False once the server has told this page that none is stored: a new
+     * sheet stays when the signal goes, as on the iPhone.
      */
     val unread: Boolean = false,
     val bucket: String,
@@ -1235,7 +1238,17 @@ class PayData(
      * version), its signatures, its price work and expenses (`parseTimesheetEntries`), and the signed snapshot's totals.
      * Money only where `canViewPersonPay(viewer, person, roster, { context: 'timesheetReview' })` allows.
      */
-    fun sheet(documentId: String, personId: String, startDayKey: String?, endDayKey: String?): Flow<PayLoad<SheetDetail>> = base.then { b ->
+    fun sheet(documentId: String, personId: String, startDayKey: String?, endDayKey: String?): Flow<PayLoad<SheetDetail>> =
+        sheetPage(documentId, personId, startDayKey, endDayKey, noneStored = AtomicBoolean())
+
+    /**
+     * [noneStored]: the server's last word on this sheet was that there is none. Kept for the whole page, not read from
+     * [PlannedRows.signalLost]: when the signal goes the list of people becomes this phone's copy, [base] changes and the
+     * sheet is read again, by a listener the server has never answered.
+     */
+    private fun sheetPage(
+        documentId: String, personId: String, startDayKey: String?, endDayKey: String?, noneStored: AtomicBoolean,
+    ): Flow<PayLoad<SheetDetail>> = base.then { b ->
         val person = b.user(personId) ?: if (personId == session.uid) session.user else JsonObject(mapOf("id" to JsonPrimitive(personId)))
         val payVisible = engine.canViewPersonPay(session.user, person, b.users, "timesheetReview") ?: return@then flowOf(PayLoad.RulesUnavailable)
         val selfSigned = selfSigned(listOf(person), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
@@ -1257,7 +1270,9 @@ class PayData(
         val reviewing = reviewer && !own
         val seesEvery = if (reviewing) engine.seesEveryUserTimesheet(b.role) ?: return@then flowOf(PayLoad.RulesUnavailable) else false
         val versions: Flow<List<StoredDocument>?> = if (reviewing) otherVersions(documentId, revision) else flowOf(null)
-        val page = combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour, versions) { rows, read, others -> Triple(rows, read, others) }
+        val stored = listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged()
+            .onEach { if (!it.fromCache && it.failedSources == 0) noneStored.set(it.documents.isEmpty()) }
+        val page = combine(stored, labour, versions) { rows, read, others -> Triple(rows, read, others) }
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { (rows, read, others), offline ->
                 buildSheet(
@@ -1265,7 +1280,7 @@ class PayData(
                     // My Timesheets opens every sheet of theirs as their own users id, an older login's too (known issue #575).
                     signerIds = myIds.takeIf { own && personId == session.uid },
                     signElsewhere = own && personId != session.uid,
-                    reviewRead = read.takeIf { !own }, person = person,
+                    reviewRead = read.takeIf { !own }, person = person, noneStored = noneStored.get(),
                     context = if (!reviewing) null else SheetReviewContext(
                         versions = others?.let { it + rows.documents.map { row -> StoredDocument(documentId, row.data) } },
                         reviewer = reviewerInput, roster = b.users, viewerIsAdmin = seesEvery, revisionLabel = revisionLabel,
@@ -1467,7 +1482,7 @@ class PayData(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
         payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
         signerIds: List<String>? = null, signElsewhere: Boolean = false, reviewRead: OwnLabourRead? = null, person: JsonObject? = null,
-        context: SheetReviewContext? = null,
+        context: SheetReviewContext? = null, noneStored: Boolean = false,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -1635,7 +1650,7 @@ class PayData(
                 endDayKey = sheetEnd,
                 revisionLabel = revisionLabel,
                 exists = rows.documents.isNotEmpty(),
-                unread = rows.documents.isEmpty() && (rows.failedSources > 0 || rows.fromCache),
+                unread = rows.documents.isEmpty() && (rows.failedSources > 0 || (rows.fromCache && !noneStored)),
                 bucket = engine.timesheetListBucket(fields, hasLineManager) ?: return unavailable,
                 operativeSigned = operativeSigned,
                 operativeSignedBy = fields.text("operativeSignedByName").orEmpty(),
