@@ -118,6 +118,14 @@ internal class WriterRulesRig(private val tag: String) {
         seed("organizations", id, rigObj("name" to name, "country" to "GB"))
 
     /**
+     * The organisation's security switches on, as `platformConfig/app` names them. The document is replaced whole: only
+     * [org] has them, so a class that does not ask is unchanged.
+     */
+    fun securitySwitchesOn() = seed("platformConfig", "app", JsonObject(
+        listOf("enforcedReads", "privatePay", "operativeOwnLeave").associate { "${it}OrganizationIds" to rigJson(listOf(org)) },
+    ))
+
+    /**
      * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
      * Firebase app and Firestore (memory cache only, so every read is the server's). [extra] fields join the `users`
      * document, and so the claims (`operatives: true` for a manager with that permission; `formerUserIds`).
