@@ -154,6 +154,7 @@ class TimesheetExporterTest {
         "timesheetExportFileName" to { a -> JsonPrimitive("${a[0].str()} ${a[1].str()}.pdf") },
         "timesheetExportStoragePath" to { a -> JsonPrimitive("organizations/${a[0].str()}/timesheetExports/${a[3].str()}_${a[2].jsonPrimitive.content}_${a[1].str()}") },
         "timesheetEntryFingerprintMap" to { _ -> JsonObject(emptyMap()) },
+        "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + a[1].jsonObject["fields"]!!.jsonObject) },
         "timesheetDaysForPerson" to { _ -> list("""["2026-11-16"]""") },
         "timesheetDocumentLines" to { a -> JsonArray(listOf(JsonObject(mapOf("signed" to (a[0].jsonObject["sheet"]!!.jsonObject["weeklyReportOverride"] ?: JsonNull), "live" to a[0].jsonObject.getValue("lines"))))) },
         "timesheetDocumentTotal" to { _ -> JsonPrimitive(255.5) },
@@ -784,9 +785,9 @@ class TimesheetExporterTest {
         assertEquals(ExportDownload.ConfirmRebuild("REBUILD?"), r.download())
         assertEquals(emptyList<Any>(), r.drawn.toList())
         // The days that count come from their private pay type, not the bare users row.
-        val employed = json("""{"id":"luke","employmentType":"paye"}""")
-        assertTrue(r.download(confirmed = true, inputs = ready(person("luke", "Luke").copy(employed = employed))) is ExportDownload.Ready)
-        assertEquals(employed, asked.getValue("timesheetDaysForPerson").last()[0])
+        val paye = ready(person("luke", "Luke") { it.copy(payProfile = json("""{"subjectId":"luke","fields":{"employmentType":"paye"}}""")) })
+        assertTrue(r.download(confirmed = true, inputs = paye) is ExportDownload.Ready)
+        assertEquals(JsonPrimitive("paye"), asked.getValue("timesheetDaysForPerson").last()[0].jsonObject["employmentType"])
         assertEquals(listOf(true, true), labourAsked)
         assertEquals(list("""["Signed by both","Rebuilt on 24 Dec 2026, 10:00"]"""), r.drawn.single()["notes"])
         assertEquals(list("""[{"id":"live-luke"}]"""), r.drawn.single()["lines"]!!.jsonArray[0].jsonObject["live"])

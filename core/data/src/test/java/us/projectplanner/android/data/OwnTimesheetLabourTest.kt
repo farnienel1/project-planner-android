@@ -210,6 +210,37 @@ class OwnTimesheetLabourTest {
         assertFalse(engine.argsOf("timesheetTotals").first()[0].jsonObject["sheet"]!!.jsonObject.containsKey("weeklyReportOverride"))
     }
 
+    /**
+     * Private pay on: the users row holds no pay type, which the days rule reads as self-employed every day. The pay profile
+     * has them PAYE until 8 Nov, so an expense dated on a PAYE day is not on their timesheet, as on web.
+     */
+    @Test fun anExpenseOnAPayeDayIsLeftOutByThePrivatePayType() = runTest {
+        val run = (1..15).map { "2026-11-%02d".format(it) }
+        val profile = json("""{"subjectId":"U-1","fields":{"employmentType":"self_employed","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":{"seconds":1794096000,"nanoseconds":0}}}""").jsonObject
+        val engine = LabourCanned(answers(owner = { input ->
+            val days = (input["timesheetDays"] as JsonArray).map { it.jsonPrimitive.content }
+            val counted = (input["sheet"]!!.jsonObject["expenseEntries"] as JsonArray).map { it.jsonObject }
+                .filter { it["date"]!!.jsonPrimitive.content.take(10) in days }.sumOf { it["amount"]!!.jsonPrimitive.doubleOrNull!! }
+            totals(997.5, counted, counted, 997.5 + counted)
+        }) + mapOf(
+            "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + a[1].jsonObject["fields"]!!.jsonObject) },
+            "timesheetDaysForPerson" to { a ->
+                val from = if (a[0].jsonObject["employmentTypeTransitionFrom"] == JsonPrimitive("paye")) "2026-11-08" else run.first()
+                JsonArray(run.filter { it >= from }.map(::JsonPrimitive))
+            },
+        ))
+        val sheet = json("""{"expenseEntries":[{"id":"e1","amount":40,"date":"2026-11-03T12:00:00Z"},{"id":"e2","amount":25,"date":"2026-11-10T12:00:00Z"}]}""").jsonObject
+        suspend fun expenses(payProfile: JsonObject?): String = (OwnTimesheetLabour(engine, "Europe/London").build(
+            inputs.copy(person = json("""{"id":"U-1","email":"sam@x.com"}""").jsonObject, payProfile = payProfile), sheet, "2026-11-01", "2026-11-15", "GBP",
+            managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = false,
+        ) as SheetLabour.Ready).totals.expenses
+        assertEquals("£25.00", expenses(profile))
+        // Private pay off, or no profile stored: the users row as it is, and nothing is laid over it.
+        engine.calls.clear()
+        assertEquals("£65.00", expenses(null))
+        assertTrue(engine.argsOf("overlayPayProfile").isEmpty())
+    }
+
     @Test fun beforeTheBookingsCameFromTheServerTheChangeCheckIsToldSo() = runTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(

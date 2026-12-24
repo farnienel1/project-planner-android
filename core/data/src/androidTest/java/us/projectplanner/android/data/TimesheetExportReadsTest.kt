@@ -22,7 +22,6 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.rulebook.timesheetDaysForPerson
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import java.time.Instant
 
@@ -166,13 +165,17 @@ class TimesheetExportReadsTest {
         assertNull(ollie.inputs.payProfile)
     }
 
-    /** Pay type is private pay: the days that count follow the profile, not the users row. */
+    /** Pay type is private pay: the days that count, and so the expenses, follow the profile, not the users row. */
     @Test fun theDaysThatCountFollowThePrivatePayType() = runBlocking<Unit> {
         val profile = doc("ollie", "userId" to s("ollie"), "employmentType" to s("paye"), "employmentTypeTransitionFrom" to s("self_employed"), "employmentTypeEffectiveAt" to at("2026-12-03T00:00:00Z"))
         val ollie = ready(listOf("ollie"), Listener(stored + ("payProfiles" to listOf(profile))), privatePay).people.getValue("ollie")
-        suspend fun days(person: JsonObject) = engine.timesheetDaysForPerson(OwnTimesheetLabour.timesheetPerson(person), "2026-12-01", "2026-12-04", zone)
-        assertEquals(listOf("2026-12-01", "2026-12-02"), days(ollie.employed))
-        assertEquals(4, days(ollie.inputs.person)!!.size)
+        val labour = OwnTimesheetLabour(engine, zone)
+        assertEquals(listOf("2026-12-01", "2026-12-02"), labour.days(ollie.inputs, "2026-12-01", "2026-12-04"))
+        assertEquals(4, labour.days(ollie.inputs.copy(payProfile = null), "2026-12-01", "2026-12-04")!!.size)
+        fun expense(id: String, amount: Int, date: String) = JsonObject(mapOf("id" to s(id), "title" to s("Fuel"), "amount" to JsonPrimitive(amount), "date" to s(date)))
+        val sheet = JsonObject(mapOf("expenseEntries" to JsonArray(listOf(expense("e1", 25, "2026-12-02T12:00:00Z"), expense("e2", 40, "2026-12-04T12:00:00Z")))))
+        val built = labour.build(ollie.inputs, sheet, "2026-12-01", "2026-12-15", "GBP", managerSigned = false, operativeSigned = false, selfSigned = false, isRevision = false)
+        assertEquals("the one on a PAYE day is left out", "£25.00", (built as SheetLabour.Ready).totals.expenses)
     }
 
     /** No profile under any login, and the server says so: exported as web exports them. */

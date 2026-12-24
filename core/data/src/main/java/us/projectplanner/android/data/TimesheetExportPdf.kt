@@ -15,7 +15,6 @@ import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
-import us.projectplanner.android.rulebook.timesheetDaysForPerson
 import us.projectplanner.android.rulebook.timesheetDocument
 import us.projectplanner.android.rulebook.timesheetDocumentLines
 import us.projectplanner.android.rulebook.timesheetDocumentTotal
@@ -42,8 +41,8 @@ data class ExportPage(
     val startDayKey: String,
     val endDayKey: String,
     val personName: String,
-    /** [ExportPerson.employed]; null for someone no longer in the organisation. */
-    val person: JsonObject?,
+    /** What their timesheet days are read from ([OwnTimesheetLabour.days]); null for someone no longer in the organisation. */
+    val inputs: OwnLabourInputs?,
     val organization: JsonObject,
     val currency: String,
     /** The live labour lines (`timesheetPayrollLines`); none for a sheet drawn from its signed copy. */
@@ -69,9 +68,7 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
         val entries = listOf("priceWorkEntries", "expenseEntries", "lateExtras").flatMap { (page.sheet[it] as? JsonArray).orEmpty() }
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
         // Someone no longer in the organisation has no employment record to read their timesheet days from (as web).
-        val days = page.person?.let {
-            engine.timesheetDaysForPerson(OwnTimesheetLabour.timesheetPerson(it), page.startDayKey, page.endDayKey, session.timeZone) ?: return null
-        }
+        val days = page.inputs?.let { OwnTimesheetLabour(engine, session.timeZone).days(it, page.startDayKey, page.endDayKey) ?: return null }
         val rows = engine.timesheetDocumentLines(JsonObject(buildMap {
             put("sheet", page.sheet)
             put("lines", page.lines)

@@ -47,11 +47,6 @@ data class ExportPerson(
     val inputs: OwnLabourInputs,
     /** [ExportPayStatus]. */
     val pay: String,
-    /**
-     * Their row with the pay profile's employment laid over (`overlayPayProfile`): the days that count on their timesheet
-     * (`timesheetDaysForPerson`). Pay type is private pay, so the users row may not have it.
-     */
-    val employed: JsonObject = inputs.person,
 )
 
 /** What an export reads besides the sheets themselves. */
@@ -225,10 +220,6 @@ class TimesheetExportReads(
         )
         if (!labour || pay != ExportPayStatus.READY) return PersonRead.Read(ExportPerson(id, name, owners, base, pay))
 
-        val employed = own?.profile?.let { profile ->
-            val laid = PayrunSnapshotBuilder(engine, zone).employment(person, mapOf(id to profile), organizationAnnualLeaveDefaultsMap(b.organization))
-            JsonObject(person + (laid ?: return none))
-        } ?: person
         val ids = engine.overtimePersonIds(person, b.users, b.operatives) ?: return none
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = profiles !is RosterPayProfiles.Off) ?: return none
         val rates = when (plan.text("kind")) {
@@ -253,7 +244,6 @@ class TimesheetExportReads(
                 rateHistoryLoaded = rates != null,
             ),
             pay,
-            employed,
         ))
     }
 
