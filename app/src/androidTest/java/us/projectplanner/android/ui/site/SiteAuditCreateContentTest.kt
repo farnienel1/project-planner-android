@@ -24,6 +24,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
@@ -145,6 +150,10 @@ class SiteAuditCreateContentTest {
         var many = 0
         val r = show(base.copy(step = SiteAuditStep.Items), pickers = SiteAuditPickers(many = { many++ }))
         rule.onNodeWithText("No items yet").assertIsDisplayed()
+        // iOS `SiteAuditRevampViews.swift:553`.
+        rule.assertLiftedTile("siteAuditItems.empty.icon", PPFamily.Plan, 56.dp)
+        rule.assertFamilyTile("siteAuditItems.tip", PPFamily.Trade, 31.dp)
+        rule.onNodeWithText("Photos get auto-timestamped so the PDF shows when each was taken.").assertExists()
         rule.onNodeWithTag("siteAuditItems.preview").assertIsNotEnabled()
         rule.onNodeWithTag("siteAuditItems.add").performClick()
         rule.onNodeWithTag("siteAuditItems.multiAdd").performClick()
@@ -219,6 +228,8 @@ class SiteAuditCreateContentTest {
         var opened = 0
         val r = show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, SiteAuditSendActions(open = { opened++ }))
         rule.onNodeWithText("Saved").assertIsDisplayed()
+        // iOS `SiteAuditView.swift:1657`.
+        rule.assertLiftedTile("siteAuditSubmitted.icon", PPFamily.Sites, 78.dp)
         rule.onNodeWithTag("siteAuditSubmitted.discard").assertDoesNotExist()
         // Its photos have left the phone and no PDF was made here: the audit's own page shares one.
         rule.onNodeWithTag("siteAuditSubmitted.share").assertDoesNotExist()
@@ -296,6 +307,7 @@ class SiteAuditCreateContentTest {
     @Test fun eachPageUnderEachCondition() {
         val pages = listOf(
             Triple(base, "siteAuditCreate", "siteAuditCreate.visibility"),
+            Triple(base.copy(step = SiteAuditStep.Items), "siteAuditItems", "siteAuditItems.empty"),
             Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item))), "siteAuditItems", "siteAuditItems.row.i1"),
             Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.save"),
             Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditPreview.submit"),
@@ -311,6 +323,7 @@ class SiteAuditCreateContentTest {
                 bar[name]?.let { rule.onNodeWithTag(it).assertIsDisplayed() }
                 scroll(name, last)
                 rule.onNodeWithTag(last).assertIsDisplayed()
+                if (last == "siteAuditItems.empty") rule.assertTextsNotCut(last)
             }
         }
     }

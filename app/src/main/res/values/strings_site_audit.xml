@@ -86,6 +86,8 @@
     <string name="site_audit_multi_add">Multi-add</string>
     <string name="site_audit_no_items">No items yet</string>
     <string name="site_audit_no_items_note">Tap Add item for one entry, or Multi-add to pick several photos at once.</string>
+    <string name="site_audit_tip">Tip</string>
+    <string name="site_audit_tip_photos">Photos get auto-timestamped so the PDF shows when each was taken.</string>
     <string name="site_audit_saved_here">%1$s · Draft saved on this phone</string>
     <string name="site_audit_photo_item">Photo item</string>
     <string name="site_audit_untitled_item">Untitled item</string>

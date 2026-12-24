@@ -20,6 +20,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
@@ -122,6 +125,15 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.accountType.manager").performClick()
         rule.onNodeWithTag("addUser.next").performClick()
         assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
+    }
+
+    /** iOS `accountTypeCard` (AddUserView.swift:619–636): each type's icon in its family's colours. */
+    @Test fun eachTypeHasItsFamilysIcon() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), NoAddUserActions, onClose = {}) }
+        listOf("admin" to PPFamily.Plan, "manager" to PPFamily.People, "operative" to PPFamily.Trade).forEach { (type, family) ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.$type"))
+            rule.assertFamilyTile("addUser.accountType.$type", family, 44.dp)
+        }
     }
 
     @Test fun anOperativeOnlyAddShowsTheOperativeTypeOnly() {

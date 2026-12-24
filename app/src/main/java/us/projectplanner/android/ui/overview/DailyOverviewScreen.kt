@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
@@ -259,11 +260,14 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit,
                     view?.dayLabel.orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364).
+                    // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364), one line shrinking to 70 %
+                    // (`lineLimit(1)`, `minimumScaleFactor(0.7)`, :366–367), then "…". From 20 here, not 22, so that
+                    // "Wednesday, 9 December 2026" is whole on a phone 360 dp wide, narrower than any iPhone.
                     fontFamily = PPFont.Rounded,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(MaterialTheme.typography.titleLarge.fontSize, minScale = 0.7f),
                     modifier = Modifier.weight(1f, fill = false).testTag("dailyOverview.dayLabel"),
                 )
                 Spacer(Modifier.width(6.dp))

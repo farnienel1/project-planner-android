@@ -1,5 +1,11 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.booking.Timeline
 import us.projectplanner.android.ui.booking.Segment
 import us.projectplanner.android.ui.booking.BreakdownRow
@@ -324,6 +330,16 @@ class ScheduleBookingContentTest {
                 rule.textOf("scheduleOperative.missing").assertStandsOutInDark()
             }
         }
+    }
+
+    /** iOS `PPJobHeaderBlock` (PPBookingComponents.swift:651–658): a green building, or an amber hammer for small works. */
+    @Test fun theJobAtTheTopHasItsIcon() {
+        var job by mutableStateOf(ready())
+        rule.setContent { ScheduleBookingContent(job, ScheduleBookingActions()) }
+        rule.assertFamilyTile("scheduleOperative.jobHeader", PPFamily.Sites, 44.dp)
+        rule.onNodeWithTag("scheduleOperative.jobNumber").assertTextEquals("C1")
+        rule.runOnIdle { job = ready().copy(smallWorks = true) }
+        rule.assertFamilyTile("scheduleOperative.jobHeader", PPFamily.Trade, 44.dp)
     }
 
     @Test fun anEmptyWizardUnderEachCondition() {
