@@ -148,6 +148,7 @@ class OwnPayTypeTest {
         "overtimeReportRows" to { json("""{"rows":[],"totalValue":"2.5h","generated":"8 Dec 2026, 10:00 by Pia"}""") },
         "overtimeReportsNewestFirst" to { a -> JsonArray(a[0].jsonArray.reversed()) },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "overtimePendingRequests" to { a -> OvertimeCanned.waiting(a) },
         "overtimeRequestTitle" to { a -> a[0].jsonObject.let { JsonPrimitive("Request ${it.getValue("start").jsonPrimitive.content}") } },
         "hasActiveLineManager" to { JsonPrimitive(true) },
         // Asked for on somebody else's page only.
@@ -365,6 +366,12 @@ class OwnPayTypeTest {
         assertEquals(waiting, ready(pages("pia", on, store).pay.overtimeWaiting("pia")))
         assertEquals("her manager sees them", waiting, ready(pages("mia", on, store).pay.overtimeWaiting("pia")))
         assertTrue("nobody else does", ready(pages("sam", on, store).pay.overtimeWaiting("pia")).isEmpty())
+        // Every range's: the rule is asked with no days. Without its answer the page does not read as if nothing waited.
+        val asked = mutableListOf<Int>()
+        ready(pages("pia", on, store, rules = rules + ("overtimePendingRequests" to { a: JsonArray -> asked.add(a.size); OvertimeCanned.waiting(a) })).pay.overtimeWaiting("pia"))
+        assertEquals(setOf(1), asked.toSet())
+        val silent = pages("pia", on, store, rules = rules - "overtimePendingRequests").pay.overtimeWaiting("pia")
+        assertEquals(PayLoad.RulesUnavailable, silent.first { it !is PayLoad.Loading })
         store.requestsRefused = true
         assertTrue(ready(pages("pia", on, store).pay.overtimeWaiting("pia")).isEmpty())
     }

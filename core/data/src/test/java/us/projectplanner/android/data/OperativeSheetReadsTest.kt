@@ -191,6 +191,7 @@ class OperativeSheetReadsTest {
         "payeOvertimeLines" to { a -> linesAskedWith = a[0].jsonObject; empty },
         "overtimeLinesTotal" to { JsonPrimitive(0) },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "overtimePendingRequests" to { a -> OvertimeCanned.waiting(a) },
         "hasActiveLineManager" to { JsonPrimitive(true) },
         "overtimeEditableUntil" to { JsonPrimitive("2026-12-31") },
         "canDecideOvertimeRequest" to { JsonPrimitive(true) },
