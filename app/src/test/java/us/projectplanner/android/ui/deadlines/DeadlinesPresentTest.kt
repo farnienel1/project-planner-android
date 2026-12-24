@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineDependants
+import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 
@@ -29,6 +31,21 @@ class DeadlinesPresentTest {
         val cards = ui.list.groups.flatMap { it.cards }.associateBy { it.id }
         assertEquals("Moved 3 days from 5 Jan", cards.getValue("D-1").movedText)
         assertNull(cards.getValue("D-3").movedText)
+    }
+
+    /** Its history and what waits on it reach the detail in the rulebook's words and order (1.169.0, P634). */
+    @Test fun historyAndWhatWaitsReachTheDetail() = runTest {
+        val history = listOf(
+            DeadlineHistoryLine("H-2", "Moved 3 days from 5 Jan → 8 Jan · Weather", "Mia Manager · 2 Dec, 09:00", "rescheduled"),
+            DeadlineHistoryLine("H-1", "Created, due 5 Jan", "Mia Manager · 1 Dec, 09:00", "created"),
+        )
+        val waiting = DeadlineDependants("1 deadline depends on this", listOf("· Steels — currently due 20 Dec"), "They are not moved automatically. Review them after saving.")
+        val given = state.copy(rows = state.rows.map { if (it.item.text("id") == "D-1") it.copy(history = history, dependants = waiting) else it })
+        val ui = DeadlinesViewModel.present(given, null) { _, _ -> page.list("all") } as DeadlinesUi.Ready
+        val first = ui.all.first { it.id == "D-1" }
+        assertEquals(history, first.history)
+        assertEquals(waiting, first.dependants)
+        assertEquals("none of its own", emptyList<DeadlineHistoryLine>() to DeadlineDependants(), ui.all.first { it.id == "D-2" }.let { it.history to it.dependants })
     }
 
     @Test fun theSectionsAndTheirOrderAreTheAnswers() = runTest {

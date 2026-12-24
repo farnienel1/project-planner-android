@@ -258,6 +258,20 @@ class DeadlineChangeScreensTest {
         assertEquals(listOf("Access", "confirm"), events)
     }
 
+    /** iOS `impactWarning`: only while the day picked is later than the day it has. */
+    @Test fun aLaterDaySaysWhatWaitsOnThisDeadline() {
+        val shown = mutableStateOf(DeadlineSample.move(waiting = DeadlineSample.waiting))
+        rule.setContent { DeadlineRescheduleContent(shown.value, {}, {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.waiting"))
+        rule.onNodeWithText("2 deadlines depend on this").assertIsDisplayed()
+        rule.onNodeWithText("· Second fix — currently due 27 Nov").assertIsDisplayed()
+        rule.onNodeWithText("They are not moved automatically. Review them after saving.").assertIsDisplayed()
+        shown.value = DeadlineSample.move(waiting = DeadlineSample.waiting).copy(dayKey = "2026-12-08")
+        rule.onNodeWithTag("deadlineMove.waiting").assertDoesNotExist()
+        shown.value = DeadlineSample.move()
+        rule.onNodeWithTag("deadlineMove.waiting").assertDoesNotExist()
+    }
+
     @Test fun theAlertSaysWhyAndTriesAgain() {
         var alert by mutableStateOf<DeadlineAlert>(DeadlineAlert.Words("Not saved — changed or deleted on another device: 1st fix. Check it and try again."))
         rule.setContent { DeadlineAlertDialog(alert, { events += "ok" }, { events += "retry" }) }
@@ -384,7 +398,7 @@ class DeadlineChangeScreensTest {
     }
 
     @Test fun rescheduleStaysUsableOnEveryPhone() {
-        rule.showUnderEachCondition(content = { DeadlineRescheduleContent(DeadlineSample.move(hold = DeadlineSave.Refused("Add a note to say why.")), {}, {}, {}, {}, {}, {}) }) { condition ->
+        rule.showUnderEachCondition(content = { DeadlineRescheduleContent(DeadlineSample.move(hold = DeadlineSave.Refused("Add a note to say why."), waiting = DeadlineSample.waiting), {}, {}, {}, {}, {}, {}) }) { condition ->
             rule.onNodeWithTag("deadlineMove.close").assertUsable()
             rule.onNodeWithTag("deadlineMove.confirm.hold").assertUsable().assertTextNotCut()
             val body = rule.onNodeWithTag("deadlineMove.page")
@@ -392,9 +406,12 @@ class DeadlineChangeScreensTest {
             rule.assertTextsNotCut("deadlineMove.day")
             body.performScrollToNode(hasTestTag("deadlineMove.note"))
             rule.onNodeWithTag("deadlineMove.note").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("deadlineMove.note").assertStandsOutInDark()
+            body.performScrollToNode(hasTestTag("deadlineMove.waiting"))
+            rule.assertTextsNotCut("deadlineMove.waiting")
+            if (condition.dark) rule.textOf("deadlineMove.waiting").assertStandsOutInDark()
             body.performScrollToNode(hasTestTag("deadlineMove.reason.Other"))
             rule.assertTextsNotCut("deadlineMove.reason.Preceding trade")
-            if (condition.dark) rule.onNodeWithTag("deadlineMove.note").assertStandsOutInDark()
         }
     }
 

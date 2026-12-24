@@ -152,6 +152,54 @@ suspend fun RulebookEngine.deadlineMovedNotes(items: List<JsonObject>, timeZone:
         .map { it.valueOrNull().asText() ?: return null }
 }
 
+/** One line of a deadline's history: what happened, and who and when. [type] is the stored entry's, for its symbol only. */
+data class DeadlineHistoryLine(val id: String, val text: String, val stamp: String, val type: String)
+
+/**
+ * `deadlineHistoryLines(item, timeZone)` (RULEBOOK 1.169.0 §23, P634) of each read deadline (`parseDeadlineItem`), in the
+ * stored order, on the organisation's clock ([timeZone]). In trips ([batchInTrips]). Null when any answer is missing.
+ * iOS: `DLChange.line` and `DLHistoryRow` in Swift.
+ */
+suspend fun RulebookEngine.deadlineHistoryLines(items: List<JsonObject>, timeZone: String): List<List<DeadlineHistoryLine>>? {
+    if (items.isEmpty()) return emptyList()
+    return batchInTrips(items.map { RuleCall("deadlineHistoryLines", args(it, JsonPrimitive(timeZone))) }).mapIndexed { i, answer ->
+        val entries = (items[i]["history"] as? JsonArray).orEmpty()
+        (answer.valueOrNull() as? JsonArray ?: return null).mapIndexed { n, line ->
+            val row = line as? JsonObject ?: return null
+            DeadlineHistoryLine(
+                id = row["id"].asText() ?: return null, text = row["text"].asText() ?: return null, stamp = row["stamp"].asText() ?: return null,
+                type = (entries.getOrNull(n) as? JsonObject)?.get("type").asText().orEmpty(),
+            )
+        }
+    }
+}
+
+/**
+ * The deadlines that wait on one, in words: "2 deadlines depend on this" over a line each, and what Reschedule says under
+ * them. All empty when none does.
+ */
+data class DeadlineDependants(val heading: String = "", val rows: List<String> = emptyList(), val note: String = "")
+
+/**
+ * `deadlineDependants(items, id, timeZone)` (RULEBOOK 1.169.0 §23, P634) for each of [ids], over [items], every read
+ * deadline of the job. Only what the rule reads is sent, and only of the deadlines that wait on something: the others are
+ * never among the answer. In trips ([batchInTrips]). Null when any answer is missing. iOS: `DLStore.dependents(of:)`.
+ */
+suspend fun RulebookEngine.deadlineDependants(items: List<JsonObject>, ids: List<String>, timeZone: String): List<DeadlineDependants>? {
+    if (ids.isEmpty()) return emptyList()
+    val waiting = JsonArray(items.filterNot { (it["dependsOn"] as? JsonArray).isNullOrEmpty() }.map { item ->
+        JsonObject(listOf("id", "title", "dueMs", "dependsOn").associateWith { item[it] ?: JsonNull })
+    })
+    return batchInTrips(ids.map { RuleCall("deadlineDependants", args(waiting, JsonPrimitive(it), JsonPrimitive(timeZone))) }).map { answer ->
+        val row = answer.valueOrNull() as? JsonObject ?: return null
+        DeadlineDependants(
+            heading = row["heading"].asText() ?: return null,
+            rows = (row["rows"] as? JsonArray ?: return null).map { (it as? JsonObject)?.get("text").asText() ?: return null },
+            note = row["note"].asText() ?: return null,
+        )
+    }
+}
+
 private fun msOrNull(ms: Long?): JsonElement = ms?.let { JsonPrimitive(it.toDouble()) } ?: JsonNull
 
 private fun deadlineMovedNoteArgs(from: JsonElement, to: JsonElement, timeZone: String) = args(from, to, JsonPrimitive(timeZone))

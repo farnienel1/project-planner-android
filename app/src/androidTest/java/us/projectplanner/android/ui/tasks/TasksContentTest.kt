@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -29,6 +30,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.TaskSearchPanel
+import us.projectplanner.android.rulebook.TaskEmptyWords
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertLiftedTile
@@ -74,6 +77,63 @@ class TasksContentTest {
         rule.onNodeWithTag("tasks.tab.overdue").performClick()
         rule.onNodeWithTag("tasks.row.t-late").performClick()
         assertEquals(listOf("scope:mine", "tab:overdue", "open:t-late"), picked)
+    }
+
+    /** iOS `tasksNavyHeader`'s box (TasksDetailView.swift:329–347) and the job's (ProjectDetailView.swift:3100–3114). */
+    @Test fun typingInTheHubsBoxAsksForTheSearchAndAnEmptyListNamesIt() {
+        val nothing = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false, search = TaskSearchPanel("Search tasks, projects or people"))
+        val shown = mutableStateOf(nothing)
+        val typed = mutableStateOf("")
+        rule.setContent { TasksHubContent(shown.value, {}, {}, {}, {}, search = typed.value, onSearch = { typed.value = it; picked += it }) }
+        rule.onNodeWithText("Search tasks, projects or people").assertIsDisplayed()
+        rule.onNodeWithText("Nothing assigned to you").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.search").performTextInput("gate")
+        assertEquals(listOf("gate"), picked)
+        shown.value = nothing.copy(search = TaskSearchPanel("Search tasks, projects or people", TaskEmptyWords("No tasks match \"gate\"", "Try a different word or clear the filters.")))
+        rule.onNodeWithTag("tasks.search").assertTextEquals("gate")
+        rule.onNodeWithText("No tasks match \"gate\"").assertIsDisplayed()
+        rule.onNodeWithText("Try a different word or clear the filters.").assertIsDisplayed()
+        rule.onNodeWithText("Nothing assigned to you").assertDoesNotExist()
+    }
+
+    @Test fun typingInAJobsBoxAsksForTheSearchAndAnEmptyListNamesIt() {
+        val nothing = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true, search = TaskSearchPanel("Search tasks or people"))
+        val shown = mutableStateOf(nothing)
+        val typed = mutableStateOf("")
+        rule.setContent { JobTasksContent(shown.value, {}, {}, {}, search = typed.value, onSearch = { typed.value = it; picked += it }) }
+        rule.onNodeWithText("Search tasks or people").assertIsDisplayed()
+        rule.onNodeWithTag("jobTasks.search").performTextInput("gate")
+        assertEquals(listOf("gate"), picked)
+        shown.value = nothing.copy(search = TaskSearchPanel("Search tasks or people", TaskEmptyWords("No tasks match \"gate\"", "Try a different word or clear the filters.")))
+        rule.onNodeWithText("No tasks match \"gate\"").assertIsDisplayed()
+        rule.onNodeWithText("No active tasks").assertDoesNotExist()
+        // iOS keeps "Create a task" on Active whatever is typed.
+        rule.onNodeWithTag("jobTasks.empty.create").assertExists()
+    }
+
+    /** Launch checklist 6.7: both boxes, empty and typed in, at the largest text, in dark mode and on a small phone. */
+    @Test fun theSearchBoxesStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val typed = mutableStateOf("")
+        val job = mutableStateOf(false)
+        rule.showUnderEachCondition(content = {
+            if (job.value) JobTasksContent(
+                JobTasksUi.Ready(tabs, "active", listOf(late), offline = false, search = TaskSearchPanel("Search tasks or people")), {}, {}, {},
+                search = typed.value, onSearch = { typed.value = it },
+            ) else TasksHubContent(
+                TasksHubUi.Ready(emptyList(), "mine", tabs, "active", listOf(late), offline = false, search = TaskSearchPanel("Search tasks, projects or people")),
+                {}, {}, {}, {}, search = typed.value, onSearch = { typed.value = it },
+            )
+        }) { condition ->
+            for ((onJob, tag) in listOf(false to "tasks.search", true to "jobTasks.search")) {
+                job.value = onJob
+                typed.value = ""
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+                rule.onNodeWithTag(tag).performTextInput("gate")
+                rule.onNodeWithTag(tag).assertUsable().assertTextEquals("gate")
+            }
+        }
     }
 
     @Test fun anOperativeHasNoScopePillsAndAnEmptyMessage() {

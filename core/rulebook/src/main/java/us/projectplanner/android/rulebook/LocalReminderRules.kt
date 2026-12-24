@@ -47,31 +47,41 @@ suspend fun RulebookEngine.materialCutOffReminderPlan(user: JsonObject, material
     }
 }
 
-/**
- * `materialDeliveryInstant(dayKey, clockMinutes, timeZone)` for each day, in trips: the moment the organisation's clock
- * reads [clockMinutes] on it, ISO-8601 UTC, right on a clock-change day. Used for the cut-off reminder's moments, because the
- * plan gives a clock time and days, and no export gives the moments (web proposal P680). iOS lets the phone repeat the
- * clock time itself (`UNCalendarNotificationTrigger` in the organisation's zone).
- */
-suspend fun RulebookEngine.organizationClockInstants(dayKeys: List<String>, clockMinutes: Int, timeZone: String): List<String>? =
-    batchInTrips(dayKeys.map { RuleCall("materialDeliveryInstant", args(JsonPrimitive(it), JsonPrimitive(clockMinutes), JsonPrimitive(timeZone))) })
-        .map { it.valueOrNull().asText() ?: return null }
+/** One of `materialCutOffReminderInstants`: shown from [fireAtMs] and never from [endsAtMs] on, the end of that day. */
+data class ReminderMoment(val fireAtMs: Long, val endsAtMs: Long)
 
 /**
- * For each moment (ISO-8601 UTC), when its organisation day ends: `dayKeyInOrganizationZone`, `addCalendarDayKeys` by one
- * and `organizationDayStartMs`, the organisation's next midnight, never the phone's. A reminder about that day alone is not
- * shown after it (web proposal P681 asks for this moment in the plans). iOS sets none and leaves a missed one to the phone.
+ * `materialCutOffReminderInstants({ plan, nowMs, timeZone, count })` (1.170.0, P680): the plan's next [count] moments after
+ * [nowMs] on the organisation's clock, in order. For a phone with no alarm that repeats on that clock; iOS lets the phone
+ * repeat it (`UNCalendarNotificationTrigger` in the organisation's zone).
  */
-suspend fun RulebookEngine.organizationDayEnds(moments: List<String>, timeZone: String): List<Long>? {
-    val days = batchInTrips(moments.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
-        .map { it.valueOrNull().asText() ?: return null }
-    val next = addCalendarDayKeysEach(days.map { it to 1 }) ?: return null
-    return batchInTrips(next.map { RuleCall("organizationDayStartMs", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
-        .map { it.valueOrNull().asNumber()?.toLong() ?: return null }
+suspend fun RulebookEngine.materialCutOffReminderInstants(
+    hour: Int,
+    minute: Int,
+    isoWeekdays: List<Int>,
+    nowMs: Long,
+    timeZone: String,
+    count: Int,
+): List<ReminderMoment>? {
+    val rows = call("materialCutOffReminderInstants", args(JsonObject(mapOf(
+        "plan" to JsonObject(mapOf(
+            "hour" to JsonPrimitive(hour), "minute" to JsonPrimitive(minute), "isoWeekdays" to JsonArray(isoWeekdays.map { JsonPrimitive(it) }),
+        )),
+        "nowMs" to JsonPrimitive(nowMs),
+        "timeZone" to JsonPrimitive(timeZone),
+        "count" to JsonPrimitive(count),
+    )))).valueOrNull() as? JsonArray ?: return null
+    return rows.map { element ->
+        val row = element as? JsonObject ?: return null
+        ReminderMoment(row["fireAtMs"].asNumber()?.toLong() ?: return null, row["endsAtMs"].asNumber()?.toLong() ?: return null)
+    }
 }
 
-/** One of `qualificationExpiryReminders`: [key] is one per qualification, window and audience. */
-data class QualificationReminder(val key: String, val title: String, val body: String, val fireAtMs: Long)
+/**
+ * One of `qualificationExpiryReminders`: [key] is one per qualification, window and audience. A missed one may show until
+ * [endsAtMs] (1.170.0, P681): when its next reminder fires; the last one, the end of the expiry day.
+ */
+data class QualificationReminder(val key: String, val title: String, val body: String, val fireAtMs: Long, val endsAtMs: Long)
 
 /**
  * `qualificationExpiryReminders({ viewer, people, operatives, nowMs, timeZone })`: 3 months, 1 month, 1 week and 1 day
@@ -99,12 +109,16 @@ suspend fun RulebookEngine.qualificationExpiryReminders(
             title = row["title"].asText() ?: return null,
             body = row["body"].asText() ?: return null,
             fireAtMs = row["fireAtMs"].asNumber()?.toLong() ?: return null,
+            endsAtMs = row["endsAtMs"].asNumber()?.toLong() ?: return null,
         )
     }
 }
 
-/** One of `deadlineReminderNotices`: [type] is `deadline_reminder` or `deadline_due`. */
-data class DeadlineReminderNotice(val type: String, val title: String, val message: String, val fireAtMs: Long)
+/**
+ * One of `deadlineReminderNotices`: [type] is `deadline_reminder` or `deadline_due`. A missed one may show until [endsAtMs]
+ * (1.170.0, P681): the due morning's until that day ends, the reminder before it until the due morning's fires.
+ */
+data class DeadlineReminderNotice(val type: String, val title: String, val message: String, val fireAtMs: Long, val endsAtMs: Long)
 
 /** A deadline as `parseDeadlineItem` reads it and its job's name, for [deadlineReminderNotices]. */
 data class DeadlineOfJob(val deadline: JsonObject, val jobName: String)
@@ -127,6 +141,7 @@ suspend fun RulebookEngine.deadlineReminderNotices(deadlines: List<DeadlineOfJob
                 title = notice["title"].asText() ?: return null,
                 message = notice["message"].asText() ?: return null,
                 fireAtMs = notice["fireAtMs"].asNumber()?.toLong() ?: return null,
+                endsAtMs = notice["endsAtMs"].asNumber()?.toLong() ?: return null,
             )
         }
     }

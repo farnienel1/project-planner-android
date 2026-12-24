@@ -39,6 +39,7 @@ import us.projectplanner.android.data.StoredUpload
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.pay.claims.LocationStrip
@@ -580,6 +581,23 @@ class DeadlineEditControllerTest {
         assertNull(c.reschedule.value)
         assertEquals(List(2) { "move D-1 2027-01-04 Weather Road closed" }, editing.asked)
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** What waits on the deadline (`deadlineDependants`) comes with it, also after somebody else changed it. */
+    @Test fun rescheduleNamesWhatWaitsOnTheDeadline() = runTest {
+        val waiting = DeadlineDependants("1 deadline depends on this", listOf("· Steels — currently due 20 Dec"), "Review them.")
+        shown = page.state.copy(rows = page.state.rows.map { if (it.item.text("id") == "D-1") it.copy(dependants = waiting) else it })
+        val c = controller()
+        c.openReschedule("D-1")
+        runCurrent()
+        assertEquals(waiting, c.reschedule.value!!.dependants)
+        c.pickDay("2027-01-15")
+        runCurrent()
+        assertEquals(waiting to true, c.reschedule.value!!.let { it.dependants to it.later })
+        c.closeReschedule()
+        c.openReschedule("D-2")
+        runCurrent()
+        assertEquals(DeadlineDependants(), c.reschedule.value!!.dependants)
     }
 
     /** Reschedule the same way: refused with what was picked still shown, then opened on the day it has now. */

@@ -47,6 +47,8 @@ class PhoneRemindersTest {
         poster = {}, nowMs = { 1_000 }, io = StandardTestDispatcher(testScheduler),
     )
 
+    private suspend fun LocalReminderSchedule.replace(owner: ReminderOwner, kind: ReminderKind, reminders: List<LocalReminder>) = replace(owner, ReminderPlan(kind, reminders))
+
     @Test fun plansAreKeptOnceTheFirstScreenHasHadItsTime() = runTest {
         val schedule = schedule()
         backgroundScope.launch { followReminders(pat, schedule) { flowOf(ReminderPlan(ReminderKind.DEADLINE, listOf(reminder))) } }
