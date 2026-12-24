@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -167,6 +168,23 @@ class OwnReadsRulesEmulatorTest {
                 assertEquals("$collection, an old login too, home $home", expected, code(collection, field, listOf(who.uid, old)))
             }
         }
+    }
+
+    /**
+     * The person's pay profile and one under a login they had before, which the rules refuse whether or not one is stored:
+     * that is "none", answered once. Refused under the id asked for as current, it is not known.
+     */
+    @Test fun anOldLoginsPayProfileIsNoneAndACurrentOneRefusedIsNotKnown() = runBlocking {
+        val r = rig()
+        val who = r.person("pam", "operative", extra = rigObj("formerUserIds" to listOf("pam-old-${r.run}")))
+        val path = { id: String -> "organizations/${r.org}/payProfiles/$id" }
+        r.seed("organizations/${r.org}/payProfiles", "pam-old-${r.run}", rigObj("employmentType" to "paye"))
+        val listener = FirestorePlannedListener(who.db)
+        suspend fun answer(vararg ids: String) = withTimeout(30_000) {
+            listener.listenPayProfiles(ids.map(path)).map(::payProfileAnswer).first { it != PayProfileAnswer.Waiting }
+        }
+        assertEquals("their own: none stored", PayProfileAnswer.Answered(null), answer(who.uid, "pam-old-${r.run}"))
+        assertEquals("refused as the current one", PayProfileAnswer.Unread, answer("colleague-${r.run}", who.uid))
     }
 
     /** The switches really are on here: a colleague's booking and leave are refused, and so is a query naming both. */

@@ -73,6 +73,14 @@ interface PlannedListener {
      * empty list once the server answered (`fromCache` false); errors retry and count as failed, as the organisation's.
      */
     fun listenDocument(path: String): Flow<PlannedRows>
+
+    /**
+     * [listenDocument] for one kept under a login the person had before (`payProfiles/{old id}`). The security rules hide
+     * it once that login's users document is gone, whether or not anything is stored, so a refusal means "none here" (as on
+     * web and the iPhone) and is not asked again on a timer, only on a re-attach ([FirestorePlannedListener]'s `reattachNow`).
+     * Any other failure retries and counts as failed. Never for the person's current login: that refusal is a failed read.
+     */
+    fun listenOldLoginDocument(path: String): Flow<PlannedRows> = listenDocument(path)
 }
 
 /** [PlannedListener] on Firestore. */
@@ -101,6 +109,9 @@ class FirestorePlannedListener(
     override fun listenDocument(path: String): Flow<PlannedRows> =
         run(listOf(PlannedSource.Doc(db.document(path), retry = true)))
 
+    override fun listenOldLoginDocument(path: String): Flow<PlannedRows> =
+        run(listOf(PlannedSource.Doc(db.document(path), retry = true, refusedIsMissing = true)))
+
     private fun run(sources: List<PlannedSource>): Flow<PlannedRows> = callbackFlow {
         if (sources.isEmpty()) {
             trySend(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
@@ -112,6 +123,8 @@ class FirestorePlannedListener(
         val registrations = arrayOfNulls<ListenerRegistration>(sources.size)
         // The pending retry of each failed source (null when it is attached), so a re-attach now can replace it.
         val retries = arrayOfNulls<ScheduledFuture<*>>(sources.size)
+        // An old login's document the rules refused: answered, so no retry waits for it, but asked again on a re-attach.
+        val refused = BooleanArray(sources.size)
         // Every callback, retry and the close run on this one background thread: the state has one owner, and turning a
         // large collection into JSON never blocks the screen.
         val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "planned-listener").apply { isDaemon = true } }
@@ -153,11 +166,16 @@ class FirestorePlannedListener(
         fun attachDocument(index: Int, source: PlannedSource.Doc, attempt: Int) {
             retries[index]?.cancel(false)
             retries[index] = null
+            refused[index] = false
             registrations[index]?.remove()
             state.attached(index)
             registrations[index] = source.ref.addSnapshotListener(events, MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
-                    if (source.retry) {
+                    if (source.refusedIsMissing && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        refused[index] = true
+                        state.refused(index)
+                        emit()
+                    } else if (source.retry) {
                         // The organisation document: offline or refused for now; keep what we had and try again.
                         state.failed(index)
                         emit()
@@ -197,7 +215,7 @@ class FirestorePlannedListener(
         launch {
             reattachNow.collect {
                 try {
-                    worker.execute { if (!closed) sources.indices.filter { retries[it] != null }.forEach(::attachSource) }
+                    worker.execute { if (!closed) sources.indices.filter { retries[it] != null || refused[it] }.forEach(::attachSource) }
                 } catch (_: RejectedExecutionException) {
                     // Closed meanwhile: nothing to attach.
                 }
@@ -236,7 +254,8 @@ class FirestorePlannedListener(
 /** One Firestore read of a plan: a query (with the same query without its date bound, while the index builds) or a document. */
 internal sealed interface PlannedSource {
     data class Q(val query: Query, val withoutDateBound: Query?) : PlannedSource
-    data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false) : PlannedSource
+    /** [refusedIsMissing]: see [PlannedListener.listenOldLoginDocument]. */
+    data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false, val refusedIsMissing: Boolean = false) : PlannedSource
 }
 
 /** The organisation's people as [PlannedListener.listenUsers] reads them (and the data check counts them). */
