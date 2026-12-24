@@ -222,13 +222,13 @@ class EditUserData(
     private val org: OrganizationData,
 ) {
     fun state(id: String): Flow<EditUserState> {
-        // Only somebody whose own document names this company can be edited: what a save here would do to an account that
-        // belongs to another company is not the rulebook's yet (known issue #734). The roster beside them is everyone's.
-        val home = listener.listenUsers(session.organizationId).map { rows -> rows.documents.firstOrNull { it.id == id } }.distinctUntilChanged()
-        val stored: Flow<StoredPeople?> = combine(home, org.storedRoster) { person, rows ->
-            StoredPeople(person?.let(::withId), rows.documents.map(::withId))
+        // Nobody at home in another company is edited here: what a save would do to an account that belongs to another
+        // company is not the rulebook's yet (known issue #734). The roster beside them is everyone's.
+        val stored: Flow<StoredPeople?> = org.storedRoster.map<StoredRoster, StoredPeople?> { roster ->
+            val people = roster.rows.documents.map(::withId)
+            StoredPeople(people.firstOrNull { it.text("id") == id && id !in roster.visitingIds }, people)
         }
-            .onStart<StoredPeople?> { emit(null) }
+            .onStart { emit(null) }
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
@@ -246,7 +246,7 @@ class EditUserData(
     /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
     private data class RowInputs(val rows: Live?, val privatePay: Boolean?)
 
-    /** [person]: the one edited, null when their document does not name this company; [roster] everyone on it, as stored. */
+    /** [person]: the one edited, null when they are not on the roster or at home in another company; [roster] everyone on it, as stored. */
     private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>)
 
     private fun withId(document: StoredDocument) = JsonObject(document.data + ("id" to JsonPrimitive(document.id)))

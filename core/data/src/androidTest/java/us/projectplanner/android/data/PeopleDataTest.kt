@@ -124,10 +124,22 @@ class PeopleDataTest {
         val (people, edit) = pages("ada", docs)
         val listed = people.people.first { it is PeopleState.Ready && "vi" in it.ids("operatives") } as PeopleState.Ready
         assertEquals(listOf("ada"), listed.ids("admins"))
+        assertEquals(setOf("vi"), listed.visitingIds)
         assertTrue("got it", edit.state("vi").first { it !is EditUserState.Loading } is EditUserState.NotFound)
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
+    }
+
+    /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
+    @Test fun aMemberWithNoCompanyStoredIsAtHomeHere() = runTest(timeout = 120.seconds) {
+        val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "materials" to true))
+        val docs = withMembers(mapOf("ada" to "admin", "nico" to "operative")) + mapOf("users/nico" to listOf(nico))
+        val (people, edit) = pages("ada", docs)
+        val listed = people.people.first { it is PeopleState.Ready && "nico" in it.ids("managers") } as PeopleState.Ready
+        assertEquals(emptySet<String>(), listed.visitingIds)
+        val ready = edit.state("nico").first { it is EditUserState.Ready } as EditUserState.Ready
+        assertEquals("manager", ready.level)
     }
 
     @Test fun anUnclaimedInviteIsALeftover() = runTest(timeout = 120.seconds) {

@@ -9,10 +9,12 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.memberLineManagerPath
 import us.projectplanner.android.rulebook.organizationTimeZone
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.withOrganizationLineManagers
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -42,7 +44,8 @@ class FirestoreOrganizationUsersQuery(
  * open session's users list when the request is that organisation's and that account's ([ReplaySessionContext], iOS
  * `userStore.organizationUsers`), else that organisation's users read from the server once, each through
  * `parseUserDocument` with that organisation's zone (`organizationTimeZone` of `parseCompanyDetails`' country) and leave
- * defaults (iOS reads another organisation's roster from the server the same way). Null when it could not be read or
+ * defaults (iOS reads another organisation's roster from the server the same way), with the people on the roster whose own
+ * document names another company (known issue #594, `rosterMembersForOrganization`), read by id. Null when it could not be read or
  * is empty: no notice is written, as iOS ("roster … did not load").
  */
 class SessionNoticeRosters(
@@ -57,15 +60,38 @@ class SessionNoticeRosters(
         if (org.isEmpty() || '/' in org) return null
         val uid = signedInUid()?.trim().orEmpty()
         if (uid.isNotEmpty()) context.current(org, uid)?.roster()?.takeIf { it.isNotEmpty() }?.let { return it }
-        return fromServer(org)
+        return fromServer(org, uid)
     }
 
-    private suspend fun fromServer(org: String): List<JsonObject>? {
-        val organization = (reader.serverThenCache("organizations/$org") as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
+    private suspend fun fromServer(org: String, uid: String): List<JsonObject>? {
+        val organization = read("organizations/$org")
         val country = organization?.let { engine.parseCompanyDetails(it)?.text("countryCode") }
         val zone = engine.organizationTimeZone(country) ?: return null
         val documents = (query.users(org) as? QueryRead.Found)?.documents ?: return null
-        val stored = documents.map { (id, data) -> StoredDocument(id, FirestoreJson.document(data)) }
-        return engine.parseUsers(stored, organizationAnnualLeaveDefaultsMap(organization), zone)?.takeIf { it.isNotEmpty() }
+        val listed = documents.map { (id, data) -> StoredDocument(id, FirestoreJson.document(data)) }
+        val others = unlisted(org, listed, organization, uid) ?: return null
+        return engine.parseUsers(listed + others, organizationAnnualLeaveDefaultsMap(organization), zone)?.takeIf { it.isNotEmpty() }
     }
+
+    /**
+     * The people on [org]'s roster whom [listed] does not give, at their level and with their line manager there
+     * ([personHere], `withOrganizationLineManager`). One that cannot be read is left out, so the others are still told, as on
+     * iOS. Null: no answer.
+     */
+    private suspend fun unlisted(org: String, listed: List<StoredDocument>, organization: JsonObject?, uid: String): List<StoredDocument>? {
+        val people = engine.unlistedPeople(org, listed, organization ?: return emptyList(), uid.ifEmpty { null }) ?: return null
+        val here = people.roles.mapNotNull { (id, role) ->
+            val person = read("users/$id") ?: return@mapNotNull null
+            (engine.personHere(org, StoredDocument(id, person), role, people.creatorUserId) ?: return null).document
+        }
+        if (here.isEmpty()) return here
+        val records = here.mapNotNull { person ->
+            val path = engine.memberLineManagerPath(org, person.id) ?: return@mapNotNull null
+            read(path)?.let { StoredDocument(person.id, it) }
+        }
+        return engine.withOrganizationLineManagers(here, org, records)
+    }
+
+    private suspend fun read(path: String): JsonObject? =
+        (reader.serverThenCache(path) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
 }
