@@ -1,10 +1,12 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -118,5 +120,66 @@ class PayrunRecordsTest {
         assertEquals(0, asked)
         payrunRecordsWhileOpen(null, flowOf(true, false), ::counted).toList()
         assertEquals(1, asked)
+    }
+
+    /** The signal goes during the first read, which still succeeds: the figures are taken down and the page stops. */
+    @Test fun aSignalLostDuringTheFirstReadStopsThePage() = runTest {
+        val lost = MutableStateFlow(false)
+        val answer = CompletableDeferred<Unit>()
+        var asked = 0
+        val seen = mutableListOf<PayrunRecords?>()
+        val watching = launch { payrunRecordsWhileOpen(null, lost) { asked += 1; read().also { if (asked == 1) answer.await() } }.collect { seen += it } }
+        runCurrent()
+        reads.failing += "$org/expenseItems"
+        lost.value = true
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals(2, asked)
+        assertEquals(listOf(null, PayrunRecords.Read::class, null, PayrunRecords.Stopped::class), seen.map { it?.let { r -> r::class } })
+        watching.cancel()
+    }
+
+    /** Records held from before are not shown on when the signal has gone in the meantime. */
+    @Test fun heldRecordsAreReadAgainWhenTheSignalHasGone() = runTest {
+        val held = read() as PayrunRecords.Read
+        reads.failing += "$org/expenseItems"
+        val seen = payrunRecordsWhileOpen(held, flowOf(true), ::read).toList()
+        assertEquals(held, seen.first())
+        assertTrue("got ${seen.last()}", seen.last() is PayrunRecords.Stopped)
+        // A page already stopped is not read again by itself.
+        var asked = 0
+        payrunRecordsWhileOpen(null, flowOf(false, true, false, true)) { asked += 1; read() }.toList()
+        assertEquals(1, asked)
+    }
+
+    /** Wi-Fi with no internet behind it: the phone says online and no list says the signal went, but no answer comes. */
+    @Test fun bookingsUnansweredForTooLongCountAsALostSignal() = runTest {
+        fun rows(answered: Boolean, lost: Boolean = false) = Live.Rows(emptyList(), fromCache = !answered || lost, failedSources = 0, serverAnswered = answered, signalLost = lost)
+        val online = MutableStateFlow(true)
+        val bookings = MutableStateFlow<Live?>(rows(answered = true))
+        val seen = mutableListOf<Boolean>()
+        val watching = launch { payrunSignalLost(online, bookings, flowOf(rows(answered = true)), waitMs = 4_000).collect { seen += it } }
+        runCurrent()
+        assertEquals(listOf(false), seen)
+        // An earlier period: a new download, answered in time.
+        bookings.value = rows(answered = false)
+        advanceTimeBy(3_900)
+        bookings.value = rows(answered = true)
+        advanceTimeBy(10_000)
+        assertTrue("answered in time: $seen", seen.none { it })
+        // And one that is not.
+        bookings.value = rows(answered = false)
+        advanceTimeBy(4_100)
+        assertEquals(listOf(true), seen.filter { it })
+        // The connection itself then goes: one more loss, so records read in between are not kept.
+        online.value = false
+        runCurrent()
+        assertEquals(listOf(true, false, true), seen.takeLast(3))
+        online.value = true
+        bookings.value = rows(answered = true, lost = true)
+        runCurrent()
+        assertEquals(true, seen.last())
+        watching.cancel()
     }
 }
