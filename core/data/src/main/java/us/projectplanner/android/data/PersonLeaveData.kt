@@ -202,6 +202,12 @@ class PersonLeaveData(
     nowMs: () -> Long = System::currentTimeMillis,
     /** How long the balance waits for the switches, the pay record and the adjustments before it says so (as My leave). */
     waitMs: Long = 5_000,
+    /**
+     * Edit user's "Remaining this leave year" (iOS `remainingLeaveLine`, for whoever the page is open on): somebody the Team
+     * list leaves out (the viewer, a pending or inactive person) is counted too, when `canViewAnnualLeaveAdjustments` lets
+     * the viewer see their leave history. Without that the leave read may be short, so nothing is shown for them.
+     */
+    private val beyondTeam: Boolean = false,
 ) {
     private val reads = LeavePayRecords(engine, listener, session.organizationId, platformConfig, scope, waitMs)
 
@@ -258,11 +264,22 @@ class PersonLeaveData(
         BalanceReads(access, pay, adjustments)
     }
 
+    /** Whose leave it is; [person] null: not the viewer's to open. */
+    private class Found(val person: JsonObject?)
+
+    /** Null when the engine had no answer. */
+    private suspend fun find(personId: String, team: LeaveTeam, users: List<JsonObject>): Found? {
+        team.openable.firstOrNull { it.text("id") == personId }?.let { return Found(it) }
+        val account = users.takeIf { beyondTeam }?.firstOrNull { it.text("id") == personId } ?: return Found(null)
+        val allowed = engine.canViewAnnualLeaveAdjustments(team.viewer, account, users) ?: return null
+        return Found(account.takeIf { allowed })
+    }
+
     private suspend fun accessOf(personId: String, viewer: ViewerState, users: Live?, operatives: Live?): Access {
         if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return Access.RulesUnavailable
         if (viewer !is ViewerState.Ready || users !is Live.Rows || operatives !is Live.Rows) return Access.Waiting
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return Access.RulesUnavailable
-        val person = team.openable.firstOrNull { it.text("id") == personId } ?: return Access.NotOpenable
+        val person = (find(personId, team, users.items) ?: return Access.RulesUnavailable).person ?: return Access.NotOpenable
         val account = users.items.firstOrNull { it.text("id") == personId }
         return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
     }
@@ -308,7 +325,7 @@ class PersonLeaveData(
         val unavailable = PersonLeaveState.RulesUnavailable
 
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return unavailable
-        val person = team.openable.firstOrNull { it.text("id") == personId } ?: return PersonLeaveState.NotOnTeam
+        val person = (find(personId, team, users.items) ?: return unavailable).person ?: return PersonLeaveState.NotOnTeam
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val records = engine.leaveRecordsForAccount(leave.items, team.accountOf(person), team.operativeRows) ?: return unavailable
         // The report link: `canViewAnnualLeaveAdjustments` for an account (null answer: rules unavailable).

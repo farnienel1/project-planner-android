@@ -62,7 +62,7 @@ class EditUserViewModel @Inject constructor(
         val data = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), data.state(id), deleter, deleteNotices)
         leave.value = PersonLeaveData(
-            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,
         ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }
     }
 }

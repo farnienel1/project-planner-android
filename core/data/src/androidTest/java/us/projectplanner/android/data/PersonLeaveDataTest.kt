@@ -141,12 +141,13 @@ class PersonLeaveDataTest {
         config: JsonObject = JsonObject(emptyMap()),
         refused: Set<String> = emptySet(),
         rulebook: RulebookEngine = engine,
+        beyondTeam: Boolean = false,
         seen: (Listener) -> Unit = {},
     ): PersonLeaveState {
         val (session, org, listener) = setUp(uid, docs, config, refused = refused)
         val data = PersonLeaveData(
             rulebook, org, listener, session, BankHolidays(engine, nager), flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)),
-            testScope(), nowMs = now,
+            testScope(), nowMs = now, beyondTeam = beyondTeam,
         )
         // Settled: the bank holidays of the month and the records, and the balance, have answered.
         return data.state(personId, monthOffset).first { settled(it) }.also { seen(listener) }
@@ -243,6 +244,24 @@ class PersonLeaveDataTest {
         assertEquals(PersonLeaveState.NotOnTeam, person("ollie", "mia"))
         assertEquals(PersonLeaveState.NotOnTeam, person("mia", "ada"))
         assertTrue(person("ada", "mia") is PersonLeaveState.Ready)
+    }
+
+    /**
+     * Edit user's "Remaining this leave year": somebody the Team list leaves out is counted when
+     * `canViewAnnualLeaveAdjustments` lets the viewer (an admin for anybody, a person for themselves), and nobody else.
+     */
+    @Test fun editUserCountsWhoTheTeamListLeavesOut() = runTest(timeout = 120.seconds) {
+        val docs = stored(ollie("employmentType" to "paye", "annualLeaveEnabled" to true, "annualLeaveDaysPerYear" to 25, "isActive" to false))
+        assertEquals("an inactive person is not on the Team list", PersonLeaveState.NotOnTeam, person("ada", "ollie", docs))
+        val inactive = ready(person("ada", "ollie", docs, beyondTeam = true))
+        assertEquals(listOf("h-approved", "h-pending", "h-rejected", "h-last-year"), inactive.records.map { it.record.text("id") })
+        assertTrue("got ${inactive.balance}", inactive.balance is LeaveBalance.Shown)
+        // Their own page.
+        assertEquals(PersonLeaveState.NotOnTeam, person("mia", "mia"))
+        assertEquals(listOf("h-mia"), ready(person("mia", "mia", beyondTeam = true)).records.map { it.record.text("id") })
+        // Not theirs to see: still nothing.
+        assertEquals(PersonLeaveState.NotOnTeam, person("ned", "ollie", beyondTeam = true))
+        assertEquals(PersonLeaveState.NotOnTeam, person("mia", "ada", beyondTeam = true))
     }
 
     @Test fun aCatalogueOperativeHasNoAccount() = runTest(timeout = 120.seconds) {

@@ -264,7 +264,10 @@ class PersonLeaveContentTest {
 
     @Test fun theReportShowsTheYearsTotalAndRows() {
         showReport(report())
-        rule.onNodeWithText("Ollie Op").assertIsDisplayed()
+        // iOS: the page's name in the bar, then the person and their email over the years.
+        rule.onNodeWithTag("leaveReport.title").assertTextEquals("Annual leave report")
+        rule.onNodeWithTag("leaveReport.name").assertTextEquals("Ollie Op")
+        rule.onNodeWithTag("leaveReport.email").assertTextEquals("ollie@example.test")
         rule.onNodeWithTag("leaveReport.year.2026").assertIsDisplayed()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithTag("leaveReport.row.h1").assertIsDisplayed()
@@ -293,6 +296,23 @@ class PersonLeaveContentTest {
         showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))
         rule.onNodeWithTag("leaveReport.holidaysMissing").assertIsDisplayed()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
+    }
+
+    /** Launch checklist 6.7: the report on every phone. */
+    @Test fun theReportStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { LeaveReportContent(report(), onBack = {}, onYear = { years += it }) }) { condition ->
+            rule.onNodeWithTag("leaveReport.back").assertUsable()
+            rule.onNodeWithTag("leaveReport.name").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leaveReport.email").assertTextNotCut()
+            rule.onNodeWithTag("leaveReport.year.2025").assertUsable().assertTextNotCut().performClick()
+            listOf("leaveReport.summary", "leaveReport.row.h1").forEach { tag ->
+                rule.onNodeWithTag("leaveReport.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.onNodeWithTag("leaveReport.total", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "2025-01-01" }, years)
     }
 
     @Test fun theReportIsOnlyForTheTeam() {
