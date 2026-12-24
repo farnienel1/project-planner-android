@@ -116,6 +116,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.works.JobCard
 import us.projectplanner.android.ui.works.WorkRow
 import us.projectplanner.android.ui.works.WorksKind
@@ -385,7 +386,9 @@ private fun ClientCard(client: ClientUi, tag: String, onClick: () -> Unit) {
                 val name = @Composable { Text(client.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink) }
                 // At large text the number takes more lines before a word of the name is broken, as on the iPhone.
                 if (client.phone == null) name() else TwoSides(Modifier.fillMaxWidth(), Alignment.CenterVertically, gap = 4.dp, title = name) {
-                    IconText(Icons.Rounded.Phone, client.phone, Color(0xFF15803D), Color(0xFF15803D), maxLines = Int.MAX_VALUE)
+                    // The light green is 3.4:1 on the dark card; the app's dark-mode green is 8.2:1.
+                    val green = ppDynamic(Color(0xFF15803D), PPInk.GreenText)
+                    IconText(Icons.Rounded.Phone, client.phone, green, green, maxLines = Int.MAX_VALUE)
                 }
                 // iOS has no line limit on the email.
                 client.email?.let { IconText(Icons.Rounded.Email, it, Color(0xFF1D4ED8), PPInk.Ink2, maxLines = Int.MAX_VALUE) }

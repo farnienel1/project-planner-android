@@ -89,7 +89,7 @@ class CatalogueContentTest {
     /** A long name keeps its words whole beside the number, and all of the email shows (iOS `ClientCardView`). */
     @Test fun aClientsCardIsWholeUnderEachCondition() {
         val client = ClientUi("c1", "Example Construction", "020 7946 0001", "office@construction.example", "1 Sample Street, Exampleton")
-        rule.showUnderEachCondition(content = { ClientsContent(PageState.Ready(listOf(client)), {}, {}) }) {
+        rule.showUnderEachCondition(content = { ClientsContent(PageState.Ready(listOf(client)), {}, {}) }) { condition ->
             rule.onNodeWithTag("clients.page").performScrollToNode(hasTestTag("clients.row.c1"))
             rule.onNodeWithTag("clients.row.c1").assertUsable()
             for (text in listOf("Example Construction", "020 7946 0001")) rule.onNodeWithText(text, useUnmergedTree = true).assertTextNotCut()
@@ -98,6 +98,8 @@ class CatalogueContentTest {
             }.first()
             // One word with no space may take two lines, but every line of it is there.
             assertFalse("the email is cut", layoutOf("office@construction.example").multiParagraph.didExceedMaxLines)
+            // Its light-mode green is 3.4:1 on the dark card.
+            if (condition.dark) assertEquals(PPInk.GreenText, layoutOf("020 7946 0001").layoutInput.style.color)
         }
     }
 
