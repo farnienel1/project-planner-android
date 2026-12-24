@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.hideKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -122,6 +123,8 @@ class HealthSafetyUploadContentTest {
         rule.onNodeWithText("Ready to publish").assertExists()
         reach("hsUpload.save").assertIsNotEnabled()
         reach("hsUpload.name").performTextInput("Roof RAMS")
+        // The page moves as the keyboard comes and goes (`imePadding`), so a tap can land beside Publish: seen on GitHub.
+        rule.hideKeyboard()
         rule.onNodeWithContentDescription("Trade / area, Select trade (optional), change").assertExists()
         reach("hsUpload.trade").performClick()
         rule.onNodeWithTag("hsUpload.trade.none").assertIsDisplayed()
