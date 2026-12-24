@@ -70,7 +70,8 @@ class OwnPayTypeTest {
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { empty },
-        "parseInvoicing" to { json("{}") },
+        "parseInvoicing" to { json("""{"paymentDateMode":"recurring","recurringPaymentDay":"friday"}""") },
+        "capitalizeTimesheetWeekday" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.replaceFirstChar(Char::uppercase)) },
         "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
         "resolveOrganizationCurrency" to { JsonPrimitive("GBP") },
         "rosterPeople" to { a -> obj("people" to a[0], "userIdAliases" to json("{}")) },
@@ -229,6 +230,7 @@ class OwnPayTypeTest {
     @Test fun myTimesheetsShowsForTheSelfEmployedOnly() = bothWays { on ->
         assertEquals("Pia is PAYE", false, pages("pia", on).landing().showsMine)
         assertEquals("Sam is self-employed", true, pages("sam", on).landing().showsMine)
+        assertEquals("the pay day under the run", PayDay(weekday = "Friday"), pages("sam", on).landing().payDay)
     }
 
     @Test fun thePayeOvertimeButtonAndHubFollowThePayType() = bothWays { on ->
