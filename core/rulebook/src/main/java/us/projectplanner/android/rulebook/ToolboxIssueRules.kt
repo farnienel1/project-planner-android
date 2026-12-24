@@ -33,6 +33,7 @@ data class ToolboxIssueCopy(
     val issueTitle: String,
     val scheduleTitle: String,
     val issueNow: String,
+    val scheduleTalk: String,
     val addTitle: String,
     val addHeading: String,
     val addRecipients: String,
@@ -51,6 +52,7 @@ suspend fun RulebookEngine.toolboxIssueCopy(): ToolboxIssueCopy? {
         issueTitle = copy.text("issueTitle") ?: return null,
         scheduleTitle = copy.text("scheduleTitle") ?: return null,
         issueNow = copy.text("issueNow") ?: return null,
+        scheduleTalk = copy.text("scheduleTalk") ?: return null,
         addTitle = copy.text("addTitle") ?: return null,
         addHeading = copy.text("addHeading") ?: return null,
         addRecipients = copy.text("addRecipients") ?: return null,
@@ -132,9 +134,6 @@ suspend fun RulebookEngine.toolboxTalkById(platformTalks: JsonArray, storedTalks
         is JsonObject -> Maybe(answer)
         else -> null
     }
-
-/** `toolboxTalkTradeText(talk)`: "General", or the talk's trades. */
-suspend fun RulebookEngine.toolboxTalkTradeText(talk: JsonObject): String? = call("toolboxTalkTradeText", args(talk)).valueOrNull().asText()
 
 // MARK: - The people
 

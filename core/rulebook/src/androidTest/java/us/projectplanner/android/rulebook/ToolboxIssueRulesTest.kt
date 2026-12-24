@@ -195,10 +195,6 @@ class ToolboxIssueRulesTest {
         assertEquals("Hot works", engine.toolboxTalkById(none, uploaded, "UP-1")?.value?.text("title"))
     }
 
-    @Test fun everyTradeTextSampleAnswersAsTheContract() = runTest {
-        samples("toolboxTalkTradeText").forEach { assertEquals(it.name(), it["expected"]?.jsonPrimitive?.content, engine.toolboxTalkTradeText(it.args()[0].jsonObject)) }
-    }
-
     // MARK: Words
 
     @Test fun theScreensWordsAreTheRulebooks() = runTest {
@@ -207,6 +203,7 @@ class ToolboxIssueRulesTest {
                 issueTitle = "Issue toolbox talk",
                 scheduleTitle = "Schedule toolbox talk",
                 issueNow = "Issue now",
+                scheduleTalk = "Schedule talk",
                 addTitle = "Send to further operatives",
                 addHeading = "People who have not received this talk yet",
                 addRecipients = "Add recipients",

@@ -12,6 +12,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -326,6 +328,38 @@ class SiteDataTest {
         assertEquals("https://files.test/rams.pdf", page.rams.single().url)
         assertEquals(listOf("COSHH"), page.others.map { it.title })
         assertNull(page.others.single().url)
+    }
+
+    /** RULEBOOK §39: a talk waiting for its time is not issued: not listed, not counted, and nobody is asked to sign it. */
+    @Test fun aScheduledTalkIsKeptApartFromTheOnesSent() = runTest(timeout = 120.seconds) {
+        val w = world(mapOf(
+            "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
+                "issues" to listOf(
+                    mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("a"), "status" to "awaiting"),
+                    mapOf("id" to "I2", "talkId" to "T1", "weekCommencing" to "2099-01-05", "issuedAt" to "2026-12-07T09:00:00Z", "publishAt" to "2099-01-07T08:00:00Z",
+                        "recipientUserIds" to listOf("admin-uid", "b"), "status" to "scheduled"),
+                ),
+                "signatures" to listOf(
+                    mapOf("id" to "S1", "issueId" to "I1", "userId" to "a", "status" to "pending"),
+                    mapOf("id" to "S2", "issueId" to "I2", "userId" to "admin-uid", "status" to "pending"),
+                    mapOf("id" to "S3", "issueId" to "I2", "userId" to "b", "status" to "pending"),
+                ),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("I1"), page.issues.map { it.id })
+        assertEquals(1, page.pendingSignatures)
+        assertEquals(0, page.pendingMine)
+        assertEquals(1, page.signOffTotal)
+        assertEquals("Scheduled Toolbox Talks", page.scheduled.title)
+        val waiting = page.scheduled.talks.single()
+        assertEquals("I2", waiting.issue.id)
+        assertEquals("Ladders", waiting.title)
+        assertEquals("Scheduled for 7 Jan 2099, 08:00", waiting.whenText)
+        assertEquals("2 recipients", waiting.recipientsText)
+        assertEquals(listOf("admin-uid", "b"), waiting.issue.recipientUserIds)
+        assertEquals("T1", page.storedTalks.single().jsonObject["id"]?.jsonPrimitive?.content)
     }
 
     @Test fun aJobWithNoHealthAndSafetyIsEmptyNotLoading() = runTest(timeout = 120.seconds) {
