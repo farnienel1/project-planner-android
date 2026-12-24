@@ -1,5 +1,5 @@
 {
- "_about": "The packed canonical-business.js 1.164.0 asked with node for these stored lists (Europe/London, 24 Dec 2026 09:00), read by DeadlineEditorTest.kt.",
+ "_about": "The packed canonical-business.js 1.164.0 asked with node for these stored lists (Europe/London, 24 Dec 2026 09:00), read by DeadlineEditorTest.kt; afterReschedule and what follows it from web lib/canonical 1.171.0, which gives every other recorded answer of these functions the same.",
  "nowMs": 1798102800000,
  "me": {
   "id": "u-mia",
@@ -1118,6 +1118,132 @@
       "author": "Pat Lee",
       "type": "progress",
       "progress": 100
+     },
+     {
+      "id": "P-2",
+      "at": {
+       "seconds": 1796893200,
+       "nanoseconds": 0
+      },
+      "author": "Mia Manager",
+      "type": "progress",
+      "progress": 50
+     },
+     {
+      "id": "P-1",
+      "at": {
+       "seconds": 1796029200,
+       "nanoseconds": 123000000
+      },
+      "author": "Mia Manager",
+      "type": "created",
+      "due": {
+       "seconds": 1799366400,
+       "nanoseconds": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "D-2",
+    "title": "Undated",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "",
+    "assignees": [],
+    "assigneeUserIds": [],
+    "company": "",
+    "status": "notStarted",
+    "progress": 0,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": "",
+    "reminderDaysBefore": 2,
+    "contextKind": "Project",
+    "projectId": "JOB-1",
+    "createdByUserId": "u-mia",
+    "fileURL": "",
+    "fileName": "",
+    "siteAuditId": "",
+    "siteAuditTitle": "",
+    "history": [
+     {
+      "id": "P-9",
+      "at": {
+       "seconds": 1796198400,
+       "nanoseconds": 987654321
+      },
+      "author": "Pat Lee",
+      "type": "note",
+      "note": "Added"
+     }
+    ]
+   }
+  ],
+  "afterReschedule": [
+   {
+    "id": "D-1",
+    "title": "First fix",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "",
+    "start": {
+     "seconds": 1796083200,
+     "nanoseconds": 0
+    },
+    "due": {
+     "seconds": 1799971200,
+     "nanoseconds": 0
+    },
+    "completedAt": null,
+    "assignees": [
+     "Olly Operative"
+    ],
+    "assigneeUserIds": [
+     "u-olly"
+    ],
+    "company": "",
+    "status": "inProgress",
+    "progress": 0.5,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": "",
+    "reminderDaysBefore": 2,
+    "originalDue": {
+     "seconds": 1799366400,
+     "nanoseconds": 0
+    },
+    "contextKind": "Project",
+    "projectId": "JOB-1",
+    "createdByUserId": "u-mia",
+    "fileURL": "",
+    "fileName": "",
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging",
+    "history": [
+     {
+      "id": "N-1",
+      "at": {
+       "seconds": 1798102800,
+       "nanoseconds": 0
+      },
+      "author": "Mia Manager",
+      "type": "rescheduled",
+      "from": {
+       "seconds": 1799366400,
+       "nanoseconds": 0
+      },
+      "to": {
+       "seconds": 1799971200,
+       "nanoseconds": 0
+      },
+      "reason": "Weather — Road closed"
      },
      {
       "id": "P-2",
@@ -20043,6 +20169,1060 @@
     "fileName": null,
     "siteAuditId": "A-7",
     "siteAuditTitle": "Riser cupboard"
+   }
+  },
+  {
+   "function": "deadlineFormOverNewer",
+   "args": [
+    {
+     "opened": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "detail": null,
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799366400000,
+      "dueDayKey": "2027-01-08",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative"
+      ],
+      "assigneeUserIds": [
+       "u-olly"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": null,
+      "history": [
+       {
+        "id": "P-2",
+        "atMs": 1796893200000,
+        "author": "Mia Manager",
+        "type": "progress",
+        "dueMs": null,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": 50,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       },
+       {
+        "id": "P-1",
+        "atMs": 1796029200123,
+        "author": "Mia Manager",
+        "type": "created",
+        "dueMs": 1799366400000,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "JOB-1",
+      "createdByUserId": "u-mia",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "typed": {
+      "title": "First fix",
+      "detail": "Risers",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "start": "2026-12-01",
+      "due": "2027-01-08",
+      "people": [
+       "u-olly"
+      ],
+      "critical": false,
+      "reminder": true,
+      "auditId": "A-1"
+     },
+     "newer": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "detail": null,
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799971200000,
+      "dueDayKey": "2027-01-15",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative"
+      ],
+      "assigneeUserIds": [
+       "u-olly"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799366400000,
+      "history": [
+       {
+        "id": "N-1",
+        "atMs": 1798102800000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799366400000,
+        "toMs": 1799971200000,
+        "reason": "Weather — Road closed",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       },
+       {
+        "id": "P-2",
+        "atMs": 1796893200000,
+        "author": "Mia Manager",
+        "type": "progress",
+        "dueMs": null,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": 50,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       },
+       {
+        "id": "P-1",
+        "atMs": 1796029200123,
+        "author": "Mia Manager",
+        "type": "created",
+        "dueMs": 1799366400000,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "JOB-1",
+      "createdByUserId": "u-mia",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "form": {
+     "title": "First fix",
+     "detail": "Risers",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "start": "2026-12-01",
+     "due": "2027-01-15",
+     "people": [
+      "u-olly"
+     ],
+     "critical": false,
+     "reminder": true,
+     "auditId": "A-1"
+    },
+    "both": [],
+    "message": "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. Check it, then save again."
+   }
+  },
+  {
+   "function": "deadlineFormSave",
+   "args": [
+    {
+     "existing": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "detail": null,
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799971200000,
+      "dueDayKey": "2027-01-15",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative"
+      ],
+      "assigneeUserIds": [
+       "u-olly"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799366400000,
+      "history": [
+       {
+        "id": "N-1",
+        "atMs": 1798102800000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799366400000,
+        "toMs": 1799971200000,
+        "reason": "Weather — Road closed",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       },
+       {
+        "id": "P-2",
+        "atMs": 1796893200000,
+        "author": "Mia Manager",
+        "type": "progress",
+        "dueMs": null,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": 50,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       },
+       {
+        "id": "P-1",
+        "atMs": 1796029200123,
+        "author": "Mia Manager",
+        "type": "created",
+        "dueMs": 1799366400000,
+        "fromMs": null,
+        "toMs": null,
+        "reason": null,
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "JOB-1",
+      "createdByUserId": "u-mia",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "form": {
+      "title": "First fix",
+      "locations": [
+       "Ground Floor"
+      ],
+      "trade": "General",
+      "detail": "Risers",
+      "dueDayKey": "2027-01-15",
+      "startDayKey": "2026-12-01",
+      "isCritical": false,
+      "reminder": true,
+      "assignees": [
+       {
+        "id": "u-olly",
+        "name": "Olly Operative"
+       }
+      ],
+      "siteAudit": {
+       "id": "A-1",
+       "title": "Snagging"
+      }
+     },
+     "context": {
+      "id": "D-1",
+      "projectId": "job-1",
+      "contextKind": "Project",
+      "userId": "u-mia"
+     },
+     "by": {
+      "author": "Mia Manager",
+      "atMs": 1798102800000,
+      "newIds": [
+       "N-4",
+       "N-5",
+       "N-6"
+      ]
+     },
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "item": {
+     "id": "D-1",
+     "title": "First fix",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "Risers",
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "dueMs": 1799971200000,
+     "dueDayKey": "2027-01-15",
+     "completedAtMs": null,
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": null,
+     "status": "inProgress",
+     "progress": 0.5,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": null,
+     "reminderDaysBefore": 2,
+     "originalDueMs": 1799366400000,
+     "history": [
+      {
+       "id": "N-1",
+       "atMs": 1798102800000,
+       "author": "Mia Manager",
+       "type": "rescheduled",
+       "dueMs": null,
+       "fromMs": 1799366400000,
+       "toMs": 1799971200000,
+       "reason": "Weather — Road closed",
+       "progress": null,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      },
+      {
+       "id": "P-2",
+       "atMs": 1796893200000,
+       "author": "Mia Manager",
+       "type": "progress",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": 50,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      },
+      {
+       "id": "P-1",
+       "atMs": 1796029200123,
+       "author": "Mia Manager",
+       "type": "created",
+       "dueMs": 1799366400000,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      }
+     ],
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": null,
+     "fileName": null,
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging"
+    },
+    "message": null
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799971200,
+        "nanoseconds": 0
+       },
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       },
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "N-1",
+         "at": {
+          "seconds": 1798102800,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "rescheduled",
+         "from": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         },
+         "to": {
+          "seconds": 1799971200,
+          "nanoseconds": 0
+         },
+         "reason": "Weather — Road closed"
+        },
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123000000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ]
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799971200000,
+       "dueDayKey": "2027-01-15",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": 1799366400000,
+       "history": [
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "rescheduled",
+         "dueMs": null,
+         "fromMs": 1799366400000,
+         "toMs": 1799971200000,
+         "reason": "Weather — Road closed",
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "next": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "Risers",
+       "startMs": 1796083200000,
+       "startDayKey": "2026-12-01",
+       "dueMs": 1799971200000,
+       "dueDayKey": "2027-01-15",
+       "completedAtMs": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": null,
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": 1799366400000,
+       "history": [
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "type": "rescheduled",
+         "dueMs": null,
+         "fromMs": 1799366400000,
+         "toMs": 1799971200000,
+         "reason": "Weather — Road closed",
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-2",
+         "atMs": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": 50,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        },
+        {
+         "id": "P-1",
+         "atMs": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "dueMs": 1799366400000,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging"
+      }
+     ],
+     "loaded": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": 1796083200000,
+       "due": 1799971200000,
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": 1799366400000,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "N-1",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "rescheduled",
+         "from": 1799366400000,
+         "to": 1799971200000,
+         "reason": "Weather — Road closed"
+        },
+        {
+         "id": "P-2",
+         "at": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "due": 1799366400000
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": true,
+    "rows": [
+     {
+      "source": "next",
+      "id": "D-1",
+      "item": {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "Risers",
+       "start": 1796083200000,
+       "due": 1799971200000,
+       "completedAt": null,
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": 1799366400000,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "N-1",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "rescheduled",
+         "from": 1799366400000,
+         "to": 1799971200000,
+         "reason": "Weather — Road closed"
+        },
+        {
+         "id": "P-2",
+         "at": 1796893200000,
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": 1796029200123,
+         "author": "Mia Manager",
+         "type": "created",
+         "due": 1799366400000
+        }
+       ]
+      },
+      "timestampFields": [
+       "start",
+       "due",
+       "originalDue",
+       "history.0.at",
+       "history.0.from",
+       "history.0.to",
+       "history.1.at",
+       "history.2.at",
+       "history.2.due"
+      ]
+     },
+     {
+      "source": "stored",
+      "index": 1
+     }
+    ],
+    "notApplied": [],
+    "message": null,
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-1",
+     "title": "First fix",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "Risers",
+     "start": 1796083200000,
+     "due": 1799971200000,
+     "completedAt": null,
+     "assignees": [
+      "Olly Operative"
+     ],
+     "assigneeUserIds": [
+      "u-olly"
+     ],
+     "company": "",
+     "status": "inProgress",
+     "progress": 0.5,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": 1799366400000,
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "A-1",
+     "siteAuditTitle": "Snagging",
+     "history": [
+      {
+       "id": "N-1",
+       "at": 1798102800000,
+       "author": "Mia Manager",
+       "type": "rescheduled",
+       "from": 1799366400000,
+       "to": 1799971200000,
+       "reason": "Weather — Road closed"
+      },
+      {
+       "id": "P-2",
+       "at": 1796893200000,
+       "author": "Mia Manager",
+       "type": "progress",
+       "progress": 50
+      },
+      {
+       "id": "P-1",
+       "at": 1796029200123,
+       "author": "Mia Manager",
+       "type": "created",
+       "due": 1799366400000
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-1",
+    "title": "First fix",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": "Risers",
+    "startMs": 1796083200000,
+    "startDayKey": "2026-12-01",
+    "dueMs": 1799971200000,
+    "dueDayKey": "2027-01-15",
+    "completedAtMs": null,
+    "assignees": [
+     "Olly Operative"
+    ],
+    "assigneeUserIds": [
+     "u-olly"
+    ],
+    "company": null,
+    "status": "inProgress",
+    "progress": 0.5,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": 1799366400000,
+    "history": [
+     {
+      "id": "N-1",
+      "atMs": 1798102800000,
+      "author": "Mia Manager",
+      "type": "rescheduled",
+      "dueMs": null,
+      "fromMs": 1799366400000,
+      "toMs": 1799971200000,
+      "reason": "Weather — Road closed",
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-2",
+      "atMs": 1796893200000,
+      "author": "Mia Manager",
+      "type": "progress",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": 50,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-1",
+      "atMs": 1796029200123,
+      "author": "Mia Manager",
+      "type": "created",
+      "dueMs": 1799366400000,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": "A-1",
+    "siteAuditTitle": "Snagging"
    }
   }
  ]

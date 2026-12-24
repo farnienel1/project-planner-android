@@ -287,6 +287,47 @@ class DeadlineEditorTest {
         assertEquals("both are in the history", listOf("completed", "progress", "progress", "created"), (writtenItems()[0]["history"] as List<*>).map { (it as Map<*, *>)["type"] })
     }
 
+    /**
+     * Reschedule, then Edit opened before the page has caught up: the form still shows the old day, and only what was typed
+     * in it goes over the new one. Before, saving the detail put the old day back without a word.
+     */
+    @Test fun aFormOpenedBeforeOurOwnLastChangeKeepsThatChange() = runTest {
+        val typed = edit.copy(detail = "Risers", critical = false, people = edit.people.take(1))
+        assertEquals("the day it was opened with", "2027-01-08", typed.dueDayKey)
+        store("two")
+        val editor = editor()
+        assertEquals(DeadlineSave.Saved("D-1"), editor.reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))
+        store("afterReschedule")
+        assertEquals(DeadlineSave.Saved("D-1"), editor.edit(session(), job, opened(), typed))
+        val first = writtenItems()[0]
+        assertEquals("Risers" to ms("2027-01-15T00:00:00Z"), first["detail"] to first["due"])
+        assertEquals("moved once, and no second line", listOf("rescheduled", "progress", "created"), (first["history"] as List<*>).map { (it as Map<*, *>)["type"] })
+
+        // Without the rulebook's answer the form is not saved over it.
+        store("two"); made = 0
+        val without = editor(engine(without = setOf("deadlineFormOverNewer")))
+        assertEquals(DeadlineSave.Saved("D-1"), without.reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))
+        store("afterReschedule")
+        val before = listWrites()
+        assertEquals(DeadlineSave.RulesUnavailable, without.edit(session(), job, opened(), typed))
+        assertEquals(before, listWrites())
+    }
+
+    /** The form's own values, as `deadlineFormValues` gives them, and back: who and which audit came from the stored copy go by the name stored there. */
+    @Test fun aFormTakesTheValuesLaidOverTheNewerCopy() {
+        val values = edit.copy(floors = listOf(" 1st Floor", "Lift 2 ", ""), startDayKey = null, dueDayKey = null, siteAudit = null).values()
+        assertEquals(JsonArray(listOf(JsonPrimitive("1st Floor"), JsonPrimitive("Lift 2"))), values["locations"])
+        assertEquals(listOf(JsonNull, JsonPrimitive(""), JsonPrimitive("")), listOf("start", "due", "auditId").map { values[it] })
+        val stored = JsonObject(mapOf(
+            "assigneeUserIds" to JsonArray(listOf(JsonPrimitive("u-new"))), "assignees" to JsonArray(listOf(JsonPrimitive("New Person"))), "siteAuditTitle" to JsonPrimitive("Handover"),
+        ))
+        val laid = edit.with(JsonObject(values + mapOf("people" to JsonArray(listOf(JsonPrimitive("u-max"), JsonPrimitive("u-new"))), "auditId" to JsonPrimitive("A-2"))), stored)
+        assertEquals(listOf(DeadlinePerson("u-max", "Max Manager"), DeadlinePerson("u-new", "New Person")), laid.people)
+        assertEquals(DeadlineAudit("A-2", "Handover"), laid.siteAudit)
+        assertEquals(listOf(null, null, listOf("1st Floor", "Lift 2"), true), listOf(laid.startDayKey, laid.dueDayKey, laid.floors, laid.critical))
+        assertEquals("their audit was taken off", null, edit.with(values, stored).siteAudit)
+    }
+
     // MARK: - Refusals
 
     /** The form's and the reschedule's own refusals, in the rulebook's words, before anything is read or written. */
@@ -453,6 +494,19 @@ class DeadlineEditorTest {
         assertEquals(unsure, editor.edit(session(), job, opened(), title))
         assertTrue(told.isEmpty())
         assertEquals("theirs is left as it is", 2, listWrites())
+    }
+
+    /** The deadline is gone when it is looked at again after a lost answer: still unconfirmed, and known to be deleted, so the form can say so. */
+    @Test fun aDeadlineDeletedAfterALostAnswerIsKnownToBeGone() = runTest {
+        val gone = DeadlineSave.Unconfirmed(deleted = true)
+        store("two")
+        assertEquals(gone, editor(over = Lossy("deleted", "saved, runs again")).edit(session(), job, opened(), edit))
+        store("two"); made = 0
+        val editor = editor(over = Lossy("deleted", "saved, no answer"))
+        assertEquals(DeadlineSave.Unconfirmed(), editor.edit(session(), job, opened(), edit))
+        assertEquals(gone, editor.edit(session(), job, opened(), edit))
+        assertTrue(told.isEmpty())
+        assertEquals("it never comes back", 2, listWrites())
     }
 
     /** Nobody presses again: closing the form, or the connection coming back, finds the change saved and tells its people, once. */

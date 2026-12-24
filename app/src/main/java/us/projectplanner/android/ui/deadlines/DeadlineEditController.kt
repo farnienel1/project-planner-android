@@ -153,21 +153,6 @@ data class DeadlineFormUi(
             return fields.floors + if (fields.customFloor) fields.customFloors.split(",") else emptyList()
         }
 
-    /** What is typed, as `deadlineFormValues` gives a form: what `deadlineFormOverNewer` keeps. */
-    val typed: JsonObject
-        get() = JsonObject(mapOf(
-            "title" to JsonPrimitive(fields.title),
-            "detail" to JsonPrimitive(fields.detail),
-            "locations" to JsonArray(floors.map(String::trim).filter(String::isNotEmpty).map(::JsonPrimitive)),
-            "trade" to JsonPrimitive(fields.trade),
-            "start" to JsonPrimitive(if (fields.hasStart) fields.startDayKey else null),
-            "due" to JsonPrimitive(fields.dueDayKey.orEmpty()),
-            "people" to JsonArray(fields.people.map(::JsonPrimitive)),
-            "critical" to JsonPrimitive(fields.critical),
-            "reminder" to JsonPrimitive(fields.reminder),
-            "auditId" to JsonPrimitive(siteAudit?.id.orEmpty()),
-        ))
-
     /** What is saved. The floors go as typed: the rulebook trims them and drops repeats. */
     val draft: DeadlineDraft
         get() = DeadlineDraft(
@@ -367,7 +352,7 @@ class DeadlineEditController(
     private suspend fun keepTyped(result: DeadlineSave) {
         val ui = _form.value ?: return
         val newer = result.newer
-        val over = engine.deadlineFormOverNewer(ui.opened?.item, ui.typed, newer?.item, session.timeZone)
+        val over = engine.deadlineFormOverNewer(ui.opened?.item, ui.draft.values(), newer?.item, session.timeZone)
         val next = when {
             over == null -> null
             newer == null -> ui.copy(overtaken = result, said = over.message)
