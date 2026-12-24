@@ -88,11 +88,19 @@ suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices:
     answers("overtimeLineChoice", lines.map { args(it, choices) }, tripSizeCarrying(choices))
 
 /**
- * `overtimeLineBaselineChoice(line)` for every line: the choice a line starts from (a waiting line's is the one it was
- * sent with). JSON null for deleted and cancelled lines. No iOS wrapper: iOS reaches it through `overtimeLineChoice`.
+ * `overtimeLineDetailText(line, slotText)` for every line: "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00".
+ * The slot goes as it is stored, for a line with no times.
+ * iOS: `OvertimeLinesView.lineDetail` (its own copy of the words).
  */
-suspend fun RulebookEngine.overtimeLineBaselineChoices(lines: List<JsonObject>): List<JsonElement>? =
-    answers("overtimeLineBaselineChoice", lines.map { args(it) })
+suspend fun RulebookEngine.overtimeLineDetailTexts(lines: List<JsonObject>): List<String>? =
+    answers("overtimeLineDetailText", lines.map { args(it, JsonPrimitive(it.text("timeSlot").orEmpty())) })?.map { it.textOf() ?: return null }
+
+/**
+ * `overtimeRequestLineText(line)` for every line of a request (`parseOvertimeRequestDocument`): "Changed to 07:30–17:00 at
+ * ×2: 2h → 1h", without its day. iOS: `OvertimeLinesView.describe` (its own copy of the words).
+ */
+suspend fun RulebookEngine.overtimeRequestLineTexts(lines: List<JsonObject>): List<String>? =
+    answers("overtimeRequestLineText", lines.map { args(it) })?.map { it.textOf() ?: return null }
 
 /**
  * `overtimeChoiceAfter(choice, event)`: the one ✓ ✕ ⚙ state machine, [event] `{ kind: tick | cross | reset }` or

@@ -255,7 +255,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActi
                         color = PPInk.Ink,
                         textDecoration = if (line.gone) TextDecoration.LineThrough else null,
                     )
-                    Text(lineDetail(l), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                    Text(item.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
                 Spacer(Modifier.width(8.dp))
                 FigureStack(line.figure.ifEmpty { "0h" }, line.struck, line.replacement, "overtime.line.${item.bookingId}.figure")
@@ -286,14 +286,6 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActi
             }
         }
     }
-}
-
-/** iOS `lineDetail` without its Swift-worded "(asked …)" and "day …" parts (known issue #72, P769). */
-private fun lineDetail(line: JsonObject): String {
-    val start = line.text("start").orEmpty()
-    val end = line.text("end").orEmpty()
-    val time = if (start.isEmpty() || end.isEmpty()) line.text("timeSlot").orEmpty() else "$start–$end"
-    return listOf(line.text("dayLabel").orEmpty(), time).filter(String::isNotBlank).joinToString(" · ")
 }
 
 /** The pill colour of a line state (as iOS / web `stateHue`): look only. */
@@ -373,17 +365,12 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                 val id = line.item.bookingId
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("overtime.review.$id")) {
                     Row(verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) {
-                            Text(line.dayLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                            line.sent?.let { sent ->
-                                Text(
-                                    listOfNotNull(sent.label.ifBlank { null }, sent.newFigure ?: sent.oldFigure).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PPInk.Ink2,
-                                )
-                            }
-                            line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-                        }
+                        // iOS `describe` and `bookingNote`: one line that says the day, what is asked and why it is left out.
+                        Text(
+                            listOfNotNull(line.dayLabel, line.item.text, line.note).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink, modifier = Modifier.weight(1f).testTag("overtime.review.$id.text"),
+                        )
+                        Spacer(Modifier.width(8.dp))
                         val look = line.look
                         if (look != null && look.cog == FILLED && look.newFigure != null) {
                             FigureStack(look.oldFigure, true, look.newFigure, "overtime.review.$id.figure")
