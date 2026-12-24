@@ -354,6 +354,45 @@ class DeadlineChangeScreensTest {
         assertEquals(listOf("refresh form", "refresh move"), events)
     }
 
+    private val kept = "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. " +
+        "You both changed: title, details, floors, trade, start date, due date. Yours is shown, and saving again replaces theirs. Check it, then save again."
+
+    /** Known issue #601: what was typed was kept over somebody else's change. The form says so, and Save saves it. */
+    @Test fun aFormKeptOverSomebodyElsesChangeSaysSoAndSaves() {
+        var ui by mutableStateOf(DeadlineSample.form(edit = true).copy(said = kept))
+        rule.setContent { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = { events += "refresh" }, onSave = { events += "save" }) }
+        rule.onNodeWithTag("deadlineForm.said").assertTextEquals(kept)
+        rule.onNodeWithTag("deadlineForm.save.hold").assertDoesNotExist()
+        rule.onNodeWithTag("deadlineForm.save.refresh").assertDoesNotExist()
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.name"))
+        rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix").performTextReplacement("1st fix, block B")
+        rule.onNodeWithTag("deadlineForm.save").assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals("1st fix, block B" to listOf("save"), ui.fields.title to events.toList())
+        // Deleted: said at the button, which stays off, with nothing to ask again; what was typed can still be read and copied.
+        val gone = "This deadline was deleted on another device, so your changes cannot be saved. Copy anything you need, then close this."
+        ui = ui.copy(overtaken = DeadlineSave.Unconfirmed(deleted = true), said = gone)
+        rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals(gone)
+        rule.onNodeWithTag("deadlineForm.said").assertDoesNotExist()
+        rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("deadlineForm.save.refresh").assertDoesNotExist()
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.name"))
+        rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix, block B")
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.close"))
+        rule.onNodeWithTag("deadlineForm.close").performClick()
+        assertEquals(listOf("save", "close"), events)
+    }
+
+    /** The longest it is likely to say, on every phone: nothing cut, and Save still there. */
+    @Test fun aFormKeptOverSomebodyElsesChangeStaysUsableOnEveryPhone() {
+        rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(edit = true).copy(said = kept), {}, {}, {}, {}, {}) }) { condition ->
+            rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.said"))
+            rule.assertTextsNotCut("deadlineForm.said")
+            if (condition.dark) rule.textOf("deadlineForm.said").assertStandsOutInDark()
+            rule.onNodeWithTag("deadlineForm.save").assertIsDisplayed()
+        }
+    }
+
     /** The same on every phone: nothing cut at the largest text. */
     @Test fun anOvertakenPageStaysUsableOnEveryPhone() {
         val changed = DeadlineSave.Refused("Not saved — changed or deleted on another device: 1st fix. Check it and try again.")

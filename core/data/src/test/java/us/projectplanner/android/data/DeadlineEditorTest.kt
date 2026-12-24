@@ -231,7 +231,7 @@ class DeadlineEditorTest {
     /** Somebody else changed that deadline after this phone read it: theirs stays, and the page says so. */
     @Test fun aDeadlineSomebodyElseChangedIsNotWrittenOver() = runTest {
         store("theirs")
-        // With theirs as stored now, which Refresh opens the form on.
+        // With theirs as stored now, for the form to keep what was typed over.
         val refused = DeadlineSave.Refused(said("progress/theirs"), newer = opened("theirs"))
         assertEquals("Not saved — changed or deleted on another device: First fix. Check it and try again.", refused.message)
         val changes: List<suspend (DeadlineEditor) -> DeadlineSave> = listOf(
@@ -251,9 +251,9 @@ class DeadlineEditorTest {
     /** One deleted meanwhile never comes back. */
     @Test fun aDeletedDeadlineNeverComesBack() = runTest {
         store("deleted")
-        assertEquals(DeadlineSave.Refused(said("reschedule/deleted")), editor().reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))
+        assertEquals(DeadlineSave.Refused(said("reschedule/deleted"), deleted = true), editor().reschedule(session(), job, opened(), "2027-01-15", "Weather", "Road closed"))
         made = 0
-        assertEquals(DeadlineSave.Refused(said("edit/deleted")), editor().edit(session(), job, opened(), edit))
+        assertEquals(DeadlineSave.Refused(said("edit/deleted"), deleted = true), editor().edit(session(), job, opened(), edit))
         assertTrue(nothingWritten())
     }
 

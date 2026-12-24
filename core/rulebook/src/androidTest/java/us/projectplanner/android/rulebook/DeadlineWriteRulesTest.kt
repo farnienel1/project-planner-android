@@ -60,6 +60,29 @@ class DeadlineWriteRulesTest {
         }
     }
 
+    @Test fun theFormOpensAsTheContract() = runTest {
+        samples("deadlineFormValues").forEach { sample ->
+            val a = sample.rowArgs()
+            val options = a[1].jsonObject
+            assertEquals(sample.name(), sample["expected"], engine.deadlineFormValues(a[0] as? JsonObject, options.getValue("nowMs").jsonPrimitive.double.toLong(), options.getValue("timeZone").jsonPrimitive.content))
+        }
+    }
+
+    /** What was typed over somebody else's newer copy, a deadline deleted meanwhile included. */
+    @Test fun theOpenFormOverANewerCopyAnswersAsTheContract() = runTest {
+        val samples = samples("deadlineFormOverNewer")
+        assertTrue("one was deleted", samples.any { it.input()["newer"] == JsonNull })
+        samples.forEach { sample ->
+            val i = sample.input()
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                sample.name(),
+                DeadlineFormOver(expected.getValue("form").jsonObject, expected.getValue("both").jsonArray.map { it.jsonPrimitive.content }, expected["message"].textOrNull()!!),
+                engine.deadlineFormOverNewer(i["opened"] as? JsonObject, i.getValue("typed").jsonObject, i["newer"] as? JsonObject, i.getValue("timeZone").jsonPrimitive.content),
+            )
+        }
+    }
+
     @Test fun aNewDayAnswersAsTheContract() = runTest {
         samples("deadlineRescheduled").forEach { sample ->
             val a = sample.rowArgs()

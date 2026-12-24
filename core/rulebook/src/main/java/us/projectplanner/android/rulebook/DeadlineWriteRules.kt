@@ -90,6 +90,37 @@ suspend fun RulebookEngine.deadlineFormSave(existing: JsonObject?, form: JsonObj
         "timeZone" to JsonPrimitive(timeZone),
     )))).deadlineChange()
 
+/**
+ * `deadlineFormValues(item, { nowMs, timeZone })` (1.169.0, P636): what the New / Edit form opens with: `{ title, detail,
+ * locations, trade, start, due, people, critical, reminder, auditId }`, [item] null for a new one. `start` and `due` are
+ * day keys; `start` null: the start date is off; `due` '': none yet.
+ */
+suspend fun RulebookEngine.deadlineFormValues(item: JsonObject?, nowMs: Long, timeZone: String): JsonObject? =
+    call("deadlineFormValues", args(item ?: JsonNull, JsonObject(mapOf("nowMs" to JsonPrimitive(nowMs), "timeZone" to JsonPrimitive(timeZone))))).valueOrNull() as? JsonObject
+
+/** The open form over a newer copy: [form] as `deadlineFormValues`, the names of the fields [both] changed, and what the form says. */
+data class DeadlineFormOver(val form: JsonObject, val both: List<String>, val message: String)
+
+/**
+ * `deadlineFormOverNewer({ opened, typed, newer, timeZone })` (1.169.0, P636): what was [typed] laid over the deadline as
+ * somebody else left it. [opened] is the deadline as the form was opened on it (null: a new one), [typed] the form as
+ * `deadlineFormValues` gives one, [newer] null when the deadline was deleted: it can't be saved then. The next save is
+ * made on [newer]. Web `lib/deadlines/editForm.ts`; the iPhone keeps nothing yet.
+ */
+suspend fun RulebookEngine.deadlineFormOverNewer(opened: JsonObject?, typed: JsonObject, newer: JsonObject?, timeZone: String): DeadlineFormOver? {
+    val answer = call("deadlineFormOverNewer", args(JsonObject(mapOf(
+        "opened" to (opened ?: JsonNull),
+        "typed" to typed,
+        "newer" to (newer ?: JsonNull),
+        "timeZone" to JsonPrimitive(timeZone),
+    )))).valueOrNull() as? JsonObject ?: return null
+    return DeadlineFormOver(
+        form = answer["form"] as? JsonObject ?: return null,
+        both = (answer["both"] as? JsonArray ?: return null).map { it.asText() ?: return null },
+        message = answer["message"].asText() ?: return null,
+    )
+}
+
 /** `deadlineRescheduled(item, { dueDayKey, reason, note }, by, timeZone)`: moved to another day, with its reason kept. */
 suspend fun RulebookEngine.deadlineRescheduled(item: JsonObject, dueDayKey: String?, reason: String?, note: String?, by: DeadlineChangeBy, timeZone: String): DeadlineChange? =
     call("deadlineRescheduled", args(

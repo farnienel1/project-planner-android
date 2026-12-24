@@ -85,7 +85,7 @@ private fun DeadlineSave.words(): String = when (this) {
     is DeadlineSave.OnlineOnly -> message
     DeadlineSave.NotAllowed -> stringResource(R.string.deadline_not_allowed)
     is DeadlineSave.Failed -> stringResource(R.string.deadline_not_saved)
-    is DeadlineSave.Unconfirmed -> stringResource(if (newer == null) R.string.deadline_not_confirmed else R.string.server_wait_not_confirmed)
+    is DeadlineSave.Unconfirmed -> stringResource(if (newer == null && !deleted) R.string.deadline_not_confirmed else R.string.server_wait_not_confirmed)
     else -> stringResource(R.string.engine_failed)
 }
 
@@ -114,11 +114,11 @@ internal fun DeadlineBottomBar(modifier: Modifier = Modifier, content: @Composab
 }
 
 @Composable
-private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: () -> Unit, onClick: () -> Unit) {
+private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: (() -> Unit)?, onClick: () -> Unit) {
     val stop = overtaken ?: hold
     stop?.let { Text(it.words(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("$tag.hold")) }
-    // Somebody else saved it since: opened again on what is stored now.
-    if (overtaken != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
+    // Somebody else saved it since: Reschedule opens again on what is stored now; the form asks again how to keep what was typed.
+    if (overtaken != null && onRefresh != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
     Button(onClick = onClick, enabled = stop == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
         Text(if (busy) stringResource(R.string.deadline_form_saving) else text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
@@ -141,8 +141,18 @@ internal fun DeadlineFormContent(
     DeadlinePage(
         title = stringResource(if (ui.opened == null) R.string.deadline_form_new else R.string.deadline_form_edit),
         subtitle = ui.job.name, tag = "deadlineForm", busy = ui.busy && !ui.uploading, onClose = onClose,
-        bar = { SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, ui.overtaken, ui.busy, "deadlineForm.save", onRefresh, onSave) },
+        bar = {
+            // Deleted by somebody else: the rulebook's words, and nothing to ask again.
+            val overtaken = ui.overtaken?.let { if (ui.said == null) it else DeadlineSave.Refused(ui.said, deleted = true) }
+            SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, overtaken, ui.busy, "deadlineForm.save", onRefresh.takeIf { ui.said == null }, onSave)
+        },
     ) {
+        // What was typed was kept over somebody else's change: what to check before saving again, still there once the alert is closed.
+        if (ui.said != null && ui.overtaken == null) item {
+            PPCard(modifier = Modifier.padding(top = 12.dp)) {
+                Text(ui.said, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(16.dp).testTag("deadlineForm.said"))
+            }
+        }
         item { GroupTitle(stringResource(R.string.deadline_form_what)) }
         item {
             PPCard {
