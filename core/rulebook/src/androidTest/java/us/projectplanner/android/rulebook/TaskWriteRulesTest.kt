@@ -126,4 +126,17 @@ class TaskWriteRulesTest {
             assertEquals(c.getValue("name").jsonPrimitive.content, c["expected"], JsonArray(rows!!))
         }
     }
+
+    /** Every contract case of the search box (1.169.0, P153), and the words around it. */
+    @Test fun theSearchKeepsWhatTheContractDoes() = runTest {
+        val cases = ruleCalls("taskSearch")
+        assertTrue(cases.size >= 4)
+        for (c in cases) {
+            val (rows, query) = c.getValue("args").jsonArray
+            assertEquals(c.getValue("name").jsonPrimitive.content, c["expected"], JsonArray(engine.taskSearch(rows.jsonArray.map { it.jsonObject }, query.jsonPrimitive.content)!!))
+        }
+        assertEquals("Search tasks, projects or people", engine.taskCopy("page", "searchPlaceholder"))
+        assertEquals("Search tasks or people", engine.taskCopy("page", "searchPlaceholderLocation"))
+        assertEquals(TaskEmptyWords("No tasks match \"gate\"", "Try a different word or clear the filters."), engine.taskNoMatchWords("gate"))
+    }
 }

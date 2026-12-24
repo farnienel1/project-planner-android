@@ -193,6 +193,10 @@ sealed interface TaskBoardState {
         fun job(id: String, kind: String? = null): JsonObject? =
             (if (kind == null) null else everyJob.firstOrNull { it.text("id") == id && it.text("collection") == kind })
                 ?: jobs[id] ?: everyJob.firstOrNull { it.text("id") == id }
+
+        /** The job [task]'s card names (its `projectId`, whatever its case); null: not loaded. */
+        fun jobOf(task: JsonObject): JsonObject? =
+            task.text("projectId")?.let { id -> jobs[id] ?: jobs.entries.firstOrNull { it.key.equals(id, ignoreCase = true) }?.value }
     }
 }
 

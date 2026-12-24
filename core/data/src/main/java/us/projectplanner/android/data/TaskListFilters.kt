@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TaskEmptyWords
 import us.projectplanner.android.rulebook.TaskFilterChoice
 import us.projectplanner.android.rulebook.TaskFilterOptions
 import us.projectplanner.android.rulebook.TaskFilterSet
@@ -12,11 +13,14 @@ import us.projectplanner.android.rulebook.filterTasks
 import us.projectplanner.android.rulebook.parseTaskSort
 import us.projectplanner.android.rulebook.sortTasks
 import us.projectplanner.android.rulebook.taskActiveFilterCount
+import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.taskDueFilterChoices
 import us.projectplanner.android.rulebook.taskFilterMatchCounts
 import us.projectplanner.android.rulebook.taskFilterOptions
 import us.projectplanner.android.rulebook.taskNoFilters
+import us.projectplanner.android.rulebook.taskNoMatchWords
 import us.projectplanner.android.rulebook.taskPriorityFilterChoices
+import us.projectplanner.android.rulebook.taskSearch
 import us.projectplanner.android.rulebook.taskSortChoices
 import us.projectplanner.android.rulebook.taskTabCounts
 import us.projectplanner.android.rulebook.text
@@ -45,8 +49,14 @@ data class TaskFilterPanel(
     val showsJobFilters: Boolean,
 )
 
-/** One list with the filters and sort on: the tab counts follow the filters, as web and iOS. */
-data class FilteredTasks(val slice: TaskSlice, val panel: TaskFilterPanel)
+/** The search box's words (`TASK_COPY`). [noMatch]: what an empty tab says while something is typed; null while nothing is. */
+data class TaskSearchPanel(val placeholder: String, val noMatch: TaskEmptyWords? = null)
+
+/**
+ * One list with the filters and sort on: the tab counts follow the filters, as web and iOS. [search]: the box, once
+ * [TaskListFilters.search] has kept the tasks it finds.
+ */
+data class FilteredTasks(val slice: TaskSlice, val panel: TaskFilterPanel, val search: TaskSearchPanel? = null)
 
 /**
  * The Tasks filters and sort for the hub and a job's Tasks tab, all through the rulebook (RULEBOOK 1.91.0 §34, decision
@@ -88,6 +98,36 @@ class TaskListFilters(private val engine: RulebookEngine, private val timeZone: 
             showsJobFilters = !location,
         )
         return FilteredTasks(TaskSlice(counts, tabs), panel)
+    }
+
+    /**
+     * [found] with only the tasks `taskSearch` keeps for [query], in each tab's own order. The counts stay: they are
+     * taken before the search (RULEBOOK §34). Nothing typed asks nothing and keeps every task, as web's `TaskList`. A row
+     * holds what the task's card shows: its job's number and site, and one name per person. [location]: a job's own tab,
+     * whose box has its own words. Null: no answer.
+     */
+    suspend fun search(board: TaskBoardState.Ready, found: FilteredTasks, query: String, location: Boolean): FilteredTasks? {
+        val placeholder = engine.taskCopy("page", if (location) "searchPlaceholderLocation" else "searchPlaceholder") ?: return null
+        if (query.isBlank()) return found.copy(search = TaskSearchPanel(placeholder))
+        val rows = found.slice.tabs.values.flatten().distinctBy { it.text("id") }.map { searchRow(board, it) }
+        val kept = (engine.taskSearch(rows, query) ?: return null).map { it.text("id") }.toSet()
+        return found.copy(
+            slice = found.slice.copy(tabs = found.slice.tabs.mapValues { (_, tasks) -> tasks.filter { it.text("id") in kept } }),
+            search = TaskSearchPanel(placeholder, engine.taskNoMatchWords(query.trim()) ?: return null),
+        )
+    }
+
+    private fun searchRow(board: TaskBoardState.Ready, task: JsonObject): JsonObject {
+        val job = board.jobOf(task)
+        val people = board.people[task.text("id")]
+        return JsonObject(mapOf(
+            "id" to (task["id"] ?: JsonNull),
+            "title" to (task["title"] ?: JsonNull),
+            "details" to (task["details"] ?: JsonNull),
+            "jobNumber" to (job?.get("jobNumber") ?: JsonNull),
+            "siteName" to (job?.get("siteName") ?: JsonNull),
+            "assigneeNames" to JsonArray(people?.let { it.managers + it.operatives }.orEmpty().map(::JsonPrimitive)),
+        ))
     }
 
     private fun context(board: TaskBoardState.Ready): JsonObject = JsonObject(mapOf(

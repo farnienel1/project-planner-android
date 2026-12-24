@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TaskEmptyWords
 import us.projectplanner.android.rulebook.TaskFilterChoice
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.TaskWords
@@ -74,6 +75,13 @@ class TaskListFiltersTest {
                 val tab = args[1].jsonPrimitive.content
                 s(if (key == "overdue_first" && tab == "completed") "Most recently completed" else if (key == "overdue_first") "Overdue first" else "Due date, latest first")
             }
+            "TASK_COPY" -> JsonObject(mapOf(
+                "page" to row("searchPlaceholder" to "Search tasks, projects or people", "searchPlaceholderLocation" to "Search tasks or people"),
+                "empty" to JsonObject(mapOf("search" to row("title" to "No tasks match \"{query}\"", "body" to "Try a different word."))),
+            ))
+            "taskCopyText" -> s(args[0].jsonPrimitive.content.replace("{query}", args[1].jsonObject["query"]!!.jsonPrimitive.content))
+            // The stand-in keeps a row whose title is the words typed; the real matching is checked on the emulator.
+            "taskSearch" -> JsonArray(args[0].jsonArray.filter { it.jsonObject["title"] == args[1] })
             else -> null
         }
 
@@ -197,6 +205,58 @@ class TaskListFiltersTest {
         assertEquals(listOf(TaskFilterChoice("p:al", "Al Op", 2), TaskFilterChoice("p:mo", "Mo Manager", 1)), result.panel.assignees)
         val asked = engine.argsOf("filterTasks").map { it[1].jsonObject["assigneeKey"]!!.jsonPrimitive.content }
         assertEquals(setOf("p:al", "p:mo"), asked.toSet())
+    }
+
+    /** RULEBOOK 1.169.0 §34 (P153): what a card shows goes to `taskSearch`; the counts are taken before it. */
+    @Test fun theSearchAsksTheRulebookOnceForEveryTabAndKeepsTheCounts() = runTest {
+        fun titled(task: JsonObject, title: String) = JsonObject(task + ("title" to JsonPrimitive(title)))
+        val named = listOf(titled(tasks[0], "gate"), titled(tasks[1], "skip"), titled(tasks[2], "gate"))
+        // A stored job id in another case still finds its job, as the card does.
+        val upper = JsonObject(named[0] + ("projectId" to JsonPrimitive("J1")) + ("details" to JsonPrimitive("By the road")))
+        val searched = board.copy(tabKeys = mapOf("t1" to listOf("active", "overdue"), "t2" to listOf("active"), "t3" to listOf("completed")))
+        val engine = Recording()
+        val filters = TaskListFilters(engine, zone)
+        val listed = filters.apply(searched, listOf(upper) + named.drop(1), TaskFilterSet(), "overdue_first", location = false)!!
+        assertNull("no box before the search has run", listed.search)
+
+        val found = filters.search(searched, listed, "gate", location = false)!!
+        val (rows, query) = engine.argsOf("taskSearch").single().let { it[0].jsonArray to it[1] }
+        assertEquals(JsonPrimitive("gate"), query)
+        assertEquals("a task on two tabs is asked about once", listOf("t1", "t2", "t3"), rows.map { it.jsonObject.text("id") })
+        assertEquals(
+            JsonObject(mapOf(
+                "id" to JsonPrimitive("t1"), "title" to JsonPrimitive("gate"), "details" to JsonPrimitive("By the road"),
+                "jobNumber" to JsonPrimitive("P-1"), "siteName" to JsonPrimitive("High St"),
+                "assigneeNames" to JsonArray(listOf("Mo Manager", "Al Op").map(::JsonPrimitive)),
+            )),
+            rows[0],
+        )
+        assertEquals(mapOf("active" to listOf("t1"), "overdue" to listOf("t1"), "completed" to listOf("t3")), found.slice.tabs.mapValues { (_, t) -> t.map { it.text("id") } })
+        assertEquals(listed.slice.counts, found.slice.counts)
+        assertEquals(listed.panel, found.panel)
+    }
+
+    @Test fun nothingTypedKeepsEveryTaskAndTheBoxHasTheRulebooksWords() = runTest {
+        val engine = Recording()
+        val filters = TaskListFilters(engine, zone)
+        val listed = filters.apply(board, tasks, TaskFilterSet(), "overdue_first", location = false)!!
+        val blank = filters.search(board, listed, "  ", location = false)!!
+        assertEquals(listed.slice, blank.slice)
+        assertEquals(TaskSearchPanel("Search tasks, projects or people"), blank.search)
+        assertTrue(engine.argsOf("taskSearch").isEmpty())
+        // A job's own tab has its own words, and what an empty tab says names what was typed.
+        assertEquals(
+            TaskSearchPanel("Search tasks or people", TaskEmptyWords("No tasks match \"gate\"", "Try a different word.")),
+            filters.search(board, listed, " gate ", location = true)!!.search,
+        )
+    }
+
+    @Test fun aSearchWithoutAnAnswerIsNoAnswer() = runTest {
+        for (silent in listOf("taskSearch", "TASK_COPY", "taskCopyText")) {
+            val filters = TaskListFilters(Recording(setOf(silent)), zone)
+            val listed = filters.apply(board, tasks, TaskFilterSet(), "overdue_first", location = false)!!
+            assertNull(silent, filters.search(board, listed, "gate", location = false))
+        }
     }
 
     @Test fun aMissingAnswerIsNoAnswer() = runTest {
