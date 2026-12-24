@@ -315,7 +315,7 @@ class PeopleOvertimeRulesEmulatorTest {
             (it as? EditUserState.Ready)?.takeIf { page -> !page.offline && page.linkedRow != null && ready(page) }
         }
 
-    private fun App.editor() = UserEditor(engine, writer, listener, MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(reader)))
+    private fun App.editor() = UserEditor(engine, writer, listener, MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(engine, reader)))
 
     /** An operative with a row on the Operatives list, as both apps file them. */
     private fun operative(key: String, vararg extra: Pair<String, Any?>): Pair<String, String> {
