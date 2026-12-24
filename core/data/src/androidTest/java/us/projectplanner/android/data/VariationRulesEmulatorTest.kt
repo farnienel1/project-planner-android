@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -15,10 +16,12 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationCostLineFields
 import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationMaterialLineFields
+import us.projectplanner.android.rulebook.variationParentIdForms
 import java.util.UUID
 
 /**
@@ -131,6 +134,21 @@ class VariationRulesEmulatorTest {
         assertEquals(by, listOf(first, second), site.told.map { it.text("id") })
     }
 
+    /** Both opened Add before either saved: the second one's page does not show the first. */
+    @Test fun twoPeopleAddingAtOnceNeverGetTheSameNumber() = eachWriter { site ->
+        val by = site.who.key
+        val first = newId()
+        val second = newId()
+        assertEquals(by, VariationSave.Saved(first), site.add(first, form()))
+        val refused = site.add(second, form(), existing = emptyList())
+        assertTrue("$by: $refused", refused is VariationSave.Refused && "VO-001" in refused.message)
+        assertNull(by, site.copy(second))
+        assertEquals(by, listOf(first), site.log().map { it.text("id") })
+        // With another number it goes after the first.
+        assertEquals(by, VariationSave.Saved(second), site.add(second, form("VO-002"), existing = emptyList()))
+        assertEquals(by, listOf(1, 2), listOf(first, second).map { site.variation(it)!!.siteNumber("sequence")?.toInt() })
+    }
+
     @Test fun addAgainWithTheSameIdIsTheSameVariation() = eachWriter { site ->
         val by = site.who.key
         val id = newId()
@@ -173,6 +191,106 @@ class VariationRulesEmulatorTest {
                 assertEquals("$by $status", index + 2, document.rows("statusHistory").size)
             }
         }
+    }
+
+    // MARK: - The Tracker
+
+    /** The page's changes for [site], as `VariationTrackerViewModel` makes them; [managesJob] is what the page worked out. */
+    private inner class Tracker(val site: Site, val managesJob: Boolean) {
+        val renumbered = mutableListOf<VariationJob>()
+        private val notices = object : VariationNotices {
+            override fun added(session: Session, job: VariationJob, row: JsonObject) = Unit
+            override fun renumbered(session: Session, job: VariationJob) { renumbered += job }
+        }
+        val saves = VariationRenumbering(engine, rig().writer(site.who.db), FirestoreUserDeleteReads(site.who.db), notices, site.session)
+
+        suspend fun base(vararg ids: String) = VariationTrackerBase(site.job, ids.map { site.opened(it) }, engine.taskViewerRole(site.session.user)!!, managesJob)
+        suspend fun stored() = rig().stored(admin.db, "organizations/${rig().org}/variationTrackers/${site.job.id}")
+    }
+
+    /** A job in Firestore run by [who], and two open variations on it. */
+    private suspend fun trackedJob(who: WriterRulesRig.Person, managesJob: Boolean = true): Triple<Tracker, String, String> {
+        val site = site(who)
+        val managers = if (managesJob) listOf(manager.uid) else listOf("someone-else")
+        rig().seed("organizations/${rig().org}/projects", site.job.id, rigObj("jobNumber" to "J-1", "siteName" to "Station Road", "managerIds" to managers))
+        val first = newId()
+        val second = newId()
+        assertEquals(VariationSave.Saved(first), site.add(first, form()))
+        assertEquals(VariationSave.Saved(second), site.add(second, form("VO-002"), listOf(site.opened(first))))
+        return Triple(Tracker(site, managesJob), first, second)
+    }
+
+    @Test fun aNewOrderIsAcceptedForAnAdminAndTheJobsManager() = runBlocking {
+        rig()
+        for (who in listOf(admin, manager)) {
+            val (tracker, first, second) = trackedJob(who)
+            val saved = tracker.saves.saveOrder(tracker.base(first, second), listOf(second, first))
+            assertTrue("${who.key}: $saved", saved is TrackerChange.Saved)
+            for ((id, number) in listOf(second to "VO-001", first to "VO-002")) {
+                for (document in listOf(tracker.site.variation(id)!!, tracker.site.copy(id)!!, tracker.site.log().first { it.text("id") == id })) {
+                    assertEquals(who.key, number, document.text("voNumber"))
+                    assertEquals(who.key, 1, document.rows("numberHistory").size)
+                }
+            }
+            assertEquals(who.key, listOf(who.uid, "android"), listOf("updatedBy", "updatedFrom").map { tracker.site.variation(first)!!.text(it) })
+            assertEquals(who.key, listOf(tracker.site.job), tracker.renumbered)
+        }
+    }
+
+    @Test fun aNewNumberIsAcceptedWithAndWithoutATrackerDocument() = runBlocking {
+        rig()
+        for (who in listOf(admin, manager)) {
+            val (tracker, first, second) = trackedJob(who)
+            assertNull(who.key, tracker.stored())
+            assertTrue(who.key, tracker.saves.changeNumber(tracker.base(first, second), second, "7", confirmed = false) is TrackerChange.Saved)
+            assertEquals(who.key, "VO-007", tracker.site.variation(second)!!.text("voNumber"))
+            assertEquals("${who.key}: the job has a tracker document now", tracker.site.job.parentType, tracker.stored()!!.text("parentType"))
+            assertTrue(who.key, tracker.saves.changeNumber(tracker.base(first, second), first, "8", confirmed = false) is TrackerChange.Saved)
+            for (document in listOf(tracker.site.variation(first)!!, tracker.site.copy(first)!!, tracker.site.log().first { it.text("id") == first })) {
+                assertEquals(who.key, "VO-008", document.text("voNumber"))
+            }
+        }
+    }
+
+    /** Stored by an older iPhone build under the job's other id form: web's rules let the app read it, and its number counts. */
+    @Test fun oneStoredUnderTheJobsOldIdFormIsFoundAndItsNumberCounts() = runBlocking {
+        rig()
+        for (who in listOf(admin, manager)) {
+            val (tracker, first, second) = trackedJob(who)
+            val old = engine.variationParentIdForms(tracker.site.job.id)!!.last()
+            assertTrue(who.key, old != tracker.site.job.id)
+            rig().seed(
+                "organizations/${rig().org}/variations", newId(),
+                rigObj("parentId" to old, "parentType" to tracker.site.job.parentType, "voNumber" to "VO-009", "sequence" to 9, "status" to "open", "heading" to "Old", "isDeleted" to false),
+            )
+            val refused = tracker.saves.changeNumber(tracker.base(first, second), second, "9", confirmed = false)
+            assertTrue("${who.key}: $refused", refused is TrackerChange.NotSaved && "VO-009" in refused.message)
+            assertEquals(who.key, "VO-002", tracker.site.variation(second)!!.text("voNumber"))
+        }
+    }
+
+    @Test fun anOldLockOnAnOpenVariationIsClearedFirst() = runBlocking {
+        rig()
+        for (who in listOf(admin, manager)) {
+            val (tracker, first, second) = trackedJob(who)
+            admin.db.document("organizations/${rig().org}/variations/$first").update("voNumberLocked", true).await()
+            assertTrue(who.key, tracker.saves.changeNumber(tracker.base(first, second), first, "8", confirmed = false) is TrackerChange.Saved)
+            assertEquals(who.key, "VO-008", tracker.site.variation(first)!!.text("voNumber"))
+            assertEquals(who.key, false, tracker.site.variation(first)!!.flag("voNumberLocked"))
+        }
+    }
+
+    /** The page would not offer it; were it wrong, web's rules still refuse a manager who does not run the job. */
+    @Test fun aManagerOfAnotherJobIsRefusedByWebsRules() = runBlocking {
+        rig()
+        val (tracker, first, second) = trackedJob(manager, managesJob = false)
+        val claims = tracker.base(first, second).copy(managesJob = true)
+        for (refused in listOf(tracker.saves.saveOrder(claims, listOf(second, first)), tracker.saves.changeNumber(claims, first, "8", confirmed = false))) {
+            assertTrue("$refused", refused is TrackerChange.NotSaved)
+        }
+        assertEquals(listOf("VO-001", "VO-002"), listOf(first, second).map { tracker.site.variation(it)!!.text("voNumber") })
+        assertNull(tracker.stored())
+        assertTrue(tracker.renumbered.isEmpty())
     }
 
     @Test fun anOperativeIsRefusedAndNothingIsWritten() = runBlocking {

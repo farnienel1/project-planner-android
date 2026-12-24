@@ -80,9 +80,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Searching wholesalers, their order figures, and what was sent to them: use the iPhone or web app (24).
 
 ## Variations
-- Adding a variation: use the iPhone or web app (519).
 - Adding or removing photos and files: use the iPhone or web app (510).
-- Changing the order or a number, and Reopen, on the Tracker: use the iPhone or web app (159).
 - Editing a very old variation that is saved only in the old place: save it once on the iPhone or web app (511).
 - The ready-made list of trades, and joining two lines of the same trade: type the trade; use the iPhone or web app to join (512, 517).
 

@@ -23,8 +23,11 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.newVariationNumberChoice
+import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationExportRows
+import us.projectplanner.android.rulebook.variationParentName
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -134,11 +137,31 @@ class SiteDataTest {
         assertTrue(page.trackerEnabled)
         assertEquals("P1", page.job.jobNumber)
         assertEquals(listOf("v1", "v2", "v4", "v5"), page.variations.map { it.id })
+        assertEquals("what a new variation stores as its job", engine.variationParentName("P1", page.job.siteName), page.jobStoredName)
         assertEquals(listOf("open", "submitted", "closed", "open"), page.variations.map { it.status })
         assertEquals(8.0, page.hours, 0.0)
         assertEquals("£300.00", page.cost)
         // `openVariationCount`: v1 and v5 (v3 is removed).
         assertEquals(2, page.openCount)
+    }
+
+    /** An older iPhone build stored the job's id in capitals: its variation and its settings copy are this job's, and their numbers count. */
+    @Test fun variationsStoredUnderTheJobsCapitalIdCountWhenNumbering() = runTest(timeout = 120.seconds) {
+        val id = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+        val w = world(mapOf(
+            "variations" to listOf(
+                doc("n1", "parentId" to id, "voNumber" to "VO-001", "sequence" to 1, "status" to "open", "heading" to "New"),
+                doc("o1", "parentId" to id.uppercase(), "voNumber" to "VO-002", "sequence" to 2, "status" to "open", "heading" to "Old"),
+                doc("vx", "parentId" to "p-now", "voNumber" to "VO-009", "sequence" to 9, "status" to "open", "heading" to "Other job"),
+            ),
+            "settings" to listOf(
+                doc("variationItem_o2", "recordType" to "variationItem", "parentId" to id.uppercase(), "voNumber" to "VO-003", "sequence" to 3, "status" to "open", "heading" to "Old copy"),
+            ),
+        ))
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, id, "projects", w.scope).page)
+        assertEquals(listOf("n1", "o1", "o2"), page.variations.map { it.id })
+        assertEquals("VO-004", engine.nextVariationNumber(page.exportRows, page.numberPrefix, page.numberPadding))
+        assertEquals("o1's number is taken", "VO-002", engine.newVariationNumberChoice("VO-002", page.exportRows)!!.also { assertTrue("$it", it.error != null) }.voNumber)
     }
 
     /** The Excel export's inputs (A52, iOS `VariationsListView.exportWorkbook`): every variation as read, costs, currency. */

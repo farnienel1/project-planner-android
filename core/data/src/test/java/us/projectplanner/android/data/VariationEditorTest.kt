@@ -55,8 +55,10 @@ class VariationEditorTest {
         is JsonArray -> JsonArray(value.map(::normal))
     }
 
-    private inner class Canned(private val silent: Set<String> = emptySet()) : RulebookEngine {
+    private inner class Canned(private val silent: Set<String> = emptySet(), private val also: Map<String, (JsonArray) -> JsonElement> = emptyMap()) : RulebookEngine {
         val missed = mutableListOf<String>()
+        /** The job's log, read inside the transaction, holds what the page shows unless a test says otherwise. */
+        private val pageLog = mapOf<String, (JsonArray) -> JsonElement>("parseVariationLogDocument" to { _ -> JsonArray(existing) })
         private val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -67,7 +69,7 @@ class VariationEditorTest {
             val given = normal(args)
             calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && normal(it["args"]!!) == given }
                 ?.let { return RuleAnswer.Value(it["answer"]!!) }
-            cannedWriteRules[function]?.let { return RuleAnswer.Value(it(args)) }
+            (also[function] ?: pageLog[function] ?: cannedWriteRules[function])?.let { return RuleAnswer.Value(it(args)) }
             missed += "$function $args"
             return RuleAnswer.NoAnswer("not canned: $function")
         }
@@ -210,6 +212,58 @@ class VariationEditorTest {
         assertTrue(told.isEmpty())
     }
 
+    /** The job's log as another person's Add of `v9` leaves it: VO-002, the number this page also shows. */
+    private val otherAdded = Json.parseToJsonElement("""{"parentId":"j1","items":[{"id":"v1","voNumber":"VO-001","sequence":1,"numberHistory":[]},{"id":"v9","voNumber":"VO-002","sequence":2,"numberHistory":[]}]}""").jsonObject
+    private val taken = "VO-002 is already used on this job. Pick another number."
+    private val asked = mutableListOf<JsonObject>()
+
+    /** `newVariationRow` with someone else's VO-002 among the job's variations, as the rulebook refuses it. */
+    private fun twoPeople(): Canned = Canned(
+        also = mapOf(
+            "parseVariationLogDocument" to { a -> a[1].jsonObject["items"]!! },
+            "newVariationRow" to { a ->
+                asked += a[0].jsonObject
+                JsonObject(mapOf("row" to JsonNull, "error" to JsonPrimitive(taken)))
+            },
+        ),
+    )
+
+    @Test fun twoPeopleAddingAtOnceNeverGetTheSameNumber() = runTest {
+        // The other person's save lands after this page worked out its number, before the transaction reads.
+        val sink = FakeSink().apply { beforeTransaction = { docs["$base/settings/variations_j1"] = otherAdded } }
+        val engine = twoPeople()
+        assertEquals(VariationSave.Refused(taken), editor(engine, sink).addTo())
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals("both people's numbers are asked about", listOf("v1", "v9"), asked.single()["existing"]!!.jsonArray.map { it.jsonObject.text("id") })
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun aTransactionRunAgainAsksAgain() = runTest {
+        // Firestore throws the first run away because the other person's save touched the log, and runs it again.
+        val sink = FakeSink().apply { transactionErrors += Refusal("aborted") }
+        val editor = editor(twoPeople(), sink)
+        assertTrue(editor.addTo() is VariationSave.Failed)
+        sink.docs["$base/settings/variations_j1"] = otherAdded
+        assertEquals(VariationSave.Refused(taken), editor.addTo())
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+    }
+
+    @Test fun ourOwnSaveRunAgainAfterALostReplyIsNotRefusedNorSavedTwice() = runTest {
+        val engine = twoPeople()
+        val sink = FakeSink().apply {
+            lostReplies += null
+            // The second run finds this person's own variation, in the log too, and by then the other person's.
+            beforeTransaction = { run -> if (run == 2) docs.putAll(savedAlready().docs + ("$base/settings/variations_j1" to otherAdded)) }
+        }
+        assertEquals(VariationSave.Saved("NEW-1"), editor(engine, sink).addTo())
+        assertEquals(2, sink.transactionRuns)
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals("created once", 1, sink.committed.flatten().count { it.first == "$base/variations/NEW-1" })
+        assertTrue("its own number is not asked about again", asked.isEmpty())
+        assertEquals(1, told.size)
+    }
+
     /** The first Save reached the server and its reply was lost; the page may show the variation by now. */
     private fun savedAlready() = FakeSink().apply {
         docs["$base/variations/NEW-1"] = ref("savedNew").jsonObject
@@ -270,6 +324,10 @@ class VariationEditorTest {
             assertEquals(silent, VariationSave.RulesUnavailable, editor(Canned(setOf(silent)), sink).addTo())
             assertTrue(silent, sink.docs.isEmpty())
         }
+        // Without the numbers in the job's log it could hand one out twice.
+        val logged = FakeSink().apply { docs["$base/settings/variations_j1"] = ref("log").jsonObject }
+        assertEquals(VariationSave.RulesUnavailable, editor(Canned(setOf("parseVariationLogDocument")), logged).addTo())
+        assertEquals(1, logged.docs.size)
         assertTrue(told.isEmpty())
     }
 
@@ -442,6 +500,25 @@ class VariationEditorTest {
         )
         // u2 is the other admin, u3 the job's manager; never u1 (who added it), u4 (another manager) or u5 (an operative).
         assertEquals(listOf(row("N1", "u2"), row("N2", "u3")), written.single())
+    }
+
+    @Test fun changedNumbersTellTheSamePeopleNamingTheOneWhoChangedThem() = runTest {
+        var given: JsonObject? = null
+        val renumbered = Json.parseToJsonElement(
+            """[{"organizationId":"org1","type":"variation_renumbered","title":"Variation numbers updated","message":"Variation numbers updated on J-1 · Station Road by Sam Lee",
+                "userId":"u2","relatedId":"j1","actorUserId":"u1"}]""",
+        )
+        val engine = Canned(also = mapOf("noticePersonName" to { _ -> JsonPrimitive("Sam Lee") }, "variationRenumberedNotices" to { a -> renumbered.also { given = a[0].jsonObject } }))
+        assertEquals(1, notifier(engine).sendRenumbered(session, job).written)
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals(listOf(JsonObject(renumbered.jsonArray.single().jsonObject + ("id" to JsonPrimitive("N1")))), written.single())
+        assertEquals(listOf("org1", "j1", "J-1 · Station Road", "Sam Lee", "u1"), listOf("organizationId", "parentId", "parentName", "actorName", "actorUserId").map { given!!.text(it) })
+        assertEquals(JsonArray(roster), given!!["roster"])
+        // No name stored on the job's variations: the rulebook words it.
+        notifier(engine).sendRenumbered(session, job.copy(name = ""))
+        assertEquals(JsonNull, given!!["parentName"])
+        assertTrue(notifier(Canned()).sendRenumbered(session, job).rulesUnavailable)
+        assertEquals(1, notifier(engine, roster = null).sendRenumbered(session, job).notWritten)
     }
 
     @Test fun withoutARosterOrTheRulesNobodyIsTold() = runTest {

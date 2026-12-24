@@ -157,6 +157,7 @@ import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.data.VariationEditor
+import us.projectplanner.android.data.VariationNotices
 import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -373,9 +374,28 @@ object DataModule {
     )
 
     /**
+     * "New variation added" and "Variation numbers updated" (RULEBOOK §22 "Notices"), through the notice writer every
+     * other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideVariationNotices(
+        engine: RulebookEngine,
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): VariationNotices = VariationNotifier(
+        engine = engine,
+        context = replayContext,
+        rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        reader = reader,
+        rows = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    /**
      * Adding, editing and changing the status of a variation (parity A52, RULEBOOK §22; iOS `FirebaseBackend.saveVariation`):
-     * the variation and its two settings copies in one transaction, online only, then "New variation added"
-     * ([VariationNotifier]) through the notice writer every other notice uses, from the app's scope.
+     * the variation and its two settings copies in one transaction, online only, then its notice ([VariationNotices]).
      */
     @Provides @Singleton
     fun provideVariationEditor(
@@ -384,20 +404,8 @@ object DataModule {
         reader: DocumentReader,
         gate: OfflineGate,
         connectivity: Connectivity,
-        replayContext: ReplaySessionContext,
-        auth: AuthRepository,
-        notices: BookingLeaveNotices,
-    ): VariationEditor = VariationEditor(
-        engine, writer, reader, gate, connectivity.isOnline,
-        VariationNotifier(
-            engine = engine,
-            context = replayContext,
-            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
-            reader = reader,
-            rows = notices,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        ),
-    )
+        notices: VariationNotices,
+    ): VariationEditor = VariationEditor(engine, writer, reader, gate, connectivity.isOnline, notices)
 
     /**
      * Changing a job's deadlines (parity A43, RULEBOOK §23; iOS `ProjectDeadlinesView.persistDeadlines`): one transaction

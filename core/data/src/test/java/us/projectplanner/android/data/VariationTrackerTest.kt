@@ -24,6 +24,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.StoredDocument
 
 /*
  * The variation Tracker page (A52, iOS `VariationTrackerView`) with a stand-in engine. Each canned answer is the packed
@@ -78,6 +79,9 @@ class VariationTrackerTest {
         "VARIATION_UNLOCK_ORDER_BUTTON_LABEL" to { _ -> JsonPrimitive("Unlock order") },
         "VARIATION_ORDER_UNLOCKED_MESSAGE" to { _ -> JsonPrimitive(unlocked) },
         "VARIATION_TRACKER_NUMBER_NOTE" to { _ -> JsonPrimitive(note) },
+        "VARIATION_REOPEN_BUTTON_LABEL" to { _ -> JsonPrimitive("Reopen") },
+        "VARIATION_NUMBER_CHANGE_BUTTON_LABEL" to { _ -> JsonPrimitive("Change number") },
+        "VARIATION_NUMBER_REUSE_CONFIRM_BUTTON_LABEL" to { _ -> JsonPrimitive("Use it again") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         // `variationTrackerWriteFields(stored, { kind: 'unlockOrder' })` as the rulebook answers these inputs.
         "variationTrackerWriteFields" to { a ->
@@ -116,7 +120,7 @@ class VariationTrackerTest {
         who: JsonObject = viewer,
         tracker: JsonObject = lockedTracker,
         jobs: List<JsonObject> = listOf(job),
-    ) = VariationTrackerBuilder(e, "Europe/London").build("j1", who, role, jobs, emptyList(), variations, live, tracker, totals)
+    ) = VariationTrackerBuilder(e, "Europe/London").build("j1", "projects", who, role, jobs, emptyList(), variations, live, tracker, totals)
 
     // MARK: the page
 
@@ -147,17 +151,38 @@ class VariationTrackerTest {
         val t = build()!!
         assertTrue(t.canReorder)
         assertTrue(t.jobLoaded)
-        assertEquals("VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. An admin or a manager can reopen it.", t.rows[0].pinnedText)
+        assertEquals("VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. To move it, reopen it: change its status back to Open.", t.rows[0].pinnedText)
         assertNull(t.rows[1].pinnedText)
-        assertEquals("VO-004 is closed and locked. Submitted and closed variations keep their numbers. They cannot be moved. An admin or a manager can reopen it.", t.rows[2].pinnedText)
-        // `mayReopen: false`: Android has no Reopen yet, so the words say who can (known issue #159).
-        assertEquals(json("""{"mayReopen":false}"""), asked.getValue("variationPinnedMoveText").first()[1])
+        assertEquals("VO-004 is closed and locked. Submitted and closed variations keep their numbers. They cannot be moved. To move it, reopen it: change its status back to Open.", t.rows[2].pinnedText)
+        // Everyone on this page may set a status, as on the iPhone (`canEditVariation`).
+        assertEquals(json("""{"mayReopen":true}"""), asked.getValue("variationPinnedMoveText").first()[1])
         assertEquals(JsonPrimitive(true), asked.getValue("canRenumberVariations").single()[1].jsonObject["managesJob"])
+    }
+
+    @Test fun whoMayReorderGetsWhatAChangeIsWorkedOutFrom() = runTest {
+        val t = build()!!
+        val base = t.base!!
+        assertEquals("every variation, the removed one too", variations, base.rows)
+        assertEquals(VariationJob("j1", "projects", ""), base.job)
+        assertEquals(manager to true, base.role to base.managesJob)
+        assertEquals("VO-" to 3, t.prefix to t.padding)
+        assertEquals(listOf("v2"), t.openIds)
+        assertEquals(VariationTrackerLabels("Reopen", "Change number", "Use it again"), t.labels)
+    }
+
+    @Test fun aMoveIsShownWithTheNumbersItGives() = runTest {
+        val e = engine()
+        val t = build(e)!!
+        val rows = actions(e).preview(t, listOf("v2"))!!
+        assertEquals(t.rows, rows)
+        assertEquals(JsonArray(listOf(JsonPrimitive("v2"))), asked.getValue("variationRenumberPlan").last()[0].jsonObject["order"])
+        assertNull(actions(engine(silent = setOf("variationRenumberPlan"))).preview(t, listOf("v2")))
     }
 
     @Test fun aManagerOfAnotherJobSeesItReadOnly() = runTest {
         val t = build(who = json("""{"ids":["m2"]}"""))!!
         assertFalse(t.canReorder)
+        assertNull(t.base)
         assertTrue(t.rows.all { it.pinnedText == null })
         assertNull(asked["variationPinnedMoveText"])
     }
@@ -212,7 +237,23 @@ class VariationTrackerTest {
     private val path = "organizations/o1/variationTrackers/j1"
 
     private fun actions(e: CannedEngine = engine()) =
-        VariationTrackerActions(e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(e), online, session)
+        FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000).let { writer ->
+            // Orders, numbers and Reopen are VariationRenumberingTest's.
+            VariationTrackerActions(
+                e, writer, OfflineGate(e), online, session, VariationRenumbering(e, writer, NoReads, { _, _, _ -> }, session),
+                VariationEditor(e, writer, NoDocuments, OfflineGate(e), online, { _, _, _ -> }),
+            )
+        }
+
+    private object NoReads : UserDeleteReads {
+        override suspend fun document(path: String): ServerRead<JsonObject?> = error("not read")
+        override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> = error("not read")
+    }
+
+    private object NoDocuments : DocumentReader {
+        override suspend fun serverThenCache(path: String): DocumentRead = error("not read")
+        override suspend fun serverOnly(path: String): DocumentRead = error("not read")
+    }
 
     @Test fun unlockWritesExactlyTheRulebooksFieldsWithMetadataInOneTransaction() = runTest {
         sink.docs[path] = json("""{"orderLocked":true,"orderLockedByUid":"u9","orderLockedByName":"Sam","orderLockedAt":5,"prefix":"VO-"}""")
