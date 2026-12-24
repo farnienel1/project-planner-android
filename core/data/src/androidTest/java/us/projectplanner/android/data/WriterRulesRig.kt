@@ -288,6 +288,13 @@ internal class WriterRulesRig(private val tag: String) {
         )
     }
 
+    /** Deletes a document with the emulator's admin access, as [seed] writes one. */
+    fun remove(parent: String, id: String) = post(
+        URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents:commit"),
+        JsonObject(mapOf("writes" to JsonArray(listOf(rigObj("delete" to "projects/$PROJECT/databases/(default)/documents/$parent/$id"))))),
+        "removing $parent/$id",
+    )
+
     /** An Auth emulator admin call (`accounts`, `accounts:update`). */
     private fun authAdmin(path: String, body: JsonObject) {
         post(URL("http://$HOST:9099/identitytoolkit.googleapis.com/v1/projects/$PROJECT/$path"), body, "auth $path")

@@ -3,6 +3,12 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -13,7 +19,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreValues
+import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SandboxRulebookEngine
 import us.projectplanner.android.rulebook.constant
 import kotlin.time.Duration.Companion.seconds
@@ -309,15 +317,33 @@ class SessionRepositoryTest {
         assertEquals("orgA", visiting.session.organizationId)
         assertEquals("this company's rights, not the other's", "manager", visiting.session.permissionLevel)
 
-        // Taken off this company, by the server's own answer: her account's company opens.
-        live["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ", "members" to mapOf("bob-uid" to "admin"))
-        live["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "operative"))
-        val moved = repo.reopen(alice, "orgA", liveDocuments) as SessionGate.Open
-        assertEquals("orgB", moved.session.organizationId)
-        assertEquals("operative", moved.session.permissionLevel)
-
         assertEquals("what this phone remembers is not touched", "orgC", store.rememberedOrganizationId())
         assertEquals("someone-else", store.ownerUserId())
+    }
+
+    /** The rules refuse the company to somebody taken off it: the copy they had still lists them ([SessionAccessWatch]). */
+    @Test fun aPersonTakenOffTheOpenCompanyGoesToTheirOwn() = runTest(timeout = 60.seconds) {
+        val person = found("organizationId" to "orgB", "role" to "operative", *accepted)
+        docs["users/alice-uid"] = person
+        docs["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "manager"))
+        live["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "operative"))
+        fun rows(path: String, refused: Boolean = false) = PlannedRows(
+            listOfNotNull((docs[path] as? DocumentRead.Found)?.let { StoredDocument(path.substringAfterLast('/'), FirestoreJson.document(it.data)) }),
+            fromCache = refused, failedSources = if (refused) 1 else 0, refused = refused,
+        )
+        val listener = object : PlannedListener {
+            override fun listenDocument(path: String): Flow<PlannedRows> = flow {
+                emit(rows(path))
+                if (path == "organizations/orgA") emit(rows(path, refused = true))
+                awaitCancellation()
+            }
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+            override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        }
+        val watch = SessionAccessWatch(engine, listener, liveDocuments, repo::reopen)
+        val moved = watch.gates(alice) { repo.open(alice, explicitOrganizationId = "orgA") }.take(2).toList().map { (it as SessionGate.Open).session }
+        assertEquals(listOf("orgA" to "manager", "orgB" to "operative"), moved.map { it.organizationId to it.permissionLevel })
     }
 
     @Test fun aPersonWithNoCompanyStaysThereUntilTheirAccountHasOne() = runTest(timeout = 60.seconds) {

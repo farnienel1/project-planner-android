@@ -32,6 +32,10 @@ import us.projectplanner.android.rulebook.taskViewerRole
  * - Only the server's copies count. An answer from this phone's cache, a write the server has not confirmed, a lost
  *   signal or a refused read leaves the session as it is, and the last server copy is kept. Nothing is worked out until
  *   the server has answered for every one of these documents. A missing `users/{uid}` changes nothing (as web and iOS).
+ * - A person taken off the company is refused its document (web `firestore.rules`, `organizations/{orgId}` `allow get`:
+ *   the home company, a `members` entry or the creator), so the copy held here still lists them. Once the server has
+ *   refused it and says there is no membership either, that entry is left out of the copy before the rulebook is asked.
+ * - Without a rulebook answer the open session stays and it is asked again, as iOS keeps its last answer.
  * - The gate is worked out by [SessionRepository.reopen]: the same steps and the same rulebook answers as when the
  *   session opened, from the copies held here, for the company already open.
  * - The session is replaced only when the answer gives other access ([sameAccess]). Everything else in those documents
@@ -89,27 +93,47 @@ class SessionAccessWatch(
         )
         return combine(paths.map(::serverCopies)) { it.toList() }
             .mapLatest { copies ->
-                val answered = copies.filterNotNull()
-                if (answered.size < paths.size) return@mapLatest null
-                val held = paths.zip(answered).toMap()
-                if (held[account] is DocumentRead.Found) judge(user, shown, organizationId, HeldDocuments(held, reader)) else null
+                val held = buildMap<String, DocumentRead> {
+                    paths.zip(copies) { path, copy -> copy.read?.let { put(path, it) } }
+                    if (organizationId != null) {
+                        val (_, company, membership) = copies
+                        if (company.refused && membership.read == DocumentRead.Missing) company.last?.let { put(paths[1], notListing(user.uid, it)) }
+                    }
+                }
+                if (held.size == paths.size && held[account] is DocumentRead.Found) judge(user, shown, organizationId, HeldDocuments(held, reader)) else null
             }
             .filterNotNull()
             .first()
     }
 
-    /** The server's latest copy of [path]; null until it has answered. */
-    private fun serverCopies(path: String): Flow<DocumentRead?> = listener.listenDocument(path)
-        .runningFold<PlannedRows, DocumentRead?>(null) { held, rows ->
-            if (rows.fromCache || rows.pendingWrites || rows.failedSources > 0) held
-            else rows.documents.firstOrNull()?.let { DocumentRead.Found(it.data.mapValues { (_, value) -> FirestoreValues.convert(value) }, fromCache = false) }
-                ?: DocumentRead.Missing
+    /**
+     * What the server last said of one document: its latest copy ([read], null until it answered). [refused]: its rules
+     * have since refused the document, and [last] is the copy the person had until then.
+     */
+    private data class Copy(val read: DocumentRead? = null, val refused: Boolean = false, val last: DocumentRead.Found? = null)
+
+    private fun serverCopies(path: String): Flow<Copy> = listener.listenDocument(path)
+        .runningFold(Copy()) { held, rows ->
+            val found = rows.documents.firstOrNull()
+                ?.let { DocumentRead.Found(it.data.mapValues { (_, value) -> FirestoreValues.convert(value) }, fromCache = false) }
+            when {
+                rows.refused -> held.copy(refused = true, last = held.read as? DocumentRead.Found ?: held.last ?: found)
+                rows.fromCache || rows.pendingWrites || rows.failedSources > 0 -> held
+                else -> Copy(found ?: DocumentRead.Missing)
+            }
         }
         .distinctUntilChanged()
 
+    /** [company] without what the refusal says is no longer so: [uid] in its `members`, or as its creator. */
+    private fun notListing(uid: String, company: DocumentRead.Found) = company.copy(
+        data = company.data
+            .filterNot { (key, value) -> key == "creatorUserId" && (value as? String)?.trim() == uid }
+            .mapValues { (key, value) -> if (key == "members" && value is Map<*, *>) value.filterKeys { it != uid } else value },
+    )
+
     /**
-     * The gate to show instead of [shown], or null to leave it. Without a rulebook answer the session stays while it is
-     * asked again ([RETRY_MILLIS]); then "Couldn't load the rules — try again" shows, as when a session opens.
+     * The gate to show instead of [shown], or null to leave it. While the rulebook gives no answer, or another company's
+     * document can't be read, [shown] stays and it is asked again after the live listeners' waits (2, 4, 8 … 60 seconds).
      */
     private suspend fun judge(user: SignedInUser, shown: SessionGate, organizationId: String?, documents: DocumentReader): SessionGate? {
         var retries = 0
@@ -119,12 +143,8 @@ class SessionAccessWatch(
             when (if (answered) sameAccess(shown, now) else null) {
                 true -> return null
                 false -> return now
-                null -> Unit
+                null -> delay(FirestorePlannedListener.retryDelayMs(retries++))
             }
-            val wait = RETRY_MILLIS.getOrNull(retries++)
-                // Another company's document that still can't be read is no answer: nothing changes.
-                ?: return if (now == SessionGate.Unreadable) null else SessionGate.RulesUnavailable
-            delay(wait)
         }
     }
 
@@ -161,10 +181,5 @@ class SessionAccessWatch(
     private class HeldDocuments(private val held: Map<String, DocumentRead>, private val server: DocumentReader) : DocumentReader {
         override suspend fun serverThenCache(path: String): DocumentRead = serverOnly(path)
         override suspend fun serverOnly(path: String): DocumentRead = held[path] ?: server.serverOnly(path)
-    }
-
-    companion object {
-        /** The waits before asking again, as the live listeners' first retries (`FirestorePlannedListener.retryDelayMs`). */
-        internal val RETRY_MILLIS = listOf(2_000L, 4_000L, 8_000L)
     }
 }

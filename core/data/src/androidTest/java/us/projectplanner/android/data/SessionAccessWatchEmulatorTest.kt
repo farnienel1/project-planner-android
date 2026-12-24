@@ -131,4 +131,23 @@ class SessionAccessWatchEmulatorTest {
         rig.seed(membership, other, rigObj("role" to "manager", "status" to "active", "accountActive" to false))
         assertEquals(SessionGate.Deactivated(other), gates.next())
     }
+
+    /** Taken off a company, the rules refuse its document, so the last copy still lists the person: they go to their own. */
+    @Test fun aPersonTakenOffTheOpenCompanyGoesToTheirOwn() = following { scope ->
+        val rig = rig("removed")
+        rig.organisation()
+        val me = rig.person("vera", "admin")
+        rig.seed("users", me.uid, JsonObject(me.document.with()))
+        val other = "org-visited-${rig.run}"
+        rig.seed("organizations", other, rigObj("name" to "Visited Co", "country" to "GB", "members" to rigObj(me.uid to "manager", "someone" to "admin")))
+        val membership = "users/${me.uid}/orgMemberships"
+        rig.seed(membership, other, rigObj("role" to "manager", "status" to "active", "accountActive" to true))
+        val gates = follow(scope, me, organizationId = other)
+        assertEquals(other, (gates.next() as SessionGate.Open).session.organizationId)
+        gates.nothing("the server agrees with the open session")
+        rig.seed("organizations", other, rigObj("name" to "Visited Co", "country" to "GB", "members" to rigObj("someone" to "admin")))
+        rig.remove(membership, other)
+        val home = (gates.next() as SessionGate.Open).session
+        assertEquals(rig.org to "admin", home.organizationId to home.permissionLevel)
+    }
 }

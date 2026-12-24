@@ -65,9 +65,9 @@ class SessionAccessWatchTest {
         override suspend fun serverOnly(path: String): DocumentRead = serverDocuments[path] ?: DocumentRead.Failed(Exception("offline"))
     }
 
-    private fun answer(path: String, document: JsonObject?, fromCache: Boolean = false, failed: Int = 0, pending: Boolean = false) {
+    private fun answer(path: String, document: JsonObject?, fromCache: Boolean = false, failed: Int = 0, pending: Boolean = false, refused: Boolean = false) {
         listener.path(path).value = PlannedRows(
-            listOfNotNull(document?.let { StoredDocument(path.substringAfterLast('/'), it) }), fromCache || pending, failed, pending,
+            listOfNotNull(document?.let { StoredDocument(path.substringAfterLast('/'), it) }), fromCache || pending, failed, pending, refused = refused,
         )
     }
 
@@ -111,6 +111,10 @@ class SessionAccessWatchTest {
             is DocumentRead.Failed -> return SessionGate.Unreadable
         }
         val member = (documents.serverOnly("users/u1/orgMemberships/$id") as? DocumentRead.Found)?.data
+        val home = (person["organizationId"] as? JsonPrimitive)?.contentOrNull
+        if (id != home && member == null && (organisation["members"] as? Map<*, *>)?.get("u1") == null) {
+            return if (home == null) SessionGate.NoOrganization else reopen(home, documents)
+        }
         if (person["isActive"] == JsonPrimitive(false) || member?.get("accountActive") == false) return SessionGate.Deactivated(id)
         if ((organisation["deletion"] as? Map<*, *>)?.get("status") == "scheduled") return SessionGate.OrganizationDeleted("Acme Build", "deleted", id)
         if ((organisation["billing"] as? Map<*, *>)?.get("status") == "canceled") return SessionGate.SubscriptionLapsed("lapsed", id)
@@ -223,11 +227,63 @@ class SessionAccessWatchTest {
         assertEquals("only the account is followed", listOf(account), listener.attached)
         answer(account, operative)
         runCurrent()
+        advanceTimeBy(600_000)
         assertEquals("their company could not be read yet", 1, seen.size)
         serverDocuments[company] = DocumentRead.Found(mapOf("name" to "Acme Build"), fromCache = false)
-        advanceTimeBy(2_001)
+        advanceTimeBy(60_001)
         assertEquals(SessionGate.Open(session(operative)), seen.last())
         assertTrue("then that company is followed", listener.attached.containsAll(listOf(company, membership)))
+    }
+
+    // MARK: - Taken off the company
+
+    private val visitor = JsonObject(manager + ("organizationId" to JsonPrimitive("home")))
+
+    /** The rules refuse the company to somebody no longer in it, so the copy held still lists them. */
+    @Test fun aPersonTakenOffTheCompanyLeavesIt() = runTest {
+        serverDocuments["organizations/home"] = DocumentRead.Found(mapOf("name" to "Home"), fromCache = false)
+        val seen = follow(SessionGate.Open(session(visitor)))
+        serverHas(person = visitor, member = json("role" to "manager"))
+        runCurrent()
+        answer(company, open, fromCache = true, failed = 1, refused = true)
+        runCurrent()
+        assertEquals("refused, but still a member", 1, seen.size)
+        answer(membership, null, fromCache = true)
+        runCurrent()
+        assertEquals("the cache's word is not enough", 1, seen.size)
+        answer(membership, null)
+        runCurrent()
+        assertEquals("home", (seen.last() as SessionGate.Open).session.organizationId)
+    }
+
+    @Test fun aPersonTakenOffTheirOnlyCompanyBeforeItAnsweredHasNone() = runTest {
+        val seen = follow(shown)
+        answer(account, json("role" to "manager"))
+        answer(membership, null)
+        answer(company, open, fromCache = true)
+        runCurrent()
+        assertEquals(1, seen.size)
+        answer(company, open, fromCache = true, failed = 1, refused = true)
+        runCurrent()
+        assertEquals(SessionGate.NoOrganization, seen.last())
+    }
+
+    @Test fun aFailedReadIsNotARefusal() = runTest {
+        val seen = follow(SessionGate.Open(session(visitor)))
+        serverHas(person = visitor)
+        runCurrent()
+        answer(company, open, fromCache = true, failed = 1)
+        runCurrent()
+        assertEquals(1, seen.size)
+        val states = PlannedSourceStates(1)
+        states.snapshot(0, listOf(StoredDocument("orgA", open)), fromCache = false, pendingWrites = false, liveMerge = false)
+        states.failed(0)
+        assertEquals(false, states.rows().refused)
+        states.failed(0, denied = true)
+        assertEquals(true, states.rows().refused)
+        assertEquals("with the copy it held", listOf(StoredDocument("orgA", open)), states.rows().documents)
+        states.snapshot(0, emptyList(), fromCache = false, pendingWrites = false, liveMerge = false)
+        assertEquals(false, states.rows().refused)
     }
 
     // MARK: - Nothing about access changed
@@ -325,15 +381,22 @@ class SessionAccessWatchTest {
         assertEquals(2, seen.size)
     }
 
-    @Test fun withNoAnswerAtAllItSaysTheRulesCouldNotBeLoaded() = runTest {
+    /** As iOS keeps its last answer: a heartbeat with no rules must never close a page. */
+    @Test fun withNoAnswerForALongTimeTheSessionStillStays() = runTest {
         val seen = follow(shown)
         serverHas()
         runCurrent()
         engineAnswers = false
+        answer(account, JsonObject(manager + ("lastSeenAt" to JsonPrimitive(1L))))
+        advanceTimeBy(600_000)
         answer(account, operative)
-        advanceTimeBy(14_001)
-        assertEquals(listOf(shown, SessionGate.RulesUnavailable), seen)
-        assertEquals("that page has its own Try again", listener.attached.toSet(), listener.removed.toSet())
+        advanceTimeBy(600_000)
+        assertEquals(listOf<SessionGate>(shown), seen)
+        assertTrue("the listeners stay", listener.removed.isEmpty())
+        engineAnswers = true
+        advanceTimeBy(60_001)
+        assertEquals(SessionGate.Open(session(operative)), seen.last())
+        assertEquals(2, seen.size)
     }
 
     /** The gates that wait for Try again are not followed (iOS keeps a company that does not exist). */
