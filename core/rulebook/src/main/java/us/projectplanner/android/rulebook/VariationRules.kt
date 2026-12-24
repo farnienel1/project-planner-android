@@ -30,6 +30,15 @@ private suspend fun RulebookEngine.each(function: String, calls: List<JsonArray>
     return answers.map { it.valueOrNull() ?: return null }
 }
 
+/**
+ * `variationParentIdForms(jobId)` (§1 "Job keys"): the job ids a variation may be stored under, the job's own first, then
+ * the capital form older iPhone builds wrote (a derived one for an id that is not a UUID). iOS: `variationParentIdForms`
+ * (`FirebaseBackend+Variations.swift`). Never empty: null when there is no answer.
+ */
+suspend fun RulebookEngine.variationParentIdForms(jobId: String): List<String>? =
+    (call("variationParentIdForms", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)
+        ?.map { it.textOrNull() ?: return null }?.takeIf { it.isNotEmpty() }
+
 /** `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`. */
 suspend fun RulebookEngine.parseVariationDocuments(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseVariationDocument", documents)

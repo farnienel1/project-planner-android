@@ -62,7 +62,9 @@ class VariationRenumberingTest {
         "VARIATION_PINNED_MESSAGE" to { _ -> JsonPrimitive(pinned) },
         "VARIATION_NUMBER_CHANGE_NOT_FOUND_MESSAGE" to { _ -> JsonPrimitive(gone) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive(offline) },
+        "variationParentIdForms" to { a -> JsonArray(listOf(a[0], JsonPrimitive("J1"))) },
         "parseVariationDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+        "parseVariationLogDocument" to { a -> a[1].jsonObject["items"]!! },
         "variationStaleNumberLocks" to { a ->
             JsonArray(a[0].jsonArray.map { it.jsonObject }.filter { it["voNumberLocked"].string() == "true" && it["status"].string() == "open" }.map { it["id"]!! })
         },
@@ -171,9 +173,10 @@ class VariationRenumberingTest {
     private inner class Reads(val failing: String? = null) : UserDeleteReads {
         override suspend fun document(path: String): ServerRead<JsonObject?> = failing?.let { ServerRead.Failed(it, "no") } ?: ServerRead.Found(sink.docs[path])
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
-            assertEquals("$org/variations" to listOf("parentId" to "j1"), collectionPath to equals)
+            assertEquals("$org/variations", collectionPath)
+            assertEquals("the job's id and its old capital form", Triple(emptyList<Any>(), "parentId", listOf("j1", "J1")), Triple(equals, inField, inValues))
             failing?.let { return ServerRead.Failed(it, "The connection was lost.") }
-            return ServerRead.Found(sink.docs.filterKeys { it.startsWith("$collectionPath/") }.map { (path, data) -> StoredDocument(path.substringAfterLast('/'), data) })
+            return ServerRead.Found(sink.docs.filter { (path, data) -> path.startsWith("$collectionPath/") && data.text("parentId") in inValues }.map { (path, data) -> StoredDocument(path.substringAfterLast('/'), data) })
         }
     }
 
@@ -242,6 +245,57 @@ class VariationRenumberingTest {
         nothingWritten()
     }
 
+    /** `variations/v4`, saved by an older iPhone build: its `parentId` is the job's id in capitals. */
+    private fun oldIphoneVariation() {
+        sink.docs["$org/variations/v4"] = JsonObject(row("v4", "VO-009", "open", 4) + ("parentId" to JsonPrimitive("J1")))
+        // Another job's number never counts.
+        sink.docs["$org/variations/vx"] = JsonObject(row("vx", "VO-008", "open", 8) + ("parentId" to JsonPrimitive("j2")))
+        answers["variationNumberChangeChoice"] = { a ->
+            val typed = "VO-00${a[0].jsonObject["typed"].string()}"
+            val taken = a[0].jsonObject["variations"]!!.jsonArray.any { it.jsonObject.text("voNumber") == typed }
+            if (taken) value("""{"ok":false,"message":"$typed is already used."}""") else value("""{"ok":true,"number":"$typed","needsConfirm":null}""")
+        }
+    }
+
+    @Test fun oneStoredUnderTheJobsOldCapitalIdCountsWhenNumbering() = runTest {
+        oldIphoneVariation()
+        assertEquals(TrackerChange.NotSaved("VO-009 is already used."), renumbering().changeNumber(base, "v2", "9", confirmed = false))
+        assertEquals("the page did not show it", TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
+        nothingWritten()
+        assertTrue(renumbering().changeNumber(base, "v2", "8", confirmed = false) is TrackerChange.Saved)
+    }
+
+    @Test fun oneStoredUnderTheJobsOldCapitalIdTakesANewNumberAndKeepsItsId() = runTest {
+        oldIphoneVariation()
+        val shown = base.copy(rows = base.rows + JsonObject(sink.docs.getValue("$org/variations/v4") + ("id" to JsonPrimitive("v4"))))
+        assertTrue(renumbering().changeNumber(shown, "v4", "7", confirmed = false) is TrackerChange.Saved)
+        val updates = sink.committedUpdates.toMap()
+        assertEquals("VO-007", updates.getValue("$org/variations/v4")["voNumber"])
+        assertTrue("web's rules refuse a changed parentId", "parentId" !in updates.getValue("$org/variations/v4"))
+        assertTrue("the job's own log", "$org/settings/variations_j1" in updates)
+    }
+
+    /** Someone's Add lands after the job's variations were read: only the log, which every save writes, shows it. */
+    private fun addedMeanwhile() {
+        sink.beforeTransaction = { sink.docs["$org/settings/variations_j1"] = json("""{"items":[{"id":"v1","voNumber":"VO-001"},{"id":"v9","voNumber":"VO-009","status":"open","sequence":4}]}""") }
+    }
+
+    @Test fun oneAddedWhileTheOrderSavesStopsIt() = runTest {
+        addedMeanwhile()
+        assertEquals(TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
+        nothingWritten()
+    }
+
+    @Test fun oneAddedWhileANumberSavesCounts() = runTest {
+        addedMeanwhile()
+        answers["variationNumberChangeChoice"] = { a ->
+            val taken = a[0].jsonObject["variations"]!!.jsonArray.any { it.jsonObject.text("voNumber") == "VO-009" }
+            if (taken) value("""{"ok":false,"message":"VO-009 is already used."}""") else value("""{"ok":true,"number":"VO-009","needsConfirm":null}""")
+        }
+        assertEquals(TrackerChange.NotSaved("VO-009 is already used."), renumbering().changeNumber(base, "v2", "9", confirmed = false))
+        nothingWritten()
+    }
+
     @Test fun thePlansRefusalsAreShown() = runTest {
         answers["variationRenumberPlan"] = { _ -> value("""{"rows":[],"changes":[],"refused":"$pinned"}""") }
         assertEquals("shown alone, as a lock", TrackerChange.NotSaved(pinned, pinned = true), renumbering().saveOrder(base, listOf("v3", "v2")))
@@ -289,9 +343,9 @@ class VariationRenumberingTest {
 
     @Test fun withoutTheRulesNoOrderIsWritten() = runTest {
         val needed = listOf(
-            "VARIATION_RENUMBER_STALE_MESSAGE", "VARIATION_PINNED_MESSAGE", "parseVariationDocument", "variationStaleNumberLocks", "variationRenumberConflict", "parseVariationTrackerDocument",
+            "VARIATION_RENUMBER_STALE_MESSAGE", "VARIATION_PINNED_MESSAGE", "variationParentIdForms", "parseVariationDocument", "variationStaleNumberLocks", "variationRenumberConflict", "parseVariationTrackerDocument",
             "variationRenumberPlan", "variationRenumberMissingRefusal", "variationRenumberWriteFields", "variationRenumberSavedMessage", "variationTrackerWriteFields",
-            "variationCopyDocumentIds", "variationRenumberCopyWrites", "variationLogSave",
+            "variationCopyDocumentIds", "parseVariationLogDocument", "variationRenumberCopyWrites", "variationLogSave",
         )
         for (silent in needed) assertEquals(silent, TrackerChange.RulesUnavailable, renumbering(engine(setOf(silent))).saveOrder(base, listOf("v3", "v2")))
         nothingWritten()
@@ -369,7 +423,7 @@ class VariationRenumberingTest {
     }
 
     @Test fun withoutTheRulesNoNumberIsWritten() = runTest {
-        for (silent in listOf("VARIATION_NUMBER_CHANGE_NOT_FOUND_MESSAGE", "parseVariationDocument", "parseVariationTrackerDocument", "variationNumberChangeChoice", "variationNumberChangeWriteFields", "variationNumberChangeTrackerWriteFields", "variationRenumberSavedMessage", "variationRenumberCopyWrites", "variationLogSave")) {
+        for (silent in listOf("VARIATION_NUMBER_CHANGE_NOT_FOUND_MESSAGE", "variationParentIdForms", "parseVariationDocument", "parseVariationTrackerDocument", "variationNumberChangeChoice", "variationNumberChangeWriteFields", "variationNumberChangeTrackerWriteFields", "variationRenumberSavedMessage", "variationRenumberCopyWrites", "variationLogSave")) {
             assertEquals(silent, TrackerChange.RulesUnavailable, renumbering(engine(setOf(silent))).changeNumber(base, "v2", "9", confirmed = false))
         }
         nothingWritten()

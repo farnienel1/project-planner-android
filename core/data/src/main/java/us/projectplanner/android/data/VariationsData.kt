@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLineTotalEach
 import us.projectplanner.android.rulebook.variationListTotals
+import us.projectplanner.android.rulebook.variationParentIdForms
 import us.projectplanner.android.rulebook.variationParentName
 import us.projectplanner.android.rulebook.variationPreviousNumbersEach
 import us.projectplanner.android.rulebook.variationTotalsEach
@@ -145,9 +146,8 @@ data class VariationsPage(
  * One job's variations (RULEBOOK §22), read as iOS `VariationStore` reads them: the `variations` collection for the job,
  * the job's `settings/variations_{id}` copy and the `settings` item copies, merged by `mergeVariationSources`, plus the
  * job's tracker document. Read only. iOS: `observeVariations`, `observeVariationTracker`, `VariationsListView`,
- * `VariationDetailView`.
- *
- * Known gap: iOS also queries the job's legacy UUID spelling of its id (`variationParentIdForms`, Swift only).
+ * `VariationDetailView`. Like iOS, the variations and their copies are read under the job's old id form too
+ * (`variationParentIdForms`); the job's copy document and tracker only under its own id.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class VariationsData(
@@ -201,17 +201,20 @@ class VariationsData(
                         )
                     }
                 }
-                Access.Allowed -> combine(
-                    listOf(
-                        org.viewer, org.jobs, org.users,
-                        listener.listenOrganization(session.organizationId),
-                        listener.listen(session.organizationId, listOf(PlannedQuery.Where("variations", "parentId", "==", listOf(jobId)))),
-                        listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId")),
-                        listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem")))),
-                        listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId)),
-                        if (withTracker) org.managers else flowOf(null),
-                    ),
-                ) { it.toList() }.mapLatest { build(it) }
+                // One stored under the job's old id form has a number too: unseen, it would be given out again.
+                Access.Allowed -> untilAnswered { engine.variationParentIdForms(jobId) }.flatMapLatest { forms ->
+                    if (forms == null) flowOf(SiteState.RulesUnavailable) else combine(
+                        listOf(
+                            org.viewer, org.jobs, org.users,
+                            listener.listenOrganization(session.organizationId),
+                            listener.listen(session.organizationId, listOf(PlannedQuery.Where("variations", "parentId", "in", forms))),
+                            listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId")),
+                            listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem")))),
+                            listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId)),
+                            if (withTracker) org.managers else flowOf(null),
+                        ),
+                    ) { it.toList() }.mapLatest { build(it, forms) }
+                }
             }
         }
         .distinctUntilChanged()
@@ -219,7 +222,8 @@ class VariationsData(
 
     private enum class Access { Loading, RulesUnavailable, Allowed, Denied }
 
-    private suspend fun build(values: List<Any?>): SiteState<VariationsPage> {
+    /** [forms]: the ids this job's variations may be stored under (`variationParentIdForms`). */
+    private suspend fun build(values: List<Any?>, forms: List<String>): SiteState<VariationsPage> {
         val viewer = values[0] as ViewerState
         val jobs = values[1] as Live?
         val users = values[2] as Live
@@ -238,7 +242,7 @@ class VariationsData(
         val fromFallback = engine.parseVariationLogDocument(jobId, fallbackRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
         // iOS reads every `settings` document with `recordType == variationItem` and keeps this job's; the id is the
         // stored `id`, else the document id without its `variationItem_` prefix (`observeVariations`).
-        val items = itemRows.documents.filter { it.data.text("parentId") == jobId }.map { doc ->
+        val items = itemRows.documents.filter { it.data.text("parentId") in forms }.map { doc ->
             StoredDocument(doc.data.text("id")?.takeIf { it.isNotEmpty() } ?: doc.id.removePrefix("variationItem_"), doc.data)
         }
         val fromItems = engine.parseVariationDocuments(items) ?: return SiteState.RulesUnavailable

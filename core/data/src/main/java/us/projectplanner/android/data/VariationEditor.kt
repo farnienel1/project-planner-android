@@ -20,6 +20,7 @@ import us.projectplanner.android.rulebook.VariationSaveFields
 import us.projectplanner.android.rulebook.VariationWrite
 import us.projectplanner.android.rulebook.newVariationRow
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.parseVariationLogDocument
 import us.projectplanner.android.rulebook.parseVariationTrades
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -181,7 +182,9 @@ class VariationEditor(
         blocked()?.let { return it }
         val who = actor(session) ?: return VariationSave.NoName
         val org = session.organizationId
-        val input = JsonObject(
+        val at = nowMs()
+        val shown = existing.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)
+        fun input(others: List<JsonObject>) = JsonObject(
             mapOf(
                 "id" to JsonPrimitive(id),
                 "organizationId" to JsonPrimitive(org),
@@ -196,20 +199,17 @@ class VariationEditor(
                 "materials" to JsonArray(form.materials),
                 "customLines" to JsonArray(form.customLines),
                 "subcontractorLines" to JsonArray(form.subcontractorLines),
-                "existing" to JsonArray(existing.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)),
+                "existing" to JsonArray(others),
                 "tracker" to JsonObject(mapOf("prefix" to JsonPrimitive(prefix), "padding" to JsonPrimitive(padding))),
                 "actor" to who.json,
-                "nowMs" to JsonPrimitive(nowMs()),
+                "nowMs" to JsonPrimitive(at),
             ),
         )
-        val row = when (val made = engine.newVariationRow(input)) {
+        var row = when (val made = engine.newVariationRow(input(shown))) {
             null -> return VariationSave.RulesUnavailable
             is NewVariation.Refused -> return VariationSave.Refused(made.message)
             is NewVariation.Row -> made.row
         }
-        val whole = engine.variationFields(row) ?: return VariationSave.RulesUnavailable
-        val entry = engine.variationLogEntryFields(null, row) ?: return VariationSave.RulesUnavailable
-        val copy = engine.variationItemCopyFields(row, org) ?: return VariationSave.RulesUnavailable
         val paths = paths(org, id, job.id) ?: return VariationSave.RulesUnavailable
         var earlier: JsonObject? = null
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
@@ -218,6 +218,19 @@ class VariationEditor(
             earlier = if (read(paths.item) != null) read(paths.variation) else null
             if (earlier != null) return@transaction VariationSave.Saved(id)
             val log = read(paths.log)
+            // Asked again with what the job's log holds now: a number someone else was given since the page loaded is
+            // refused, never issued twice, and the place comes after theirs. Every save writes the log, so the
+            // transaction runs again when one lands in between.
+            val logged = log?.let { engine.parseVariationLogDocument(job.id, it) ?: noAnswer() }.orEmpty()
+            val others = (shown + logged.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)).distinct()
+            row = when (val made = engine.newVariationRow(input(others))) {
+                null -> noAnswer()
+                is NewVariation.Refused -> return@transaction VariationSave.Refused(made.message)
+                is NewVariation.Row -> made.row
+            }
+            val whole = engine.variationFields(row) ?: noAnswer()
+            val entry = engine.variationLogEntryFields(null, row) ?: noAnswer()
+            val copy = engine.variationItemCopyFields(row, org) ?: noAnswer()
             createWhole(paths.variation, whole)
             createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
             saveLog(paths.log, log, entry, job.id, job.parentType, org)

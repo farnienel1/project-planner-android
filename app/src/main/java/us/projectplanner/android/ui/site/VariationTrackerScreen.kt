@@ -57,8 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -313,7 +313,8 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
                     },
                     tapLabel = if (row.pinned) stringResource(R.string.variation_tracker_pinned_hint) else tracker.labels.changeNumber,
                     modifier = Modifier
-                        .onGloballyPositioned { centres[row.id] = it.boundsInRoot().center.y }
+                        // Not `boundsInRoot`: a row off the screen has none, and would count as above every other.
+                        .onGloballyPositioned { centres[row.id] = it.positionInRoot().y + it.size.height / 2f }
                         .graphicsLayer {
                             if (dragging == row.id) {
                                 translationY = offset
