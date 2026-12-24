@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.TransactionWriter
-import us.projectplanner.android.data.write.SyncWriteTrigger
+import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.HealthSafetySignatureRemoval
 import us.projectplanner.android.rulebook.RulebookEngine

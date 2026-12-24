@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.data.write.SyncWriteTrigger
+import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.HealthSafetyFolder
 import us.projectplanner.android.rulebook.RulebookEngine
