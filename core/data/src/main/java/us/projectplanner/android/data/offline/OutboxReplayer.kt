@@ -92,7 +92,7 @@ enum class QueuedLeaveAnswer {
     /** Out of the queue, but the server holds it: the stored copy is still to be deleted. */
     STORED,
 
-    /** Being sent, or the server could not be asked whether it holds it: nothing changed. */
+    /** Being sent, or whether the server holds it is not known (offline, no answer, the read refused): nothing changed. */
     CANNOT_TELL,
 }
 
@@ -223,7 +223,7 @@ class OutboxReplayer(
      * request that never left the phone is taken out of the queue, its approvers' held notices dropped, and nothing is
      * sent. One a pass is sending right now is waited for ([takeBackWaitMillis] at most). One the server may hold (a pass
      * had started to send it) is looked up first: stored → it leaves the queue and the caller deletes the stored copy; not
-     * stored → taken out; not known (offline, no answer) → [QueuedLeaveAnswer.CANNOT_TELL], still queued.
+     * stored → taken out; not known (offline, no answer, the read refused) → [QueuedLeaveAnswer.CANNOT_TELL], still queued.
      */
     override suspend fun takeBack(organizationId: String, userId: String, documentId: String, documentPath: String): QueuedLeaveAnswer {
         if (!store.awaitLeaveNotInFlight(userId, organizationId, documentId, takeBackWaitMillis)) return QueuedLeaveAnswer.CANNOT_TELL

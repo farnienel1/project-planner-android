@@ -177,9 +177,9 @@ internal class BookingReplay(
     }
 
     /**
-     * Whether the server holds the document at [path]: true or false once read, false also when the security rules refuse
-     * the read (they show a person their own leave, so a refused read is of a document that is not there), null when it
-     * could not be asked within [limitMillis]. For a leave request taken back after a pass had started to send it. Not
+     * Whether the server holds the document at [path]: true or false once read, null when that is not known: it could not
+     * be asked within [limitMillis], or the security rules refused the read (a refusal never says a document is not there).
+     * For a leave request taken back after a pass had started to send it. Not
      * there is read twice, once every write this phone handed to Firestore has landed: a create still on its way would
      * land after the first read.
      */
@@ -194,7 +194,6 @@ internal class BookingReplay(
     private suspend fun storedNow(path: String, uid: String): Boolean? =
         when (val result = writer.transaction(uid, SyncWriteTrigger.USER_ACTION) { read(path) != null }) {
             is TransactionResult.Committed -> result.value
-            is TransactionResult.Failed -> if (engine.offlineDeleteRefusalDecision(result.code) == OfflineRefusalDecision.REFUSE_PERMISSION) false else null
             else -> null
         }
 
