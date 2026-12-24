@@ -27,6 +27,7 @@ import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PostcodeLookup
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteMapData
 import us.projectplanner.android.data.SiteMapJobDay
@@ -79,10 +80,17 @@ data class SiteMapUi(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SiteMapViewModel @Inject constructor(private val editor: JobEditor, private val lookup: PostcodeLookup) : ViewModel(), StartsAgain {
-    private class Source(val engine: RulebookEngine, val org: OrganizationData, val map: SiteMapData, val overview: DailyOverviewData, val session: Session)
+class SiteMapViewModel @Inject constructor(
+    private val editor: JobEditor,
+    private val lookup: PostcodeLookup,
+    private val retries: ReadRetries,
+) : ViewModel(), StartsAgain {
+    private class Source(val engine: RulebookEngine, val org: OrganizationData, val map: SiteMapData, val session: Session, val newOverview: () -> DailyOverviewData)
 
     private val source = MutableStateFlow<Source?>(null)
+
+    /** Where the tapped job's figures come from; a new one on "Try again" ([retry]), so they are worked out from the start. */
+    private val overview = MutableStateFlow<DailyOverviewData?>(null)
     private val day = MutableStateFlow<String?>(null)
     private val noDay = MutableStateFlow(false)
     private val completed = MutableStateFlow(false)
@@ -95,11 +103,12 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
         .flatMapLatest { (s, failed) -> if (failed) flowOf(SiteState.RulesUnavailable) else s?.map?.page ?: flowOf(SiteState.Loading) }
 
     /** The tapped job's figures: only worked out while a job is chosen (they are the whole Daily Overview's). */
-    private val jobDay: Flow<PageState<SiteMapJobDay>> = combine(source.filterNotNull(), selected, day) { s, id, key -> Triple(s, id, key) }
+    private val jobDay: Flow<PageState<SiteMapJobDay>> = combine(overview.filterNotNull(), selected, day) { overview, id, key -> Triple(overview, id, key) }
         .distinctUntilChanged()
-        .flatMapLatest { (s, id, key) ->
-            if (id == null || key == null) return@flatMapLatest flowOf(PageState.Loading)
-            combine(s.overview.day(key), s.org.jobs, s.org.managers) { state, jobs, managers -> Triple(state, jobs, managers) }
+        .flatMapLatest { (overview, id, key) ->
+            val s = source.value
+            if (s == null || id == null || key == null) return@flatMapLatest flowOf(PageState.Loading)
+            combine(overview.day(key), s.org.jobs, s.org.managers) { state, jobs, managers -> Triple(state, jobs, managers) }
                 .mapLatest { (state, jobs, managers) -> figures(s, id, state, jobs, managers) }
                 .onStart { emit(PageState.Loading) }
         }
@@ -122,25 +131,43 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
         if (source.value == null) start(session, shared)
         if (placed) return
         placed = true
+        goToToday()
+    }
+
+    private fun goToToday() {
+        val s = source.value ?: return
         viewModelScope.launch {
             days.withLock {
-                val today = shared.engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone)
+                val today = s.engine.dayKeyInOrganizationZone(Instant.now().toString(), s.session.timeZone)
                 noDay.value = today == null
                 today?.let { show(it) }
             }
         }
     }
 
+    /**
+     * "Try again": what failed is read again, and each question the rulebook had no answer for is put to it again
+     * ([ReadRetries]): where the booking download starts (as My Schedule's `retryDownload`), the map's own, the card's
+     * figures, and which day today is.
+     */
+    fun retry() {
+        retries.ask()
+        source.value?.let { overview.value = it.newOverview() }
+        if (noDay.value) goToToday()
+    }
+
     private fun start(session: Session, shared: SessionDataViewModel) {
         this.shared = shared
         val org = shared.organization(session)
-        source.value = Source(
+        val from = Source(
             engine = shared.engine,
             org = org,
             map = SiteMapData(shared.engine, org, shared.listener, session, day, completed, lookup, viewModelScope, shared.isOnline),
-            overview = DailyOverviewData(shared.engine, org, shared.listener, session, shared.bankHolidays, viewModelScope),
             session = session,
+            newOverview = { DailyOverviewData(shared.engine, org, shared.listener, session, shared.bankHolidays, viewModelScope) },
         )
+        source.value = from
+        overview.value = from.newOverview()
         // Back online: the postcodes that could not be looked up are asked for again (as web).
         viewModelScope.launch { lookup.retryWheneverOnline(shared.isOnline) }
     }

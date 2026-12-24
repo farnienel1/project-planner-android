@@ -77,7 +77,7 @@ data class SiteMapPage(
     val dayKey: String,
     /** `deadlineDayText(dayKey, withYear = true)`: "Fri 11 Dec 2026", the day label. */
     val dayText: String,
-    /** The jobs shown on the day (`siteMapJobShown`), placed or not. */
+    /** The jobs shown on the day (`siteMapJobShown`), placed or not, by site name (web `useSiteMapJobs`), as [unplaced]. */
     val jobs: List<SiteMapJobView>,
     val unplaced: List<SiteMapUnplacedJob> = emptyList(),
     /** `siteMapUnplacedText`: "2 jobs could not be placed on the map."; null when every job is. */
@@ -91,6 +91,14 @@ data class SiteMapPage(
 ) {
     /** The day's figures may be shown. Until then "0" on site would only mean "not downloaded yet". */
     val bookingsKnown: Boolean get() = bookings == WeekBookings.Arrived || bookings == WeekBookings.MayBeMissing
+
+    /**
+     * [day]'s figures may be shown: they are this day's, and from bookings that have arrived as this page's have. Daily
+     * Overview works them out on its own, so for a moment they can still be those of the rows before (a "0" that means
+     * "not downloaded yet"). Once the wait is over ([WeekBookings.MayBeMissing]) they are what the phone has.
+     */
+    fun mayShow(day: SiteMapJobDay): Boolean =
+        bookingsKnown && day.dayKey == dayKey && (day.bookings == WeekBookings.Arrived || bookings == WeekBookings.MayBeMissing)
 }
 
 /**
@@ -114,7 +122,10 @@ class SiteMapData(
     private val scope: CoroutineScope,
     online: Flow<Boolean>,
 ) {
-    private class Built(val state: SiteState<SiteMapPage>, val pending: List<String>)
+    private class Built(val state: SiteState<SiteMapPage>, val pending: List<String>) {
+        val unanswered: Boolean
+            get() = state is SiteState.RulesUnavailable || (state as? SiteState.Ready)?.value?.bookings == WeekBookings.RulesUnavailable
+    }
 
     private val built: Flow<SiteState<SiteMapPage>> = combine(
         listOf(
@@ -122,7 +133,8 @@ class SiteMapData(
             includeCompleted, officePin(engine, listener, session), lookup.known, org.downloadStartUnanswered,
         ),
     ) { it.toList() }
-        .mapLatest { build(it) }
+        // "Try again" ([PlannedListener.retryAsks]) puts a day the rulebook had no answer for to it again.
+        .mapLatestAgain(listener.retryAsks, { it.unanswered }) { build(it) }
         .onEach { built -> if (built.pending.isNotEmpty()) scope.launch { lookup.ask(built.pending) } }
         .map { it.state }
         .distinctUntilChanged()
@@ -205,7 +217,7 @@ class SiteMapData(
                     point = placements[n].point,
                     peopleOnSite = (pin.siteNumber("peopleCount") ?: 0.0).toInt(),
                 )
-            },
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName }),
             unplaced = unplaced.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName }),
             unplacedText = text.value,
             locating = pending.isNotEmpty(),
@@ -293,6 +305,8 @@ data class SiteMapJobDay(
     /** Everyone in the company on approved leave that day (`siteMapLeaveSummary`); null: no name known. */
     val onLeave: List<String?>,
     val people: List<SiteMapPerson>,
+    /** How much of the day's bookings the figures were worked out from ([bookingsArrived]). */
+    val bookings: WeekBookings = WeekBookings.Arrived,
 )
 
 /**
@@ -313,6 +327,8 @@ suspend fun RulebookEngine.siteMapJobDay(day: DailyOverviewState.Ready, job: Jso
         "roster" to JsonArray(day.users.map { user -> JsonObject(user + ("name" to (user["displayName"] ?: JsonNull))) }),
         "operatives" to JsonArray(day.operatives),
     ))) ?: return null
+    val bookings = bookingsArrived(this, day.bookingReads, listOf(day.dayKey), downloadUnanswered = false, session.timeZone)
+    if (bookings == WeekBookings.RulesUnavailable) return null
     return SiteMapJobDay(
         jobId = id,
         dayKey = day.dayKey,
@@ -323,5 +339,6 @@ suspend fun RulebookEngine.siteMapJobDay(day: DailyOverviewState.Ready, job: Jso
         onLeave = leave.map { it.text("name") },
         people = (card?.get("people") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .map { SiteMapPerson(it.text("name").orEmpty(), it.text("subtitle").orEmpty()) },
+        bookings = bookings,
     )
 }

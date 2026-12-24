@@ -67,6 +67,11 @@ sealed interface DailyOverviewState {
         val viewer: JsonObject? = null,
         /** The organisation document (Edit booking's overtime rate); null only in tests. */
         val organization: JsonObject? = null,
+        /**
+         * The labour and manager booking lists the day was built from, without their rows: which download they came from
+         * and whether the server has answered ([bookingsArrived]; the site map's card).
+         */
+        val bookingReads: List<Live.Rows> = emptyList(),
     ) : DailyOverviewState
 }
 
@@ -196,6 +201,7 @@ class DailyOverviewData(
             managers = managers,
             viewer = viewer.viewer.viewer,
             organization = orgData,
+            bookingReads = listOf(bookings, managerBookings).map { it.copy(items = emptyList(), stored = emptyList()) },
         )
     }
 }

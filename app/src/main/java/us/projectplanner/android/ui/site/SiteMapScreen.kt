@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,13 +47,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -70,6 +76,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -120,6 +127,8 @@ data class SiteMapActions(
     val onAskPin: (SiteMapUnplacedJob) -> Unit = {},
     val onClosePin: () -> Unit = {},
     val onUsePin: (MapPoint) -> Unit = {},
+    /** "Try again": the rules had no answer, or some bookings could not be loaded. */
+    val onRetry: () -> Unit = {},
 )
 
 @Composable
@@ -131,7 +140,7 @@ fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: Session
             ui,
             SiteMapActions(
                 onBack, viewModel::shift, viewModel::showCompleted, viewModel::select, viewModel::retryLookups,
-                viewModel::askPin, viewModel::closePin, viewModel::usePin,
+                viewModel::askPin, viewModel::closePin, viewModel::usePin, viewModel::retry,
             ),
         )
     }
@@ -146,6 +155,30 @@ private const val METRES_PER_DEGREE = 111_320.0
 
 /** Without an office pin: London, 0.12 degrees across (iOS `defaultMapSpan`). */
 private const val DEFAULT_SPAN = 0.12
+
+/** The card just opened is on the page for this long before it takes the focus: a screen reader has to know it first. */
+private const val CARD_FOCUS_WAIT_MS = 250L
+
+/** Moves a screen reader (or a keyboard) to the card when its job was opened from a row further down the page. */
+private class CardFocus {
+    /** One more for each job opened from its row: the name is then a new one, which can take the focus again. */
+    var turn by mutableIntStateOf(0)
+        private set
+    private var asked = false
+    val requester = FocusRequester()
+
+    fun ask() {
+        asked = true
+        turn++
+    }
+
+    suspend fun give() {
+        if (!asked) return
+        asked = false
+        delay(CARD_FOCUS_WAIT_MS)
+        requester.requestFocus()
+    }
+}
 
 private fun openingArea(office: MapPoint?): OsmMapState.MapArea {
     if (office == null) return OsmMapState.MapArea(London, DEFAULT_SPAN)
@@ -172,13 +205,15 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
     val map = if (page != null) rememberOsmMapState { openingArea(page.office) } else null
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val cardFocus = remember { CardFocus() }
     /** A job opened from its pin or its row: the map goes to it and its card opens (iOS `didSelect`). */
     val open = { job: SiteMapJobView ->
         job.point?.let { map?.show(OsmMapState.MapArea(it, JOB_SPAN)) }
         actions.onSelect(job.id)
     }
     PPPage(plainBar = true, title = stringResource(R.string.site_map_title), tag = "siteMap", onBack = actions.onBack, listState = list) {
-        stateItems(ui.page, "siteMap") { ready ->
+        if (ui.page is PageState.RulesUnavailable) item { Problem(stringResource(R.string.engine_failed), "siteMap.rulesUnavailable", actions.onRetry) }
+        else stateItems(ui.page, "siteMap") { ready ->
             // One item, so the map is always the item after it ([mapItem]).
             item {
                 Column {
@@ -202,19 +237,25 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
                 )
             }
             when {
-                chosen != null -> item(key = "card") { JobCard(chosen, ready, ui.jobDay, actions.onShift) }
+                chosen != null -> item(key = "card") { JobCard(chosen, ready, ui.jobDay, actions, cardFocus) }
                 // A finished job shows on a day it is booked on, so there may be one until the day's bookings are here.
                 ready.jobs.isEmpty() && ready.bookings == WeekBookings.Loading -> item { LoadingRow("siteMap.jobs") }
+                ready.jobs.isEmpty() && ready.bookings == WeekBookings.RulesUnavailable ->
+                    item { Problem(stringResource(R.string.engine_failed), "siteMap.jobs.rulesUnavailable", actions.onRetry) }
                 ready.jobs.isEmpty() -> item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
                 else -> item { Hint() }
             }
             val placed = ready.jobs.filter { it.point != null }
             if (placed.isNotEmpty()) {
                 item(key = "jobs") { SectionTitle(stringResource(R.string.site_map_jobs), Modifier.semantics { heading() }.testTag("siteMap.jobs"), rounded = false) }
-                itemsIndexed(placed, key = { _, job -> "job.${job.kind}.${job.id}" }) { index, job ->
+                // The row's number is in its key: two rows with the same key stop the app, and one id can come twice.
+                itemsIndexed(placed, key = { index, job -> "job.$index.${job.kind}.${job.id}" }) { index, job ->
                     PlacedJobRow(job, chosen = job.id == chosen?.id, first = index == 0, last = index == placed.lastIndex) {
                         open(job)
-                        scope.launch { list.animateScrollToItem(mapItem(ui.page)) }
+                        scope.launch {
+                            list.animateScrollToItem(mapItem(ui.page))
+                            cardFocus.ask()
+                        }
                     }
                 }
             }
@@ -306,7 +347,18 @@ private fun Hint() {
     }
 }
 
-/** A job on the map, in the order the rulebook gave them (`siteMapPins`): opens the same card as its pin. */
+/** What is wrong, and "Try again" under it. */
+@Composable
+private fun Problem(text: String, tag: String, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag(tag))
+        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag.retry")) {
+            Text(stringResource(R.string.try_again), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** A job on the map: opens the same card as its pin. */
 @Composable
 private fun PlacedJobRow(job: SiteMapJobView, chosen: Boolean, first: Boolean, last: Boolean, onOpen: () -> Unit) {
     val top = if (first) 16.dp else 0.dp
@@ -362,10 +414,11 @@ private fun NameAndKind(gap: Dp, modifier: Modifier, content: @Composable () -> 
 
 /** iOS `infoCard`: the job, its figures for the day, who is on leave, the day's Previous / Next, and who is booked. */
 @Composable
-private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<SiteMapJobDay>, onShift: (Int) -> Unit) {
+private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<SiteMapJobDay>, actions: SiteMapActions, focus: CardFocus) {
     // Figures of the day before a move (or of the job tapped before) are never shown as this one's, nor any while the
     // day's bookings are still on their way: "0" and "No bookings" would only mean "not downloaded yet".
-    val day = (state as? PageState.Ready)?.value?.takeIf { page.bookingsKnown && it.jobId == job.id && it.dayKey == page.dayKey }
+    val day = (state as? PageState.Ready)?.value?.takeIf { it.jobId == job.id && page.mayShow(it) }
+    LaunchedEffect(focus.turn) { focus.give() }
     val na = stringResource(R.string.site_map_na)
     Column(Modifier.fillMaxWidth().padding(top = 14.dp).testTag("siteMap.card")) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -373,10 +426,12 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
             Spacer(Modifier.width(12.dp))
             NameAndKind(8.dp, Modifier.weight(1f)) {
                 // iOS `infoCard`: `.headline` rounded bold (OrgSitesMapView.swift:112–114).
-                Text(
-                    job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
-                    color = PPInk.Ink, modifier = Modifier.testTag("siteMap.card.name"),
-                )
+                key(focus.turn) {
+                    Text(
+                        job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
+                        color = PPInk.Ink, modifier = Modifier.focusRequester(focus.requester).focusable().testTag("siteMap.card.name"),
+                    )
+                }
                 Text(
                     kindText(job.kind), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(kindColour(job.kind)),
                     modifier = Modifier.clip(CircleShape).background(kindColour(job.kind).copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("siteMap.card.kind"),
@@ -391,12 +446,14 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
             InfoRow(stringResource(R.string.site_map_client), job.client.ifEmpty { na })
             if (!day?.manager.isNullOrEmpty()) {
                 RowDivider(14.dp)
-                InfoRow(stringResource(R.string.site_map_manager), day?.manager, tag = "siteMap.card.manager")
+                InfoRow(stringResource(R.string.site_map_manager), day.manager, tag = "siteMap.card.manager")
             }
         }
         Tiles(if (page.bookingsKnown) job.peopleOnSite.toString() else null, day)
         if (state is PageState.RulesUnavailable || page.bookings == WeekBookings.RulesUnavailable) {
-            Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.rulesUnavailable"))
+            Problem(stringResource(R.string.engine_failed), "siteMap.card.rulesUnavailable", actions.onRetry)
+        } else if (page.bookings == WeekBookings.MayBeMissing) {
+            Problem(stringResource(R.string.site_map_bookings_may_be_missing), "siteMap.card.mayBeMissing", actions.onRetry)
         }
         val unknown = stringResource(R.string.site_map_unknown_person)
         day?.onLeave?.takeIf { it.isNotEmpty() }?.let { names ->
@@ -411,8 +468,8 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
             Text(page.dayText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("siteMap.day"))
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DayButton(stringResource(R.string.site_map_previous), Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "siteMap.previous") { onShift(-1) }
-            DayButton(stringResource(R.string.site_map_next), Icons.AutoMirrored.Rounded.KeyboardArrowRight, "siteMap.next") { onShift(1) }
+            DayButton(stringResource(R.string.site_map_previous), Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "siteMap.previous") { actions.onShift(-1) }
+            DayButton(stringResource(R.string.site_map_next), Icons.AutoMirrored.Rounded.KeyboardArrowRight, "siteMap.next") { actions.onShift(1) }
         }
         if (day != null) People(day)
     }

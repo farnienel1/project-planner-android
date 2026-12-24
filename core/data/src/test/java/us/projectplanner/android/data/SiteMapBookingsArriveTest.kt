@@ -91,6 +91,10 @@ class SiteMapBookingsArriveTest {
             "siteMapPlacement" -> obj("kind" to "stored", "coordinates" to obj("latitude" to 51.5, "longitude" to -0.1))
             "siteMapPlacementUnplaced" -> JsonPrimitive(false)
             "parseCompanyDetails" -> obj()
+            // The card's figures.
+            "formatOverviewHours" -> JsonPrimitive((a[0] as JsonPrimitive).content.removeSuffix(".0"))
+            "siteMapLeaveSummary" -> obj("onAnnualLeave" to 0, "people" to emptyList<Any>())
+            "jobManagerDisplayName" -> JsonPrimitive("")
             "deadlineDayText" -> a[0]
             else -> null
         }
@@ -98,12 +102,15 @@ class SiteMapBookingsArriveTest {
 
     /** What each booking download, by the day it starts at, has answered so far. Nothing yet: no rows. */
     private inner class Listener : PlannedListener {
+        val retries = ReadRetries()
+        override val retryAsks = retries.asked
         val labour = MutableStateFlow(mapOf("2026-12-24" to server()))
+        var projects = server(StoredDocument("job-1", obj("jobNumber" to "P1", "siteName" to "High Street")))
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             val from = dateFromMs?.let { Instant.ofEpochMilli(it).toString().take(10) }
             return when (queries.single().collection) {
                 "bookings" -> labour.map { it[from] }.filterNotNull()
-                "projects" -> flowOf(server(StoredDocument("job-1", obj("jobNumber" to "P1", "siteName" to "High Street"))))
+                "projects" -> flowOf(projects)
                 else -> flowOf(server())
             }
         }
@@ -139,6 +146,11 @@ class SiteMapBookingsArriveTest {
 
         fun answer(rows: PlannedRows, from: String = "2026-12-21") {
             listener.labour.value += from to rows
+            test.runCurrent()
+        }
+
+        fun tryAgain() {
+            listener.retries.ask()
             test.runCurrent()
         }
 
@@ -206,6 +218,63 @@ class SiteMapBookingsArriveTest {
         rig.engine.missing += "bookingLoadStart"
         rig.show("2026-12-22")
         assertEquals(WeekBookings.RulesUnavailable to false, rig.page.bookings to rig.page.bookingsKnown)
+
+        // "Try again" puts the question to the rulebook again.
+        rig.tryAgain()
+        assertEquals("still no answer", WeekBookings.RulesUnavailable, rig.page.bookings)
+        rig.engine.missing.clear()
+        rig.tryAgain()
+        assertEquals(WeekBookings.Loading, rig.page.bookings)
+        rig.answer(server(tuesday))
+        assertEquals(WeekBookings.Arrived to 1, rig.page.bookings to rig.onSite)
+    }
+
+    /** One of the map's own questions had no answer: "Try again" asks it again, with nothing else changed. */
+    @Test fun tryAgainAsksTheMapsOwnQuestionsAgain() = runTest {
+        val rig = Rig(this)
+        rig.answer(server(), from = "2026-12-23")
+        rig.engine.missing += "siteMapPins"
+        rig.show("2026-12-24")
+        assertEquals(SiteState.RulesUnavailable, rig.shown)
+        rig.engine.missing.clear()
+        rig.tryAgain()
+        assertEquals("High Street", rig.page.jobs.single().siteName)
+    }
+
+    /** By site name, whatever its capitals, as the website and as the list of jobs with no place. */
+    @Test fun theJobsAreInOrderOfTheirNames() = runTest {
+        val rig = Rig(this)
+        rig.listener.projects = server(*listOf("Quay", "acorn House", "Mews", "Barn").map { StoredDocument(it, obj("siteName" to it)) }.toTypedArray())
+        rig.answer(server(), from = "2026-12-23")
+        rig.show("2026-12-24")
+        assertEquals(listOf("acorn House", "Barn", "Mews", "Quay"), rig.page.jobs.map { it.siteName })
+    }
+
+    /**
+     * The card's figures are Daily Overview's, worked out apart from the map: until they come from bookings that have
+     * arrived too, they are not shown, unless the wait is over.
+     */
+    @Test fun figuresFromTheRowsBeforeTheDownloadAreNotTheDays() = runTest {
+        val rig = movedBack()
+        rig.answer(server(tuesday))
+        assertEquals(WeekBookings.Arrived, rig.page.bookings)
+        suspend fun figures(from: String, answered: Boolean): SiteMapJobDay {
+            val reads = Live.Rows(emptyList(), !answered, 0, window = DownloadStart.From(startMs(from)), serverAnswered = answered)
+            val day = DailyOverviewState.Ready(
+                dayKey = "2026-12-22", day = obj("jobCards" to emptyList<Any>()), settings = obj(), holidays = emptyList(), users = emptyList(), operatives = emptyList(),
+                bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0, bookingReads = listOf(reads, reads),
+            )
+            return rig.engine.siteMapJobDay(day, obj("id" to "job-1"), emptyList(), session)!!
+        }
+        val before = figures(from = "2026-12-23", answered = true)
+        val unanswered = figures(from = "2026-12-21", answered = false)
+        val arrived = figures(from = "2026-12-21", answered = true)
+        assertEquals(listOf(WeekBookings.Loading, WeekBookings.Loading, WeekBookings.Arrived), listOf(before, unanswered, arrived).map { it.bookings })
+        assertEquals(listOf(false, false, true), listOf(before, unanswered, arrived).map(rig.page::mayShow))
+        val waitOver = rig.page.copy(bookings = WeekBookings.MayBeMissing)
+        assertEquals(listOf(true, true, true), listOf(before, unanswered, arrived).map(waitOver::mayShow))
+        assertEquals("another day's", false, waitOver.mayShow(arrived.copy(dayKey = "2026-12-23")))
+        assertEquals("nothing while the day waits", false, rig.page.copy(bookings = WeekBookings.Loading).mayShow(arrived))
     }
 
     private companion object {

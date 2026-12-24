@@ -18,6 +18,7 @@ import us.projectplanner.android.data.HttpClient
 import us.projectplanner.android.data.JobCreatedNotices
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.PostcodeLookup
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.SiteMapUnplacedJob
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -40,7 +41,7 @@ class SiteMapVisitTest {
             NoAnswers, FirestoreWriter(NoAnswers, NoWrites, PendingWrites()), OfflineGate(NoAnswers), MutableStateFlow(true),
             JobCreatedNotices { error("nothing is saved here") }, backgroundScope,
         )
-        val model = SiteMapViewModel(editor, PostcodeLookup(NoAnswers, folder = null, http = HttpClient { _, _, _ -> error("no network here") }))
+        val model = SiteMapViewModel(editor, PostcodeLookup(NoAnswers, folder = null, http = HttpClient { _, _, _ -> error("no network here") }), ReadRetries())
         try {
             backgroundScope.launch { model.ui.collect {} }
             val job = SiteMapUnplacedJob("j2", "projects", "P-2", "Low Road", "", "No address", lookupFailed = false, canSetPin = true)

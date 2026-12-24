@@ -30,6 +30,8 @@
     <string name="site_map_leave_names">On annual leave: %1$s</string>
     <string name="site_map_unknown_person">Unknown person</string>
     <string name="site_map_no_bookings">No bookings for this day.</string>
+    <!-- My Schedule's words (schedule_calendar_may_be_missing), for a day. -->
+    <string name="site_map_bookings_may_be_missing">This day\'s bookings could not all be loaded, so some may be missing. Check your connection and try again.</string>
     <string name="site_map_unplaced_title">Jobs without an address</string>
     <string name="site_map_unplaced_done">Done</string>
     <string name="site_map_unplaced_none">Every job is on the map.</string>
