@@ -202,20 +202,24 @@ suspend fun RulebookEngine.weeklyReportTimesheetInputs(input: JsonObject): Weekl
 data class ReportReadsCheck(val ready: Boolean, val failedNames: List<String>, val message: String?)
 
 /**
- * `reportReadsCheck({ timesheetsFailedNames, payRateHistoryFailed, clashApprovalsFailed, payrunRecordsFailed })`: the
- * Weekly report and the Payrun Snapshot are built only from complete reads. A read that answered "nothing" did not fail.
+ * `reportReadsCheck({ timesheetsFailedNames, payRateHistoryFailed, clashApprovalsFailed, payrunRecordsFailed,
+ * bookingsFailed })`: the Weekly report and the Payrun Snapshot are built only from complete reads. A read that answered
+ * "nothing" did not fail. [bookingsFailed] (1.166.0): the bookings or jobs are only this phone's own copy. iOS has no
+ * wrapper yet: `WeeklyReportView.buildExportSections` checks its own reads.
  */
 suspend fun RulebookEngine.reportReadsCheck(
     timesheetsFailedNames: List<String> = emptyList(),
     payRateHistoryFailed: Boolean = false,
     clashApprovalsFailed: Boolean = false,
     payrunRecordsFailed: Boolean = false,
+    bookingsFailed: Boolean = false,
 ): ReportReadsCheck? {
     val input = JsonObject(mapOf(
         "timesheetsFailedNames" to JsonArray(timesheetsFailedNames.map(::JsonPrimitive)),
         "payRateHistoryFailed" to JsonPrimitive(payRateHistoryFailed),
         "clashApprovalsFailed" to JsonPrimitive(clashApprovalsFailed),
         "payrunRecordsFailed" to JsonPrimitive(payrunRecordsFailed),
+        "bookingsFailed" to JsonPrimitive(bookingsFailed),
     ))
     val row = call("reportReadsCheck", args(input)).valueOrNull() as? JsonObject ?: return null
     val ready = row["ready"].boolOf() ?: return null
