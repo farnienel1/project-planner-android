@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.qualifications
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +82,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -178,7 +178,7 @@ private fun EditorScreen(
     var viewing by rememberFileViewerRequest()
     // The qualification the file picker is open for, kept while the activity may be recreated.
     var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
         val id = uploadingFor
         uploadingFor = null
         if (id != null && uri != null) viewModel.attach(id, uri)

@@ -77,6 +77,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.nav.Page
@@ -545,8 +546,8 @@ internal fun ClaimFormDialog(
             }
         }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it, photo = true) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(it, photo = false) }
+    val photos = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it, photo = true) }
+    val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { adopt(it, photo = false) }
 
     val title = when {
         timesheet != null -> timesheet.title
