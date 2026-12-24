@@ -122,7 +122,7 @@ class WeeklyReportGeneratorTest {
      */
     private fun withVi() = ReportWorld().apply {
         organization.value = rows(figuresObj("name" to "Raccord", "creatorUserId" to "ada", "members" to figuresObj("ada" to "admin", "ollie" to "operative", "vi" to "operative")))
-        reads.documents["users/vi"] = figuresObj("email" to "vi@x.test", "firstName" to "Vi", "surname" to "Visitor", "organizationId" to "org-2", "role" to "admin", "dayRate" to 999)
+        reads.documents["users/vi"] = figuresObj("email" to "vi@x.test", "firstName" to "Vi", "surname" to "Visitor", "organizationId" to "org-2", "role" to "admin", "adminAccess" to true, "isActive" to false, "dayRate" to 999)
         reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile, StoredDocument("vi", figuresObj("dayRate" to 300)))
         reads.collections["${ReportWorld.ORG}/settings?userId=vi"] = listOf(StoredDocument("timesheet_vi_1", figuresObj("userId" to "vi")))
         // The rule's own question: everyone it is given.
@@ -140,23 +140,30 @@ class WeeklyReportGeneratorTest {
         assertTrue("timesheet_vi_1" in sheets.ids("storedSheets"))
         val figures = world.engine.input("weeklyReportFigures")
         assertEquals(listOf("ollie", "ada", "vi"), figures.ids("users"))
-        // This company's level and pay, not the other company's.
+        // This company's level and pay profile; everything else as stored, as web and iPhone.
         val vi = figures.getValue("users").jsonArray[2].jsonObject
         assertEquals(JsonPrimitive("operative"), vi["role"])
-        assertEquals(JsonPrimitive("org-1"), vi["organizationId"])
+        assertEquals(JsonPrimitive(false), vi["adminAccess"])
         assertEquals(JsonPrimitive(300), vi["dayRate"])
-        val asked = world.engine.input("organizationSessionUser")
+        assertEquals(JsonPrimitive("org-2"), vi["organizationId"])
+        assertEquals(JsonPrimitive(false), vi["isActive"])
+        val asked = world.engine.input("organizationLevelFor")
         assertEquals(JsonPrimitive("operative"), asked["membersRole"])
         assertEquals(JsonPrimitive("ada"), asked["creatorUserId"])
         // Nobody's pay goes into the question of who is on the roster.
         assertTrue(world.engine.called("rosterMembersForOrganization").all { call -> call[0].jsonObject.getValue("users").jsonArray.all { "dayRate" !in it.jsonObject } })
     }
 
-    @Test fun theOtherCompanysRateIsNeverUsedHere() = runTest {
-        val world = withVi()
-        world.reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(world.profile)
-        assertTrue(world.generate() is WeeklyReportResult.Ready)
-        assertEquals(null, world.engine.input("weeklyReportFigures").getValue("users").jsonArray[2].jsonObject["dayRate"])
+    /** As web and iPhone (P622): with no pay profile here, or `privatePay` off, the rate is the one on their document. */
+    @Test fun withoutAPayProfileHereTheRateIsTheirDocumentsOwn() = runTest {
+        for ((name, change) in listOf<Pair<String, ReportWorld.() -> Unit>>(
+            "no profile" to { reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile) },
+            "privatePay off" to { engine.answers["securitySwitchOn"] = { JsonPrimitive(false) } },
+        )) {
+            val world = withVi().apply(change)
+            assertTrue(name, world.generate() is WeeklyReportResult.Ready)
+            assertEquals(name, JsonPrimitive(999), world.engine.input("weeklyReportFigures").getValue("users").jsonArray[2].jsonObject["dayRate"])
+        }
     }
 
     @Test fun aSheetOfTheirsThatCannotBeReadNamesThem() = runTest {
@@ -166,12 +173,22 @@ class WeeklyReportGeneratorTest {
         assertEquals(strings("Vi Visitor"), world.engine.input("reportReadsCheck")["timesheetsFailedNames"])
     }
 
-    /** Refused or failed is never "not there": their sheets and pay would be missing without a word. */
+    /** A read that failed or took too long is never "not there": their sheets and pay would be missing without a word. */
     @Test fun somebodyWhoCannotBeReadStopsTheReport() = runTest {
+        for (code in listOf(null, "unavailable")) {
+            val world = withVi()
+            world.reads.documentFailures["users/vi"] = code
+            assertEquals("$code", WeeklyReportResult.Stopped("generate failed"), world.generate())
+            assertTrue(world.engine.called("weeklyReportFigures").isEmpty())
+        }
+    }
+
+    /** As web: an admin away from their home company is refused them on every try, so the report is made without them. */
+    @Test fun somebodyTheServerRefusesIsLeftOut() = runTest {
         val world = withVi()
-        world.reads.failing += "users/vi"
-        assertEquals(WeeklyReportResult.Stopped("generate failed"), world.generate())
-        assertTrue(world.engine.called("weeklyReportFigures").isEmpty())
+        world.reads.documentFailures["users/vi"] = "permission-denied"
+        assertTrue(world.generate() is WeeklyReportResult.Ready)
+        assertEquals(listOf("ollie", "ada"), world.engine.input("weeklyReportFigures").ids("users"))
     }
 
     @Test fun somebodyWhoseAccountIsGoneIsLeftOut() = runTest {

@@ -46,3 +46,33 @@ suspend fun RulebookEngine.rosterAnchors(
     val answer = call("rosterMembersForOrganization", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null
     return RosterAnchors(answer["anchoredIds"].ids() ?: return null, answer["unreadIds"].ids() ?: return null)
 }
+
+/**
+ * One `organizationLevelFor` answer: "admin", "manager" or "operative" in the company asked about, and where it came from:
+ * "users" (their users document names this company, so its own flags count), "creator", "membership" or "members".
+ */
+data class OrganizationRosterLevel(val level: String, val isSuperAdmin: Boolean, val source: String)
+
+/**
+ * `organizationLevelFor({ organizationId, userId, user, membersRole, creatorUserId })`, with no membership, as web
+ * (`siteAuditStore.ts`) and iOS call it for the roster. Null: no answer. iOS: `CanonicalBusinessEngine.organizationLevelFor`.
+ *
+ * @param membersRole the company's `members[userId]` as stored.
+ */
+suspend fun RulebookEngine.organizationLevelFor(
+    organizationId: String,
+    userId: String,
+    user: JsonObject,
+    membersRole: String?,
+    creatorUserId: String?,
+): OrganizationRosterLevel? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "userId" to JsonPrimitive(userId),
+        "user" to user,
+        "membersRole" to (membersRole?.let(::JsonPrimitive) ?: JsonNull),
+        "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    val answer = call("organizationLevelFor", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null
+    return OrganizationRosterLevel(answer.text("level") ?: return null, answer.flag("isSuperAdmin") ?: return null, answer.text("source") ?: return null)
+}

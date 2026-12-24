@@ -54,16 +54,17 @@ internal class ReportEngine(vararg answers: Pair<String, (JsonArray) -> JsonElem
     fun input(function: String): JsonObject = called(function).last()[0].jsonObject
 }
 
-/** Server reads a test answers by path; a path in [failing] fails, one never set is empty (a document: not there). */
+/** Server reads a test answers by path: a collection in [failing] fails, a document in [documentFailures] fails with that code; one never set is empty (a document: not there). */
 internal class ReportServerReads : UserDeleteReads {
     val collections = mutableMapOf<String, List<StoredDocument>>()
     val documents = mutableMapOf<String, JsonObject>()
     val failing = mutableSetOf<String>()
+    val documentFailures = mutableMapOf<String, String?>()
     val asked = mutableListOf<String>()
 
     override suspend fun document(path: String): ServerRead<JsonObject?> = synchronized(asked) {
         asked += path
-        if (path in failing) ServerRead.Failed("permission-denied", "refused") else ServerRead.Found(documents[path])
+        if (path in documentFailures) ServerRead.Failed(documentFailures[path], "not read") else ServerRead.Found(documents[path])
     }
 
     /** A query by person is filed under `path?userId=id`. */
@@ -79,9 +80,9 @@ internal class ReportServerReads : UserDeleteReads {
 internal fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
 
 /**
- * What the two roster rules answer for the made-up company, in their real shapes (`OrganizationRosterRulesTest` runs the
- * script itself): everyone in `members` and the creator are anchored; somebody else's document is given this company's id
- * and `members` role, without the pay on it.
+ * What the roster rules answer for the made-up company, in their real shapes (`OrganizationRosterRulesTest` runs the
+ * script itself): everyone in `members` and the creator are anchored; somebody whose document names another company has
+ * their `members` role and that level's toggles.
  */
 internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = arrayOf(
     "rosterMembersForOrganization" to { args ->
@@ -90,15 +91,14 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
         val known = input.getValue("users").jsonArray.map { (it.jsonObject.getValue("id") as JsonPrimitive).content } + input.getValue("missingIds").jsonArray.map { (it as JsonPrimitive).content }
         figuresObj("people" to emptyList<String>(), "userIdAliases" to JsonObject(emptyMap()), "anchoredIds" to anchored.toList(), "unreadIds" to (anchored - known.toSet()).toList())
     },
-    "organizationSessionUser" to { args ->
+    "organizationLevelFor" to { args ->
         val input = args[0].jsonObject
-        figuresObj(
-            "profile" to figuresObj(
-                "organizationId" to input.getValue("organizationId"), "home" to false, "level" to input.getValue("membersRole"), "isSuperAdmin" to false, "isActive" to true, "source" to "members",
-                "permissions" to JsonObject(emptyMap()), "annualLeaveSelfBook" to false, "timesheetSelfSign" to false, "assignedManagerUserIds" to emptyList<String>(), "hasNoLineManager" to false,
-            ),
-            "user" to JsonObject(input.getValue("user").jsonObject - "dayRate" + mapOf("organizationId" to input.getValue("organizationId"), "role" to input.getValue("membersRole"))),
-        )
+        if (input.getValue("user").jsonObject["organizationId"] == input["organizationId"]) figuresObj("level" to "admin", "isSuperAdmin" to false, "source" to "users")
+        else figuresObj("level" to input.getValue("membersRole"), "isSuperAdmin" to false, "source" to "members")
+    },
+    "effectivePermissions" to { args ->
+        val role = (args[0].jsonObject.getValue("role") as JsonPrimitive).content
+        figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to false)
     },
 )
 

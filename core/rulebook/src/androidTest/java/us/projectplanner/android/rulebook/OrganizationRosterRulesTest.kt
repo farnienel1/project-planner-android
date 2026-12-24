@@ -5,14 +5,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * RULEBOOK §1 "Anchored people" against the real packed rulebook: `rosterMembersForOrganization` with the case of web's
- * own test ("1.11.0 rosterMembersForOrganization: anchored people stay"), and what `organizationSessionUser` makes of
- * the documents read for them.
+ * own test ("1.11.0 rosterMembersForOrganization: anchored people stay"), and `organizationLevelFor` for the documents
+ * read for them.
  */
 @RunWith(AndroidJUnit4::class)
 class OrganizationRosterRulesTest {
@@ -51,14 +50,24 @@ class OrganizationRosterRulesTest {
         assertEquals(RosterAnchors(emptyList(), emptyList()), engine.rosterAnchors("ORG", emptyList(), null, null, "A", emptyList()))
     }
 
-    /** Another company's admin, with that company's pay on their document, is this company's operative with none of it. */
-    @Test fun anAnchoredPersonHasThisCompanysLevelAndNotTheOtherCompanysPay() = runTest {
-        val stored = obj("organizationId" to "OTHER", "email" to "m2@x", "role" to "admin", "adminAccess" to true, "dayRate" to 999, "employmentType" to "paye")
-        val here = engine.organizationSessionUser("ORG", "M2", stored, null, "operative", "SA", null)!!
-        assertEquals("operative", here.profile.level)
-        assertEquals(JsonPrimitive("ORG"), here.user["organizationId"])
-        assertEquals("operative", engine.permissionLevelOf(here.user))
-        assertFalse("dayRate" in here.user)
-        assertFalse("employmentType" in here.user)
+    /** Another company's admin has the level this company's `members` gives them; the creator is its Super Admin. */
+    @Test fun theLevelIsThisCompanysOwn() = runTest {
+        val elsewhere = obj("organizationId" to "OTHER", "role" to "admin", "adminAccess" to true)
+        assertEquals(OrganizationRosterLevel("operative", false, "members"), engine.organizationLevelFor("ORG", "X", elsewhere, "operative", "SA"))
+        assertEquals(OrganizationRosterLevel("manager", false, "members"), engine.organizationLevelFor("ORG", "X", elsewhere, "manager", "SA"))
+        assertEquals(OrganizationRosterLevel("admin", true, "creator"), engine.organizationLevelFor("ORG", "SA", elsewhere, "manager", "SA"))
+        // Their document names this company: its own flags.
+        assertEquals(OrganizationRosterLevel("admin", false, "users"), engine.organizationLevelFor("ORG", "A", users[0], "operative", "SA"))
+    }
+
+    /** The toggles of a level laid over another company's admin read back as that level, also where the flags stood apart. */
+    @Test fun theLevelsTogglesReadBackAsThatLevel() = runTest {
+        val elsewhere = mapOf<String, JsonPrimitive>("role" to JsonPrimitive("admin"), "adminAccess" to JsonPrimitive(true), "isSuperAdmin" to JsonPrimitive(true), "timesheetSelfSign" to JsonPrimitive(true))
+        for (level in listOf("operative", "manager", "admin")) {
+            val role = obj("role" to level, "isSuperAdmin" to false)
+            val here = JsonObject(elsewhere + role + engine.effectivePermissions(role)!!)
+            assertEquals(level, engine.permissionLevelOf(here))
+            assertEquals(level, JsonPrimitive(false), here["timesheetSelfSign"])
+        }
     }
 }

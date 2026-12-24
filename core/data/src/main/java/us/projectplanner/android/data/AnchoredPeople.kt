@@ -10,14 +10,15 @@ import us.projectplanner.android.rulebook.RosterAnchors
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
-import us.projectplanner.android.rulebook.organizationSessionUser
+import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weeklyReportWords
 
 /** What [AnchoredPeople.read] came to. */
 sealed interface AnchoredPeopleRead {
-    /** The users documents of the anchored people the company's own list does not hold, as this company sees them. */
+    /** The users documents of the anchored people the company's own list does not hold, at their level in this company. */
     data class Read(val documents: List<StoredDocument>) : AnchoredPeopleRead
 
     /** Somebody could not be read: who is on the roster is not known, and this is what to say. */
@@ -31,14 +32,16 @@ sealed interface AnchoredPeopleRead {
  * users document names another company (somebody in two companies who opened the other one last), so
  * [PlannedListener.listenUsers], which asks by `organizationId`, does not give them. Who is missing is the rulebook's
  * (`rosterMembersForOrganization`); each is read by id from the server, as web (`siteAuditStore.ts`) and iPhone
- * (`Rulebook+OrgRoster.swift`) do. A person whose document is confirmed missing is left out; a read that fails is never
- * taken for that ([AnchoredPeopleRead.Stopped]).
+ * (`Rulebook+OrgRoster.swift`) do. A person whose document is confirmed missing is left out. So is one the server refuses,
+ * as on web, which has no earlier row of them either: the security rules let an admin read these people only for the
+ * admin's own home company, so no retry could help. Any other read that fails stops the page ([AnchoredPeopleRead.Stopped]).
  *
- * Their document is given as this company sees them (`organizationSessionUser`): this company's level from its `members`,
- * and none of the other company's pay, so only this company's pay profile gives them a rate. No membership is read, as on
- * web and iPhone. For the Weekly report and the Payrun Snapshot; the other pages do not use it yet (known issue #594).
+ * Their document is given on as stored, as web and iPhone do, with only their level replaced by this company's
+ * ([atLevelHere]). So `isActive` is the stored one, and so is their rate until the page lays this company's pay profile
+ * over it, as over everybody's: with no profile here it is the other company's (P622). For the Weekly report and the
+ * Payrun Snapshot; the other pages do not use it yet (known issue #594).
  *
- * One instance is one opening of a page: what the server answered is kept, so a live change reads only new people.
+ * One instance is one opening of a page: what was read is kept, so a live change reads only new people and refused ones.
  */
 class AnchoredPeople(private val engine: RulebookEngine, private val reads: UserDeleteReads, private val organizationId: String) {
     /** By id; null for a document that is not there. */
@@ -56,26 +59,46 @@ class AnchoredPeople(private val engine: RulebookEngine, private val reads: User
 
         val wanted = anchors(listed, emptyList())?.unreadIds ?: return AnchoredPeopleRead.RulesUnavailable
         if (wanted.isEmpty()) return AnchoredPeopleRead.Read(emptyList())
+        val refused = mutableSetOf<String>()
         coroutineScope {
             wanted.filterNot(answered::containsKey).map { id -> async { id to reads.document("users/$id") } }.awaitAll()
-        }.forEach { (id, answer) -> if (answer is ServerRead.Found) answered[id] = answer.value }
+        }.forEach { (id, answer) ->
+            when (answer) {
+                is ServerRead.Found -> answered[id] = answer.value
+                is ServerRead.Failed -> if (answer.code == PERMISSION_DENIED) refused += id
+            }
+        }
 
         val found = wanted.mapNotNull { id -> answered[id]?.let { StoredDocument(id, it) } }
         val missing = wanted.filter { it in answered && answered[it] == null }
         val left = anchors(listed + found.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, missing) ?: return AnchoredPeopleRead.RulesUnavailable
-        if (left.unreadIds.isNotEmpty()) {
+        if ((left.unreadIds - refused).isNotEmpty()) {
             return engine.weeklyReportWords(WeeklyReportWords.GenerateFailed)?.let(AnchoredPeopleRead::Stopped) ?: AnchoredPeopleRead.RulesUnavailable
         }
-        return AnchoredPeopleRead.Read(found.map { person ->
-            val here = engine.organizationSessionUser(
-                organizationId = organizationId, userId = person.id, user = person.data, membership = null,
-                membersRole = members?.text(person.id), creatorUserId = creator, lineManagerRecord = null,
-            ) ?: return AnchoredPeopleRead.RulesUnavailable
-            StoredDocument(person.id, here.user)
-        })
+        return AnchoredPeopleRead.Read(found.map { atLevelHere(it, members?.text(it.id), creator) ?: return AnchoredPeopleRead.RulesUnavailable })
+    }
+
+    /**
+     * [person] at `organizationLevelFor`'s level, as web's `withOrganizationLevel`: the role, the Super Admin flag and that
+     * level's `effectivePermissions` over the stored ones. A document that names this company keeps its own. The toggles go
+     * in both places a document can hold them, because the rules read the top one first. Null: no answer.
+     */
+    private suspend fun atLevelHere(person: StoredDocument, membersRole: String?, creatorUserId: String?): StoredDocument? {
+        val named = JsonObject(mapOf("organizationId" to (person.data["organizationId"] ?: JsonNull)))
+        val level = engine.organizationLevelFor(organizationId, person.id, named, membersRole, creatorUserId) ?: return null
+        if (level.source == "users") return person
+        val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
+        val toggles = engine.effectivePermissions(role) ?: return null
+        val stored = person.data["permissions"] as? JsonObject ?: JsonObject(emptyMap())
+        return StoredDocument(person.id, JsonObject(person.data + role + toggles + ("permissions" to JsonObject(stored + toggles))))
     }
 
     /** What `rosterMembersForOrganization` reads of a person: nobody's pay is passed. */
     private fun rosterFields(person: JsonObject) =
         JsonObject(listOf("id", "organizationId", "email", "formerUserIds").associateWith { person[it] ?: JsonNull })
+
+    private companion object {
+        /** Firestore's code for a read the security rules refuse. */
+        const val PERMISSION_DENIED = "permission-denied"
+    }
 }

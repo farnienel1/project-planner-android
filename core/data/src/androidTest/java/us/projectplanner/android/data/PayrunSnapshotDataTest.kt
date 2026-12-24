@@ -100,14 +100,16 @@ class PayrunSnapshotDataTest {
     }
 
     /**
-     * The server's answers from [stored]; a collection in [failing], or `settings/{userId}` or `users/{id}`, cannot be read.
+     * The server's answers from [stored]; a collection in [failing], or `settings/{userId}`, cannot be read, nor can a
+     * document in [documentFailures] (path to Firestore's code, null for no answer in time).
      * `elsewhere` holds the users documents that name another company: only a read by id gives them.
      */
     private class Server(private val stored: Map<String, List<StoredDocument>>, val failing: MutableSet<String> = mutableSetOf()) : UserDeleteReads {
         val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val documentFailures = mutableMapOf<String, String?>()
         override suspend fun document(path: String): ServerRead<JsonObject?> {
             asked += path
-            if (path in failing) return ServerRead.Failed("permission-denied", "refused")
+            if (path in documentFailures) return ServerRead.Failed(documentFailures[path], "not read")
             return ServerRead.Found((stored["users"].orEmpty() + stored["elsewhere"].orEmpty()).firstOrNull { "users/${it.id}" == path }?.data)
         }
         override suspend fun query(
@@ -215,8 +217,9 @@ class PayrunSnapshotDataTest {
 
     /**
      * RULEBOOK §1 "Anchored people" (known issue #594): Vi is in this company's `members` but opened their other company,
-     * where they are an admin, last. They are on the Snapshot as this company's operative, with this company's pay; one
-     * whose account is gone is left out; one who cannot be read stops it.
+     * where they are an admin, last. They are on the Snapshot as this company's operative, with this company's pay profile;
+     * without one, or with privatePay off, as their document says (as web and iPhone, P622). One whose account is gone, or
+     * whom the server refuses, is left out; any other failed read stops it.
      */
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheSnapshot() = runTest(timeout = 120.seconds) {
         val organization = stored.getValue("organization").single()
@@ -239,11 +242,27 @@ class PayrunSnapshotDataTest {
         assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
         assertTrue("settings/vi" in server.asked)
 
-        server.failing += "users/vi"
-        assertEquals(
-            PayrunSnapshotLoad.Stopped("The report could not be generated. Nothing has been changed. Check your connection and try again."),
-            snapshot("ada", Listener(docs), privatePay, server = server).load.first { it !is PayrunSnapshotLoad.Loading },
-        )
+        for ((docsThen, config) in listOf(docs - "payProfiles" to privatePay, docs to null)) {
+            val stored = snapshot("ada", Listener(docsThen), config)
+            val asStored = stored.builder.rows(ready(stored).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
+            assertEquals("Operative", asStored.levelLabel)
+            assertEquals("selfEmployed", asStored.employment)
+        }
+
+        // An admin away from their home company is refused both, on every try.
+        for (id in listOf("vi", "gone")) server.documentFailures["users/$id"] = "permission-denied"
+        val refused = snapshot("ada", Listener(docs), privatePay, server = server)
+        val without = refused.builder.rows(ready(refused).snapshot.input, lastWeek)!!.map { it.row.personId }
+        assertEquals(rows.map { it.row.personId } - "vi", without)
+
+        for (code in listOf(null, "unavailable")) {
+            server.documentFailures["users/vi"] = code
+            assertEquals(
+                "$code",
+                PayrunSnapshotLoad.Stopped("The report could not be generated. Nothing has been changed. Check your connection and try again."),
+                snapshot("ada", Listener(docs), privatePay, server = server).load.first { it !is PayrunSnapshotLoad.Loading },
+            )
+        }
     }
 
     @Test fun anOperativeIsTurnedAway() = runTest(timeout = 120.seconds) {
