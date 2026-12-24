@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
@@ -26,8 +25,6 @@ import us.projectplanner.android.data.ViewerState
 import us.projectplanner.android.data.organizationMidnights
 import us.projectplanner.android.rulebook.DeadlineOfJob
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.addCalendarDayKeysEach
-import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.deadlineAssignedProjectIds
 import us.projectplanner.android.rulebook.deadlineAssignmentsDocumentId
 import us.projectplanner.android.rulebook.deadlineReminderNotices
@@ -36,17 +33,15 @@ import us.projectplanner.android.rulebook.deadlinesResponsibleFor
 import us.projectplanner.android.rulebook.materialCutOffReminderPlan
 import us.projectplanner.android.rulebook.notificationAlertAllowed
 import us.projectplanner.android.rulebook.notificationDeliversDevicePush
-import us.projectplanner.android.rulebook.organizationClockInstants
-import us.projectplanner.android.rulebook.organizationDayEnds
-import us.projectplanner.android.rulebook.organizationWeek
-import us.projectplanner.android.rulebook.organizationWeekStartDayKeyOf
 import us.projectplanner.android.rulebook.parseDeadlineItems
 import us.projectplanner.android.rulebook.qualificationExpiryReminders
 import us.projectplanner.android.rulebook.text
-import java.time.Instant
 
-/** The reminders of one [kind], complete: they replace the phone's earlier ones of that kind. */
-data class ReminderPlan(val kind: ReminderKind, val reminders: List<LocalReminder>)
+/**
+ * The reminders of one [kind], complete: they replace the phone's earlier ones of that kind. [cutOff] goes with the daily
+ * cut-off, so the phone can ask for its next moments when these run out.
+ */
+data class ReminderPlan(val kind: ReminderKind, val reminders: List<LocalReminder>, val cutOff: CutOffRepeat? = null)
 
 /** What the plans read, live. The open session's own lists ([of]), so nothing is listened to twice. */
 class ReminderSources(
@@ -68,12 +63,14 @@ class ReminderSources(
 /**
  * The reminders this phone sets for the signed-in person (parity A77, RULEBOOK §13), planned again whenever something they
  * are made from changes, and at each organisation midnight. Whom, when and in which words are the rulebook's:
- * - material order cut-off: `materialCutOffReminderPlan` (iOS `NotificationService.refreshDailyMaterialCutOffReminder`);
+ * - material order cut-off: `materialCutOffReminderPlan` with `materialCutOffReminderInstants` (iOS
+ *   `NotificationService.refreshDailyMaterialCutOffReminder`, which lets the phone repeat it);
  * - a qualification about to run out: `qualificationExpiryReminders` (iOS `refreshQualificationExpiryReminders`);
  * - deadlines: `deadlineReminderNotices` (iOS `DeadlineLocalNotifications.sync`), for the deadlines the person is on.
  *
  * Each only while My notifications lets it through (`notificationPreferenceAllowsDelivery`). None of these types is pushed
- * by the server (`notificationDeliversDevicePush`), and Android writes no inbox row for them, so nobody is told twice.
+ * by the server (`notificationDeliversDevicePush`), so nobody is told twice. Until when a missed one may still show is each
+ * answer's `endsAtMs`.
  *
  * Without a rulebook answer, or before the server has answered (offline, or while the lists load), nothing is emitted for
  * that kind: the reminders already set on the phone stay.
@@ -92,34 +89,30 @@ class LocalReminderPlanner(
     private val days: Flow<Long> = organizationMidnights(engine, zone, nowMs)
 
     val plans: Flow<ReminderPlan> = merge(
-        combine(sources.storedUser, sources.organization, days) { user, org, _ -> suspend { cutOff(user, org) } }.plans(ReminderKind.MATERIAL_CUT_OFF),
-        combine(sources.storedUser, sources.users, sources.operatives, days) { user, users, operatives, _ -> suspend { qualifications(user, users, operatives) } }
-            .plans(ReminderKind.QUALIFICATION),
-        combine(sources.storedUser, sources.users, myJobsDeadlines()) { user, users, jobs -> suspend { deadlines(user, users, jobs) } }.plans(ReminderKind.DEADLINE),
+        combine(sources.storedUser, sources.organization, days) { user, org, _ -> suspend { cutOff(user, org) } }.plans(),
+        combine(sources.storedUser, sources.users, sources.operatives, days) { user, users, operatives, _ -> suspend { ReminderKind.QUALIFICATION.plan(qualifications(user, users, operatives)) } }
+            .plans(),
+        combine(sources.storedUser, sources.users, myJobsDeadlines()) { user, users, jobs -> suspend { ReminderKind.DEADLINE.plan(deadlines(user, users, jobs)) } }.plans(),
     )
 
     /** Lists arrive in bursts, so a plan is made once they settle. */
-    private fun Flow<suspend () -> List<LocalReminder>?>.plans(kind: ReminderKind): Flow<ReminderPlan> = mapLatest { plan ->
+    private fun Flow<suspend () -> ReminderPlan?>.plans(): Flow<ReminderPlan> = mapLatest { plan ->
         delay(SETTLE_MS)
         plan()
-    }.filterNotNull().distinctUntilChanged().map { ReminderPlan(kind, it) }
+    }.filterNotNull().distinctUntilChanged()
+
+    private fun ReminderKind.plan(reminders: List<LocalReminder>?): ReminderPlan? = reminders?.let { ReminderPlan(this, it) }
 
     // MARK: Material order cut-off
 
-    private suspend fun cutOff(user: JsonObject, organization: Live): List<LocalReminder>? {
-        if (!(allowed(user, CUT_OFF) ?: return null)) return emptyList()
+    private suspend fun cutOff(user: JsonObject, organization: Live): ReminderPlan? {
+        val none = ReminderPlan(ReminderKind.MATERIAL_CUT_OFF, emptyList())
+        if (!(allowed(user, CUT_OFF) ?: return null)) return none
         val document = organization.known()?.firstOrNull() ?: return null
         val stored = (document["settings"] as? JsonObject)?.get("materialCutOff") as? JsonObject
-        val plan = (engine.materialCutOffReminderPlan(person(user), stored ?: JsonObject(emptyMap())) ?: return null).value ?: return emptyList()
-        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), zone) ?: return null
-        val monday = engine.organizationWeek(today, zone)?.let(::organizationWeekStartDayKeyOf) ?: return null
-        // The plan's days are ISO weekdays, so they are steps from the organisation's Monday.
-        val dayKeys = engine.addCalendarDayKeysEach((0 until WEEKS_AHEAD).flatMap { week -> plan.isoWeekdays.map { monday to week * 7 + it - 1 } }) ?: return null
-        val moments = engine.organizationClockInstants(dayKeys, plan.hour * 60 + plan.minute, zone) ?: return null
-        val ends = engine.organizationDayEnds(moments, zone) ?: return null
-        return moments.zip(ends) { at, end ->
-            LocalReminder(CUT_OFF, ReminderKind.MATERIAL_CUT_OFF, plan.title, plan.body, Instant.parse(at).toEpochMilli(), endsAtMs = end)
-        }
+        val plan = (engine.materialCutOffReminderPlan(person(user), stored ?: JsonObject(emptyMap())) ?: return null).value ?: return none
+        val repeat = CutOffRepeat(plan.title, plan.body, plan.hour, plan.minute, plan.isoWeekdays, zone)
+        return none.copy(reminders = engine.nextCutOffReminders(repeat, nowMs()) ?: return null, cutOff = repeat)
     }
 
     // MARK: A qualification about to run out
@@ -129,7 +122,7 @@ class LocalReminderPlanner(
         val people = users.known() ?: return null
         val rows = operatives.known() ?: return null
         return engine.qualificationExpiryReminders(person(user), people, rows, nowMs(), zone)
-            ?.map { LocalReminder("$QUALIFICATION/${it.key}", ReminderKind.QUALIFICATION, it.title, it.body, it.fireAtMs) }
+            ?.map { LocalReminder("$QUALIFICATION/${it.key}", ReminderKind.QUALIFICATION, it.title, it.body, it.fireAtMs, endsAtMs = it.endsAtMs) }
     }
 
     // MARK: Deadlines
@@ -169,9 +162,6 @@ class LocalReminderPlanner(
             (engine.deadlinesResponsibleFor(items, session.uid, roster, nowMs(), zone) ?: return null).map { DeadlineOfJob(it, job.name) }
         }
         val notices = engine.deadlineReminderNotices(mine, zone) ?: return null
-        // "Due today" is only true until that day ends.
-        val due = notices.flatten().filter { it.type == DEADLINE_DUE }.map { it.fireAtMs }.distinct()
-        val ends = due.zip(engine.organizationDayEnds(due.map(DailyOverviewInput::iso), zone) ?: return null).toMap()
         return mine.zip(notices).flatMap { (of, list) ->
             val id = of.deadline.text("id") ?: return null
             list.filter { it.type in wanted }.map { notice ->
@@ -179,7 +169,7 @@ class LocalReminderPlanner(
                     "${notice.type}/$id", ReminderKind.DEADLINE, notice.title, notice.message, notice.fireAtMs,
                     // As iOS `NotificationDeepLink.userInfo(type:relatedId:userId:)`, with the company, as a push has it.
                     mapOf("type" to notice.type, "relatedId" to id, "userId" to session.uid, "organizationId" to session.organizationId),
-                    endsAtMs = if (notice.type == DEADLINE_DUE) ends[notice.fireAtMs] else null,
+                    endsAtMs = notice.endsAtMs,
                 )
             }
         }
@@ -210,9 +200,6 @@ class LocalReminderPlanner(
 
         /** The `notifications` types this phone sets its own alerts for. */
         val TYPES = listOf(CUT_OFF, QUALIFICATION, DEADLINE_REMINDER, DEADLINE_DUE)
-
-        /** How far ahead the daily cut-off reminder is set, renewed each day the app is open (known issue #665). Plumbing. */
-        const val WEEKS_AHEAD = 8
 
         private const val SETTLE_MS = 1_000L
     }

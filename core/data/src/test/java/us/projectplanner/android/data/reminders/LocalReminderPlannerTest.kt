@@ -35,7 +35,6 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
-import java.time.LocalDate
 
 /**
  * What the phone's reminders are made from (A77). The answers are the contract's own samples for the three plans
@@ -60,17 +59,12 @@ class LocalReminderPlannerTest {
             if (input["user"]?.jsonObject?.text("role") == "operative" || input["materialCutOff"] is JsonNull) JsonNull
             else obj("""{"title":"Material order cut off","body":"Material order cut off","hour":15,"minute":30,"isoWeekdays":[1,2,3,4,5,6]}""")
         },
-        "dayKeyInOrganizationZone" to { JsonPrimitive(it[0].jsonPrimitive.content.take(10)) },
-        "organizationDayStartMs" to { JsonPrimitive(ms("${it[0].jsonPrimitive.content}T00:00:00Z")) },
-        "organizationWeekDayKeys" to { obj("""{"startDayKey":"2026-03-23","endDayKey":"2026-03-29","dayKeys":[]}""") },
-        "addCalendarDayKeys" to { JsonPrimitive(LocalDate.parse(it[0].jsonPrimitive.content).plusDays(it[1].jsonPrimitive.int.toLong()).toString()) },
-        "materialDeliveryInstant" to {
-            val day = it[0].jsonPrimitive.content
-            assertEquals("the plan's clock time", 15 * 60 + 30, it[1].jsonPrimitive.int)
-            JsonPrimitive(if (day < "2026-03-29") "${day}T15:30:00.000Z" else "${day}T14:30:00.000Z")
+        // Two of the moments either side of the clock change, as the rulebook gives them (`LocalReminderRulesTest`).
+        "materialCutOffReminderInstants" to {
+            json("""[{"fireAtMs":${ms("2026-03-28T15:30:00Z")},"endsAtMs":${ms("2026-03-29T00:00:00Z")}},{"fireAtMs":${ms("2026-03-30T14:30:00Z")},"endsAtMs":${ms("2026-03-30T23:00:00Z")}}]""")
         },
         "qualificationExpiryReminders" to {
-            json("""[{"key":"r-op-q1-3m-op","audience":"own","title":"Qualification expiring in 3 months","body":"IPAF expires on 31 May 2026.","fireAtMs":${ms("2026-03-26T09:00:00Z")}}]""")
+            json("""[{"key":"r-op-q1-3m-op","audience":"own","title":"Qualification expiring in 3 months","body":"IPAF expires on 31 May 2026.","fireAtMs":${ms("2026-03-26T09:00:00Z")},"endsAtMs":${ms("2026-04-30T08:00:00Z")}}]""")
         },
         "DEADLINE_ASSIGNMENTS_DOCUMENT_ID" to { JsonPrimitive("deadlineAssignments") },
         "deadlineAssignedProjectIds" to { args -> if (args[0].jsonObject.isEmpty()) JsonArray(emptyList()) else JsonArray(args[2].jsonArray.filter { it.jsonPrimitive.content != "j-other" }) },
@@ -83,8 +77,8 @@ class LocalReminderPlannerTest {
         "deadlineReminderNotices" to { args ->
             val input = args[0].jsonObject
             val place = "${input.text("jobName")}: ${input.getValue("deadline").jsonObject.text("title")}"
-            json("""[{"type":"deadline_reminder","title":"Deadline reminder","message":"$place is due 30 Mar","fireAtMs":${ms("2026-03-28T08:00:00Z")}},
-                {"type":"deadline_due","title":"Deadline due today","message":"$place","fireAtMs":${ms("2026-03-30T07:00:00Z")}}]""")
+            json("""[{"type":"deadline_reminder","title":"Deadline reminder","message":"$place is due 30 Mar","fireAtMs":${ms("2026-03-28T08:00:00Z")},"endsAtMs":${ms("2026-03-30T07:00:00Z")}},
+                {"type":"deadline_due","title":"Deadline due today","message":"$place","fireAtMs":${ms("2026-03-30T07:00:00Z")},"endsAtMs":${ms("2026-03-30T23:00:00Z")}}]""")
         },
     ).mapValues { (name, answer) -> { args: JsonArray -> asked += name to args; answer(args) } }
 
@@ -118,11 +112,19 @@ class LocalReminderPlannerTest {
 
     private val session = Session("u-pat", null, "org1", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
 
+    /** The cut-off the phone keeps, to ask for the next moments by itself. */
+    private var kept: CutOffRepeat? = null
+
     private fun TestScope.plan(engine: CannedEngine = CannedEngine(answers), scope: CoroutineScope = backgroundScope): Map<ReminderKind, List<LocalReminder>> {
         val plans = mutableMapOf<ReminderKind, List<LocalReminder>>()
         val sources = ReminderSources(user, organization, users, operatives, jobs, viewer)
         val planner = LocalReminderPlanner(engine, listener, session, sources, { it.text("siteName").orEmpty() }, { now })
-        scope.launch { planner.plans.collect { plans[it.kind] = it.reminders } }
+        scope.launch {
+            planner.plans.collect {
+                plans[it.kind] = it.reminders
+                if (it.kind == ReminderKind.MATERIAL_CUT_OFF) kept = it.cutOff
+            }
+        }
         settle()
         return plans
     }
@@ -133,16 +135,29 @@ class LocalReminderPlannerTest {
         runCurrent()
     }
 
-    @Test fun theCutOffIsEachOfThePlansDaysAtItsClockTimeInTheCompanysZone() = runTest {
+    @Test fun theCutOffsMomentsAreTheRulebooksForThePlanAndTheCompanysZone() = runTest {
         val cutOff = plan().getValue(ReminderKind.MATERIAL_CUT_OFF)
-        assertEquals(6 * LocalReminderPlanner.WEEKS_AHEAD, cutOff.size)
+        assertEquals(listOf(ms("2026-03-28T15:30:00Z"), ms("2026-03-30T14:30:00Z")), cutOff.map { it.fireAtMs })
+        assertEquals("each until its own day ends", listOf(ms("2026-03-29T00:00:00Z"), ms("2026-03-30T23:00:00Z")), cutOff.map { it.endsAtMs })
         assertEquals(setOf("Material order cut off"), cutOff.map { it.title }.toSet())
-        val moments = cutOff.map { it.fireAtMs }
-        assertTrue(ms("2026-03-28T15:30:00Z") in moments) // Saturday, before the clocks change
-        assertFalse(ms("2026-03-29T14:30:00Z") in moments) // Sunday is not one of the plan's days
-        assertTrue(ms("2026-03-30T14:30:00Z") in moments) // Monday, 15:30 by the new clock
-        assertEquals("each until its own day ends", moments.map { ms(Instant.ofEpochMilli(it).toString().take(10) + "T00:00:00Z") + 86_400_000 }, cutOff.map { it.endsAtMs })
         assertEquals("a tap only opens the app, as on the iPhone", setOf(emptyMap<String, String>()), cutOff.map { it.tap }.toSet())
+        val input = asked.last { it.first == "materialCutOffReminderInstants" }.second[0].jsonObject
+        assertEquals(obj("""{"hour":15,"minute":30,"isoWeekdays":[1,2,3,4,5,6]}"""), input["plan"])
+        assertEquals("Europe/London", input.text("timeZone"))
+        assertEquals(JsonPrimitive(now), input["nowMs"])
+        assertEquals(LocalReminderSchedule.CUT_OFF_AHEAD, input.getValue("count").jsonPrimitive.int)
+        assertEquals(CutOffRepeat("Material order cut off", "Material order cut off", 15, 30, listOf(1, 2, 3, 4, 5, 6), "Europe/London"), kept)
+    }
+
+    /** A missed one is shown until the moment the rulebook gives, never from it on. */
+    @Test fun eachReminderEndsWhenTheRulebookSays() = runTest {
+        val plans = plan()
+        assertEquals(listOf(ms("2026-04-30T08:00:00Z")), plans.getValue(ReminderKind.QUALIFICATION).map { it.endsAtMs })
+        assertEquals(listOf(ms("2026-03-30T07:00:00Z"), ms("2026-03-30T23:00:00Z")), plans.getValue(ReminderKind.DEADLINE).map { it.endsAtMs })
+        for ((name, kind) in mapOf("qualificationExpiryReminders" to ReminderKind.QUALIFICATION, "deadlineReminderNotices" to ReminderKind.DEADLINE, "materialCutOffReminderInstants" to ReminderKind.MATERIAL_CUT_OFF)) {
+            val without = { args: JsonArray -> JsonArray(answers.getValue(name)(args).jsonArray.map { JsonObject(it.jsonObject - "endsAtMs") }) }
+            assertEquals("$name without it is no answer", ReminderKind.entries.toSet() - kind, plan(CannedEngine(answers + (name to without))).keys)
+        }
     }
 
     @Test fun aCompanyWithNoStoredCutOffAsksWithAnEmptyMapAndOneNotLoadedIsNotAskedAbout() = runTest {
@@ -161,6 +176,7 @@ class LocalReminderPlannerTest {
     @Test fun anOperativeGetsNoCutOff() = runTest {
         user.value = obj("""{"role":"operative"}""")
         assertEquals(emptyList<LocalReminder>(), plan()[ReminderKind.MATERIAL_CUT_OFF])
+        assertNull("nothing to go on asking about", kept)
     }
 
     @Test fun qualificationsGoToTheRulebookWithThePersonThePeopleAndTheirRows() = runTest {
@@ -182,7 +198,6 @@ class LocalReminderPlannerTest {
         assertEquals(listOf("Lancelot Place: First fix is due 30 Mar", "Lancelot Place: First fix"), got.map { it.body })
         assertEquals(listOf(ms("2026-03-28T08:00:00Z"), ms("2026-03-30T07:00:00Z")), got.map { it.fireAtMs })
         assertEquals(mapOf("type" to "deadline_due", "relatedId" to "D1", "userId" to "u-pat", "organizationId" to "org1"), got.last().tap)
-        assertEquals("due today is true until midnight; the one that names the day stays true", listOf(null, ms("2026-03-31T00:00:00Z")), got.map { it.endsAtMs })
         assertFalse("a job that does not name them is not read", listener.heard.keys.any { "j-other" in it })
         // Every id the person goes by.
         assertEquals(json("""["u-pat","old-pat"]"""), asked.last { it.first == "deadlineAssignedProjectIds" }.second[1])
@@ -236,12 +251,10 @@ class LocalReminderPlannerTest {
     @Test fun withoutARulebookAnswerNothingIsPlanned() = runTest {
         for (name in listOf("notificationPreferenceAllowsDelivery", "parseUserNotificationPreferences", "notificationDeliversDevicePush")) assertEquals(name, emptySet<ReminderKind>(), plan(CannedEngine(answers - name)).keys)
         val each = mapOf(
-            "materialCutOffReminderPlan" to ReminderKind.MATERIAL_CUT_OFF, "materialDeliveryInstant" to ReminderKind.MATERIAL_CUT_OFF,
+            "materialCutOffReminderPlan" to ReminderKind.MATERIAL_CUT_OFF, "materialCutOffReminderInstants" to ReminderKind.MATERIAL_CUT_OFF,
             "qualificationExpiryReminders" to ReminderKind.QUALIFICATION,
             "deadlineAssignedProjectIds" to ReminderKind.DEADLINE, "filterDeadlines" to ReminderKind.DEADLINE, "deadlineReminderNotices" to ReminderKind.DEADLINE,
         )
         for ((name, kind) in each) assertEquals(name, ReminderKind.entries.toSet() - kind, plan(CannedEngine(answers - name)).keys)
-        // Without the day's end, neither of the two that are only true for a day.
-        assertEquals(setOf(ReminderKind.QUALIFICATION), plan(CannedEngine(answers - "organizationDayStartMs")).keys)
     }
 }

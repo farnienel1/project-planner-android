@@ -134,6 +134,7 @@ import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
+import us.projectplanner.android.data.reminders.nextCutOffReminders
 import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
 import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -606,11 +607,12 @@ object DataModule {
 
     /** The reminders this phone sets on itself (parity A77), kept in the app's private files across restarts. */
     @Provides @Singleton
-    fun provideLocalReminderSchedule(@ApplicationContext context: Context, iconNumber: AppIconNumber): LocalReminderSchedule =
+    fun provideLocalReminderSchedule(@ApplicationContext context: Context, iconNumber: AppIconNumber, engine: RulebookEngine): LocalReminderSchedule =
         LocalReminderSchedule(
             AtomicOutboxFile(File(context.filesDir, "phone-reminders.json")),
             AndroidReminderAlarm(context),
             AndroidReminderPoster(context, iconNumber),
+            nextCutOffs = engine::nextCutOffReminders,
         )
 
     /**

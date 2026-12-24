@@ -69,6 +69,15 @@ class ReminderNotificationTest {
         assertEquals(listOf(dueAt + 86_400_000), shown(1).values.map { it.`when` })
     }
 
+    /** The phone was off for a month: still true by the rulebook, so it shows; the phone would drop it with its own moment on it. */
+    @Test fun oneMoreThanTwoWeeksLateIsShownWithoutItsMoment() {
+        val late = due.copy(fireAtMs = System.currentTimeMillis() - 30 * 86_400_000L)
+        poster.post(late)
+        val shown = shown(1).getValue(late.key)
+        assertEquals("Lancelot Place · Level 2: First fix", shown.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("no time is shown on it", false, shown.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+    }
+
     /** A deadline's tap is read as a push's; the other two only open the app, as on the iPhone. */
     @Test fun aTapCarriesWhatAPushWouldAndNothingElse() {
         val inbox = PushTapInbox()
