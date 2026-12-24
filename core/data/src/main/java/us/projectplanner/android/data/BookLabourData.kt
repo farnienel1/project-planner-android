@@ -264,7 +264,7 @@ class BookLabourData(
 
     override fun state(): Flow<BookLabourState> {
         val inputs: List<Flow<Any?>> = listOf(
-            overview.day(dayKey), org.viewer, org.bookings, org.managerBookings, storedUsers, org.downloadStartUnanswered,
+            overview.day(dayKey), org.viewer, sources.bookings, sources.managerBookings, storedUsers, org.downloadStartUnanswered,
             org.operatives, sources.midnight,
         )
         return combine(inputs) { it.toList() }

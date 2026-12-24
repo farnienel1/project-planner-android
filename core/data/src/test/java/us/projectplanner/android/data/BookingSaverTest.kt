@@ -26,6 +26,7 @@ import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.cannedBookingRules
+import us.projectplanner.android.data.offline.replaceEntry
 import us.projectplanner.android.data.offline.saveEntry
 import us.projectplanner.android.data.offline.savePayload
 import us.projectplanner.android.data.write.CannedEngine
@@ -466,6 +467,19 @@ class BookingSaverTest {
         assertEquals("bookingCreateDocument", payload.booking.builder)
         assertEquals(listOf("bookings" to "B-9"), payload.replaced.map { it.collection to it.documentId })
         assertEquals("fp-B-9", payload.replaced.single().fingerprint)
+    }
+
+    /** The new booking of a waiting Replace can be chosen since it stands in the lists: the first Replace is kept as it was (P60: no words yet). */
+    @Test fun replacingAnotherWaitingReplacesNewBookingIsNotSaved() = runTest {
+        online.value = false
+        val engine = engine()
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        store.enqueueBookingReplace(replaceEntry(newId = "B-9", id = "first"))
+        val before = store.entries.value
+        val report = saver(engine, store).first.save(session, input("CLASH_REPLACE"))
+        assertTrue("${report.results}", report.results.values.single() is BookingRequestResult.NotSaved)
+        assertEquals(before, store.entries.value)
+        assertTrue(sink.committed.isEmpty())
     }
 
     @Test fun aPhoneThatGoesOfflineMidSaveQueuesTheRest() = runTest {

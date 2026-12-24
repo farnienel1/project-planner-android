@@ -273,7 +273,7 @@ class ScheduleBookingData(
 
     override fun state(): Flow<ScheduleBookingState> {
         val inputs: List<Flow<Any?>> = listOf(
-            sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings, org.managerBookings,
+            sources.organizationDocument, org.users, org.operatives, org.managers, sources.bookings, sources.managerBookings,
             org.leave, org.jobs, sources.midnight, holidays, org.viewer, storedUsers, org.downloadStartUnanswered,
         )
         return combine(inputs) { it.toList() }

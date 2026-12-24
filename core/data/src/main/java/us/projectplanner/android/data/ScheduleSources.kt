@@ -17,6 +17,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.bookingChanges
+import us.projectplanner.android.data.offline.withPendingBookings
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -30,6 +34,8 @@ import us.projectplanner.android.rulebook.formatClockMinutes
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.payrollHoursResult
 import us.projectplanner.android.rulebook.payrollMultipliedHours
 import us.projectplanner.android.rulebook.resolvedWarningKeys
@@ -120,6 +126,12 @@ class ScheduleSources(
     /** The page's scope: what the pages built on these sources share their own flows in (My Schedule's bank holidays). */
     val scope: CoroutineScope,
     val nowMs: () -> Long = System::currentTimeMillis,
+    /**
+     * This phone's queue (`OutboxStore.entries`), for the pages that decide who is free or whether a booking may be saved:
+     * Book labour, Schedule booking, Quick add, Book yourself in and a job's Scheduling (RULEBOOK §2). Null for the pages
+     * that show what is synced (Daily Overview, Warnings, the weekly report, My Schedule).
+     */
+    private val queue: Flow<List<OutboxEntry>>? = null,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     val zone: String get() = session.timeZone
@@ -128,6 +140,23 @@ class ScheduleSources(
         .distinctUntilChanged()
         .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
         .shareIn(scope, sharing, 1)
+
+    /**
+     * The labour and the manager schedule bookings, with this phone's waiting changes laid over the server's
+     * (`offlinePendingBookingOverlay`; iOS `BookingStore.overlayingPendingOutbox`); without a [queue] the server's lists.
+     */
+    val bookings: Flow<Live?> = withQueue(org.bookings, BookingCollection.LABOUR) { engine.parseBookings(it, zone) }
+    val managerBookings: Flow<Live?> = withQueue(org.managerBookings, BookingCollection.MANAGER_SCHEDULE) { engine.parseManagerSiteBookings(it, zone) }
+
+    private fun withQueue(server: Flow<Live?>, collection: String, parse: suspend (List<StoredDocument>) -> List<JsonObject>?): Flow<Live?> {
+        val waiting = queue?.map { it.bookingChanges() }?.distinctUntilChanged() ?: return server
+        return combine(server, waiting) { live, entries -> live to entries }
+            .mapLatestAgain(listener.retryAsks, { it is Live.RulesUnavailable }) { (live, entries) ->
+                if (live !is Live.Rows) live
+                else engine.withPendingBookings(live, entries, collection, session.organizationId, session.uid, parse) ?: Live.RulesUnavailable
+            }
+            .distinctUntilChanged().shareIn(scope, sharing, 1)
+    }
 
     /** The organisation's today and each midnight after it (never the phone's zone). */
     val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)

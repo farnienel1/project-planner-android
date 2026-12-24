@@ -2,9 +2,12 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -47,6 +50,55 @@ class BookingOfflineRulesTest {
             )),
             engine.bookingTombstoneWriteFields("b1", "bookings", "u1")?.value,
         )
+    }
+
+    // MARK: `offlinePendingBookingOverlay` (1.170.0, P152 / P689): the cases of web `offlinePendingBookings.samples.ts`.
+
+    private fun rows(text: String) = Json.parseToJsonElement(text).jsonArray.map { it.jsonObject }
+
+    private val server = rows("""[{"id":"B1","operativeId":"SAM","day":"2026-12-28"},{"id":"b2","operativeId":"KIM","day":"2026-12-28"},{"id":"B3","operativeId":"LEE","day":"2026-12-29"}]""")
+
+    private fun item(rest: String, organizationId: String = "ORG-A", userId: String = "U-JO", collection: String = "bookings") =
+        rows("""[{"organizationId":"$organizationId","userId":"$userId","collection":"$collection",$rest}]""").single()
+
+    private val create = item(""""operation":"save","bookingId":"N1","booking":{"operativeId":"SAM","day":"2026-12-30"}""")
+    private val edit = item(""""operation":"save","bookingId":"B2","booking":{"operativeId":"KIM","day":"2026-12-31"}""")
+    private val delete = item(""""operation":"delete","bookingId":"b3"""")
+    private val replace = item(
+        """"operation":"replace","bookingId":"N2","booking":{"operativeId":"SAM","day":"2026-12-28"},"replaced":[{"collection":"bookings","bookingId":"B1"},{"collection":"managerSiteBookings","bookingId":"M1"}]""",
+    )
+
+    private suspend fun overlaid(queue: List<JsonObject>, stored: List<JsonObject> = server, collection: String = "bookings", organizationId: String = "org-a", userId: String = "U-JO") =
+        engine.offlinePendingBookingOverlay(stored, queue, collection, organizationId, userId)
+
+    @Test fun nothingWaitingIsTheServersList() = runTest { assertEquals(server, overlaid(emptyList())) }
+
+    @Test fun aWaitingBookingIsLaidOverTheServers() = runTest {
+        assertEquals(server + rows("""[{"operativeId":"SAM","day":"2026-12-30","id":"N1"}]"""), overlaid(listOf(create)))
+        // Already on the server: once.
+        assertEquals(listOf("B1", "b2", "B3"), overlaid(listOf(item(""""operation":"save","bookingId":"b1","booking":{"operativeId":"SAM"}""")))!!.map { it.text("id") }.sortedBy { it!!.lowercase() })
+    }
+
+    @Test fun aWaitingEditTakesTheRowsPlaceUnderItsStoredId() = runTest {
+        val rows = overlaid(listOf(edit))!!
+        assertEquals(setOf("B1", "b2", "B3"), rows.map { it.text("id") }.toSet())
+        assertEquals("2026-12-31", rows.single { it.text("id") == "b2" }.text("day"))
+    }
+
+    @Test fun whatAWaitingDeleteOrReplaceTakesOutIsGone() = runTest {
+        assertEquals(listOf("B1", "b2"), overlaid(listOf(delete))!!.map { it.text("id") })
+        assertEquals(listOf("b2", "B3", "N2"), overlaid(listOf(replace))!!.map { it.text("id") })
+    }
+
+    @Test fun aManagersOwnBookingsAreLaidOverToo() = runTest {
+        val stored = rows("""[{"id":"M1","userId":"AL"},{"id":"M3","userId":"JO"}]""")
+        val mine = item(""""operation":"save","bookingId":"M2","booking":{"userId":"AL"}""", collection = "managerSiteBookings")
+        assertEquals(rows("""[{"id":"M3","userId":"JO"},{"userId":"AL","id":"M2"}]"""), overlaid(listOf(create, replace, mine), stored, "managerSiteBookings"))
+    }
+
+    @Test fun anotherAccountOrCompanyNeverCounts() = runTest {
+        assertEquals(server, overlaid(listOf(create, delete), userId = "U-AL"))
+        assertEquals(server, overlaid(listOf(create, delete), organizationId = "ORG-B"))
     }
 
     @Test fun deleteActionsAndRefusals() = runTest {

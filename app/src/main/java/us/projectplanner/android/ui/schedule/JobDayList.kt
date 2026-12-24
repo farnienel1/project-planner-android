@@ -3,7 +3,6 @@ package us.projectplanner.android.ui.schedule
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.JobScheduleDay
-import us.projectplanner.android.ui.booking.PendingChangeUi
 
 /**
  * One booking on the job page's day list (iOS `ProjectDetailView` `schedulingManagerBookingRow`,
@@ -22,10 +21,11 @@ data class JobDayRowUi(
     /** "11h (8h + 2h × 1.5)"; null for a firm. */
     val hours: String?,
     val overtime: Boolean,
-    /** The booking still has a change on this phone the server has not confirmed (iOS `PendingSyncIndicator`). */
+    /**
+     * The booking still has a change on this phone the server has not confirmed (iOS `PendingSyncIndicator`). The row is
+     * already the changed booking ([us.projectplanner.android.data.ScheduleSources.bookings]), so nothing more is said.
+     */
     val pending: Boolean,
-    /** What that change will do (known issue #53); null shows the mark alone. */
-    val change: PendingChangeUi? = null,
     /** `canWriteBooking` lets this person open it ([GridEditRouting], iOS `schedulingTapAction(...) == .edit`). */
     val opens: Boolean,
     /** A firm's booking: the people it names, under the firm's name (iOS `operativeNames`; `resolveSubcontractorBookingPeople`). */

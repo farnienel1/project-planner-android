@@ -56,3 +56,9 @@ object FirestoreJson {
         else -> null
     }
 }
+
+/** An instant as a stored Firestore Timestamp reads ([FirestoreJson.of]). */
+internal fun instant(epochMs: Long) = JsonObject(mapOf(
+    "seconds" to JsonPrimitive(Math.floorDiv(epochMs, 1000L)),
+    "nanoseconds" to JsonPrimitive(Math.floorMod(epochMs, 1000L) * 1_000_000),
+))

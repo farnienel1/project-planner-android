@@ -22,6 +22,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.BookingDeletePayload
+import us.projectplanner.android.data.offline.BookingSavePayload
+import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -91,6 +95,8 @@ class ScheduleDataTest {
         nowIso: String = "2026-12-08T10:00:00Z",
         /** The days the screens ask the booking download for; null: the test's weeks. */
         needed: Flow<List<String>>? = null,
+        /** This phone's queue, as a job's Scheduling is given it; null: a page that shows what is synced. */
+        waiting: List<OutboxEntry>? = null,
     ): ScheduleSources {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
@@ -102,7 +108,7 @@ class ScheduleDataTest {
         val now = { Instant.parse(nowIso).toEpochMilli() }
         val days = listOf("2026-12-06") + week + (14..31).map { "2026-12-%02d".format(it) }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), needed ?: flowOf(days), scope, nowMs = now)
-        return ScheduleSources(engine, org, listener, session, scope, now)
+        return ScheduleSources(engine, org, listener, session, scope, now, queue = waiting?.let { flowOf(it) })
     }
 
     /**
@@ -255,6 +261,69 @@ class ScheduleDataTest {
         assertEquals("subcontractorBookings" to null, tuesday.rows.last().let { it.collection to it.hoursText })
         val onRows = (ready.people + ready.subcontractors).flatMap { it.listed }.toSet()
         assertEquals(onRows, tuesday.rows.map { it.collection to it.bookingId }.toSet())
+    }
+
+    // MARK: Changes waiting on this phone (RULEBOOK §2 "Who is free, on the phone that made the change", P152 / P689)
+
+    private fun queued(operation: String, id: String, payload: JsonObject, uid: String = "ada") = OutboxEntry(
+        id = "q-$id", actionId = "booking", operation = operation, organizationId = "orgA", userId = uid, entityId = id, payload = payload, createdAtMs = 1L,
+    )
+
+    private val queueJson = Json { encodeDefaults = true }
+
+    /** Mia booked onto job-1 on Thursday with no signal, as the queue keeps it. */
+    private val waitingCreate = queued(OutboxOperation.BOOKING_SAVE, "n1", queueJson.encodeToJsonElement(BookingSavePayload.serializer(), BookingSavePayload(
+        collection = "managerSiteBookings", documentId = "n1", isCreate = true,
+        set = JsonObject(mapOf(
+            "id" to JsonPrimitive("n1"), "userId" to JsonPrimitive("mia"), "locationType" to JsonPrimitive("project"), "locationId" to JsonPrimitive("job-1"),
+            "jobCollection" to JsonPrimitive("projects"), "date" to JsonPrimitive(day("2026-12-10").seconds * 1000), "timeSlot" to JsonPrimitive("FULL DAY"),
+        )),
+        timeZone = zone, timestampFields = listOf("date"),
+    )) as JsonObject)
+
+    private val waitingDelete = queued(OutboxOperation.BOOKING_DELETE, "b1", queueJson.encodeToJsonElement(
+        BookingDeletePayload.serializer(), BookingDeletePayload("bookings", "b1", "fp", zone),
+    ) as JsonObject)
+
+    /** Ollie's Tuesday on job-1 changed to the morning. */
+    private val waitingEdit = queued(OutboxOperation.BOOKING_SAVE, "b1", queueJson.encodeToJsonElement(BookingSavePayload.serializer(), BookingSavePayload(
+        collection = "bookings", documentId = "b1", isCreate = false, set = JsonObject(mapOf("timeSlot" to JsonPrimitive("AM"))), timeZone = zone,
+    )) as JsonObject)
+
+    private suspend fun jobWeek(waiting: List<OutboxEntry>): JobScheduleState.Ready {
+        val state = JobScheduleData(engine, sources("ada", waiting = waiting), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        assertTrue("got $state", state is JobScheduleState.Ready)
+        return state as JobScheduleState.Ready
+    }
+
+    private fun JobScheduleState.Ready.listed(dayKey: String) = dayList.first { it.dayKey == dayKey }.rows.map { it.bookingId }
+
+    @Test fun theJobGridShowsABookingWaitingToBeSent() = runTest(timeout = 120.seconds) {
+        val ready = jobWeek(listOf(waitingCreate, waitingEdit))
+        assertEquals(setOf("Mia Manager", "Ollie Op"), ready.people.map { it.name }.toSet())
+        assertEquals(listOf("n1"), ready.listed("2026-12-10"))
+        // The tile opens the booking as it will be, dates as stored.
+        val tile = ready.people.first { it.name == "Mia Manager" }.cells.first { it.dayKey == "2026-12-10" }.bookings.single().booking
+        assertEquals("managerSiteBookings" to "n1", tile.collection to tile.id)
+        assertEquals(JsonObject(mapOf("seconds" to JsonPrimitive(day("2026-12-10").seconds), "nanoseconds" to JsonPrimitive(0))), tile.stored["date"])
+        // The edit is counted once, with its new slot.
+        assertEquals(listOf("b1"), ready.listed("2026-12-08"))
+        assertEquals("AM", ready.people.first { it.name == "Ollie Op" }.cells.first { it.dayKey == "2026-12-08" }.bookings.single().booking.stored.text("timeSlot"))
+    }
+
+    @Test fun aBookingWaitingToBeDeletedLeavesTheGrid() = runTest(timeout = 120.seconds) {
+        val ready = jobWeek(listOf(waitingDelete))
+        assertEquals(emptyList<String>(), ready.dayList.flatMap { it.rows }.map { it.bookingId })
+        assertTrue("${ready.people.map { it.name }}", ready.people.none { row -> row.cells.any { it.bookings.isNotEmpty() } })
+        // Another account's waiting delete on this phone takes nothing out.
+        assertEquals(listOf("b1"), jobWeek(listOf(waitingDelete.copy(userId = "mia"))).listed("2026-12-08"))
+    }
+
+    /** RULEBOOK §2: My Schedule stays as last synced, whatever waits (its rows say what will change). */
+    @Test fun myScheduleStaysAsLastSynced() = runTest(timeout = 120.seconds) {
+        val state = MyScheduleData(engine, sources("ollie", waiting = listOf(waitingDelete.copy(userId = "ollie"))), BankHolidays(engine, FakeNagerDate()))
+            .week("2026-12-08", flowOf(true)).first { it !is MyScheduleState.Loading }
+        assertEquals(setOf("b1", "b2"), (state as MyScheduleState.Ready).days.first { it.dayKey == "2026-12-08" }.onSite.map { it.booking.text("id") }.toSet())
     }
 
     /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */
