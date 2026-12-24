@@ -500,6 +500,7 @@ class EditUserController(
         val loaded = edit.loaded
         saving.value = true
         refusal.value = null
+        val sentLeave = draft.value.leave
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
@@ -512,7 +513,9 @@ class EditUserController(
                 is UserEditSave.Saved, UserEditSave.NothingToSave, UserEditSave.PendingSync -> null
                 else -> draft.value.rowLeft
             }
-            draft.update { it.copy(rowLeft = rowLeft) }
+            // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
+            val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
+            draft.update { d -> d.copy(rowLeft = rowLeft, leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave) }
             when (result) {
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }

@@ -137,7 +137,13 @@ class EditUserLeaveTest {
         run.controller.setLeaveDays("28")
         runCurrent()
         assertTrue(run.ui.entitlement!!.daysEdited)
-        saved(run)
+        run.controller.setActiveNow(true)
+        runCurrent()
+        assertNull("another save leaves the typed days alone", run.editing.saves.single().leave)
+        assertTrue(run.ui.entitlement!!.daysEdited)
+        run.controller.save()
+        runCurrent()
+        assertEquals(LeaveEntitlementChange(daysText = "28"), run.editing.saves.last().leave)
         assertFalse(run.ui.entitlement!!.daysEdited)
     }
 
