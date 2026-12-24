@@ -61,13 +61,12 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - "Create manager" inside the job form: use the iPhone or web app first (149).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
-- Adding files or proof photos to a task: use the iPhone or web app; Android shows them (154).
+- Attaching a site audit to a task, for operatives: a manager attaches it (670).
 - Adding or changing a task without a signal: wait for a signal (154).
-- New task from the Tasks page itself: open the job's own Tasks page (154).
+- New task from the Tasks page itself, which only the web app has: open the job's own Tasks page, as on the iPhone (154).
 
 ## Deadlines
-- Attaching a file: use the iPhone or web app; Android opens it (155).
-- Attaching a site audit: use the iPhone or web app (604).
+- A photo over 10 MB is refused, not made smaller: use a smaller one (669).
 - History and "Knock-on effects": read them on the iPhone or web app (603).
 - When somebody else changed the same deadline first, what you typed is not carried over: type it again after Refresh (601).
 

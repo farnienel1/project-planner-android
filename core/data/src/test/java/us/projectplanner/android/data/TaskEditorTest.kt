@@ -272,6 +272,7 @@ class TaskEditorTest {
             override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
                 "taskFields" -> RuleAnswer.Value(args[0])
                 "taskWriteFields" -> RuleAnswer.Value(Json.parseToJsonElement("""{"set":{"completionNotes":"Again"},"remove":[]}"""))
+                "taskProofFields" -> RuleAnswer.Value(Json.parseToJsonElement("""{"completedItemIds":["i1","i2"],"completionNotes":"Again"}"""))
                 else -> canned.call(function, args, memo)
             }
         }
@@ -349,6 +350,44 @@ class TaskEditorTest {
         assertEquals(engine.missed.toString(), TaskSave.NothingToSave, result)
         assertTrue(sink.written.isEmpty())
         assertTrue(sink.sets.isEmpty())
+    }
+
+    /** The files are up already: the task is written once with their links, on the id they were uploaded under. */
+    @Test fun aNewTasksFilesAreSavedWithIt() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val files = TaskAttachments(
+            siteAudit = DeadlineAudit("SA-1", "Riser cupboard"), newImages = listOf("https://files.test/one.jpg"), newDocument = TaskDocument("https://files.test/spec.pdf", "spec.pdf"),
+        )
+        assertEquals(engine.missed.toString(), TaskSave.Saved, editor(engine, sink).create(session(), newTask.copy(id = "T9", attachments = files)))
+        val (writtenPath, fields) = sink.sets.single()
+        assertEquals("organizations/org1/tasks/T9", writtenPath)
+        val dueMs = refs["dueMs"]!!.jsonPrimitive.longOrNull!!
+        assertEquals((plain(refs["createdWithFiles"]!!.jsonObject["set"]!!) as Map<String, Any?>) + mapOf("dueDate" to Timestamp(dueMs / 1000, 0), "createdAt" to now) + metadata, fields)
+        assertEquals("SA-1" to "spec.pdf", fields["attachedSiteAuditId"] to fields["attachedFileName"])
+    }
+
+    @Test fun anEditKeepsThePhotosLeftAndAddsTheNewOnes() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val reader = FakeReader(DocumentRead.Found(storedData(refs["storedWithPhotos"]!!.jsonObject), fromCache = false))
+        val files = TaskAttachments(imageUrls = listOf("https://files.test/b.jpg"), newImages = listOf("https://files.test/c.jpg"))
+        assertEquals(engine.missed.toString(), TaskSave.Saved, editor(engine, sink, reader).update(session(), "T1", storedDraft.copy(attachments = files)))
+        assertEquals(expectedUpdate("editedPhotos"), sink.written.single().second)
+    }
+
+    @Test fun proofOfWorkIsSavedWithTheProgress() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val proof = TaskProof(listOf("https://files.test/proof.jpg"), listOf("https://files.test/cert.pdf"))
+        assertEquals(engine.missed.toString(), TaskSave.Saved, editor(engine, sink).saveProgress(session(), "T1", listOf("i1", "i2"), " Half way ", isAssignee = false, proof = proof))
+        assertEquals(expectedUpdate("proofSaved"), sink.written.single().second)
+    }
+
+    @Test fun theFormIsCheckedBeforeItsFilesGoUp() = runTest {
+        assertEquals(null, editor(engine()).formRefusal(session(), newTask, creating = true))
+        assertTrue(editor(engine()).formRefusal(session(), TaskDraft(locationId = "J1"), creating = true) is TaskSave.Invalid)
+        assertEquals(TaskSave.OnlineOnly(constantText("OFFLINE_ONLINE_ONLY_MESSAGE")), editor(engine(), online = false).formRefusal(session(), newTask, creating = true))
     }
 
     @Test fun saveProgressKeepsTheStatus() = runTest {

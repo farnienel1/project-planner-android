@@ -76,8 +76,8 @@ private fun TaskFormUi.word(key: String): String = copy[key].orEmpty()
 
 /**
  * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel and Create task / Save changes in the bar, then
- * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, and Edit's status).
- * Each `taskFormErrors` message shows in red under its field. Attachments are not offered (known issue #154).
+ * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, [attachments], and
+ * Edit's status). Each `taskFormErrors` message shows in red under its field. While files go up ([uploading]) Cancel stays.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +93,8 @@ internal fun TaskFormContent(
     onPickDue: (String) -> Unit,
     onDiscard: () -> Unit = {},
     onKeepEditing: () -> Unit = {},
+    uploading: Boolean = false,
+    attachments: (@Composable () -> Unit)? = null,
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -103,10 +105,10 @@ internal fun TaskFormContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("taskForm.cancel")) {
+            TextButton(onClick = onCancel, enabled = !ui.busy || uploading, modifier = Modifier.testTag("taskForm.cancel")) {
                 Text(ui.word("cancel"), color = Color.White)
             }
-            TextButton(onClick = onSave, enabled = !ui.busy, modifier = Modifier.testTag("taskForm.save")) {
+            TextButton(onClick = onSave, enabled = !ui.busy && !uploading, modifier = Modifier.testTag("taskForm.save")) {
                 Text(
                     if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (ui.editingId == null) "create" else "save"),
                     color = if (!ui.busy) Color.White else PPColor.OnNavySecondary,
@@ -194,6 +196,7 @@ internal fun TaskFormContent(
             HelperText(ui.word(if (ui.editingId == null) "checklistHelper" else "checklistEditHelper"))
             ErrorText(ui.errors["checklist"], "taskForm.error.checklist")
         } }
+        attachments?.let { files -> item { files() } }
         if (ui.statuses.isNotEmpty()) {
             item { SectionTitle(ui.word("statusLabel")) }
             item { Column {
@@ -235,9 +238,9 @@ internal fun TaskFormContent(
 }
 
 /**
- * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the hint while items are left,
- * notes for the manager, then Save progress and Complete task (each greyed out as `taskCompleteStep` says). Proof of
- * work photos are not offered (known issue #154).
+ * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the hint while items are left, the
+ * [proof] of work, notes for the manager, then Save progress and Complete task (each greyed out as `taskCompleteStep`
+ * says). It can still be left while files go up ([uploading]).
  */
 @Composable
 internal fun TaskCompleteContent(
@@ -247,9 +250,11 @@ internal fun TaskCompleteContent(
     onNotes: (String) -> Unit,
     onSaveProgress: () -> Unit,
     onComplete: () -> Unit,
+    uploading: Boolean = false,
+    proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy) null else onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy && !uploading) null else onBack, inlineTitle = true) {
         if (ui.step.showChecklist) {
             item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
             item {
@@ -276,6 +281,7 @@ internal fun TaskCompleteContent(
             }
         }
         ui.step.hint?.let { hint -> item { HelperText(hint, "taskComplete.hint") } }
+        proof?.let { files -> item { files() } }
         item { SectionTitle(word("notesLabel")) }
         item {
             PPCard {
@@ -287,13 +293,13 @@ internal fun TaskCompleteContent(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = onSaveProgress,
-                    enabled = !ui.busy && ui.step.saveProgressEnabled,
+                    enabled = !ui.busy && !uploading && ui.step.saveProgressEnabled,
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth().testTag("taskComplete.saveProgress"),
                 ) { Text(word("saveProgress")) }
                 Button(
                     onClick = onComplete,
-                    enabled = !ui.busy && ui.step.completeEnabled,
+                    enabled = !ui.busy && !uploading && ui.step.completeEnabled,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
                     modifier = Modifier.fillMaxWidth().testTag("taskComplete.confirm"),
@@ -450,7 +456,7 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
         modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
@@ -458,7 +464,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun HelperText(text: String, tag: String? = null) {
+internal fun HelperText(text: String, tag: String? = null) {
     if (text.isBlank()) return
     Text(text, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).let { if (tag != null) it.testTag(tag) else it })
 }
@@ -472,6 +478,7 @@ private fun ErrorText(text: String?, tag: String) {
 /** The New / Edit task page for [ui], wired to [c]. */
 @Composable
 internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
+    val files = c.files?.ui?.collectAsStateWithLifecycle()?.value
     TaskFormContent(
         ui,
         onCancel = c::cancelForm,
@@ -484,6 +491,19 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
         onPickDue = c::pickDue,
         onDiscard = c::discard,
         onKeepEditing = c::keepEditing,
+        uploading = files?.uploading == true,
+        attachments = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
+    )
+}
+
+/** The complete step for [ui], wired to [c]. */
+@Composable
+internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi) {
+    val files = c.files?.ui?.collectAsStateWithLifecycle()?.value
+    TaskCompleteContent(
+        ui, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask,
+        uploading = files?.uploading == true,
+        proof = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
     )
 }
 

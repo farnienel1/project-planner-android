@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.tasks
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -14,6 +15,7 @@ import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.data.TaskDraftItem
 import us.projectplanner.android.data.TaskEditing
+import us.projectplanner.android.data.TaskProof
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskCompleteStep
@@ -134,6 +136,8 @@ class TaskEditController(
      * so the tasks held when New task opened are counted.
      */
     private val latestTasks: () -> List<JsonObject>? = { null },
+    /** Null: no files here (tests of the rest of the page). */
+    attaching: TaskAttaching? = null,
 ) {
     private val _form = MutableStateFlow<TaskFormUi?>(null)
     val form: StateFlow<TaskFormUi?> = _form
@@ -143,6 +147,12 @@ class TaskEditController(
 
     private val _alert = MutableStateFlow<TaskAlert?>(null)
     val alert: StateFlow<TaskAlert?> = _alert
+
+    /** The files of the page that is open: the form's attachments, or the complete step's proof of work. */
+    val files: TaskFilesController? = attaching?.let { TaskFilesController(engine, it, scope, session) { alert -> _alert.value = alert } }
+
+    /** The save on its way: leaving the page while its files go up stops it. */
+    private var saving: Job? = null
 
     private val _deleteConfirm = MutableStateFlow<TaskDeleteConfirm?>(null)
     val deleteConfirm: StateFlow<TaskDeleteConfirm?> = _deleteConfirm
@@ -184,10 +194,10 @@ class TaskEditController(
     fun openEdit(board: TaskBoardState.Ready, task: JsonObject) {
         val id = task.text("id") ?: return
         val draft = draftOf(task)
-        scope.launch { open(board, id, draft, draft.locationId) }
+        scope.launch { open(board, id, draft, draft.locationId, task) }
     }
 
-    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String) {
+    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String, task: JsonObject? = null) {
         val retry = { if (id == null) openNew(board, jobId) else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit }
         val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(retry)
         // Every word the page shows must be in `TASK_COPY.form`: one missing is no answer, never a blank label.
@@ -197,6 +207,7 @@ class TaskEditController(
         val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry)
         val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry)
         val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry) }
+        if (files?.open(id ?: newId(), jobId, task, proof = false) == false) return rulesUnavailable(retry)
         _form.value = TaskFormUi(
             editingId = id,
             draft = draft,
@@ -264,12 +275,20 @@ class TaskEditController(
     /** Cancel: "Discard changes?" when something changed, else closes. */
     fun cancelForm() {
         val ui = _form.value ?: return
-        if (ui.busy) return
-        if (ui.changed) _form.value = ui.copy(confirmDiscard = true) else _form.value = null
+        if (ui.busy && files?.uploading != true) return
+        if (ui.changed || files?.changed == true) _form.value = ui.copy(confirmDiscard = true) else closeForm(saved = false)
     }
 
+    /** "Discard": files on their way are stopped and what went up is taken back. Not once the task itself is being saved. */
     fun discard() {
+        if (_form.value?.busy == true && files?.uploading != true) return keepEditing()
+        saving?.cancel()
+        closeForm(saved = false)
+    }
+
+    private fun closeForm(saved: Boolean) {
         _form.value = null
+        files?.close(saved)
     }
 
     fun keepEditing() = _form.update { it?.copy(confirmDiscard = false) }
@@ -277,9 +296,9 @@ class TaskEditController(
     /** "Create task" / "Save changes". */
     fun saveForm() {
         val ui = _form.value ?: return
-        if (ui.busy) return
+        if (ui.busy || files?.uploading == true) return
         _form.value = ui.copy(busy = true, errors = emptyMap())
-        scope.launch {
+        saving = scope.launch {
             // RULEBOOK §34 (P209): a job holding `JOB_TASK_LIMIT` tasks refuses the next new one, in the rulebook's
             // words, before anything is written. An edit is never refused.
             if (ui.editingId == null) {
@@ -294,18 +313,38 @@ class TaskEditController(
                     return@launch
                 }
             }
-            val result = if (ui.editingId == null) editing.create(session, ui.draft) else editing.update(session, ui.editingId, ui.draft)
+            val draft = attached(ui)
+            if (draft == null) {
+                _form.update { it?.copy(busy = false) }
+                return@launch
+            }
+            val result = if (ui.editingId == null) editing.create(session, draft) else editing.update(session, ui.editingId, draft)
             _form.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
                 TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
-                    _form.value = null
+                    closeForm(saved = true)
                     if (result != TaskSave.NothingToSave) toast(if (ui.editingId == null) "created" else "saved")
                 }
                 is TaskSave.Invalid -> _form.update { it?.copy(errors = result.errors) }
                 else -> show(result, ::saveForm)
             }
         }
+    }
+
+    /**
+     * [ui]'s draft with its files up and on it (web `TaskForm`: checked first, then sent, then saved once). Null: it can't
+     * be saved, and why has been said.
+     */
+    private suspend fun attached(ui: TaskFormUi): TaskDraft? {
+        val files = files?.takeIf { it.changed } ?: return ui.draft
+        when (val refused = editing.formRefusal(session, ui.draft, creating = ui.editingId == null)) {
+            null -> Unit
+            is TaskSave.Invalid -> { _form.update { it?.copy(errors = refused.errors) }; return null }
+            else -> { show(refused, ::saveForm); return null }
+        }
+        if (!files.sendAll()) return null
+        return ui.draft.copy(id = files.taskId.takeIf { ui.editingId == null }, attachments = files.attachments())
     }
 
     // MARK: - Start / Reopen
@@ -339,6 +378,7 @@ class TaskEditController(
             if (COMPLETE_KEYS.any { it !in copy }) return@launch rulesUnavailable(retry)
             val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
+            if (files?.open(id, "", task, proof = true) == false) return@launch rulesUnavailable(retry)
             _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"])
         }
     }
@@ -356,8 +396,10 @@ class TaskEditController(
     fun changeNotes(text: String) = _complete.update { ui -> ui?.copy(notes = ui.notesMax?.let { text.take(it) } ?: text) }
 
     fun closeComplete() {
-        if (_complete.value?.busy == true) return
+        if (_complete.value?.busy == true && files?.uploading != true) return
+        saving?.cancel()
         _complete.value = null
+        files?.close(saved = false)
     }
 
     /** "Complete task" (enabled only when `taskCompleteStep.completeEnabled`). */
@@ -368,16 +410,27 @@ class TaskEditController(
 
     private fun finish(completing: Boolean) {
         val ui = _complete.value ?: return
-        if (ui.busy) return
+        if (ui.busy || files?.uploading == true) return
         _complete.value = ui.copy(busy = true)
-        scope.launch {
-            val result = if (completing) editing.complete(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee)
-            else editing.saveProgress(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee)
+        saving = scope.launch {
+            // The proof first: the task is written once, after every file is up (web `TaskComplete`).
+            if (files?.changed == true) {
+                val stop = editing.blocked()
+                if (stop != null) show(stop) { finish(completing) }
+                if (stop != null || !files.sendAll()) {
+                    _complete.update { it?.copy(busy = false) }
+                    return@launch
+                }
+            }
+            val proof = files?.proof() ?: TaskProof()
+            val result = if (completing) editing.complete(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee, proof)
+            else editing.saveProgress(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee, proof)
             _complete.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
             when (result) {
                 TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
                     _complete.value = null
+                    files?.close(saved = true)
                     if (result != TaskSave.NothingToSave) toast(if (completing) "completed" else "progressSaved")
                 }
                 is TaskSave.NotReady -> _alert.value = result.hint?.let { TaskAlert.Failed(it) } ?: return@launch rulesUnavailable { finish(completing) }
