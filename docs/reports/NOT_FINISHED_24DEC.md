@@ -30,11 +30,10 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Taking back a request made without a signal, before it is sent: wait until it is sent (382).
 
 ## Timesheets and pay
-- The line manager's sign-off: use the iPhone or web app (152).
-- Seeing, approving, declining or changing the hours on somebody else's timesheet: use the iPhone or web app; the total shows once it is signed
-  off (152).
+- Changing the hours of a day on somebody else's timesheet, and correcting a timesheet after it is signed off: use the iPhone or web app (152).
+- Telling the person's other line managers that a timesheet was signed off: the iPhone and web app do this (152).
 - Adding price work, expenses or late extras to your own timesheet: use the iPhone or web app, before you sign (400).
-- Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
+- Changing an amount after sign-off (a late extra can be changed): use the iPhone or web app (409).
 - Seeing on your own timesheet which lines your line manager declined, or whose amount they changed: use the iPhone or web app; the total is
   right, and changed bookings do show when you sign (403).
 - The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
