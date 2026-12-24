@@ -8,7 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.DeadlineReminderRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -25,6 +25,11 @@ data class DeadlineReminderJob(
     val catalogue: List<JsonObject>,
 )
 
+/** Where a job's reminder lines go ([DeadlineReminderRows]). */
+fun interface DeadlineReminderWriting {
+    fun write(session: Session, job: DeadlineReminderJob)
+}
+
 /**
  * The lines "Deadline reminder" and "Deadline due today" in Notifications (parity A77, RULEBOOK §13; iOS
  * `NotificationService.syncDeadlineInboxNotifications`): written ahead for everybody on a deadline when a job's Deadlines
@@ -32,15 +37,15 @@ data class DeadlineReminderJob(
  * `deadlineReminderRowPlan`, so two phones write one line. These rows never go through the notice writer
  * ([BookingLeaveNotices]): that one names who caused a notice and stamps the server's time; these have neither.
  *
- * A row already stored is left alone, read or not. One the server will not show this person is written, and the security
- * rules refuse that when it is there already (§13). One that could not be read for any other reason (no signal, no answer in
- * time) waits for the next change or visit: written blind, a line this person has read would be unread again.
+ * Each row is one transaction that looks for it and only then creates it, so none waits on the phone to be sent later, over a
+ * line somebody has read by then. A row already stored is left alone, read or not. One the server will not show this person
+ * is written, and the security rules refuse that when it is there already (§13). One that could not be looked for (no signal)
+ * waits for the next change or visit: written blind, a line this person has read would be unread again.
  *
  * Best effort, as on the iPhone: it runs in the app's scope, never holds up a save, and a row not written is only logged.
  */
 class DeadlineReminderRows(
     private val engine: RulebookEngine,
-    private val reader: DocumentReader,
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
@@ -49,14 +54,14 @@ class DeadlineReminderRows(
     /** The security rules said no to a read, as opposed to no answer. */
     private val refused: (DocumentRead.Failed) -> Boolean = { it.refused },
     private val log: (String) -> Unit = {},
-) {
+) : DeadlineReminderWriting {
     /** One job at a time, one row at a time. */
     private val turn = Mutex()
 
     /** The rows found, written or refused since the app started, so none is read twice. */
     private val settled = mutableSetOf<String>()
 
-    fun write(session: Session, job: DeadlineReminderJob) {
+    override fun write(session: Session, job: DeadlineReminderJob) {
         scope.launch {
             try {
                 val left = turn.withLock { writeNow(session, job) }
@@ -77,23 +82,27 @@ class DeadlineReminderRows(
         todo.forEachIndexed { index, row ->
             // Offline, or signed out, meanwhile: the rest waits.
             if (!online.value || signedIn() != session.uid) return todo.size - index
-            val done = when (val read = reader.serverOnly(row.path)) {
-                is DocumentRead.Found -> true
-                DocumentRead.Missing -> written(session, row)
-                is DocumentRead.Failed -> refused(read) && written(session, row)
-            }
-            if (done) settled += row.path
+            if (stored(session, row)) settled += row.path
         }
         return todo.count { it.path !in settled }
     }
 
-    /** Written, or refused by the security rules: it is there already, or never may be. Asking again would change neither. */
-    private suspend fun written(session: Session, row: DeadlineReminderRow): Boolean =
-        when (val result = writer.createDocument(row.path, row.document, session.uid, SyncWriteTrigger.USER_ACTION)) {
-            WriteResult.Saved, WriteResult.PendingSync -> true
-            is WriteResult.Failed -> result.code == PERMISSION_DENIED
-            else -> false
+    /**
+     * There already, created now, or refused by the security rules (it is there already, or may not be written now): not asked
+     * again until the app restarts (known issue #852).
+     */
+    private suspend fun stored(session: Session, row: DeadlineReminderRow): Boolean {
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val there = try {
+                read(row.path) != null
+            } catch (e: Exception) {
+                if (!refused(DocumentRead.Failed(e))) throw e
+                false
+            }
+            if (!there) createDocument(row.path, row.document)
         }
+        return result is TransactionResult.Committed || (result as? TransactionResult.Failed)?.code == PERMISSION_DENIED
+    }
 
     private companion object {
         const val PERMISSION_DENIED = "permission-denied"

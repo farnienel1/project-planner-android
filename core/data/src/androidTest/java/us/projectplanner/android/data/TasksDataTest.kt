@@ -338,6 +338,7 @@ class TasksDataTest {
         val state = data.ready()
         val list = data.list(state, state.words.noFilters)!!
         assertEquals(listOf("d4", "d3"), list.listed())
+        assertEquals("the reminder lines are everybody's", listOf("d3", "d4", "d5"), state.everyItem.map { it.text("id") })
         assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 0, "behindPace" to 2, "completed" to 0), list.counts())
         assertEquals("0 of 2 complete · 0 on time · Next: Test circuits, Wed 16 Dec", list.text("summary"))
     }
