@@ -15,8 +15,9 @@ import us.projectplanner.android.data.BookingCancelledNotifier
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
-import us.projectplanner.android.data.ManagerBookingRemover
+import us.projectplanner.android.data.ManagerBookingEditor
 import us.projectplanner.android.data.ManagerTimesheetSaver
+import us.projectplanner.android.data.ReviewerChangesUndo
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.TimesheetSignedNotifier
 import us.projectplanner.android.data.offline.Connectivity
@@ -50,9 +51,14 @@ object TimesheetSignOffModule {
 
     /** ✕ on a labour line under review: the booking and the sheet's record of it in one transaction, then "Booking cancelled". */
     @Provides @Singleton
-    fun provideManagerBookingRemover(
+    fun provideManagerBookingEditor(
         engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, replayContext: ReplaySessionContext, cancelled: BookingCancelledNotifier,
-    ): ManagerBookingRemover = ManagerBookingRemover(
+    ): ManagerBookingEditor = ManagerBookingEditor(
         engine, writer, gate, connectivity.isOnline, replayContext, CoroutineScope(SupervisorJob() + Dispatchers.Default), cancelled,
     )
+
+    /** Cancel changes on a signed-off timesheet: each booking the reviewer changed goes back in a transaction of its own. */
+    @Provides @Singleton
+    fun provideReviewerChangesUndo(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): ReviewerChangesUndo =
+        ReviewerChangesUndo(engine, writer, gate, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 }

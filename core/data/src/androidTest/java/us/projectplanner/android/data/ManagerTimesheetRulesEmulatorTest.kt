@@ -47,6 +47,7 @@ import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesConfirmMessage
 import us.projectplanner.android.rulebook.timesheetSignedNoticeKey
 import java.time.Instant
 
@@ -54,7 +55,7 @@ import java.time.Instant
  * A line manager opening, deciding on and signing off somebody's timesheet, whole, against **web's real security rules** on
  * the Firebase emulator (owner answer Q7: web's `firestore.rules` read in place, never copied): the page as the app's own
  * listeners read it ([PayData] over [FirestorePlannedListener]), the app's own [ManagerTimesheetSaver],
- * [ManagerBookingRemover] and [TimesheetSignedNotifier] and the real rulebook, over a sheet the person signed with the app's
+ * [ManagerBookingEditor] and [TimesheetSignedNotifier] and the real rulebook, over a sheet the person signed with the app's
  * own [OwnTimesheetSaver] from their own page. The company's `enforcedReads`, `privatePay` and `operativeOwnLeave` switches
  * are all on: Pat is a manager and no admin, Sam an operative with an older login, whose pay is on his pay profile alone.
  *
@@ -305,7 +306,7 @@ class ManagerTimesheetRulesEmulatorTest {
     /** [who] presses ✕ on [line] and agrees. */
     private suspend fun remove(who: WriterRulesRig.Person, request: ManagerSheetRequest, line: ManagerLabourLine): ManagerSaveOutcome {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        val remover = ManagerBookingRemover(engine, rig().writer(who.db), OfflineGate(engine), MutableStateFlow(true), ReplaySessionContext(), scope)
+        val remover = ManagerBookingEditor(engine, rig().writer(who.db), OfflineGate(engine), MutableStateFlow(true), ReplaySessionContext(), scope)
         return when (val asked = remover.ask(session(who), request, line)) {
             is BookingRemovalAsked.No -> asked.outcome
             is BookingRemovalAsked.Ask -> remover.remove(session(who), request, asked.removal)
@@ -341,6 +342,97 @@ class ManagerTimesheetRulesEmulatorTest {
         val before = edit()["before"] as Map<*, *>
         assertEquals(listOf<Any?>(true, sam.uid, "p1", "19:00"), listOf(edit()["deleted"], before["operativeId"], before["projectId"], before["workEndTime"]))
         assertTrue("its day is a time, not a map", before["date"] is Timestamp)
+    }
+
+    private suspend fun <T> editing(who: WriterRulesRig.Person, work: suspend (ManagerBookingEditor) -> T): T =
+        work(ManagerBookingEditor(engine, rig().writer(who.db), OfflineGate(engine), MutableStateFlow(true), ReplaySessionContext(), CoroutineScope(Dispatchers.Default + SupervisorJob())))
+
+    /** [who] presses ⚙ on [line] and saves [typed]. */
+    private suspend fun changeHours(who: WriterRulesRig.Person, request: ManagerSheetRequest, line: ManagerLabourLine, typed: HoursTyped): ManagerSaveOutcome = editing(who) { editor ->
+        when (val asked = editor.hours(session(who), request, line)) {
+            is BookingHoursAsked.No -> asked.outcome
+            is BookingHoursAsked.Open -> editor.saveHours(session(who), request, asked.hours, typed)
+        }
+    }
+
+    /** RULEBOOK §8 1.72.0: ⚙ changes the booking's hours, or from its overtime line its rate, and records it on the sheet. */
+    @Test fun theLineManagerChangesABookingsHoursThenItsRate() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-10-16", "2026-10-31", "2026-10-21")
+        val id = signedSheet(period, end = "19:00")
+        val booking = "organizations/${rig().org}/bookings/b-2026-10-21"
+        val updated = ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEW_BOOKING_UPDATED_MESSAGE")!!)
+        val page = patReviews(id, period) { it.lines.size == 2 }
+        val (standard, overtime) = page.lines
+        val shorter = HoursTyped("07:30", "18:00", breakRemoved = true, rate = null)
+
+        assertEquals(ManagerSaveOutcome.Refused(engine.textConstant("TIMESHEET_REVIEW_BOOKING_REFUSED_MESSAGE")!!), changeHours(mo, page.request, standard, shorter))
+        val open = editing(pat) { (it.hours(session(pat), page.request, standard) as BookingHoursAsked.Open).hours to it }
+        assertEquals(listOf("07:30", "19:00", false, false), open.first.run { listOf(start, end, breakRemoved, overtimeLine) })
+        assertEquals("the hours as they are are what the page pays", page.totals!!.labour, open.second.preview(session(pat), open.first, HoursTyped("07:30", "19:00", breakRemoved = false, rate = null))!!.value)
+        assertEquals("the same hours are not saved again", ManagerSaveOutcome.Saved, changeHours(pat, page.request, standard, HoursTyped("07:30", "19:00", breakRemoved = false, rate = null)))
+        assertNull(fields(sam, id)["reviewerBookingEdits"])
+
+        assertEquals(updated, changeHours(pat, page.request, standard, shorter))
+        val changed = pat.db.document(booking).get().await()
+        assertEquals(listOf<Any?>("CUSTOM_HOURS", "07:30", "18:00", true, pat.uid, "android"), listOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved", "updatedBy", "updatedFrom").map(changed::get))
+        val edit = (fields(sam, id)["reviewerBookingEdits"] as Map<*, *>)["bookings__b-2026-10-21"] as Map<*, *>
+        assertEquals(listOf<Any?>(false, pat.uid, "19:00"), listOf(edit["deleted"], edit["editedBy"], (edit["before"] as Map<*, *>)["workEndTime"]))
+
+        // Still Pat's to review; the rate changes from the overtime line, and the booking keeps its break.
+        val again = patReviews(id, period) { fresh -> fresh.lines.any { it.id == overtime.id && it.amount != overtime.amount } }
+        assertEquals(updated, changeHours(pat, again.request, again.lines.single { it.id == overtime.id }, HoursTyped("07:30", "18:00", breakRemoved = false, rate = 3.0)))
+        val rated = pat.db.document(booking).get().await()
+        assertEquals(listOf<Any?>(3.0, true), listOf(rated.getDouble("otMultiplierOverride"), rated.get("isBreakRemoved")))
+    }
+
+    /**
+     * RULEBOOK §8 1.76.0, 1.90.0: Make changes on a signed-off sheet, then Cancel changes. One booking is changed, one removed
+     * and the expense declined; then the hours, the booking (under a new id) and the decision are back, and the sheet reads as
+     * signed off by the signature it had.
+     */
+    @Test fun changesMadeAfterSignOffAreCancelledWhole() = runBlocking<Unit> {
+        rig()
+        val period = Period("2026-08-16", "2026-08-31", "2026-08-18")
+        val org = "organizations/${rig().org}"
+        val id = signedSheet(period, end = "19:00") { booked("b-gone", sam.uid, "2026-08-19") }
+        val first = patReviews(id, period) { it.lines.size == 3 }
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.SignOff("cGF0")))
+        val signedAt = fields(pat, id)["managerSignedAt"]
+
+        suspend fun done(ok: (ManagerSheet) -> Boolean) = opens(pat, id, period) { page -> page.manager?.takeIf { it.wait == null && ok(it) } }
+        val page = done { it.signOff == ManagerSignOff.Done && it.changes == BookingChanges.AFTER_MAKE_CHANGES }
+        assertNull("nothing changed yet", page.cancelChanges)
+        val changed = page.lines.single { it.id == "op-b-2026-08-18-normal" }
+        val gone = page.lines.single { it.id == "op-b-gone-normal" }
+        val shorter = HoursTyped("07:30", "17:00", breakRemoved = false, rate = null)
+        assertEquals("not before Make changes", ManagerSaveOutcome.NotNow, changeHours(pat, page.request, changed, shorter))
+        val making = page.making(page.correction!!.signedOff)
+        assertTrue(making.making)
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, making.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.DECLINED)))
+        val updated = ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEW_BOOKING_UPDATED_MESSAGE")!!)
+        val declined = opens(pat, id, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.cancelChanges != null } }
+        assertEquals(updated, changeHours(pat, declined.making(declined.correction?.signedOff).request, changed, shorter))
+        val reopened = patReviews(id, period)
+        assertEquals(updated, remove(pat, reopened.request, gone))
+        assertFalse(pat.db.document("$org/bookings/b-gone").get().await().exists())
+
+        val cancel = done { it.cancelChanges != null && it.lines.none { line -> line.id == gone.id } }
+        assertEquals(engine.timesheetReviewerCancelChangesConfirmMessage(3), cancel.cancelChanges!!.question)
+        val undo = ReviewerChangesUndo(engine, rig().writer(pat.db), OfflineGate(engine), MutableStateFlow(true), CoroutineScope(Dispatchers.Default + SupervisorJob())) { "b-again" }
+        assertEquals(ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEWER_CANCEL_CHANGES_DONE_MESSAGE")!!), undo.cancel(session(pat), cancel.request))
+
+        assertEquals("19:00", pat.db.document("$org/bookings/b-2026-08-18").get().await().getString("workEndTime"))
+        val back = pat.db.document("$org/bookings/b-again").get().await()
+        assertEquals(listOf<Any?>("b-again", sam.uid, "p1", "b-gone", pat.uid, "android"), listOf("id", "operativeId", "projectId", "restoredFrom", "updatedBy", "updatedFrom").map(back::get))
+        assertTrue("its day and its making are times", back.get("date") is Timestamp && back.get("createdAt") is Timestamp)
+        val sheet = fields(sam, id)
+        assertEquals("the same signature", signedAt, sheet["managerSignedAt"])
+        assertEquals("approved", ((sheet["extraEntryReviews"] as Map<*, *>)["EXP-1"] as Map<*, *>)["decision"])
+        assertEquals("only the booking made again is remembered", setOf("bookings__b-gone", "bookings__b-again"), (sheet["reviewerBookingEdits"] as Map<*, *>).keys)
+        val after = done { it.lines.size == 3 && it.signOff == ManagerSignOff.Done }
+        assertEquals(listOf(null, BookingChanges.AFTER_MAKE_CHANGES), listOf(after.cancelChanges, after.changes))
     }
 
     /** What is stored as the seed takes it: every stored time (`{ seconds, nanoseconds }`) as a time again, whole seconds. */

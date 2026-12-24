@@ -76,6 +76,8 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
@@ -91,7 +93,9 @@ import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.ManagerSheet
 import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.making
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourLine
@@ -116,6 +120,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
@@ -185,14 +190,18 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         }
         Routes.TIMESHEET -> {
             val doc = page.arg("doc").orEmpty()
-            val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
+            val read by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
+            val hoursSheet by vm.hoursSheet.collectAsStateWithLifecycle()
+            // The sign-off Make changes was pressed on: a new one ends it.
+            var makingOn by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
             var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
+            val state = remember(read, makingOn) { read.making(makingOn) }
             OwnEntryFormRoute(vm, doc)
             SheetContent(
                 state,
@@ -226,8 +235,15 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onAskRemoval = vm::askRemoval,
                     onRemove = vm::removeBooking,
                     onCloseRemoval = vm::closeRemoval,
+                    onEditHours = vm::editHours,
+                    onMakeChanges = { makingOn = it },
+                    onCancelChanges = { request -> vm.cancelChanges(request) { makingOn = null } },
                 ),
             )
+            // iOS presents Edit Hours as a full sheet over the timesheet.
+            hoursSheet?.takeIf { it.documentId == doc }?.let { open ->
+                Dialog(onDismissRequest = open.sheet::cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) { WizardHoursSheetHost(open.sheet) }
+            }
         }
         Routes.OVERTIME -> {
             val state by vm.state("overtime") { it.overtimeHub }.collectAsStateWithLifecycle()
@@ -848,14 +864,21 @@ internal fun SheetContent(
     }
 }
 
+/** The page while the reviewer makes changes ([ManagerSheet.making]). */
+internal fun PageState<SheetDetail>.making(signedOff: String?): PageState<SheetDetail> {
+    val ready = this as? PageState.Ready ?: return this
+    val managed = ready.value.manager ?: return this
+    return PageState.Ready(ready.value.copy(manager = managed.making(signedOff)), ready.offline)
+}
+
 /** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
 @Composable
 internal fun SheetNoticesCard(notices: List<SheetNotice>) {
     PPCard(tag = "pay.sheet.notices") {
         notices.forEachIndexed { i, notice ->
             if (i > 0) RowDivider()
-            Row(Modifier.fillMaxWidth().background(PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
-                Text(notice.text, color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().background(if (notice.info) PPInk.BlueTint else PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
+                Text(notice.text, color = if (notice.info) PPInk.BlueText else PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
         }
     }

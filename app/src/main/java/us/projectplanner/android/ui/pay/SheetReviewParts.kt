@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import us.projectplanner.android.R
+import us.projectplanner.android.data.EntryButtons
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryDecisions
@@ -76,30 +77,31 @@ internal data class SheetReviewActions(
 
 /** iOS's two review cards, expenses first then price work, each only when it has rows (`reviewExpensesCard`). */
 internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetReviewActions) {
-    val canDecide = sheet.review?.canDecide == true
+    val expensesDecided = sheet.expenses.any { sheet.buttons(it) == EntryButtons.DECIDE }
+    val priceWorkDecided = sheet.priceWork.any { sheet.buttons(it) == EntryButtons.DECIDE }
     actions.ui.message?.let { message ->
         item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("pay.review.message")) }
     }
     if (sheet.expenses.isNotEmpty()) {
-        item { GroupTitle(stringResource(if (canDecide) R.string.pay_review_expenses_required else R.string.pay_expenses)) }
+        item { GroupTitle(stringResource(if (expensesDecided) R.string.pay_review_expenses_required else R.string.pay_expenses)) }
         item {
             PPCard(tag = "pay.review.expenses") {
                 sheet.expenses.forEachIndexed { i, entry ->
                     if (i > 0) RowDivider()
                     val base = stringResource(R.string.pay_review_expense_subtitle, PayFormat.day(entry.dayKey), entry.jobNumber)
-                    ReviewRow(entry, withEvidence(base, entry), canDecide, actions, "pay.review.expenses")
+                    ReviewRow(entry, withEvidence(base, entry), sheet.buttons(entry), actions, "pay.review.expenses")
                 }
             }
         }
     }
     if (sheet.priceWork.isNotEmpty()) {
-        item { GroupTitle(stringResource(if (canDecide) R.string.pay_review_price_work_required else R.string.pay_price_work_tile)) }
+        item { GroupTitle(stringResource(if (priceWorkDecided) R.string.pay_review_price_work_required else R.string.pay_price_work_tile)) }
         item {
             PPCard(tag = "pay.review.priceWork") {
                 sheet.priceWork.forEachIndexed { i, entry ->
                     if (i > 0) RowDivider()
                     val base = stringResource(R.string.pay_review_agreed_with, entry.agreedManagerName, PayFormat.day(entry.dayKey), entry.jobNumber)
-                    ReviewRow(entry, withEvidence(base, entry), canDecide, actions, "pay.review.priceWork")
+                    ReviewRow(entry, withEvidence(base, entry), sheet.buttons(entry), actions, "pay.review.priceWork")
                 }
             }
         }
@@ -118,9 +120,8 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
  */
 @Composable
 internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
-    if (sheet.review?.canDecide != true) return
     val key = actions.editing ?: return
-    val entry = (sheet.expenses + sheet.priceWork).firstOrNull { SheetReviewUi.key(it) == key } ?: return
+    val entry = (sheet.expenses + sheet.priceWork).firstOrNull { SheetReviewUi.key(it) == key && sheet.buttons(it) != EntryButtons.NONE } ?: return
     AmountEditSheet(
         entry = entry,
         currencySymbol = sheet.currencySymbol,
@@ -139,10 +140,13 @@ internal fun withEvidence(base: String, entry: SheetEntry): String = if (entry.e
  * iOS `managerExtraRow`: title, subtitle, the decision label, the amount and, while the reviewer may decide, the action
  * bar. A declined row is drawn at 55 %. The amount follows iOS: while deciding, a declined amount is struck through in
  * grey and an edited one shows the original struck and the revised amount in blue; otherwise the amount it pays
- * ([SheetEntry.decidedAmount], `timesheetEntryEffectiveAmount`).
+ * ([SheetEntry.decidedAmount], `timesheetEntryEffectiveAmount`). One its person changed after it was declined pays nothing
+ * until it is decided again: it says so, struck through, with neither ✓ nor ✕ chosen (web, RULEBOOK §8 1.167.0). While making
+ * changes to a signed-off sheet there is no ✓.
  */
 @Composable
-internal fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, actions: SheetReviewActions, tag: String) {
+internal fun ReviewRow(entry: SheetEntry, subtitle: String, buttons: EntryButtons, actions: SheetReviewActions, tag: String) {
+    val waiting = entry.declinedWaiting
     val declined = entry.decision == TimesheetEntryDecisions.DECLINED
     val edited = entry.decision == "edited"
     Column(Modifier.fillMaxWidth().alpha(if (declined) 0.55f else 1f).padding(14.dp).testTag("$tag.${entry.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -153,7 +157,10 @@ internal fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, 
                 Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = strike)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = strike, modifier = Modifier.testTag("$tag.${entry.id}.subtitle"))
                 // While deciding, the action bar shows the decision (iOS has no label there).
-                if (!canDecide) ReviewDecisionLabel(entry.decision, "$tag.${entry.id}.decision")
+                if (waiting != null) Text(
+                    waiting, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText,
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.AmberTint).padding(horizontal = 8.dp, vertical = 3.dp).testTag("$tag.${entry.id}.waiting"),
+                ) else if (buttons == EntryButtons.NONE) ReviewDecisionLabel(entry.decision, "$tag.${entry.id}.decision")
             }
             Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
                 val amount = entry.amount
@@ -164,19 +171,19 @@ internal fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, 
                         Text(amount, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.testTag("$tag.${entry.id}.original"))
                         Text(decided, fontWeight = FontWeight.Bold, color = PPInk.BlueText, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
                     }
-                    declined -> Text(amount, fontWeight = FontWeight.Bold, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
+                    declined || waiting != null -> Text(amount, fontWeight = FontWeight.Bold, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
                     else -> Text(decided ?: amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
                 }
             }
         }
-        if (canDecide) {
+        if (buttons != EntryButtons.NONE) {
             val busy = actions.ui.busy != null
             val saving = actions.ui.busy == SheetReviewUi.key(entry)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // iOS `TimesheetManagerReviewActionBar`: ✓ is selected for approved, pending (read as approved) and
                 // edited (`isReviewApproved`); ✕ for declined; the other one is greyed.
-                val approvedLike = entry.decision != TimesheetEntryDecisions.DECLINED
-                ActionButton(
+                val approvedLike = !declined && waiting == null
+                if (buttons == EntryButtons.DECIDE) ActionButton(
                     Icons.Rounded.Check, PPInk.Green, selected = approvedLike, inactive = declined, enabled = !busy,
                     label = stringResource(R.string.pay_review_approve, entry.title), tag = "$tag.${entry.id}.approve",
                 ) { actions.onDecide(entry, TimesheetEntryDecisions.APPROVED) }

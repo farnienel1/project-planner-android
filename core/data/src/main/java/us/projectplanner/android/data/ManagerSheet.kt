@@ -8,8 +8,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetLineAmount
+import us.projectplanner.android.rulebook.TimesheetMakeChanges
 import us.projectplanner.android.rulebook.claimEvidenceCountText
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
@@ -31,6 +33,7 @@ import us.projectplanner.android.rulebook.signedTimesheetActions
 import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetCorrectionOption
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLabourLineReviewActions
@@ -38,7 +41,14 @@ import us.projectplanner.android.rulebook.timesheetLateExtraReviewable
 import us.projectplanner.android.rulebook.timesheetLateExtrasPending
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
+import us.projectplanner.android.rulebook.timesheetMakeChangesAction
+import us.projectplanner.android.rulebook.timesheetMakeChangesHelp
 import us.projectplanner.android.rulebook.timesheetPayrollLines
+import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesConfirmMessage
+import us.projectplanner.android.rulebook.timesheetReviewerCancelChangesOffered
+import us.projectplanner.android.rulebook.timesheetReviewerSessionRecords
+import us.projectplanner.android.rulebook.timesheetRevisionDraft
+import us.projectplanner.android.rulebook.timesheetRevisionReviewerMayEditBookings
 import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotals
@@ -56,6 +66,8 @@ data class ManagerSheetRequest(
     val who: SheetReviewer,
     /** The person's signature on the page (`timesheetLoadedSheet`'s `operativeSignedAt`): a sign-off stands only beside this one. */
     val shownPersonSignedAt: String?,
+    /** The reviewer pressed Make changes on the signed-off sheet the page shows ([ReviewStanding.reopenable]). */
+    val makingChanges: Boolean = false,
 )
 
 /**
@@ -83,7 +95,22 @@ data class ReviewStanding(
     val payChanged: Boolean,
     /** What changed, in the reviewer's words. */
     val message: String?,
-)
+    /** Signed off and not exported: Make changes opens the review again (`timesheetMakeChangesAction` `reopenReview`). */
+    val reopenable: Boolean = false,
+    /** ⚙ and ✕, no ✓, on the bookings of a revision the person has not signed yet (`timesheetRevisionReviewerMayEditBookings`). */
+    val revisionBookingsOpen: Boolean = false,
+    /**
+     * ✓ ✕ ⚙ on an entry its person changed after it was declined (`timesheetEntryDeclinedWaiting`) on the sheet of somebody who
+     * signs their own: nobody counter-signs it, so it is decided here until it is exported (RULEBOOK §8, 1.167.0).
+     */
+    val declinedOpen: Boolean = false,
+) {
+    /** Make changes is on, and the sheet is still the signed-off one it was pressed on. */
+    fun makingChanges(request: ManagerSheetRequest): Boolean = request.makingChanges && reopenable
+
+    /** ⚙ and ✕ on the labour lines. */
+    fun bookingsOpen(request: ManagerSheetRequest): Boolean = canReview || revisionBookingsOpen || makingChanges(request)
+}
 
 /**
  * [ReviewStanding] of [stored] for [who], where [change] is `signedTimesheetChangeForPeriod` over the pay run's live bookings
@@ -105,6 +132,7 @@ suspend fun RulebookEngine.reviewStanding(stored: JsonObject, change: JsonElemen
     val lateOnly = reopened && bookingsChanged == false && !entriesChanged
     val open = who.reviewer && actionsAllowed && !exported && !forPerson
     val canReview = open && !who.subjectSelfSigned && personSigned && (!managerSigned || forLineManager && !lateOnly)
+    val makeChanges = if (!who.reviewer) null else (timesheetMakeChangesAction(stored, who.subjectSelfSigned, reopened, revisionAllowed = false) ?: return null).value
     return ReviewStanding(
         canReview = canReview,
         managerSigned = managerSigned,
@@ -117,6 +145,9 @@ suspend fun RulebookEngine.reviewStanding(stored: JsonObject, change: JsonElemen
         signedEntriesChanged = entriesChanged,
         payChanged = forLineManager && (row["payChangedBookingIds"] as? JsonArray)?.isNotEmpty() == true,
         message = row.text("reviewerMessage")?.takeIf(String::isNotBlank),
+        reopenable = makeChanges == TimesheetMakeChanges.REOPEN_REVIEW,
+        revisionBookingsOpen = who.reviewer && timesheetRevisionReviewerMayEditBookings(stored) ?: return null,
+        declinedOpen = who.reviewer && who.subjectSelfSigned && actionsAllowed && !exported,
     )
 }
 
@@ -152,9 +183,10 @@ data class ManagerLabourLine(
     /** `timesheetLineAmountShown`: what it pays, and the old amount struck through beside it. */
     val amount: String,
     val amountWas: String?,
-    /** `timesheetLabourLineReviewActions`, while the sheet is open for review. */
+    /** `timesheetLabourLineReviewActions`: ✓ while the sheet is open for review, ✕ and ⚙ also where [ManagerSheet.changes] says. */
     val canApprove: Boolean,
     val canRemoveBooking: Boolean,
+    val canEditBooking: Boolean = false,
 )
 
 /** The Breakdown card's figures (iOS `reviewTotals`, `timesheetTotals`), formatted. */
@@ -199,6 +231,37 @@ sealed interface ManagerSignOff {
     ) : ManagerSignOff
 }
 
+/** When ⚙ and ✕ show on the labour lines (and, while making changes, on the signed price work and expenses). */
+enum class BookingChanges {
+    NONE,
+
+    /** Now: the sheet is open for review, or it is a revision the person has not signed yet. */
+    OPEN,
+
+    /** Once the reviewer presses Make changes. */
+    AFTER_MAKE_CHANGES,
+}
+
+/** "Correct this timesheet" on a signed-off sheet (`timesheetCorrectionOption`), in the rulebook's words. */
+data class ManagerCorrection(
+    val label: String,
+    val help: String?,
+    /** What pressing it opens; null: only [help], which says why nothing can be corrected here. */
+    val action: String?,
+    /** While making changes: `TIMESHEET_MAKE_CHANGES_ACTIVE_NOTE` and `TIMESHEET_MAKE_CHANGES_CANCEL_LABEL`. */
+    val activeNote: String,
+    val stopLabel: String,
+    /** The sign-off it is offered on: Make changes ends when the sheet has another one. */
+    val signedOff: String,
+)
+
+/** "Cancel changes": what the reviewer changed since the sheet was signed off goes back ([ReviewerChangesUndo]). */
+data class ManagerCancelChanges(
+    val label: String,
+    /** `timesheetReviewerCancelChangesConfirmMessage`. */
+    val question: String,
+)
+
 /** Why no labour is shown yet: `timesheetSnapshotReady`'s words, or `TIMESHEET_LINES_FAILED_MESSAGE` ([failed]). */
 data class ManagerWait(val message: String, val failed: Boolean)
 
@@ -221,7 +284,19 @@ data class ManagerSheet(
     /** The organisation's currency (`resolveOrganizationCurrency`). */
     val currency: String,
     val request: ManagerSheetRequest,
+    val changes: BookingChanges = BookingChanges.NONE,
+    /** [ReviewStanding.declinedOpen]. */
+    val declinedOpen: Boolean = false,
+    val correction: ManagerCorrection? = null,
+    val cancelChanges: ManagerCancelChanges? = null,
+    /** Make changes is on ([making]). */
+    val making: Boolean = false,
 )
+
+/** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
+fun ManagerSheet.making(signedOff: String?): ManagerSheet =
+    if (signedOff == null || changes != BookingChanges.AFTER_MAKE_CHANGES || correction?.signedOff != signedOff) this
+    else copy(changes = BookingChanges.OPEN, making = true, request = request.copy(makingChanges = true))
 
 /**
  * Works out [ManagerSheet] (parity A67; iOS `OperativeTimesheetReviewView`). The lines are the ones the person's own sheet
@@ -274,8 +349,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
-        // The line manager's decisions count here once they have signed and while they review (iOS `applyLiveReview`).
-        val decisionsApply = managerSigned || standing.canReview
+        // The line manager's decisions count before anyone signs too, as in the copy a signature makes; an exported sheet keeps
+        // the figures it was exported with (RULEBOOK §8, 1.167.0; web `decisionsApply`).
+        val decisionsApply = managerSigned || !exportedAtStored || stored["weeklyReportOverride"] is JsonObject
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
             managerSigned = decisionsApply, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, isRevision = isRevision,
@@ -292,9 +368,20 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             ) ?: return null,
             notices = buildList {
                 standing.message?.let { add(SheetNotice("change", it)) }
+                if (standing.revisionBookingsOpen && !standing.canReview && !standing.reopenable) {
+                    add(SheetNotice("revedit", engine.textConstant("TIMESHEET_REVISION_REVIEWER_EDIT_NOTE") ?: return null, info = true))
+                }
                 if (payroll.any { it.flag("isOverlapping") == true }) add(SheetNotice("overlap", engine.overlappingBookingNote(true) ?: return null))
             },
             canReview = standing.canReview,
+            changes = when {
+                standing.canReview || standing.revisionBookingsOpen -> BookingChanges.OPEN
+                standing.reopenable -> BookingChanges.AFTER_MAKE_CHANGES
+                else -> BookingChanges.NONE
+            },
+            declinedOpen = standing.declinedOpen,
+            correction = (correction(request, stored, loaded, standing, engine.personSignatureName(inputs.person) ?: return null) ?: return null).value,
+            cancelChanges = (cancelChanges(request, stored) ?: return null).value,
             lateExtras = late,
             lateExtrasNote = if (late.any { it.reviewable }) engine.textConstant("TIMESHEET_LATE_EXTRAS_REVIEWER_MESSAGE") ?: return null else null,
             signOff = when {
@@ -307,6 +394,36 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             currency = currency,
             request = request,
         )
+    }
+
+    /** What a reviewer is offered on a signed-off sheet. An exported one is corrected in a revision, not built here yet. */
+    private suspend fun correction(
+        request: ManagerSheetRequest, stored: JsonObject, loaded: JsonObject, standing: ReviewStanding, personName: String,
+    ): Answered<ManagerCorrection>? {
+        val selfSigned = request.who.subjectSelfSigned
+        val option = engine.timesheetCorrectionOption(stored, selfSigned, standing.reopened, revisionAllowed = false, nextRevisionLabel = null, personName) ?: return null
+        val help = option.help ?: (engine.timesheetMakeChangesHelp(null, stored, selfSigned, standing.reopened, revisionAllowed = false) ?: return null).value
+        if (option.action == null && help == null) return Answered(null)
+        return Answered(ManagerCorrection(
+            label = option.label,
+            help = help,
+            action = option.action.takeIf { option.hasButton },
+            activeNote = engine.textConstant("TIMESHEET_MAKE_CHANGES_ACTIVE_NOTE") ?: return null,
+            stopLabel = engine.textConstant("TIMESHEET_MAKE_CHANGES_CANCEL_LABEL") ?: return null,
+            signedOff = loaded.text("managerSignedAt").orEmpty(),
+        ))
+    }
+
+    /** Offered to a reviewer who changed something on the signed-off sheet. A draft revision has Cancel revision instead. */
+    private suspend fun cancelChanges(request: ManagerSheetRequest, stored: JsonObject): Answered<ManagerCancelChanges>? {
+        val none = Answered<ManagerCancelChanges>(null)
+        if (!request.who.reviewer || !(engine.timesheetReviewerCancelChangesOffered(stored) ?: return null)) return none
+        if ((engine.timesheetRevisionDraft(stored, null, "", "", liveDiffers = false) ?: return null).value != null) return none
+        val count = engine.timesheetReviewerSessionRecords(stored)?.size ?: return null
+        return Answered(ManagerCancelChanges(
+            label = engine.textConstant("TIMESHEET_REVIEWER_CANCEL_CHANGES_LABEL") ?: return null,
+            question = engine.timesheetReviewerCancelChangesConfirmMessage(count) ?: return null,
+        ))
     }
 
     private suspend fun lines(
@@ -325,6 +442,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val shownAmounts = engine.timesheetLineAmountsShown(amounts, decisionsApply) ?: return null
         val money = engine.formatMoneyEach(shownAmounts.flatMap { listOfNotNull(it.amount, it.was) }, currency) ?: return null
         val actions = engine.timesheetLabourLineReviewActions(stored, rows) ?: return null
+        val changeable = standing.canReview || standing.revisionBookingsOpen || standing.reopenable
         val multiplied = engine.parseMultipliedHoursTexts(rows.map { it.text("details").orEmpty() }) ?: return null
         var next = 0
         return shown.mapIndexed { i, line ->
@@ -340,7 +458,8 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                 amount = money[next++],
                 amountWas = if (shownAmounts[i].was != null) money[next++] else null,
                 canApprove = standing.canReview && actions[i].approve,
-                canRemoveBooking = standing.canReview && actions[i].removeBooking,
+                canRemoveBooking = changeable && actions[i].removeBooking,
+                canEditBooking = changeable && actions[i].editBooking,
             )
         }
     }

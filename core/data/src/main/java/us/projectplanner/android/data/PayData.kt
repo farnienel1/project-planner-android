@@ -79,6 +79,7 @@ import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
+import us.projectplanner.android.rulebook.timesheetEntriesDeclinedWaiting
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryListTitles
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
@@ -264,6 +265,11 @@ data class SheetEntry(
      */
     val shownAmount: String? = null,
     val shownAmountWas: String? = null,
+    /**
+     * `TIMESHEET_ENTRY_DECLINED_WAITING_LABEL` on an entry the person changed after their line manager declined it
+     * (`timesheetEntryDeclinedWaiting`, 1.167.0): it pays nothing until it is reviewed again. Null on every other entry.
+     */
+    val declinedWaiting: String? = null,
 )
 
 /**
@@ -278,7 +284,20 @@ data class SheetReview(
      * yet (P232, known issue #152): the decisions are held back and the page says why.
      */
     val heldForBookingCheck: Boolean = false,
+    /** ✓ ✕ ⚙ on an entry its person changed after it was declined ([SheetEntry.declinedWaiting]), on a self-signed sheet. */
+    val declinedOpen: Boolean = false,
 )
+
+/** What a reviewer may press on one price work or expense entry. */
+enum class EntryButtons {
+    NONE,
+
+    /** ✕ and ⚙ on a signed-off entry, while making changes. */
+    CHANGE,
+
+    /** ✓ ✕ ⚙. */
+    DECIDE,
+}
 
 /** One timesheet, read only (iOS own sheet and Review Timesheet, without the actions). */
 data class SheetDetail(
@@ -343,7 +362,14 @@ data class SheetDetail(
     val cards: OwnSheetCards? = null,
     /** "Payment Runs and Payouts" on the person's own sheet. */
     val payRuns: SheetPayRuns? = null,
-)
+) {
+    /** What the reviewer may press on [entry]: every part of the answer is the rulebook's ([ReviewStanding]). */
+    fun buttons(entry: SheetEntry): EntryButtons = when {
+        review?.canDecide == true || review?.declinedOpen == true && entry.declinedWaiting != null -> EntryButtons.DECIDE
+        review != null && manager?.making == true -> EntryButtons.CHANGE
+        else -> EntryButtons.NONE
+    }
+}
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
 data class OvertimeHub(
@@ -1325,6 +1351,7 @@ class PayData(
             val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
             val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
             val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
+            val waiting = engine.timesheetEntriesDeclinedWaiting(listOf(row))?.single() ?: return null
             val shown = if (ownPage && amount != null && decided != null) {
                 engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = managerSigned)?.single() ?: return null
             } else null
@@ -1341,10 +1368,12 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
-                editAmount = if (payVisible) revised ?: amount else null,
-                editAmountText = if (payVisible) money(revised ?: amount) else null,
+                // One changed since it was declined opens on its own new amount, never the £0 of the old decision.
+                editAmount = if (!payVisible) null else if (waiting) amount else revised ?: amount,
+                editAmountText = if (!payVisible) null else money(if (waiting) amount else revised ?: amount),
                 shownAmount = money(shown?.amount),
                 shownAmountWas = money(shown?.was),
+                declinedWaiting = if (waiting) engine.textConstant("TIMESHEET_ENTRY_DECLINED_WAITING_LABEL") ?: return null else null,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -1461,7 +1490,7 @@ class PayData(
                 total = total,
                 managerNote = data.text("managerNote")?.takeIf(String::isNotBlank),
                 // The bookings are checked here, so nothing is held back for them any more (P232).
-                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false) else review,
+                review = if (manager != null) review?.copy(canDecide = manager.canReview, heldForBookingCheck = false, declinedOpen = manager.declinedOpen) else review,
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
                 labour = labour,

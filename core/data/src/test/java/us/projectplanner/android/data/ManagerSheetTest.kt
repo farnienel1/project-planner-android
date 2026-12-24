@@ -104,7 +104,7 @@ class ManagerSheetTest {
             "timesheetLateExtraReviewable" to { a -> flag(a[0].jsonObject["state"] != JsonPrimitive("ignored") && a[1].jsonObject["exported"] != JsonPrimitive(true)) },
             "timesheetLateExtraLabel" to { _ -> JsonPrimitive("Waiting for the line manager") },
             "claimEvidenceCountText" to { _ -> JsonPrimitive("1 piece of evidence") },
-        ) + changes.associate { (name, answer) -> name to { _: JsonArray -> answer } }
+        ) + cannedMakeChangesRules + changes.associate { (name, answer) -> name to { _: JsonArray -> answer } }
         return base.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
     }
 
@@ -155,7 +155,8 @@ class ManagerSheetTest {
         assertFalse(sheet.canReview)
         assertTrue(sheet.lines.none { it.canApprove })
         assertEquals(ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false), sheet.signOff)
-        assertEquals("not theirs to decide yet: the entries as entered", JsonPrimitive("raw"), asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"])
+        // RULEBOOK §8 1.167.0: the line manager's decisions count before anyone signs too, as in the copy a signature makes.
+        assertEquals(JsonPrimitive("decided"), asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"])
     }
 
     /** Not known never counts as unchanged: until the server's bookings are in, nothing may be decided or signed. */
@@ -237,8 +238,74 @@ class ManagerSheetTest {
         assertFalse(build(signed, who = SheetReviewer(reviewer = false, subjectSelfSigned = false))!!.canReview)
     }
 
+    /** RULEBOOK §8 1.76.0 A1: ⚙ and ✕, no ✓, once the reviewer pressed Make changes, for this sign-off only. */
+    @Test fun aSignedOffSheetOffersMakeChangesAndTheButtonsWaitForThePress() = runTest {
+        val offered = answers(
+            "timesheetMakeChangesAction" to JsonPrimitive("reopenReview"),
+            "timesheetCorrectionOption" to json("""{"action":"makeChanges","label":"Correct this timesheet","help":"Change or remove bookings.","hasButton":true}"""),
+        )
+        val stored = json("""{"person":true,"manager":true,"managerSignedAt":"2026-12-02T10:00:00.000Z"}""")
+        val sheet = build(stored, offered)!!
+        assertEquals(BookingChanges.AFTER_MAKE_CHANGES, sheet.changes)
+        assertEquals(listOf(false, true, true), sheet.lines[0].run { listOf(canApprove, canRemoveBooking, canEditBooking) })
+        assertEquals(
+            ManagerCorrection("Correct this timesheet", "Change or remove bookings.", "makeChanges", "Making changes: use the cog or the cross.", "Stop making changes", "2026-12-02T10:00:00.000Z"),
+            sheet.correction,
+        )
+        assertEquals(listOf(flag(true), flag(false), flag(false)), asked.getValue("timesheetMakeChangesAction").last()[1].jsonObject.run { listOf("viewerIsReviewer", "viewerIsSubject", "selfSigned").map(::get) })
+
+        assertFalse("nothing is open before the press", sheet.making || sheet.request.makingChanges)
+        assertEquals(sheet, sheet.making(null))
+        assertEquals("another sign-off since ends it", sheet, sheet.making("2026-12-01T10:00:00.000Z"))
+        val making = sheet.making("2026-12-02T10:00:00.000Z")
+        assertTrue(making.making && making.request.makingChanges)
+        assertEquals(BookingChanges.OPEN, making.changes)
+
+        // Exported: corrected in a revision, which this page does not make yet.
+        val exported = build(json("""{"person":true,"manager":true,"exported":true}"""))!!
+        assertEquals(BookingChanges.NONE, exported.changes)
+        assertNull(exported.correction)
+        assertTrue(exported.lines.none { it.canEditBooking || it.canRemoveBooking })
+        // An old signed copy: only why.
+        val old = build(stored, answers("timesheetMakeChangesHelp" to JsonPrimitive("Signed before 14 Nov.")))!!.correction!!
+        assertEquals(listOf(null, "Signed before 14 Nov."), listOf(old.action, old.help))
+        // Not a reviewer.
+        assertNull(build(stored, offered + answers(), who = SheetReviewer(reviewer = false, subjectSelfSigned = false))!!.correction)
+    }
+
+    /** RULEBOOK §8 1.76.0 B1: the bookings of a revision nobody has signed yet may be changed at once. */
+    @Test fun aRevisionNotSignedYetOpensItsBookings() = runTest {
+        val sheet = build(JsonObject(emptyMap()), answers("timesheetRevisionReviewerMayEditBookings" to flag(true)), isRevision = true)!!
+        assertEquals(BookingChanges.OPEN, sheet.changes)
+        assertTrue(sheet.lines.all { it.canEditBooking && it.canRemoveBooking && !it.canApprove })
+        assertEquals(SheetNotice("revedit", "You can change this revision's bookings.", info = true), sheet.notices.first())
+        assertNull(sheet.correction)
+    }
+
+    @Test fun changesMadeSinceTheSignOffMayBeCancelledExceptOnADraftRevision() = runTest {
+        val offered = arrayOf(
+            "timesheetReviewerCancelChangesOffered" to flag(true),
+            "timesheetReviewerSessionRecords" to Json.parseToJsonElement("""[{"key":"bookings__b1","kind":"booking","value":{}},{"key":"review__extra__e1","kind":"review","value":{}}]"""),
+            "timesheetReviewerCancelChangesConfirmMessage" to JsonPrimitive("Cancel the 2 changes you made?"),
+        )
+        val stored = json("""{"person":true,"manager":true}""")
+        assertEquals(ManagerCancelChanges("Cancel changes", "Cancel the 2 changes you made?"), build(stored, answers(*offered))!!.cancelChanges)
+        assertEquals(JsonPrimitive(2), asked.getValue("timesheetReviewerCancelChangesConfirmMessage").last()[0])
+        val draft = json("""{"draft":true,"reviewerActs":true,"changes":{"bookingEdits":1},"canSend":true,"sendLabel":"Send","help":"Help","cancelLabel":"Cancel revision"}""")
+        assertNull(build(stored, answers(*offered, "timesheetRevisionDraftState" to draft))!!.cancelChanges)
+        assertNull(build(stored, answers(*offered), who = SheetReviewer(reviewer = false, subjectSelfSigned = false))!!.cancelChanges)
+        assertNull(build(stored)!!.cancelChanges)
+    }
+
+    @Test fun aSelfSignedSheetOpensItsDeclinedEntriesUntilItIsExported() = runTest {
+        val own = SheetReviewer(reviewer = true, subjectSelfSigned = true)
+        assertTrue(build(signed, who = own)!!.declinedOpen)
+        assertFalse(build(json("""{"person":true,"exported":true}"""), who = own)!!.declinedOpen)
+        assertFalse(build(signed)!!.declinedOpen)
+    }
+
     @Test fun aRuleWithoutAnAnswerIsRulesUnavailable() = runTest {
-        for (rule in listOf("personSignatureName", "timesheetTotals", "timesheetSnapshotReady", "signedTimesheetChangeForPeriod", "signedTimesheetActions", "timesheetLabourLineReviewActions", "timesheetLineAmountShown", "timesheetLateExtrasSummary", "isTimesheetManagerSigned")) {
+        for (rule in listOf("timesheetMakeChangesAction", "timesheetCorrectionOption", "timesheetRevisionReviewerMayEditBookings", "timesheetReviewerCancelChangesOffered", "personSignatureName", "timesheetTotals", "timesheetSnapshotReady", "signedTimesheetChangeForPeriod", "signedTimesheetActions", "timesheetLabourLineReviewActions", "timesheetLineAmountShown", "timesheetLateExtrasSummary", "isTimesheetManagerSigned")) {
             assertNull(rule, build(signed, answers() - rule))
         }
     }
