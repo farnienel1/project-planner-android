@@ -31,6 +31,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +60,7 @@ import us.projectplanner.android.ui.deadlines.DeadlineListUi
 import us.projectplanner.android.ui.deadlines.DeadlineTimelineUi
 import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
 import us.projectplanner.android.ui.deadlines.DeadlinesUi
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.site.HealthSafetyContent
 import us.projectplanner.android.ui.site.SiteAuditDetailContent
 import us.projectplanner.android.ui.site.VariationDetailContent
@@ -76,6 +78,8 @@ import us.projectplanner.android.ui.tasks.TaskDetailUi
 @RunWith(AndroidJUnit4::class)
 class FileReportContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val label = "Report a problem with this file"
     private val form = FileReportForm(

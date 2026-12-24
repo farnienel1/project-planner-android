@@ -28,6 +28,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,12 +40,15 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.AttachmentPicker
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Add variation, Edit and the status control (parity A52; iOS `VariationEditorSheet`, `VariationDetailView.statusControl`). */
 @RunWith(AndroidJUnit4::class)
 class VariationEditorContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     /** Every call the form makes, as "name(arguments)". */
     private val calls = mutableListOf<String>()

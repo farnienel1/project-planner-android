@@ -125,6 +125,7 @@ class TasksContentTest {
         rule.showUnderEachCondition(content = {
             JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true), {}, {}, {}, onNewTask = { picked += "new" })
         }) { condition ->
+            for (stat in listOf("active", "overdue", "completed")) rule.assertTextsNotCut("jobTasks.stat.$stat")
             rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.empty"))
             rule.onNodeWithTag("jobTasks.empty.create").assertUsable().performClick()
             rule.assertTextsNotCut("jobTasks.empty")

@@ -22,6 +22,8 @@
     <string name="materials_history_title">Quote &amp; order history</string>
     <string name="materials_history_subtitle">Every quote and order sent for this job</string>
     <string name="materials_history_empty_title">No quotes or orders for this job yet</string>
+    <string name="materials_history_failed_title">Could not load history</string>
+    <string name="materials_history_failed_detail">Check your connection. The quotes and orders show here once they load.</string>
     <string name="materials_history_empty_detail">When you send a quote or order to a wholesaler, it appears here.</string>
     <string name="materials_history_quote">QUOTE</string>
     <string name="materials_history_order">ORDER</string>

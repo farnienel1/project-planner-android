@@ -393,7 +393,7 @@ class ManagerTimesheetRulesEmulatorTest {
 
     /**
      * RULEBOOK §8 1.76.0, 1.90.0: Make changes on a signed-off sheet, then Cancel changes. One booking is changed, one removed
-     * and the declined expense approved; then the hours, the booking (under a new id) and the decision are back, and the sheet
+     * and the declined expense given an amount; then the hours, the booking (under a new id) and the decision are back, and the sheet
      * reads as signed off by the signature it had. (The other way round, an approved expense declined and then cancelled, the
      * rulebook leaves it at £0 on every app: known issue #840, P785.) The removed one is on a job Pat manages: web's rules
      * let only the job's manager or an admin make a booking again.
@@ -418,10 +418,12 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals("not before Make changes", ManagerSaveOutcome.NotNow, changeHours(pat, page.request, changed, shorter))
         val making = page.making(page.correction!!.signedOff)
         assertTrue(making.making)
-        assertEquals(ManagerSaveOutcome.Saved, save(pat, making.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals("Make changes has no ✓", ManagerSaveOutcome.NotNow, save(pat, making.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, making.request, ManagerAction.Amount(TimesheetAmountEditLists.EXPENSES, "EXP-1", "10")))
+        assertEquals("edited", ((fields(pat, id)["extraEntryReviews"] as Map<*, *>)["EXP-1"] as Map<*, *>)["decision"])
         val updated = ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEW_BOOKING_UPDATED_MESSAGE")!!)
-        val approved = opens(pat, id, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.cancelChanges != null } }
-        assertEquals(updated, changeHours(pat, approved.making(approved.correction?.signedOff).request, changed, shorter))
+        val paid = opens(pat, id, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.cancelChanges != null } }
+        assertEquals(updated, changeHours(pat, paid.making(paid.correction?.signedOff).request, changed, shorter))
         val reopened = patReviews(id, period)
         assertEquals(updated, remove(pat, reopened.request, gone))
         assertFalse(pat.db.document("$org/bookings/b-gone").get().await().exists())

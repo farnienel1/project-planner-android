@@ -1,5 +1,17 @@
 # Android progress
 
+## Status, 24 Dec 2026, night
+
+**43 of the 82 screens in `docs/ANDROID_PARITY_CHECKLIST.md` match the iPhone (✅, 52%); 39 are partly done (🟡).** [Certain, counted from the
+table] That was 14 this morning. Each of the 39 rows names the part that is left. Most wait for a rule the rulebook does not have yet, and the
+site map waits for the owner. Nothing here has been tried on a real phone yet, so no screen has the owner's own tick.
+
+- What a user would miss: `docs/reports/NOT_FINISHED_24DEC.md`.
+- What went in today, what waits and what the owner must do: the top of `docs/HANDOVER.md`.
+- What the next rulebooks bring, screen by screen: `docs/coordinator/WEB_NEXT.md`.
+
+Everything below is history.
+
 ## Final status for the parity push, 19 Dec 2026, 00:45 UK (deadline 03:00)
 
 Plain answer: **Android did not reach parity with the iPhone by Sat 19 Dec 03:00.** [Certain] On `main`, 7 of the 82

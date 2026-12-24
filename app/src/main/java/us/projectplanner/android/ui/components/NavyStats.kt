@@ -34,15 +34,16 @@ fun statTint(highlight: Boolean): Color = if (highlight) PPColor.WarningAmber el
  * them. When one figure's longest word is wider than its share, or its label needs more than iOS's two lines (large text on
  * a small phone), they stand under each other instead, so a figure such as "4.5h OT × 1.5 = 6.75h" is never split inside a
  * number and no label ends in "…". [compact] is iOS's `PPStatRow`
- * (`.title2` figures, 22), used by the booking pages; `PPStat`'s are `.title` (28). Look only, no rule.
+ * (`.title2` figures, 22), used by the booking pages; `PPStat`'s are `.title` (28). [shrinkTo]: the figure stays on one
+ * line, drawn down to this share of its size first (a wholesaler's `statTile`: `lineLimit(1)`, 0.55). Look only, no rule.
  */
 @Composable
-fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour: Color = PPColor.OnNavyCaption, compact: Boolean = false) {
+fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour: Color = PPColor.OnNavyCaption, compact: Boolean = false, shrinkTo: Float? = null) {
     val typography = MaterialTheme.typography
     val figure = (if (compact) typography.headlineSmall else typography.headlineMedium).copy(fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
     val words = stats.map { stat ->
         maxOf(
-            widestWord(stat.value, figure),
+            if (shrinkTo == null) widestWord(stat.value, figure) else lineWidth(stat.value, figure.copy(fontSize = figure.fontSize * shrinkTo)),
             widestWord(stat.label, typography.labelMedium),
             widestWord(stat.hint.orEmpty(), typography.labelSmall),
         )
@@ -51,7 +52,7 @@ fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour:
     val label = typography.labelMedium
     Layout(
         contents = listOf(
-            { stats.forEach { Stat(it, figure, if (compact) 4.dp else 6.dp, labelColour) } },
+            { stats.forEach { Stat(it, figure, if (compact && shrinkTo == null) 4.dp else 6.dp, labelColour, shrinkTo) } },
             { repeat(stats.size - 1) { Box(Modifier.background(PPColor.OnNavyStroke)) } },
         ),
         modifier = modifier.fillMaxWidth(),
@@ -88,9 +89,12 @@ fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour:
  * lines, then the hint in `.caption2`. Tagged `<tag>`, `<tag>.value` and `<tag>.label`.
  */
 @Composable
-private fun Stat(stat: NavyStat, figure: TextStyle, gap: Dp, labelColour: Color) {
+private fun Stat(stat: NavyStat, figure: TextStyle, gap: Dp, labelColour: Color, shrinkTo: Float?) {
     Column(Modifier.testTag(stat.tag), verticalArrangement = Arrangement.spacedBy(gap)) {
-        Text(stat.value, style = figure, color = stat.tint, modifier = Modifier.testTag("${stat.tag}.value"))
+        Text(
+            stat.value, style = figure, color = stat.tint, maxLines = if (shrinkTo == null) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+            autoSize = shrinkTo?.let { IosLineLimitShrink(figure.fontSize, minScale = it) }, modifier = Modifier.testTag("${stat.tag}.value"),
+        )
         Text(
             stat.label, style = MaterialTheme.typography.labelMedium, color = labelColour, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("${stat.tag}.label"),
@@ -99,6 +103,13 @@ private fun Stat(stat: NavyStat, figure: TextStyle, gap: Dp, labelColour: Color)
             Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = if (stat.hintTint != null) FontWeight.SemiBold else null, color = stat.hintTint ?: labelColour, modifier = Modifier.testTag("${stat.tag}Hint"))
         }
     }
+}
+
+/** The width in px of [text] on one line. Look only. */
+@Composable
+private fun lineWidth(text: String, style: TextStyle): Int {
+    val measurer = rememberTextMeasurer()
+    return remember(text, style, measurer) { measurer.measure(text, style, softWrap = false).size.width }
 }
 
 /** The width in px of [text]'s widest word. Words end at spaces only: a range such as "07:30–13:00" stays whole. Look only. */

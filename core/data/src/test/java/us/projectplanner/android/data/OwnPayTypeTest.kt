@@ -70,7 +70,8 @@ class OwnPayTypeTest {
         "effectivePermissions" to { json("{}") },
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { empty },
-        "parseInvoicing" to { json("{}") },
+        "parseInvoicing" to { json("""{"paymentDateMode":"recurring","recurringPaymentDay":"friday"}""") },
+        "capitalizeTimesheetWeekday" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.replaceFirstChar(Char::uppercase)) },
         "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
         "resolveOrganizationCurrency" to { JsonPrimitive("GBP") },
         "rosterPeople" to { a -> obj("people" to a[0], "userIdAliases" to json("{}")) },
@@ -136,7 +137,10 @@ class OwnPayTypeTest {
         "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
         "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },
+        // My Timesheets, which the landing's button reads: nothing is stored.
         "timesheetVersionsForPeriod" to { empty },
+        "timesheetDocumentId" to { JsonPrimitive("timesheet_1") },
+        "selectableTimesheetPaymentRunPeriods" to { empty },
         "parsePayeClaimReportDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "payeClaimReportRows" to { json("""{"period":"26 Oct – 25 Nov","totalAmount":"£120.00","itemCount":1,"generated":"11 Dec 2026, 12:00 by Pia"}""") },
         "parseOvertimeReportDocument" to { a -> JsonObject(mapOf("id" to a[0], "start" to JsonPrimitive("2026-10-26"), "end" to JsonPrimitive("2026-11-25"))) },
@@ -229,6 +233,7 @@ class OwnPayTypeTest {
     @Test fun myTimesheetsShowsForTheSelfEmployedOnly() = bothWays { on ->
         assertEquals("Pia is PAYE", false, pages("pia", on).landing().showsMine)
         assertEquals("Sam is self-employed", true, pages("sam", on).landing().showsMine)
+        assertEquals("the pay day under the run", PayDay(weekday = "Friday"), pages("sam", on).landing().payDay)
     }
 
     @Test fun thePayeOvertimeButtonAndHubFollowThePayType() = bothWays { on ->

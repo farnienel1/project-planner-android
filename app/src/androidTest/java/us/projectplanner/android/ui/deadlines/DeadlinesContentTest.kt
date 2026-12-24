@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,12 +15,14 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,6 +76,12 @@ class DeadlinesContentTest {
     @Test fun aJobsDeadlinesHaveTheCalendarAtTheTop() {
         rule.setContent { DeadlinesContent(ready(), {}, {}, {}) }
         rule.assertFamilyTile("deadlines.headingIcon", PPFamily.Plan, 40.dp)
+    }
+
+    /** Known issue #825: a job's stored list can hold one deadline twice; the page stopped the app on it. Both show. */
+    @Test fun aDeadlineStoredTwiceIsListedTwice() {
+        rule.setContent { DeadlinesContent(ready(listOf(DeadlineSample.group("thisWeek", "This week", DeadlineSample.card, DeadlineSample.card))), {}, {}, {}) }
+        rule.onAllNodesWithTag("deadlines.row.d1").assertCountEquals(2)
     }
 
     @Test fun aMovedDeadlineShowsTheRulebooksNoteOnItsCardAndDetail() {

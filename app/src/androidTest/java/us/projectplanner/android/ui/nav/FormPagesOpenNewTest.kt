@@ -24,10 +24,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.hideKeyboard
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.pressBack
 
 /**
@@ -37,6 +39,8 @@ import us.projectplanner.android.ui.pressBack
 @RunWith(AndroidJUnit4::class)
 class FormPagesOpenNewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     class Form : ViewModel() {
         var typed by mutableStateOf("")

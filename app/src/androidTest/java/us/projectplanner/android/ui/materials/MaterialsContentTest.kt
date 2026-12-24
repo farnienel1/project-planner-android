@@ -222,6 +222,18 @@ class MaterialsContentTest {
         rule.assertLiftedTile("materialsHistory.empty", PPFamily.Plan, on = PPInk.Card)
     }
 
+    /** iOS's "Could not load history" (MaterialsProjectListUI.swift:436–450), never "No quotes or orders" after a read that failed. */
+    @Test fun aHistoryThatCouldNotLoadSaysSo() {
+        var ui by mutableStateOf<PageState<MaterialHistoryUi>>(PageState.Ready(MaterialHistoryUi(true, emptyList()), offline = true))
+        rule.setContent { JobMaterialHistoryContent(ui, onBack = {}) }
+        rule.assertLiftedTile("materialsHistory.failed", PPFamily.Alert, on = PPInk.Card)
+        rule.onNodeWithText("Could not load history").assertIsDisplayed()
+        rule.onNodeWithTag("materialsHistory.empty").assertDoesNotExist()
+        rule.runOnIdle { ui = PageState.Ready(MaterialHistoryUi(true, emptyList())) }
+        rule.onNodeWithTag("materialsHistory.failed").assertDoesNotExist()
+        rule.onNodeWithTag("materialsHistory.empty").assertExists()
+    }
+
     @Test fun theHistoryListsSendsAndOpensOne() {
         val send = MaterialSendUi(
             id = "s1", isQuote = false, sentAt = "5 Dec 2026 at 09:00", itemCount = 1, sentBy = "Ada Admin",

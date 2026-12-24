@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -266,5 +267,28 @@ class ReadPlanReadersTest {
             ),
         )
         assertEquals(emptyList<JsonObject>(), engine.parseHolidays(emptyList(), zone))
+    }
+
+    /**
+     * Known issues #824 and #827: a date stored in nanoseconds is one no calendar has, so the packed readers fail on that
+     * record ("Invalid time value"; web proposal P786). The rest of the tasks stay; the job, leave, booking and pay-rate
+     * lists are not read, because one record short would give a wrong warning, balance or pay. (The iPhone keeps such a booking
+     * without its times and Warnings says bookings could not be read; it reads leave and pay rates one record at a time.)
+     * Once the readers read it as no date, all of them are listed and this test says so.
+     */
+    @Test fun aRecordTheReaderFailsOnLeavesTheRestOfTheTasksAndStopsAListAFigureNeeds() = runTest {
+        fun rows(fields: (String) -> String) =
+            listOf("r1" to "1796601600000", "r2" to "1796601600000000000").map { (id, date) -> StoredDocument(id, objOf(fields(date))) }
+        val tasks = rows { """{"title":"Task","projectId":"p","dueDate":$it}""" }
+        assertEquals(listOf("r1"), answered(engine.parseTasks(tasks, zone)).map { (it["id"] as JsonPrimitive).content })
+        assertNull("no task was read", engine.parseTasks(tasks.drop(1), zone))
+        val jobs = rows { """{"siteName":"Site","startDate":$it}""" }
+        assertEquals(1, answered(engine.parseJobs(jobs.take(1), "projects", zone)).size)
+        assertNull("jobs", engine.parseJobs(jobs, "projects", zone))
+        val leave = rows { """{"userId":"sam","startDate":$it,"endDate":$it,"status":"approved"}""" }
+        assertEquals(1, answered(engine.parseHolidays(leave.take(1), zone)).size)
+        assertNull("leave", engine.parseHolidays(leave, zone))
+        val rates = rows { """{"userId":"sam","effectiveAt":$it,"dayRate":200}""" }
+        assertNull("pay-rate history", engine.parsePayRateHistoryDocuments(rates, zone))
     }
 }
