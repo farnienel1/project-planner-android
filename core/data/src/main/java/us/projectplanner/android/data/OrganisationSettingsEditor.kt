@@ -32,7 +32,9 @@ import us.projectplanner.android.rulebook.lineManagerReminderSummary
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetSubmissionAfterPaymentDayChange
 import us.projectplanner.android.rulebook.timesheetSubmissionAfterPaymentWeekdayChange
+import us.projectplanner.android.rulebook.weekdayDayRateNote
 import us.projectplanner.android.rulebook.weekdayPaidDayPreview
+import us.projectplanner.android.rulebook.weekendBreakFor
 import us.projectplanner.android.rulebook.weekendCountsAsHours
 import us.projectplanner.android.rulebook.weekendDayPreview
 import us.projectplanner.android.rulebook.companyDetailsValidationError
@@ -74,6 +76,8 @@ import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
 import us.projectplanner.android.rulebook.validatePayrollTimePolicy
+import us.projectplanner.android.rulebook.weekendDayRateNote
+import us.projectplanner.android.rulebook.weekendLunchBreakCopy
 import us.projectplanner.android.rulebook.withDerivedWeekdayPaidHours
 import us.projectplanner.android.rulebook.clashScanDays
 import us.projectplanner.android.rulebook.listedCurrentLabourPeople
@@ -380,6 +384,21 @@ data class HoursPreview(
     val sunday: String?,
     /** "Week at a glance"'s hours (A72). */
     val glance: HoursGlance = HoursGlance(),
+    /** `weekdayDayRateNote(draft)`. */
+    val dayRateNote: String? = null,
+    /** `saturday` and `sunday`: the lunch break as the rule reads it, and the day's own note. */
+    val weekend: Map<String, WeekendHours> = emptyMap(),
+)
+
+/** A weekend day's lunch break (`weekendBreakFor`, worded by `weekendLunchBreakCopy`) and its `weekendDayRateNote`. */
+data class WeekendHours(
+    val lunchTitle: String,
+    val lunchDetail: String?,
+    val paid: Boolean,
+    val minutes: JsonPrimitive,
+    val start: String,
+    val end: String,
+    val dayRateNote: String?,
 )
 
 /** The hours in iOS `weekAtAGlanceCard`; null when the rulebook gave none. */
@@ -563,6 +582,23 @@ class OrganisationSettingsEditor(
                 saturdayCountsAs = countsAs("saturday"),
                 sundayCountsAs = countsAs("sunday"),
             ),
+            dayRateNote = engine.weekdayDayRateNote(policy),
+            weekend = listOf("saturday", "sunday").mapNotNull { day -> weekendHours(policy, day)?.let { day to it } }.toMap(),
+        )
+    }
+
+    /** Null without an answer: the page then offers no lunch fields for that day. */
+    private suspend fun weekendHours(policy: JsonObject, day: String): WeekendHours? {
+        val lunch = engine.weekendBreakFor(policy, policy[day] as? JsonObject ?: return null) ?: return null
+        val copy = engine.weekendLunchBreakCopy(policy, day) ?: return null
+        return WeekendHours(
+            lunchTitle = copy.text("title") ?: return null,
+            lunchDetail = copy.text("detail")?.ifBlank { null },
+            paid = lunch.flag("paid") ?: return null,
+            minutes = lunch["minutes"] as? JsonPrimitive ?: return null,
+            start = lunch.text("start").orEmpty(),
+            end = lunch.text("end").orEmpty(),
+            dayRateNote = engine.weekendDayRateNote(policy, day),
         )
     }
 

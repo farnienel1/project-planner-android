@@ -202,6 +202,24 @@ class OrganisationSettingsEditorTest {
         assertEquals(HoursGlance(), silent.glance)
     }
 
+    @Test fun theWeekendLunchIsTheRulesAndOffersNothingWithoutAnAnswer() = runTest {
+        val policy = json("""{"unpaidBreakMinutes":30,"saturday":{"breakMinutes":45},"sunday":{}}""")
+        val rules = cannedOfflineRules + builders + mapOf<String, (JsonArray) -> JsonElement>(
+            "withDerivedWeekdayPaidHours" to { a -> a[0] },
+            "validatePayrollTimePolicy" to { _ -> JsonNull },
+            "weekendBreakFor" to { a ->
+                assertEquals("the whole draft is passed", policy, a[0])
+                if (a[1] == policy["saturday"]) json("""{"paid":false,"minutes":45,"start":"11:30","end":"12:15"}""") else JsonNull
+            },
+            "weekendLunchBreakCopy" to { a -> json("""{"title":"Lunch break on ${(a[1] as JsonPrimitive).content}","detail":"DETAIL"}""") },
+            "weekendDayRateNote" to { a -> if (a[1] == JsonPrimitive("saturday")) JsonPrimitive("SAT NOTE") else JsonNull },
+            "weekdayDayRateNote" to { _ -> JsonPrimitive("NOTE") },
+        )
+        val preview = editor(CannedEngine(rules)).hoursPreview(policy, policy, "Europe/London")!!
+        assertEquals("NOTE", preview.dayRateNote)
+        assertEquals(mapOf("saturday" to WeekendHours("Lunch break on saturday", "DETAIL", paid = false, JsonPrimitive(45), "11:30", "12:15", "SAT NOTE")), preview.weekend)
+    }
+
     // MARK: who, and the connection
 
     @Test fun aManagerSavesNothing() = runTest {
