@@ -351,10 +351,10 @@ internal fun TaskActionBar(
     }
 }
 
-/** "New task" in a job's Tasks bar (iOS `ProjectDetailView` "+"), shown only where `taskAccess.canCreate`. */
+/** "New task" in a job's Tasks bar (iOS `ProjectDetailView` "+") and the Tasks page's, shown only where `taskAccess.canCreate`. */
 @Composable
-internal fun NewTaskButton(label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.testTag("jobTasks.newTask")) {
+internal fun NewTaskButton(label: String, tag: String = "jobTasks.newTask", onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag(tag)) {
         // On the navy, white; under the system bar (the job's Tasks page, as iOS), the app's tint like the back chevron.
         Icon(Icons.Rounded.Add, contentDescription = label, tint = if (LocalOnNavy.current) Color.White else PPColor.Tint)
     }

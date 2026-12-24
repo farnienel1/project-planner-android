@@ -290,10 +290,14 @@ fun TasksHubScreen(
     // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`): both are live listeners
     // here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    TasksHubContent(
-        ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
-        refresh = PageRefresh(refreshing) { refresher.refresh() },
-    )
+    val newTask by viewModel.newTask.collectAsStateWithLifecycle()
+    HubNewTaskHost(newTask) {
+        TasksHubContent(
+            ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
+            refresh = PageRefresh(refreshing) { refresher.refresh() },
+            onNewTask = { newTask?.start() },
+        )
+    }
 }
 
 @Composable
@@ -306,6 +310,7 @@ internal fun TasksHubContent(
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
     refresh: PageRefresh? = null,
+    onNewTask: () -> Unit = {},
 ) {
     val ready = ui as? TasksHubUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -315,6 +320,8 @@ internal fun TasksHubContent(
         tag = "tasks",
         onBack = onBack,
         refresh = refresh,
+        // Web's Tasks page has New task here; the iPhone's has none (known issue #725).
+        actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), "tasks.newTask", onNewTask) },
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -416,7 +423,7 @@ internal fun JobTasksContent(
         tag = "jobTasks",
         onBack = onBack,
         // iOS `ProjectDetailView` tasks "+" (AddProjectTaskView), where `taskAccess.canCreate` (parity A42).
-        actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
+        actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onClick = onNewTask) },
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {

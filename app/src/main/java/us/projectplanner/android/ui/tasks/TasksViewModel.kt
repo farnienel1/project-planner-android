@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.data.WorksListData
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -89,7 +90,7 @@ data class TaskCardUi(
     }
 }
 
-/** The Tasks hub (iOS `TasksDetailView`), read only. */
+/** The Tasks hub (iOS `TasksDetailView`). */
 sealed interface TasksHubUi {
     data object Loading : TasksHubUi
     data object RulesUnavailable : TasksHubUi
@@ -104,13 +105,24 @@ sealed interface TasksHubUi {
         val offline: Boolean,
         /** Filters (n), the sort menu, the chips and the sheet; null only in tests that leave them out. */
         val filter: TaskFilterUi? = null,
+        /** `taskAccess(role).canCreate`: "New task" shows in the bar. */
+        val canCreate: Boolean = false,
     ) : TasksHubUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel() {
+class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore, private val editing: TaskEditor) : ViewModel() {
     private val data = MutableStateFlow<TasksData?>(null)
+
+    private val _newTask = MutableStateFlow<HubNewTask?>(null)
+    /** New task from this page; null until [open]. */
+    val newTask: StateFlow<HubNewTask?> = _newTask
+
+    /** The board as last read, for the New task form's people and job. */
+    private val board: StateFlow<TaskBoardState> = data
+        .flatMapLatest { it?.board ?: flowOf(TaskBoardState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TaskBoardState.Loading)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     private val scope = MutableStateFlow<String?>(null)
     /** Null: `TASK_DEFAULT_TAB` (the first of `TASK_TABS`, Active). */
@@ -127,8 +139,18 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope)
+        val org = shared.organization(session)
+        data.value = TasksData(shared.engine, org, session, viewModelScope)
         filtering.value = TaskListFilters(shared.engine, session.timeZone)
+        _newTask.value = HubNewTask(
+            TaskEditController(
+                shared.engine, editing, viewModelScope, session,
+                latestTasks = { (board.value as? TaskBoardState.Ready)?.allTasks },
+            ),
+            board = { board.value },
+            jobs = { kind -> WorksListData(shared.engine, org, shared.listener, session, kind, viewModelScope).list },
+            scope = viewModelScope,
+        )
         viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
     }
 
@@ -179,6 +201,7 @@ class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterS
                     tasks = TaskCardUi.list(board, slice.tabs[tab].orEmpty()),
                     offline = board.failedSources > 0,
                     filter = filter,
+                    canCreate = board.access["canCreate"] == true,
                 )
             }
         }
