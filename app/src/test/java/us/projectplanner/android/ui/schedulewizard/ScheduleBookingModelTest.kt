@@ -565,7 +565,7 @@ open class ScheduleBookingModelTest {
     @Test
     fun aClashOnAJobWrittenInOtherCapitalsStillNamesTheJob() = runTest(UnconfinedTestDispatcher()) {
         val ids = listOf("job-2", "JOB-2").associate { "normalizeDocumentId [\"$it\"]" to "\"job-2\"" }
-        suspend fun row(answers: Map<String, String>): WizardConflictRow? {
+        suspend fun picker(answers: Map<String, String>): PickerUi {
             val saver = Saver(
                 plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" }.map { clash(input, it.dayKey) }) },
                 report = { BookingSaveReport(CONFIRMED) },
@@ -577,10 +577,21 @@ open class ScheduleBookingModelTest {
             h.model.openPicker()
             h.model.togglePicked(ann.key)
             advanceUntilIdle()
-            return h.model.picker.value!!.rows.firstOrNull { it.person.key == ann.key }?.rows?.singleOrNull()
+            return h.model.picker.value!!
         }
-        assertEquals("Already booked · 08:00–12:00 · C2 Two", row(ids)?.clashDetail)
-        assertNull("no answer: no row is worded without its job", row(emptyMap()))
+        fun PickerUi.clash() = rows.firstOrNull { it.person.key == ann.key }?.rows?.singleOrNull()
+        val answered = picker(ids)
+        assertEquals("Already booked · 08:00–12:00 · C2 Two", answered.clash()?.clashDetail)
+        assertFalse(answered.planUnavailable)
+        // No answer: no row is worded without its job (the words for one are there, as the rulebook gives them), and Select
+        // people says the rules could not be loaded.
+        val job = ""","job":{"jobNumber":"C2","siteName":"Two"}"""
+        val jobless = SCHEDULE_WIZARD_ANSWERS.keys.single { job in it }.replace(job, "") to
+            """{"lines":["08:00–12:00 · Another job"],"detail":"Already booked · 08:00–12:00 · Another job"}"""
+        val silent = picker(mapOf(jobless))
+        assertNull(silent.clash())
+        assertTrue(silent.planUnavailable)
+        assertFalse(silent.canSave)
     }
 
     @Test

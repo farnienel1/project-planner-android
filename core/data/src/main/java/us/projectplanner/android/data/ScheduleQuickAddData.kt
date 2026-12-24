@@ -180,7 +180,7 @@ class ScheduleQuickAddData(
         )
         val context = bookingPlanContext(
             engine, sources, saver, session, listOf(dayKey), personIds, snapshot.labour, snapshot.schedule, snapshot.viewer,
-            snapshot.jobs, snapshot.managers, snapshot.users, snapshot.operatives, snapshot.storedUsers, snapshot.storedOperatives,
+            snapshot.jobs, snapshot.twinSmallWorks, snapshot.managers, snapshot.users, snapshot.operatives, snapshot.storedUsers, snapshot.storedOperatives,
         ) ?: return null
         return BookingSaveInput(
             requests = listOf(request),

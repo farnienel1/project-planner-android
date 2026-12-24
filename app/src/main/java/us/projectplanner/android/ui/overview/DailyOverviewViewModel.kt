@@ -372,7 +372,7 @@ class DailyOverviewViewModel @Inject constructor(
             val withEdits = slot != Slot.TODAY
             val editable = if (withEdits) {
                 if (slot == Slot.HISTORIC) shownHistoric = session to state else shown = session to state
-                editableRows(session, state)
+                editRows.editable(session, state)
             } else emptySet()
             val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptyMap()
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
@@ -421,52 +421,8 @@ class DailyOverviewViewModel @Inject constructor(
 
     // MARK: - Edit booking (wave 3 slice 3 part C1; iOS DailyOverviewView.openEditSheet / dailyOverviewEditSheet)
 
-    /**
-     * A row's stored booking (iOS `RowDocuments`): labour (`op-`), manager schedule (`mgr-`) and subcontractor rows. A
-     * subcontractor row carries no `bookingId`; its id is `sub-{booking id}` (`dailyOverviewDay`, iOS DailyOverviewView
-     * `openEditSheet` reads it the same way).
-     */
-    private fun storedBooking(row: JsonObject, state: DailyOverviewState.Ready): EditableBooking? {
-        return when (row.text("kind")) {
-            "operative" -> row.text("bookingId")?.let { id -> state.labourDocuments[id]?.let { EditableBooking(BookingCollection.LABOUR, id, it) } }
-            "manager" -> row.text("bookingId")?.let { id -> state.managerDocuments[id]?.let { EditableBooking(BookingCollection.MANAGER_SCHEDULE, id, it) } }
-            "subcontractor" -> row.text("id")?.takeIf { it.startsWith(SUB_ROW_PREFIX) }?.removePrefix(SUB_ROW_PREFIX)?.let { id ->
-                state.subcontractorDocuments[id]?.let { EditableBooking(BookingCollection.SUBCONTRACTOR, id, it) }
-            }
-            else -> null
-        }
-    }
-
-    /** A row Edit booking can open, with the job its card names (null for Site survey). */
-    private data class EditRow(val row: JsonObject, val booking: EditableBooking, val job: JsonObject?, val place: String?)
-
-    /**
-     * The By project and Site survey rows that open Edit booking. "Other" rows stay read only, and an "Unknown job" card
-     * (no loaded job) too, as iOS.
-     */
-    private fun editRows(state: DailyOverviewState.Ready): List<EditRow> {
-        val out = mutableListOf<EditRow>()
-        for (card in state.day.objects("jobCards")) {
-            val jobId = card.text("jobId") ?: continue
-            val job = state.jobs.firstOrNull { it.text("id") == jobId } ?: continue
-            val place = "${card.text("jobNumber").orEmpty()} ${card.text("siteName").orEmpty()}".trim()
-            for (row in card.objects("people")) storedBooking(row, state)?.let { out += EditRow(row, it, job, place) }
-        }
-        for (row in state.day.objects("siteSurveyRows")) storedBooking(row, state)?.let { out += EditRow(row, it, null, null) }
-        return out
-    }
-
-    /**
-     * `canScheduleOperatives` (iOS `canOpenJobScheduling`, `canBookLabour`) and `canWriteBooking` for each row's booking
-     * ([BookingEditor.mayEdit]). No answer: not editable (never a guess).
-     */
-    private suspend fun editableRows(session: Session, state: DailyOverviewState.Ready): Set<String> {
-        if (engine.canScheduleOperatives(session.userDocument) != true) return emptySet()
-        val viewer = state.viewer ?: return emptySet()
-        return editRows(state).filter { r ->
-            bookingEditor.mayEdit(BookingAccess(viewer, r.job, state.managers), r.booking, session.timeZone) == true
-        }.mapNotNull { it.row.text("id") }.toSet()
-    }
+    /** The rows that open Edit booking, each with its booking and its booking's own job. */
+    private val editRows = OverviewEditRows(engine, bookingEditor)
 
     /**
      * Opens Edit booking for the row [rowId] of the day shown. [siteSurveyPlace] is the iPhone's place word for a Site
@@ -486,15 +442,16 @@ class DailyOverviewViewModel @Inject constructor(
 
     private suspend fun open(rowId: String, siteSurveyPlace: String, historic: Boolean) {
         val (session, state) = (if (historic) shownHistoric else shown) ?: return
-        val edit = editRows(state).firstOrNull { it.row.text("id") == rowId }?.let { it.copy(booking = bookingEditor.withUnsentEdits(session, it.booking)) } ?: return
+        val edit = editRows.of(state).firstOrNull { it.row.text("id") == rowId }?.let { it.copy(booking = bookingEditor.withUnsentEdits(session, it.booking)) } ?: return
         val viewer = state.viewer ?: return
-        val access = BookingAccess(viewer, edit.job, state.managers)
         // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
+        val job = editRows.jobOf(edit, state)
+        val access = BookingAccess(viewer, job?.value, state.managers)
         val policy = state.settings["payrollPolicy"] as? JsonObject
         val organization = state.organization
         val dayLabel = engine.timesheetChangeDayLabel(state.dayKey)
         val remove = bookingEditor.removeAction(access, edit.booking, session.timeZone)
-        if (policy == null || organization == null || dayLabel == null) {
+        if (job == null || policy == null || organization == null || dayLabel == null) {
             post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
             return
         }
@@ -627,9 +584,6 @@ class DailyOverviewViewModel @Inject constructor(
         _notice.update { if (it?.id == id) null else it }
     }
 }
-
-/** `dailyOverviewDay`'s id prefix for a subcontractor booking row (`sub-{booking id}`). */
-private const val SUB_ROW_PREFIX = "sub-"
 
 /** A rulebook answer's boolean field (true only when the rulebook said true). */
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
