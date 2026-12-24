@@ -55,6 +55,7 @@ internal fun AttachAuditContent(audits: AttachableAudits, chosen: String?, note:
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (audits) {
                 AttachableAudits.Loading -> LoadingRow("attachAudit")
+                AttachableAudits.NotLoaded -> Text(stringResource(R.string.attach_audit_not_loaded), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("attachAudit.notLoaded"))
                 AttachableAudits.RulesUnavailable -> Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("attachAudit.rulesUnavailable"))
                 is AttachableAudits.Ready -> if (audits.audits.isEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(24.dp).testTag("attachAudit.empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {

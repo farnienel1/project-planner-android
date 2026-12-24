@@ -1,15 +1,19 @@
 package us.projectplanner.android.data
 
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -26,7 +30,6 @@ import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
-import java.io.File
 
 /**
  * The upload of a file put on a deadline or a task ([AttachmentUploader]) and the site audits to choose from
@@ -177,5 +180,28 @@ class AttachmentUploaderTest {
         )
         assertEquals(listOf<PlannedQuery>(PlannedQuery.Where("siteAudits", "projectId", "==", listOf("job-1"))), listener.asked.single())
         assertEquals(AttachableAudits.RulesUnavailable, attachableAudits(CannedEngine(emptyMap()), listener, session, "job-1").toList().last())
+    }
+
+    /** Offline with none kept on the phone the listener never says more: it says so after the wait, never "none" and never for ever loading. */
+    @Test fun withNoServerAnswerTheAuditsAreNotLoadedYet() = runTest {
+        val nothing = PlannedRows(emptyList(), fromCache = true, failedSources = 0)
+        val server = MutableStateFlow(nothing)
+        val listener = object : PlannedListener by Rows(emptyList()) {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = server
+        }
+        val seen = mutableListOf<AttachableAudits>()
+        backgroundScope.launch { attachableAudits(CannedEngine(emptyMap()), listener, session, "job-1", offlineWaitMs = 1_000).collect { seen += it } }
+        advanceTimeBy(999)
+        assertEquals(listOf<AttachableAudits>(AttachableAudits.Loading), seen)
+        advanceTimeBy(2)
+        assertEquals(listOf(AttachableAudits.Loading, AttachableAudits.NotLoaded), seen)
+        // Back online, the server says there are none.
+        server.value = PlannedRows(emptyList(), fromCache = false, failedSources = 0)
+        runCurrent()
+        assertEquals(AttachableAudits.Ready(emptyList()), seen.last())
+        // A listener that fails is not "none" either, and is not waited for.
+        server.value = PlannedRows(emptyList(), fromCache = false, failedSources = 1)
+        runCurrent()
+        assertEquals(AttachableAudits.NotLoaded, seen.last())
     }
 }

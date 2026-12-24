@@ -76,12 +76,13 @@ class TaskFilesContentTest {
     @Test fun theFormShowsThemAndCanBeLeftWhileTheyGoUp() {
         var uploading by mutableStateOf(true)
         rule.setContent { TaskFormContent(form(busy = true), { events += "cancel" }, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, uploading = uploading, attachments = { Section(files, enabled = false) }) }
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskFiles"))
         rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
         rule.onNodeWithTag("taskForm.cancel").assertIsEnabled().performClick()
         assertEquals(listOf("cancel"), events)
         uploading = false
         rule.onNodeWithTag("taskForm.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskFiles"))
+        rule.onNodeWithTag("taskFiles.add.camera").assertIsNotEnabled()
     }
 
     @Test fun theCompleteStepOffersProofOfWork() {

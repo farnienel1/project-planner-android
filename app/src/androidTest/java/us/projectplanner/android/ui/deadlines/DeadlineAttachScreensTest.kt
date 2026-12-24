@@ -49,7 +49,7 @@ class DeadlineAttachScreensTest {
     @Test fun aFileAndASiteAuditAreAttachedOnTheForm() {
         var ui by mutableStateOf(DeadlineSample.form())
         rule.setContent { DeadlineFormContent(ui, { events += "close" }, {}, {}, {}, { events += "save" }, onFile = { events += "file" }, onAudit = { events += "audit" }) }
-        rule.onNodeWithTag("deadlineForm").performScrollToNode(hasTestTag("deadlineForm.audit"))
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.audit"))
         rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("None — tap to upload")
         rule.onNodeWithTag("deadlineForm.audit.value", useUnmergedTree = true).assertTextEquals("None — tap to attach one")
         rule.onNodeWithTag("deadlineForm.file").performClick()
@@ -60,6 +60,7 @@ class DeadlineAttachScreensTest {
         // While the file goes up the form can still be closed; nothing on it can be changed.
         ui = ui.copy(busy = true, uploading = true)
         rule.onNodeWithTag("deadlineForm.file").performClick()
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.close"))
         rule.onNodeWithTag("deadlineForm.close").performClick()
         assertEquals(listOf("file", "audit", "close"), events)
         ui = ui.copy(uploading = false, stored = StoredUpload("p", "u"))
@@ -83,6 +84,8 @@ class DeadlineAttachScreensTest {
         assertEquals(listOf("done"), events)
         shown = AttachableAudits.Ready(emptyList())
         rule.onNodeWithText("Create a site audit on this job first, then attach it here.").assertExists()
+        shown = AttachableAudits.NotLoaded
+        rule.onNodeWithText("The site audits for this job haven't loaded yet. They appear when you're back online.").assertExists()
         shown = AttachableAudits.RulesUnavailable
         rule.onNodeWithTag("attachAudit.rulesUnavailable").assertExists()
     }
@@ -90,7 +93,7 @@ class DeadlineAttachScreensTest {
     @Test fun attachingStaysUsableOnEveryPhone() {
         rule.showUnderEachCondition(content = { DeadlineFormContent(DeadlineSample.form(edit = true).copy(picked = file, siteAudit = DeadlineAudit("A-1", "Riser cupboard")), {}, {}, {}, {}, {}, onFile = {}, onAudit = {}) }) {
             listOf("deadlineForm.file", "deadlineForm.audit").forEach { tag ->
-                rule.onNodeWithTag("deadlineForm").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)
             }

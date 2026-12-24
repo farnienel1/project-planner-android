@@ -14,6 +14,8 @@
     <string name="attach_audit_task_note">One per task</string>
     <string name="attach_audit_empty">No site audits yet</string>
     <string name="attach_audit_empty_why">Create a site audit on this job first, then attach it here.</string>
+    <!-- As job_active_not_loaded: offline, with none kept on this phone. -->
+    <string name="attach_audit_not_loaded">The site audits for this job haven\'t loaded yet. They appear when you\'re back online.</string>
     <!-- "Snags · Riser cupboard" -->
     <string name="attach_audit_named">%1$s · %2$s</string>
     <!-- "Sam Reid · 4 items · 11 Dec 2026" -->

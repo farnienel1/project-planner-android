@@ -1,8 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -27,6 +29,9 @@ data class AttachableAudit(
 /** A job's site audits to choose from. */
 sealed interface AttachableAudits {
     data object Loading : AttachableAudits
+
+    /** No answer from the server and none kept on this phone: never shown as "No site audits". They appear once it answers. */
+    data object NotLoaded : AttachableAudits
     data object RulesUnavailable : AttachableAudits
     data class Ready(val audits: List<AttachableAudit>) : AttachableAudits
 }
@@ -35,10 +40,17 @@ sealed interface AttachableAudits {
  * The site audits of job [jobId], live, newest first: iOS `loadSiteAudits(projectId:)` → `WorkAccess.siteAuditRef`. For the
  * people who may change deadlines and tasks, who see every audit of the job (RULEBOOK §29).
  */
-fun attachableAudits(engine: RulebookEngine, listener: PlannedListener, session: Session, jobId: String): Flow<AttachableAudits> =
-    listener.listen(session.organizationId, listOf(PlannedQuery.Where("siteAudits", "projectId", "==", listOf(jobId)))).map { rows ->
-        val audits = if (rows.documents.isEmpty() && !rows.serverAnswered) null else engine.attachable(rows.documents, session.timeZone) ?: return@map AttachableAudits.RulesUnavailable
-        if (audits == null) AttachableAudits.Loading else AttachableAudits.Ready(audits)
+@OptIn(ExperimentalCoroutinesApi::class)
+fun attachableAudits(engine: RulebookEngine, listener: PlannedListener, session: Session, jobId: String, offlineWaitMs: Long = ComplianceData.OFFLINE_WAIT_MS): Flow<AttachableAudits> =
+    listener.listen(session.organizationId, listOf(PlannedQuery.Where("siteAudits", "projectId", "==", listOf(jobId)))).transformLatest { rows ->
+        if (rows.documents.isEmpty() && (rows.failedSources > 0 || !rows.serverAnswered)) {
+            // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.
+            if (rows.failedSources == 0) {
+                emit(AttachableAudits.Loading)
+                delay(offlineWaitMs)
+            }
+            emit(AttachableAudits.NotLoaded)
+        } else emit(engine.attachable(rows.documents, session.timeZone)?.let { AttachableAudits.Ready(it) } ?: AttachableAudits.RulesUnavailable)
     }.distinctUntilChanged()
 
 private suspend fun RulebookEngine.attachable(documents: List<StoredDocument>, timeZone: String): List<AttachableAudit>? {
