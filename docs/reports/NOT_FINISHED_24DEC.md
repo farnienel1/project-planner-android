@@ -33,9 +33,9 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
   off (152).
 - Writing the note to your line manager on your own timesheet: use the iPhone or web app (642).
 - Changing an amount after sign-off, or on a late extra: use the iPhone or web app (409).
-- The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
-- The list of a timesheet's earlier versions: use the iPhone or web app (623).
-- Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
+- Seeing on your own timesheet which lines your line manager declined, or whose amount they changed: use the iPhone or web app; the total is
+  right, and changed bookings do show when you sign (403).
+- Signing an update to a timesheet already exported, and making your own timesheet document: use the iPhone or web app (699).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - An operative who has two people records on one email does not see the bookings and leave filed under the second one, on any of the
   apps: an admin should move them to the login they use, and check the timesheet for missing days (722, 729).

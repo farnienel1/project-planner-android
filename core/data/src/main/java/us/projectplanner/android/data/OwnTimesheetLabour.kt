@@ -113,6 +113,10 @@ sealed interface SheetLabour {
          * `bookingsChanged`), so it is priced live and the line manager's old signature no longer stands (iOS hides it).
          */
         val reopened: Boolean = false,
+        /** `signedTimesheetChangeForPeriod`'s answer; null when nobody has signed ([OwnSheetCards]). */
+        val change: JsonObject? = null,
+        /** `timesheetPayrollLines`' lines, as they came ([OwnSheetCards]). */
+        val payrollLines: List<JsonObject> = emptyList(),
     ) : SheetLabour
 }
 
@@ -355,6 +359,8 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             notices = notices,
             mustSignAgain = mustSignAgain,
             reopened = reopened,
+            change = change,
+            payrollLines = lines,
         )
     }
 
