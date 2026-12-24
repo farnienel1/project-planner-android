@@ -81,6 +81,31 @@ interface OutboxFollowUps {
     }
 }
 
+/** What taking back a leave request that may still be queued came to ([QueuedLeave.takeBack]). */
+enum class QueuedLeaveAnswer {
+    /** Not in this phone's queue: the stored copy is the one to delete. */
+    NOT_QUEUED,
+
+    /** Out of the queue, and the server does not hold it: nothing is left to delete. */
+    TAKEN_BACK,
+
+    /** Out of the queue, but the server holds it: the stored copy is still to be deleted. */
+    STORED,
+
+    /** Being sent, or the server could not be asked whether it holds it: nothing changed. */
+    CANNOT_TELL,
+}
+
+/** The queue's own leave requests, for [us.projectplanner.android.data.OwnLeaveChanger.removeOwn]. */
+fun interface QueuedLeave {
+    suspend fun takeBack(organizationId: String, userId: String, documentId: String, documentPath: String): QueuedLeaveAnswer
+
+    companion object {
+        /** No queue. */
+        val None = QueuedLeave { _, _, _, _ -> QueuedLeaveAnswer.NOT_QUEUED }
+    }
+}
+
 /**
  * Sends the queue when the connection returns (parity A81). The twin of iOS `OfflineSyncCoordinator.processOutbox`:
  *
@@ -129,9 +154,11 @@ class OutboxReplayer(
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
     /** The overtime reopen notice for each booking a replay changed or deleted (RULEBOOK §25). */
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
+    /** How long taking back a leave request waits for a pass that is sending it now ([takeBack]). */
+    private val takeBackWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
-) {
+) : QueuedLeave {
     private val json = Json { ignoreUnknownKeys = true }
     private val bookings = BookingReplay(writer, engine, results, now, context, cancelled, reopened)
     private val pass = Mutex()
@@ -189,6 +216,38 @@ class OutboxReplayer(
         val entry = store.entries.value.firstOrNull { it.id == entryId }
         store.removeAndRestore(entryId)
         if (entry != null) tell { followUps.settled(entry, confirmed = false) }
+    }
+
+    /**
+     * The person removes their own leave [documentId] while its request may still be in the queue (known issue #382): a
+     * request that never left the phone is taken out of the queue, its approvers' held notices dropped, and nothing is
+     * sent. One a pass is sending right now is waited for ([takeBackWaitMillis] at most). One the server may hold (a pass
+     * had started to send it) is looked up first: stored → it leaves the queue and the caller deletes the stored copy; not
+     * stored → taken out; not known (offline, no answer) → [QueuedLeaveAnswer.CANNOT_TELL], still queued.
+     */
+    override suspend fun takeBack(organizationId: String, userId: String, documentId: String, documentPath: String): QueuedLeaveAnswer {
+        if (!store.awaitLeaveNotInFlight(userId, organizationId, documentId, takeBackWaitMillis)) return QueuedLeaveAnswer.CANNOT_TELL
+        when (val first = store.takeOutLeave(userId, organizationId, documentId)) {
+            OutboxStore.TakenLeave.NotQueued -> return QueuedLeaveAnswer.NOT_QUEUED
+            OutboxStore.TakenLeave.BeingSent -> return QueuedLeaveAnswer.CANNOT_TELL
+            is OutboxStore.TakenLeave.TakenOut -> return takenBack(first.entry)
+            is OutboxStore.TakenLeave.MaybeStored -> Unit
+        }
+        val stored = bookings.stored(documentPath, userId, takeBackWaitMillis) ?: return QueuedLeaveAnswer.CANNOT_TELL
+        return when (val taken = store.takeOutLeave(userId, organizationId, documentId, evenIfHandedOver = true)) {
+            // Sent while it was looked up: the stored copy is the one to delete.
+            OutboxStore.TakenLeave.NotQueued -> QueuedLeaveAnswer.NOT_QUEUED
+            OutboxStore.TakenLeave.BeingSent, is OutboxStore.TakenLeave.MaybeStored -> QueuedLeaveAnswer.CANNOT_TELL
+            is OutboxStore.TakenLeave.TakenOut -> if (stored) {
+                tell { followUps.settled(taken.entry, confirmed = false) }
+                QueuedLeaveAnswer.STORED
+            } else takenBack(taken.entry)
+        }
+    }
+
+    private fun takenBack(entry: OutboxEntry): QueuedLeaveAnswer {
+        tell { followUps.settled(entry, confirmed = false) }
+        return QueuedLeaveAnswer.TAKEN_BACK
     }
 
     /** Undo delete / Undo replace from the sync list (RULEBOOK §2). False when it can't be undone now. */

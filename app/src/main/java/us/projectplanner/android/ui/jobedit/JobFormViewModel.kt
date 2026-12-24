@@ -39,6 +39,9 @@ import us.projectplanner.android.rulebook.jobDurationText
 import us.projectplanner.android.rulebook.jobFormDefaultEndDay
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.feedback.job
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -233,6 +236,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         viewModelScope.launch {
             val outcome = editor.save(session, ready.context, form)
             busy.value = false
+            Feedback.saved(FeedbackOutcomes.job(outcome))
             when (outcome) {
                 // Firestore holds a queued save and sends it when it can; the job's page shows it at once (as iOS closes).
                 JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> _closed.value = true

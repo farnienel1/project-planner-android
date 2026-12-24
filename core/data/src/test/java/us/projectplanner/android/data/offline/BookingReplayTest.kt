@@ -620,4 +620,59 @@ class BookingReplayTest {
         assertTrue(sink.committed.isEmpty())
         assertNull(results.records.value.firstOrNull())
     }
+
+    // MARK: - A create whose reply was lost (the app closed after the server stored it, before it left the queue)
+
+    private fun createEntry(id: String = "c1") = saveEntry(
+        savePayload(documentId = "n1", isCreate = true, set = mapOf("timeSlot" to "FULL DAY"), timestamps = mapOf("date" to 1_797_206_400_000L)),
+        id = id,
+    )
+
+    @Test fun aCreateWhoseReplyWasLostNeverWritesOverWhatSomebodyChangedSince() = runTest {
+        // The first send: stored by the server; the queue file is still the one from before (the app was closed).
+        val file = MemoryOutboxFile()
+        val first = OutboxStore(engine, file, Dispatchers.Unconfined)
+        first.enqueueBookingSave(createEntry())
+        val asClosed = file.text
+        OutboxReplayer(first, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope).replay("u1")
+        assertEquals(listOf("organizations/o1/bookings/n1"), sink.sets.map { it.first })
+        // Somebody edits it, then the app is opened again with the item still in its queue.
+        val edited = JsonObject(mapOf("timeSlot" to JsonPrimitive("AM"), "updatedBy" to JsonPrimitive("someone-else")))
+        sink.docs["organizations/o1/bookings/n1"] = edited
+        val again = OutboxStore(engine, MemoryOutboxFile(asClosed), Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(again, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+        assertEquals(ReplayReport(1, 0, 0), replayer.replay("u1"))
+        assertEquals("written once only", 1, sink.sets.size)
+        assertEquals(edited, sink.docs["organizations/o1/bookings/n1"])
+        assertTrue(again.entries.value.isEmpty())
+        assertTrue(replayer.refused.value.isEmpty())
+    }
+
+    @Test fun aCreateDeletedElsewhereAfterItsReplyWasLostIsNotBroughtBack() = runTest {
+        sink.docs["organizations/o1/deletedBookings/n1"] = JsonObject(mapOf("bookingId" to JsonPrimitive("n1")))
+        store.enqueueBookingSave(createEntry())
+        val r = replayer()
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue("nothing to tell: it was saved, then deleted", r.refused.value.isEmpty())
+    }
+
+    @Test fun aCreateThatCannotBeCheckedWaitsAndIsNotWrittenBlind() = runTest {
+        sink.transactionErrors += Refusal("unavailable")
+        store.enqueueBookingSave(createEntry())
+        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(1, store.entries.value.single().attemptCount)
+        // The next pass can look: nothing is there, so it is written.
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(1, sink.sets.size)
+    }
+
+    @Test fun aCreateWhoseCheckTheRulesRefuseIsSentForThemToDecide() = runTest {
+        sink.refusesMissingRead = { true }
+        store.enqueueBookingSave(createEntry())
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(listOf("organizations/o1/bookings/n1"), sink.sets.map { it.first })
+    }
 }
