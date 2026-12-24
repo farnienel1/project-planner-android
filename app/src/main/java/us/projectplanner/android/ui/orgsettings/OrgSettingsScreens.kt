@@ -83,6 +83,7 @@ import us.projectplanner.android.data.OrganisationSettingsData
 import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.claimedEmailsOf
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.components.GroupTitle
@@ -182,6 +183,7 @@ class OrgSettingsViewModel @Inject constructor(
         users.value = shared.organization(session).users
         hubData.value = OrganisationHubData(
             shared.engine, account.organizationDocument, shared.organization(session).users, session,
+            claimedEmails = claimedEmailsOf(shared.listener, session.organizationId),
         )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)

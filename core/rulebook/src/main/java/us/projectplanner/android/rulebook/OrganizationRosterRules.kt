@@ -137,3 +137,11 @@ suspend fun RulebookEngine.withOrganizationLineManagers(people: List<StoredDocum
     })
     return people.mapIndexed { i, person -> StoredDocument(person.id, answers[i].valueOrNull() as? JsonObject ?: return null) }
 }
+
+/**
+ * `organisationRoleCounts(users).text` (P23, §11): "2 admin · 3 managers · 14 ops" on Organisation settings. [users]: one row
+ * a person (`rosterPeople`, then `listedRosterUsers`); the rule leaves the inactive out. iOS counts in Swift
+ * (`OrganisationSettingsHubView`). Null: no answer.
+ */
+suspend fun RulebookEngine.organisationRoleCountsText(users: List<JsonObject>): String? =
+    (call("organisationRoleCounts", JsonArray(listOf(JsonArray(users)))).valueOrNull() as? JsonObject)?.text("text")
