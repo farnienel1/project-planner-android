@@ -17,7 +17,7 @@ The app lets you carry on here and doesn't warn you.
 |---|---|---|---|
 | My Timesheets | Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save is refused, on the web app too (643) | Press "Correct this timesheet" if the page offers it; if not, ask the office | Web, P661 |
 | New task | The task isn't yours unless you pick your own name; the iPhone puts you on it, the web app doesn't (782) | Pick your own name | You, then web, P767 |
-| Edit task | Two people changing the files of one task at once: the last to save wins, and what the other added comes off the task (669) | Look at the files again after saving | Android: being built on rulebook 1.174.0 |
+| Edit task | Two people on one task now both keep what they changed, but somebody saving the same task on an iPhone can still take off what you just added (154, 669) | Look at the task again after they have saved | The iPhone app: the same rule |
 | Site audit PDF | A photo that could not be loaded is a grey box, with no warning (77) | Look through the PDF before you send it | Web, P130 |
 | Photos on tasks, deadlines, site audits, sub contractor documents and Health & Safety | A photo in the HEIC format keeps the place where it was taken inside the file (76, 78, 669, 705) | Set the phone's camera to save JPEG | Web, P131 |
 | Variation, adding a material | Picking a material from the catalogue doesn't change the unit (514) | Check the unit before you save | Web, P593 |
@@ -37,7 +37,6 @@ The app lets you carry on here and doesn't warn you.
 | My Timesheets | Making your own timesheet document (699) | Use the iPhone or web app; the page says so | Web, P765 |
 | My Timesheets | The "Line manager adjustments" list (401) | Each line your line manager changed shows its old and new amount | Web, P759 |
 | My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run; the iPhone and web app show one (819) | Open both to see which one is right | Web, P781 |
-| My Timesheets, Review Timesheet | An old signed timesheet whose signed copy holds no days can show £0 for labour; the web app works it out again from the bookings (885) | Open it on the web app | Android |
 | My Timesheets | Without a signal it may say "Loading bookings…"; the iPhone shows the last ones it had (401, 793) | Wait for a signal; they then load by themselves | Nobody: the rule. A clearer message: Android |
 | Review Timesheet | Approving, declining or signing off without a signal; the iPhone keeps it and sends it later (152) | Wait for a signal | Nobody: the rule |
 | Review Timesheet | A new amount typed as "£12" or "1,250" is refused (408) | Type 12 or 1250 | Web, P497 |

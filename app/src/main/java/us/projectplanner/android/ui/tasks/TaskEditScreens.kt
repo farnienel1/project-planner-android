@@ -87,7 +87,7 @@ private fun TaskFormUi.word(key: String): String = copy[key].orEmpty()
 /**
  * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel and Create task / Save changes in the bar, then
  * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, [attachments], and
- * Edit's status). Each `taskFormErrors` message shows in red under its field. While files go up ([uploading]) Cancel stays.
+ * Edit's status). Each `taskFormErrors` message shows in red under its field. Cancel is never off, as on the iPhone; nothing is saved twice ([uploading]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,7 +118,7 @@ internal fun TaskFormContent(
         onBack = null,
         inlineTitle = true,
         actions = {
-            TextButton(onClick = onCancel, enabled = !ui.busy || uploading, modifier = Modifier.testTag("taskForm.cancel")) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("taskForm.cancel")) {
                 Text(ui.word("cancel"), color = Color.White)
             }
             TextButton(onClick = onSave, enabled = !ui.busy && !uploading, modifier = Modifier.testTag("taskForm.save")) {
@@ -265,7 +265,7 @@ internal fun TaskFormContent(
 /**
  * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the hint while items are left, the
  * [proof] of work, notes for the manager, then Save progress and Complete task (each greyed out as `taskCompleteStep`
- * says). It can still be left while files go up ([uploading]).
+ * says). It can always be left, as on the iPhone.
  */
 @Composable
 internal fun TaskCompleteContent(
@@ -281,7 +281,7 @@ internal fun TaskCompleteContent(
     proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy && !uploading) null else onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
@@ -622,15 +622,20 @@ internal fun TaskAlertHost(c: TaskEditController) {
     alert?.let { TaskAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
-/** [content] with [c]'s `TASK_COPY.toasts` word shown at the bottom once a write went through (iOS toast). */
+/** [content] with what [c]'s last write says shown at the bottom ([TaskEditController.toast]; iOS toast). */
 @Composable
-internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) {
+internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) =
+    TaskToast(c?.toast?.collectAsStateWithLifecycle()?.value, { c?.consumeToast() }, content)
+
+/** [content] with [toast] at the bottom: `TASK_COPY.toasts`, or the rulebook's own message about the save. */
+@Composable
+internal fun TaskToast(toast: String?, onShown: () -> Unit, content: @Composable () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
-    val toast = c?.toast?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(toast) {
         if (toast != null) {
-            c?.consumeToast()
+            // Shown first, then cleared: clearing it first would change this effect's key and take the message off at once.
             snackbar.showSnackbar(toast)
+            onShown()
         }
     }
     Box(Modifier.fillMaxSize()) {

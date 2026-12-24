@@ -347,19 +347,34 @@ class TaskFilesController(
     // MARK: - Leaving
 
     /** The page closed. [saved]: the task has the files, so only the app's own copies go. */
-    fun close(saved: Boolean) {
-        val now = open ?: return
+    fun close(saved: Boolean) = leave()(saved)
+
+    /**
+     * The page closed while its task is being saved: the files wait for that save's answer, told to what this gives back
+     * (true: the task has them, or may have them; false: they are taken back). Another page can open meanwhile.
+     */
+    fun leave(): (saved: Boolean) -> Unit {
+        val picks = open?.picks.orEmpty()
         retrying?.cancel()
         open = null
         job.value = null
         _ui.value = null
-        drop(now.picks, takeBack = !saved)
+        return { saved -> drop(picks, takeBack = !saved) }
+    }
+
+    /** Files of a save nobody can say was stored ([keepSent]): the task may name them, so they are never taken back. */
+    private val maybeOnTask = mutableSetOf<StoredUpload>()
+
+    /** The save was sent and its answer never came ([us.projectplanner.android.data.TaskSave.maybeSaved]): what went up stays up. */
+    fun keepSent() {
+        maybeOnTask += open?.picks.orEmpty().mapNotNull { it.stored }
     }
 
     private fun drop(picks: List<Pick>, takeBack: Boolean) {
         if (picks.isEmpty()) return
         scope.launch { picks.forEach { attaching.intake.drop(it.file.source) } }
-        if (takeBack) attaching.uploads.takeBack(session, picks.mapNotNull { it.stored })
+        val back = picks.mapNotNull { it.stored }.filter { it !in maybeOnTask }
+        if (takeBack && back.isNotEmpty()) attaching.uploads.takeBack(session, back)
     }
 
     private fun JsonObject.links(name: String) = (this[name] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(String::isNotBlank) }

@@ -217,7 +217,7 @@ object FeedbackOutcomes {
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */
     fun task(result: TaskSave): SaveFeedback? = when (result) {
-        TaskSave.Saved -> saved
+        TaskSave.Saved, is TaskSave.SavedWith -> saved
         TaskSave.PendingSync -> offline
         TaskSave.NothingToSave -> null
         else -> refused
