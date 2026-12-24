@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
@@ -190,18 +191,18 @@ internal fun JobDetailContent(
     onEdit: () -> Unit = {},
 ) {
     val ready = ui as? JobUi.Ready
+    // iOS `detailRootTitle`, small in the bar; the job's own number is the header's (`detailHeroCard`).
     val title = when {
-        ready != null -> ready.jobNumber
         ui == JobUi.NotFound -> stringResource(R.string.job_unavailable)
+        ready?.smallWorks == true -> stringResource(R.string.job_title_small_work)
         else -> stringResource(R.string.job_title_project)
     }
     PPPage(
         title = title,
         tag = "job",
         onBack = onBack,
-        // iOS `detailHeroCard`: `PPNavyPageTitle` (ProjectDetailView.swift:426).
+        inlineTitle = ui != JobUi.NotFound,
         roundedTitle = true,
-        subtitle = ready?.siteName?.takeIf { it.isNotBlank() },
         actions = {
             // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
             if (ready?.canEdit == true) {
@@ -301,20 +302,36 @@ private fun DetailRow(
 @Composable
 private fun Hero(job: JobUi.Ready) {
     Column(Modifier.padding(top = 10.dp).testTag("job.hero")) {
-        job.client?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("job.hero.client")) }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // iOS `PPNavyPageTitle(eyebrow: client, title: job number, subtitle: site name)`, the status pill beside it.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                job.client?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        color = PPColor.OnNavySecondary, modifier = Modifier.testTag("job.hero.client"),
+                    )
+                }
+                val size = MaterialTheme.typography.headlineLarge.fontSize
+                Text(
+                    job.jobNumber, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+                    autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1), modifier = Modifier.testTag("job.hero.number"),
+                )
+                job.siteName.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("job.hero.site"))
+                }
+            }
             statusLabel(job.status)?.let { label ->
                 StatusPill(stringResource(label), Color.White, PPColor.OnNavyFill, Modifier.testTag("job.hero.status"))
             }
-            job.typeLabel?.let { type ->
-                Text(
-                    type,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).padding(horizontal = 11.dp, vertical = 5.dp).testTag("job.hero.type"),
-                )
-            }
+        }
+        job.typeLabel?.let { type ->
+            Text(
+                type,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(top = 10.dp).clip(CircleShape).background(PPColor.OnNavyFill).padding(horizontal = 11.dp, vertical = 5.dp).testTag("job.hero.type"),
+            )
         }
         ProgressBar(job.progress, Modifier.padding(top = 18.dp).testTag("job.hero.progress"))
         // iOS `detailHeroCard`: "% Complete", days left, open tasks, with hairlines between.
