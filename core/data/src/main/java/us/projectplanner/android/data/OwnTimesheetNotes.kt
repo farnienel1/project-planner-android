@@ -3,9 +3,11 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -75,26 +77,29 @@ class OwnTimesheetNotes(
     /** The page shows [note]: a text this phone still holds for it is sent now. */
     fun opened(session: Session, note: OwnNote) {
         val key = key(session, note.request)
-        val held = synchronized(notes) {
-            val known = notes.getOrPut(key) { Note(session, note.request).also { it.draft = drafts.get(key) } }
+        synchronized(notes) {
+            val held = note(key, session, note.request)
             val ui = states.value[key]
-            when {
+            val draft = held.draft
+            if (draft == null) {
                 // Saved here, and the page has it (or something newer): its own copy is shown again.
-                ui?.saved == true && known.draft == null && (note.stored == ui.text || note.stored !in known(key)) -> forget(key)
-                known.draft != null && ui == null -> return@synchronized known.draft
+                if (ui != null && (note.stored == ui.text || note.stored !in sent[key].orEmpty())) forget(key)
+                return
             }
-            null
-        } ?: return
-        show(key, NoteUi(held.text))
-        if (note.open) scope.launch { save(key) }
+            if (ui == null) show(key, NoteUi(draft.text))
+            // Still typing: the pause sends it.
+            if (!note.open || held.timer?.isActive == true) return
+        }
+        scope.launch { save(key) }
     }
 
     /** The person typed: the note is [text] now, over the [seen] one. */
     fun typed(session: Session, request: OwnEntriesRequest, seen: String, text: String) {
         val key = key(session, request)
         synchronized(notes) {
-            val note = notes.getOrPut(key) { Note(session, request) }
-            val draft = NoteDraft(text, (note.draft?.known ?: known(key)) + seen)
+            val note = note(key, session, request)
+            // Over an unsaved text the page may show another device's note by now: that one is not known, it is asked about.
+            val draft = NoteDraft(text, note.draft?.known ?: sent[key] ?: setOf(seen))
             note.draft = draft
             drafts.put(key, draft)
             // The question which note stays is answered with the buttons, not by the next letter.
@@ -140,7 +145,8 @@ class OwnTimesheetNotes(
     /** The last text saved from here for each note, and those before it: the page's copy may still be one of them. */
     private val sent = HashMap<String, Set<String>>()
 
-    private fun known(key: String): Set<String> = sent[key].orEmpty()
+    private fun note(key: String, session: Session, request: OwnEntriesRequest): Note =
+        notes.getOrPut(key) { Note(session, request).also { it.draft = drafts.get(key) } }
 
     private fun forget(key: String) {
         states.update { it - key }
@@ -198,5 +204,17 @@ class OwnTimesheetNotes(
         private const val BUSY_MS = 500L
 
         fun key(session: Session, request: OwnEntriesRequest): String = "${session.uid}/${session.organizationId}/${request.documentId}"
+
+        /**
+         * [clear]s each time the account of [uid] goes. At app start "nobody" may only mean that the sign-in has not been
+         * read yet, so the unsaved notes stay for the person they are kept for.
+         */
+        suspend fun clearWithTheAccount(uid: Flow<String?>, clear: () -> Unit) {
+            var signedIn: String? = null
+            uid.distinctUntilChanged().collect { now ->
+                if (signedIn != null) clear()
+                signedIn = now
+            }
+        }
     }
 }

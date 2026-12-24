@@ -321,6 +321,8 @@ data class SheetDetail(
      * reviewer's page, and on a sheet opened as an older login id of theirs ([signElsewhere]).
      */
     val signing: SheetSigning? = null,
+    /** The "Note to manager" of the person's own sheet; null on anyone else's and on a self-signed one. */
+    val note: OwnNote? = null,
     /** The person's own sheet under an older login id, opened as that id (User timesheets): signed from My Timesheets instead (known issue #575). */
     val signElsewhere: Boolean = false,
     /** When each signature was made (`parseTimesheetStatusFields`), shown in the organisation's zone. */
@@ -1375,6 +1377,7 @@ class PayData(
             }
         }
         var ownEntries: OwnSheetEntries? = null
+        var note: OwnNote? = null
         val signing = if (labourRead is OwnLabourRead.Ready && labour != null && signerIds != null) {
             val request = OwnSignRequest(
                 documentId = documentId,
@@ -1386,6 +1389,12 @@ class PayData(
             )
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
             // Without the pay run or the currency nothing may be changed yet: the card above says it is still loading.
+            // iOS `requiresLineManagerCounterSign`: a note to the person who counter-signs.
+            if (sheetStart != null && sheetEnd != null && !who.subjectSelfSigned) {
+                val exported = loaded.flag("exportedAtStored") ?: return unavailable
+                val open = !exported && engine.timesheetPersonMaySign(loaded) ?: return unavailable
+                note = OwnNote(OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, selfSigned = false), loaded.text("managerNote").orEmpty(), open)
+            }
             if (sheetStart != null && sheetEnd != null && b.currency != null) {
                 fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
                 ownEntries = OwnSheetEntriesBuilder(engine, zone).build(
@@ -1447,6 +1456,7 @@ class PayData(
                 labour = labour,
                 currencySymbol = if (manager != null) engine.currencySymbol(manager.currency) ?: return unavailable else symbol,
                 signing = signing,
+                note = note,
                 signElsewhere = signElsewhere,
                 operativeSignedAtMs = (fields["operativeSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 managerSignedAtMs = (fields["managerSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
