@@ -29,6 +29,7 @@ import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
@@ -584,17 +585,99 @@ class SiteDataTest {
 
     // MARK: Site map
 
-    @Test fun theSiteMapHoldsLiveJobsWithPeopleOnSite() = runTest(timeout = 120.seconds) {
+    /** postcodes.io as the lookup sees it, kept off the network: SW1X 9HR is found, ZZ1 1ZZ is not. */
+    private class Postcodes(var reachable: Boolean = true) : HttpClient {
+        val sent = mutableListOf<String>()
+        override suspend fun send(url: String, headers: Map<String, String>, body: ByteArray?): HttpAnswer {
+            sent += body!!.decodeToString()
+            if (!reachable) throw java.io.IOException("offline")
+            return HttpAnswer(200, emptyMap(), """{"status":200,"result":[{"query":"SW1X 9HR","result":{"latitude":51.49,"longitude":-0.16}},{"query":"ZZ1 1ZZ","result":null}]}""".encodeToByteArray())
+        }
+    }
+
+    private val dates = arrayOf("startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z"))
+    private val mapJobs = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "defaultLatitude" to 51.5, "defaultLongitude" to -0.1)),
+        "projects" to listOf(
+            doc("p-now", "jobNumber" to "P1", "siteName" to "High Street", "siteAddress" to "1 High St, Leeds", "client" to mapOf("name" to "Acme"), *dates),
+            doc("p-pin", "jobNumber" to "P2", "siteName" to "Pinned", "siteAddress" to "Dock Road", "latitude" to 51.4975, "longitude" to -0.1612, "usesMapPinForLocation" to true, *dates),
+            doc("p-code", "jobNumber" to "P3", "siteName" to "By postcode", "siteAddress" to "35 Pont Street, London, SW1X 9HR", *dates),
+            doc("p-lost", "jobNumber" to "P5", "siteName" to "No such code", "siteAddress" to "Nowhere, ZZ1 1ZZ", *dates),
+            doc("p-off", "jobNumber" to "P4", "siteName" to "Off", "isLive" to false, *dates),
+            doc("p-done", "jobNumber" to "P6", "siteName" to "Finished", "siteAddress" to "Quay", "startDate" to at("2026-11-02T09:00:00Z"), "endDate" to at("2026-11-20T09:00:00Z")),
+        ),
+    )
+
+    private fun siteMap(w: World, http: HttpClient, done: Flow<Boolean> = flowOf(false)): SiteMapData {
+        val folder = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "site-map-test-${java.util.UUID.randomUUID()}")
+        return SiteMapData(engine, w.org, w.listener, w.session, flowOf("2026-12-08"), done, PostcodeLookup(engine, folder, http), w.scope)
+    }
+
+    private suspend fun placed(map: SiteMapData): SiteMapPage =
+        (map.page.first { it is SiteState.RulesUnavailable || it is SiteState.Ready && !it.value.locating } as SiteState.Ready).value
+
+    /** The saved pin first, then the address's postcode; the others are listed with the rulebook's reason. */
+    @Test fun theSiteMapPlacesEachJobAsTheRulebookSays() = runTest(timeout = 120.seconds) {
+        val w = world(mapJobs)
+        val http = Postcodes()
+        val map = siteMap(w, http)
+        val page = placed(map)
+        assertEquals("2026-12-08" to "Tue 8 Dec 2026", page.dayKey to page.dayText)
+        assertEquals(listOf("p-code", "p-lost", "p-now", "p-pin"), page.jobs.map { it.id }.sorted())
+        val points = page.jobs.associate { it.id to it.point }
+        assertEquals(MapPoint(51.4975, -0.1612), points["p-pin"])
+        assertEquals(MapPoint(51.49, -0.16), points["p-code"])
+        assertEquals(listOf(null, null), listOf(points["p-now"], points["p-lost"]))
+        val job = page.jobs.single { it.id == "p-now" }
+        assertEquals(listOf("projects", "P1", "High Street", "Acme"), listOf(job.kind, job.jobNumber, job.siteName, job.client))
+        assertEquals("only the postcodes leave the phone", 1, http.sent.size)
+        assertEquals(setOf("SW1X 9HR", "ZZ1 1ZZ"), Regex("[A-Z]+[0-9]+[A-Z]? [0-9][A-Z]{2}").findAll(http.sent.single()).map { it.value }.toSet())
+
+        assertEquals(mapOf("p-now" to "No postcode in the address", "p-lost" to "Postcode ZZ1 1ZZ not found"), page.unplaced.associate { it.id to it.reason })
+        assertTrue(page.unplaced.all { it.canSetPin && !it.lookupFailed })
+        assertEquals("2 jobs could not be placed on the map.", page.unplacedText)
+        assertEquals(MapPoint(51.5, -0.1), page.office)
+        assertEquals("Dock Road", map.job("p-pin", "projects")?.text("siteAddress"))
+        assertNull(map.job("p-pin", "smallWorks"))
+    }
+
+    @Test fun aLookupThatCannotBeReachedIsNotAMissingPostcode() = runTest(timeout = 120.seconds) {
+        val page = placed(siteMap(world(mapJobs), Postcodes(reachable = false)))
+        assertEquals(setOf("p-code", "p-lost"), page.unplaced.filter { it.lookupFailed }.map { it.id }.toSet())
+        assertTrue(page.unplaced.none { it.reason.contains("not found") })
+    }
+
+    /** "Show completed jobs" adds the finished ones, never a job that is not live (`siteMapJobShown`). */
+    @Test fun completedJobsAreShownWhenAskedFor() = runTest(timeout = 120.seconds) {
+        val w = world(mapJobs)
+        val without = placed(siteMap(w, Postcodes())).jobs.map { it.id }.toSet()
+        val with = placed(siteMap(w, Postcodes(), flowOf(true))).jobs.map { it.id }.toSet()
+        assertEquals(setOf("p-done"), with - without)
+        assertTrue("p-off" !in with)
+    }
+
+    /** The tapped job's card, from the day's own figures. */
+    @Test fun aJobsCardHasTheDaysFigures() = runTest(timeout = 120.seconds) {
         val w = world()
-        val page = ready(SiteMapData(engine, w.org, w.session, flowOf("2026-12-08"), w.scope).page)
-        assertEquals("2026-12-08", page.dayKey)
-        assertEquals("Tue 8 Dec 2026", page.dayText)
-        val job = page.jobs.single()
-        assertEquals("p-now", job.id)
-        assertEquals("projects", job.kind)
-        assertEquals(1, job.peopleOnSite)
-        assertEquals("active", job.status)
-        assertEquals("Acme", job.client)
-        assertEquals("1 High St, Leeds", job.address)
+        val state = DailyOverviewData(engine, w.org, w.listener, w.session, BankHolidays(engine, FakeNagerDate(emptyList())), w.scope, nowMs = now).day("2026-12-08").first { it is DailyOverviewState.Ready || it is DailyOverviewState.RulesUnavailable }
+        val job = (w.org.jobs.first { it is Live.Rows } as Live.Rows).items.single { it.text("id") == "p-now" }
+        val day = engine.siteMapJobDay(state as DailyOverviewState.Ready, job, emptyList(), w.session)!!
+        assertEquals("p-now" to "2026-12-08", day.jobId to day.dayKey)
+        assertEquals("Pat Lee", day.manager)
+        assertEquals("0" to null, day.overtimeHours to day.overtimeRate)
+        assertTrue(day.hours.toDouble() > 0)
+        assertEquals(listOf("Ola Op"), day.people.map { it.name })
+        assertTrue(day.onLeave.isEmpty())
+    }
+
+    /** A job's Location page: the pin when there is one, else its postcode. */
+    @Test fun aJobsPlaceForItsLocationPage() = runTest(timeout = 120.seconds) {
+        val w = world(mapJobs)
+        val rows = (w.org.jobs.first { it is Live.Rows } as Live.Rows).items.associateBy { it.text("id") }
+        val folder = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "site-map-test-${java.util.UUID.randomUUID()}")
+        val lookup = PostcodeLookup(engine, folder, Postcodes())
+        assertEquals(MapPoint(51.4975, -0.1612), jobPlace(engine, lookup, flowOf(rows["p-pin"]), flowOf(true), w.scope).first())
+        assertEquals(MapPoint(51.49, -0.16), jobPlace(engine, lookup, flowOf(rows["p-code"]), flowOf(true), w.scope).first { it != null })
+        assertNull(jobPlace(engine, lookup, flowOf(rows["p-now"]), flowOf(true), w.scope).first())
     }
 }

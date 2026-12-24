@@ -86,6 +86,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.clients.clientEditorHost
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
@@ -94,6 +95,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.map.PinPickerDialog
+import us.projectplanner.android.ui.map.WithMapTiles
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -132,25 +135,30 @@ fun JobFormScreen(
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
+    val office by viewModel.office.collectAsStateWithLifecycle()
     LaunchedEffect(closed) { if (closed) onClose() }
     val newClient by viewModel.clientEditor.collectAsStateWithLifecycle()
     // "Create client…" shows New Client over the form, which keeps its place and its text underneath.
     val formState = rememberSaveableStateHolder()
     if (newClient?.let { clientEditorHost(it) } == true) return
-    formState.SaveableStateProvider("form") { JobFormContent(
-        ui, creating = jobId == null, smallWorks = kind == "smallWorks",
-        actions = JobFormActions(
-            onCancel = onClose,
-            onSave = viewModel::save,
-            onEdit = viewModel::edit,
-            onPostcode = viewModel::postcode,
-            onLocationMode = viewModel::locationMode,
-            onApplyPicks = viewModel::applyPicks,
-            onRemoveManager = viewModel::removeManager,
-            onCreateClient = { newClient?.openNew() },
-            onManageJobTypes = onManageJobTypes,
-        ),
-    ) }
+    formState.SaveableStateProvider("form") {
+        WithMapTiles {
+            JobFormContent(
+                ui, creating = jobId == null, smallWorks = kind == "smallWorks", office = office,
+                actions = JobFormActions(
+                    onCancel = onClose,
+                    onSave = viewModel::save,
+                    onEdit = viewModel::edit,
+                    onPostcode = viewModel::postcode,
+                    onLocationMode = viewModel::locationMode,
+                    onApplyPicks = viewModel::applyPicks,
+                    onRemoveManager = viewModel::removeManager,
+                    onCreateClient = { newClient?.openNew() },
+                    onManageJobTypes = onManageJobTypes,
+                ),
+            )
+        }
+    }
 }
 
 /** iOS `ProjectWorksRevampColors` on Android's tokens, and the small works rust accent (`CreateSmallWorksView`). */
@@ -173,9 +181,9 @@ private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)
 /** An organisation day key as the iPhone writes it ("Tue 1 Dec 2026"). Display only. */
 internal fun dayText(key: String): String = runCatching { LocalDate.parse(key).format(dayFormat) }.getOrDefault(key)
 
-/** The page for one state, with no live data (tests). */
+/** The page for one state, with no live data (tests). [office] is where "Set pin on map" opens for a job without a pin. */
 @Composable
-internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolean, actions: JobFormActions = JobFormActions()) {
+internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolean, actions: JobFormActions = JobFormActions(), office: MapPoint? = null) {
     val ready = ui as? JobFormUi.Ready
     val title = stringResource(
         when {
@@ -188,6 +196,9 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
     var pickingManagers by rememberSaveable { mutableStateOf(false) }
     var settingAddress by rememberSaveable { mutableStateOf(false) }
     var pickingDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var settingPin by rememberSaveable { mutableStateOf(false) }
+    // iOS `addressFieldsExpanded`: setting a pin folds a new job's address away behind a row that shows it again.
+    var addressOpen by rememberSaveable { mutableStateOf(true) }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(
@@ -223,9 +234,12 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
                     }
                     JobFormUi.NotFound, JobFormUi.NotAllowed -> item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobForm.unavailable") }
                     is JobFormUi.Ready -> if (ui.creating) {
-                        createBody(ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it })
+                        createBody(
+                            ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it },
+                            onSetPin = { settingPin = true }, addressOpen = addressOpen, onOpenAddress = { addressOpen = true },
+                        )
                     } else {
-                        editBody(ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it }, onSetAddress = { settingAddress = true })
+                        editBody(ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it }, onSetAddress = { settingAddress = true }, onSetPin = { settingPin = true })
                     }
                 }
             }
@@ -248,6 +262,19 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
     }
     if (ready != null && settingAddress) {
         SetAddressSheet(ready.input, actions, onClose = { settingAddress = false })
+    }
+    if (ready != null && settingPin) {
+        PinPickerDialog(
+            pin = ready.pin?.let { (latitude, longitude) -> MapPoint(latitude, longitude) },
+            start = office,
+            onCancel = { settingPin = false },
+            onUse = { place ->
+                // Saved with the form: the rulebook's job writers decide the pin's fields (`jobCreateDocument`, `jobSaveFields`).
+                actions.onEdit { it.copy(usesPin = true, latitude = place.latitude, longitude = place.longitude) }
+                addressOpen = false
+                settingPin = false
+            },
+        )
     }
     val which = pickingDay
     if (ready != null && which != null) {
@@ -273,6 +300,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
     actions: JobFormActions,
     onPickManagers: () -> Unit,
     onPickDay: (String) -> Unit,
+    onSetPin: () -> Unit,
+    addressOpen: Boolean,
+    onOpenAddress: () -> Unit,
 ) {
     val input = ui.input
     val pinSet = ui.pin != null
@@ -290,7 +320,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
         }
     }
     item { AddressHeader(pinSet) }
-    item {
+    if (pinSet && !addressOpen) item { OpenAddressRow(onOpenAddress) }
+    else item {
         FormCard {
             FieldRow(Icons.Rounded.LocationOn, PPInk.RedTint, PPInk.RedText, stringResource(R.string.job_form_address1),
                 stringResource(R.string.job_form_address1_hint), input.addressLine1, required = true, satisfied = pinSet, tag = "jobForm.address1") { v -> actions.onEdit { it.copy(addressLine1 = v) } }
@@ -305,8 +336,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
                 stringResource(R.string.job_form_postcode_hint), input.postcode, required = true, satisfied = pinSet, postcode = true, tag = "jobForm.postcode", onChange = actions.onPostcode)
         }
     }
-    // The iPhone's "Set pin on map" opens a map. Android has no map yet (known issue #148), so the row only says that a pin is set.
-    if (pinSet) item { PinSetRow(ui.smallWorks) }
+    item { SetPinRow(ui.smallWorks, pinSet, onSetPin) }
     item { SectionHeader(stringResource(R.string.job_form_section_timeline), required = true) }
     item { TimelineCard(ui, onPickDay) }
     item { DurationBanner(ui) }
@@ -476,16 +506,36 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
     )
 }
 
+/** iOS `setPinOnMapRow`: opens the pin picker; says whether a pin is set. */
 @Composable
-private fun PinSetRow(smallWorks: Boolean) {
-    PPCard(tag = "jobForm.setPin") {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp).testTag("jobForm.setPin.row"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SmallTile(Icons.Rounded.Map, accentTint(smallWorks), accent(smallWorks).copy(alpha = 0.5f))
+private fun SetPinRow(smallWorks: Boolean, pinSet: Boolean, onSetPin: () -> Unit) {
+    PPCard(tag = "jobForm.setPin", onClick = onSetPin) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallTile(Icons.Rounded.Map, accentTint(smallWorks), accent(smallWorks))
             Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.job_form_pin_set), fontSize = 13.sp, color = PPInk.GreenText, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.job_form_set_pin), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                Text(
+                    stringResource(if (pinSet) R.string.job_form_pin_set else R.string.job_form_set_pin_hint),
+                    fontSize = 11.sp, color = if (pinSet) PPInk.GreenText else PPInk.Ink2, modifier = Modifier.testTag("jobForm.setPin.state"),
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** iOS `expandAddressFieldsRow`: the address of a new job with a pin, folded away until it is asked for. */
+@Composable
+private fun OpenAddressRow(onOpen: () -> Unit) {
+    PPCard(tag = "jobForm.openAddress", onClick = onOpen) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallTile(Icons.Rounded.KeyboardArrowDown, PPInk.SlateTint, PPInk.Ink2)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.job_form_address_hidden), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                Text(stringResource(R.string.job_form_address_show), fontSize = 11.sp, color = PPInk.Ink2)
+            }
         }
     }
 }
@@ -701,6 +751,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     onPickManagers: () -> Unit,
     onPickDay: (String) -> Unit,
     onSetAddress: () -> Unit,
+    onSetPin: () -> Unit,
 ) {
     val input = ui.input
     item { EditHero(ui) }
@@ -726,7 +777,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     if (!input.usesPin) {
         item { FormCard(tag = "jobForm.addressCard") { AddressFields(input, actions) } }
     } else {
-        item { PinCard(ui, onSetAddress) }
+        item { PinCard(ui, onSetAddress, onSetPin) }
     }
     item { SectionHeader(stringResource(R.string.job_form_section_timeline)) }
     item {
@@ -808,9 +859,9 @@ private fun ColumnScope.AddressFields(input: JobFormInput, actions: JobFormActio
         input.postcode, postcode = true, tag = "jobForm.postcode", onChange = actions.onPostcode)
 }
 
-/** iOS `mapPinLocationCard`: the pin (to 5 places) or "No pin set yet", where to set it (no map on Android: #148), "Set address". */
+/** iOS `mapPinLocationCard`: the pin (to 5 places) or "No pin set yet", "Set pin on map" and "Set address". */
 @Composable
-private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit) {
+private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit, onSetPin: () -> Unit) {
     FormCard(tag = "jobForm.pinCard") {
         val pin = ui.pin
         Text(
@@ -820,10 +871,15 @@ private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit) {
             color = if (pin != null) PPInk.Ink else PPInk.Ink2,
             modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).testTag("jobForm.pin"),
         )
-        Text(
-            stringResource(R.string.job_form_pin_elsewhere), fontSize = 13.sp, color = PPInk.Ink2,
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp).testTag("jobForm.pinElsewhere"),
-        )
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSetPin).heightIn(min = 48.dp).padding(vertical = 12.dp).testTag("jobForm.setPin"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Map, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.job_form_set_pin), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(20.dp))
+        }
         FormDivider()
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSetAddress).padding(vertical = 12.dp).testTag("jobForm.setAddress"),

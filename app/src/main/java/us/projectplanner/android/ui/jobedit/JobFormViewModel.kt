@@ -33,6 +33,7 @@ import us.projectplanner.android.data.JobFormState
 import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
+import us.projectplanner.android.data.officePin
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
@@ -40,6 +41,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.jobDurationText
 import us.projectplanner.android.rulebook.jobFormDefaultEndDay
+import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.clients.ClientEditorController
@@ -166,6 +168,11 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
     /** True once a save went through: the screen closes. */
     val closed: StateFlow<Boolean> = saving.closed
 
+    private val officeSource = MutableStateFlow<Flow<MapPoint?>>(flowOf(null))
+
+    /** The office's pin (`parseCompanyDetails`): where "Set pin on map" opens for a job without one. */
+    val office: StateFlow<MapPoint?> = officeSource.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val duration: StateFlow<Int?> = input.filterNotNull()
         .map { it.startDayKey to it.endDayKey }
         .distinctUntilChanged()
@@ -210,6 +217,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         this.session = session
         engine = shared.engine
         creating.value = jobId == null
+        officeSource.value = officePin(shared.engine, shared.listener, session)
         _clientEditor.value = ClientEditorController(
             clients, viewModelScope, session,
             user = { signedInSubject(shared.engine, shared.listener, session) },

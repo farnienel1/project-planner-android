@@ -1,57 +1,213 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.SiteMapJobDay
 import us.projectplanner.android.data.SiteMapJobView
 import us.projectplanner.android.data.SiteMapPage
+import us.projectplanner.android.data.SiteMapPerson
+import us.projectplanner.android.data.SiteMapUnplacedJob
+import us.projectplanner.android.rulebook.MapPoint
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
 
+/** The site map (iOS `OrgSitesMapView`). No map pictures are asked for: the page is shown without a tile source. */
 @RunWith(AndroidJUnit4::class)
 class SiteMapContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    private val office = MapPoint(51.5074, -0.1278)
+    private val placed = SiteMapJobView("p1", "projects", "P1", "High Street", "Acme", MapPoint(51.51, -0.12), 3)
+    private val small = SiteMapJobView("s1", "smallWorks", "S1", "Mews", "", MapPoint(51.49, -0.16), 0)
+    private val waiting = SiteMapUnplacedJob("u1", "projects", "P2", "Dock Road", "Dock Road", "No postcode in the address", lookupFailed = false, canSetPin = true)
     private val page = SiteMapPage(
-        "2026-12-08",
-        "Tue 8 Dec 2026",
-        listOf(SiteMapJobView("p1", "projects", "P1", "High Street", "Acme", "", "1 High St, Leeds", 3, 3, "active")),
+        "2026-12-08", "Tue 8 Dec 2026", listOf(placed, small),
+        unplaced = listOf(
+            waiting,
+            waiting.copy(id = "u2", kind = "smallWorks", siteName = "", jobNumber = "", address = "", reason = "No address", canSetPin = false),
+            waiting.copy(id = "u3", siteName = "Quay", reason = "Couldn’t reach the postcode lookup — retry", lookupFailed = true),
+        ),
+        unplacedText = "2 jobs could not be placed on the map. 1 job is waiting for the postcode lookup — retry.",
+        office = office,
+    )
+    private val day = SiteMapJobDay(
+        "p1", "2026-12-08", "Mo Manager", "24", "2", "1.5", listOf("Al Away", null),
+        listOf(SiteMapPerson("Ola Op", "Full standard day · 07:30–16:00")),
     )
 
-    @Test fun theDaysJobsAsInfoCards() {
-        rule.setContent { SiteMapContent(PageState.Ready(page), onBack = {}, onShift = {}) }
-        rule.onNodeWithText("Site Map").assertIsDisplayed()
-        rule.onNodeWithText("Tue 8 Dec 2026").assertIsDisplayed()
-        rule.onNodeWithTag("siteMap.note").assertIsDisplayed()
-        rule.onNodeWithTag("siteMap.job.p1").assertIsDisplayed()
-        rule.onNodeWithText("Acme").assertIsDisplayed()
-        rule.onNodeWithText("N/A").assertIsDisplayed()
-        rule.onNodeWithText("Active").assertIsDisplayed()
+    private var ui by mutableStateOf(SiteMapUi(PageState.Ready(page)))
+    private val selections = mutableListOf<String?>()
+    private val moves = mutableListOf<Int>()
+    private val asked = mutableListOf<String>()
+    private var retries = 0
+    private val pins = mutableListOf<MapPoint>()
+    private val actions = SiteMapActions(
+        onShift = { moves += it },
+        onCompleted = { ui = ui.copy(completed = it) },
+        onSelect = { selections += it; ui = ui.copy(selected = it) },
+        onRetryLookups = { retries++ },
+        onAskPin = { asked += it.id; ui = ui.copy(pin = SiteMapPinDraft(it)) },
+        onClosePin = { ui = ui.copy(pin = null) },
+        onUsePin = { pins += it },
+    )
+
+    private fun show(state: SiteMapUi = ui) {
+        ui = state
+        rule.setContent { SiteMapContent(ui, actions) }
     }
 
-    @Test fun previousAndNextMoveADay() {
-        val moves = mutableListOf<Int>()
-        rule.setContent { SiteMapContent(PageState.Ready(page), onBack = {}, onShift = { moves += it }) }
-        rule.onNodeWithTag("siteMap.previous").performClick()
-        rule.onNodeWithTag("siteMap.next").performClick()
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("siteMap.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun eachJobHasItsPinAndTheMapItsCredit() {
+        show()
+        rule.onNodeWithText("Site Map").assertIsDisplayed()
+        scrollTo("siteMap.map.pin.p1")
+        rule.onNodeWithContentDescription("P1 High Street, Project").assertIsDisplayed()
+        rule.onNodeWithContentDescription("S1 Mews, Small Works").assertIsDisplayed()
+        rule.onNodeWithTag("siteMap.map.credit").assertExists()
+        rule.onNodeWithText("© OpenStreetMap contributors", useUnmergedTree = true).assertExists()
+        scrollTo("siteMap.hint")
+        rule.onNodeWithText("Tap a pin to view job info").assertIsDisplayed()
+    }
+
+    @Test fun tappingAPinShowsItsCard() {
+        show(ui.copy(jobDay = PageState.Ready(day)))
+        scrollTo("siteMap.map.pin.p1")
+        rule.onNodeWithTag("siteMap.map.pin.p1").performClick()
+        assertEquals("p1", selections.last())
+        scrollTo("siteMap.card")
+        rule.onNodeWithTag("siteMap.card.name").assertTextEquals("High Street")
+        rule.onNodeWithText("Acme").assertExists()
+        rule.onNodeWithText("Mo Manager").assertExists()
+        rule.onNodeWithText("3").assertExists()
+        rule.onNodeWithText("24h").assertExists()
+        rule.onNodeWithText("2h × 1.5").assertExists()
+        rule.onNodeWithTag("siteMap.card.leave").assertTextEquals("On annual leave: Al Away, Unknown person")
+        rule.onNodeWithTag("siteMap.day").assertTextEquals("Tue 8 Dec 2026")
+        rule.onNodeWithText("Ola Op").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Full standard day · 07:30–16:00").assertExists()
+        rule.onNodeWithTag("siteMap.previous").performScrollTo().performClick()
+        rule.onNodeWithTag("siteMap.next").performScrollTo().performClick()
         assertEquals(listOf(-1, 1), moves)
     }
 
+    /** The figures of another job, or of the day before a move, are never shown as this one's. */
+    @Test fun figuresOfAnotherDayAreNotShown() {
+        show(ui.copy(selected = "s1", jobDay = PageState.Ready(day)))
+        scrollTo("siteMap.card")
+        rule.onNodeWithText("24h").assertDoesNotExist()
+        rule.onNodeWithTag("siteMap.card.noBookings").assertDoesNotExist()
+        rule.onNodeWithText("N/A").assertExists()
+        rule.runOnIdle { ui = ui.copy(jobDay = PageState.Ready(day.copy(jobId = "s1", people = emptyList(), onLeave = emptyList(), overtimeRate = null, overtimeHours = "0"))) }
+        rule.onNodeWithText("0h").assertExists()
+        rule.onNodeWithTag("siteMap.card.noBookings").performScrollTo().assertTextEquals("No bookings for this day.")
+    }
+
+    @Test fun aJobThatLeavesTheMapTakesItsCardWithIt() {
+        show(ui.copy(selected = "p1"))
+        rule.runOnIdle { ui = ui.copy(page = PageState.Ready(page.copy(jobs = listOf(small)))) }
+        rule.waitForIdle()
+        assertEquals(listOf<String?>(null), selections)
+        rule.onNodeWithTag("siteMap.card").assertDoesNotExist()
+    }
+
+    @Test fun completedJobsAreOffUntilAskedFor() {
+        show()
+        rule.onNodeWithTag("siteMap.completed").assertIsOff().performClick()
+        assertEquals(true, ui.completed)
+    }
+
+    @Test fun theJobsThatCouldNotBePlaced() {
+        show()
+        rule.onNodeWithTag("siteMap.unplacedText", useUnmergedTree = true).assertTextEquals(page.unplacedText!!)
+        rule.onNodeWithTag("siteMap.seeWhich").performClick()
+        rule.onNodeWithTag("siteMap.unplaced.u1.detail").assertTextEquals("P2 · Project · Dock Road · No postcode in the address")
+        rule.onNodeWithTag("siteMap.unplaced.u2.detail").assertTextEquals("— · Small works · No address · No address")
+        rule.onNodeWithTag("siteMap.unplaced.u2.askAdmin").assertTextEquals("Ask an admin to set the pin")
+        rule.onNodeWithTag("siteMap.unplaced.u2.setPin").assertDoesNotExist()
+        rule.onNodeWithTag("siteMap.unplaced.u3.retry").performScrollTo().performClick()
+        assertEquals(1, retries)
+        rule.onNodeWithTag("siteMap.unplaced.u1.setPin").performScrollTo().performClick()
+        assertEquals(listOf("u1"), asked)
+        rule.onNodeWithTag("pinPicker").assertExists()
+        rule.runOnIdle { ui = ui.copy(pin = SiteMapPinDraft(waiting, error = SiteMapPinError.NotUsable)) }
+        rule.onNodeWithTag("pinPicker.message").assertTextEquals("That pin could not be used. Try again.")
+        rule.onNodeWithTag("pinPicker.cancel").performClick()
+        assertEquals(null, ui.pin)
+    }
+
+    @Test fun everyJobPlacedHasNoLineAboutIt() {
+        show(ui.copy(page = PageState.Ready(page.copy(unplaced = emptyList(), unplacedText = null))))
+        rule.onNodeWithTag("siteMap.seeWhich").assertDoesNotExist()
+    }
+
     @Test fun noJobs() {
-        rule.setContent { SiteMapContent(PageState.Ready(page.copy(jobs = emptyList())), onBack = {}, onShift = {}) }
+        show(ui.copy(page = PageState.Ready(page.copy(jobs = emptyList(), unplaced = emptyList(), unplacedText = null))))
+        scrollTo("siteMap.empty")
         rule.onNodeWithTag("siteMap.empty").assertIsDisplayed()
     }
 
     @Test fun loadingIsNeverEmpty() {
-        rule.setContent { SiteMapContent(PageState.Loading, onBack = {}, onShift = {}) }
+        show(SiteMapUi(PageState.Loading))
         rule.onNodeWithTag("siteMap.loading").assertIsDisplayed()
         rule.onNodeWithTag("siteMap.empty").assertDoesNotExist()
+    }
+
+    @Test fun noRulesSaysSo() {
+        show(SiteMapUi(PageState.RulesUnavailable))
+        rule.onNodeWithTag("siteMap.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("siteMap.map").assertDoesNotExist()
+    }
+
+    @Test fun theMapUnderEachCondition() {
+        rule.showUnderEachCondition(content = { SiteMapContent(SiteMapUi(PageState.Ready(page), selected = "p1", jobDay = PageState.Ready(day))) }) { condition ->
+            rule.onNodeWithTag("siteMap.completed").assertUsable()
+            scrollTo("siteMap.map")
+            rule.onNodeWithTag("siteMap.map.zoomIn").assertUsable()
+            scrollTo("siteMap.card")
+            rule.onNodeWithTag("siteMap.card.name").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("siteMap.card.name").assertStandsOutInDark()
+            listOf("onSite", "hours", "overtime", "onLeave").forEach { rule.onNodeWithTag("siteMap.tile.$it").assertUsable() }
+            rule.onNodeWithText("Overtime", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("siteMap.previous").assertUsable()
+            rule.onNodeWithTag("siteMap.next").assertUsable()
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun theUnplacedListUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            Surface(color = BottomSheetDefaults.ContainerColor) { UnplacedList(page.unplaced, SiteMapActions(), onClose = {}) }
+        }) {
+            rule.onNodeWithTag("siteMap.unplaced.done").assertUsable()
+            rule.onNodeWithTag("siteMap.unplaced.u1.detail").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("siteMap.unplaced.u1.setPin").assertUsable()
+            rule.onNodeWithTag("siteMap.unplaced.u2.askAdmin").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("siteMap.unplaced.u3.retry").assertUsable()
+        }
     }
 }

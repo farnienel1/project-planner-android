@@ -15,7 +15,7 @@
 | # | Play's question | Answer | Evidence | Tag |
 |---|---|---|---|---|
 | 1.1 | Does your app collect or share any of the required user data types? | **Yes** | Sign-in with email and password (`data/AuthRepository.kt:72`); saves to our database (`data/write/FirestoreWriter.kt:255`); uploads (`data/FirebaseObjectStore.kt:25`) | [Certain] |
-| 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase uses HTTPS. So do the app's own calls: account deletion (`data/FirebaseAccountDeletionBackend.kt:131`), email (`data/MaterialRequestEmail.kt:191`, `data/TimesheetExportEmail.kt:103`, `data/FirebaseInviteEmailSender.kt:62`), password reset (`data/PasswordResetSender.kt:115`) and bank holidays (`data/BankHolidays.kt:90`). Android blocks anything else for this app (`targetSdk = 37`, `app/build.gradle.kts:64`), and `scripts/check-release-manifest.sh` fails a release that turns that off | [Certain] |
+| 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase uses HTTPS. So do the app's own calls: account deletion (`data/FirebaseAccountDeletionBackend.kt:131`), email (`data/MaterialRequestEmail.kt:191`, `data/TimesheetExportEmail.kt:103`, `data/FirebaseInviteEmailSender.kt:62`), password reset (`data/PasswordResetSender.kt:115`), bank holidays (`data/BankHolidays.kt:90`), the map (`data/MapTiles.kt:85`) and postcodes (`data/PostcodeLookup.kt:85`, at the rulebook's `POSTCODES_IO_BULK_URL`). Android blocks anything else for this app (`targetSdk = 37`, `app/build.gradle.kts:64`), and `scripts/check-release-manifest.sh` fails a release that turns that off | [Certain] |
 | 1.3 | Which account creation methods does your app support? | **My app does not allow users to create an account.** If Play then asks whether people can sign in with accounts created outside the app: **Yes** | The app only signs in (`data/AuthRepository.kt:72`) and resets passwords (`data/PasswordResetSender.kt:115`). It has no sign-up and no link to one (sign-in's only links are privacy and terms, `ui/auth/SignInScreen.kt:106`, :107). Accounts start on the website. Google counts account creation as making an account in the app, or being sent from the app to a page that makes one | [Certain] for the app; [Likely] for Play's choice |
 | 1.4 | Delete account URL (if Play shows the box) | **`https://projectplanner.us/account/delete`** | The page is live (opened 24 Dec 2026). It names Project Planner, gives the steps, an email address for people who can't sign in, what is deleted, and what is kept and for how long (web `lib/legal/accountDeletionPage.ts:18`). In the app: Settings, Delete my account (`ui/settings/DeleteMyAccountScreen.kt:217`) | [Certain] |
 | 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? (optional) | **No** | People can clear their own phone number (`data/OwnAccountWriter.kt:120`) and VAT and UTR numbers (:167), but the public page offers only whole-account deletion. Answering Yes promises a request process we don't have | [Likely] |
@@ -36,7 +36,7 @@ For every type marked **Collected**, Play asks the same follow-up questions. Ans
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Approximate location | **Not collected** | The app has no location permission (the only ones it asks for: `app/src/main/AndroidManifest.xml:8`, :11, `core/data/src/main/AndroidManifest.xml:5`) and never reads the phone's location | [Certain] | Same |
+| Approximate location | **Not collected** | The app has no location permission (the only ones it asks for: `app/src/main/AndroidManifest.xml:8`, :11, `core/data/src/main/AndroidManifest.xml:5`) and never reads the phone's location. The site map shows where the jobs are, not where the phone is, and opens on the office or London (section 5) | [Certain] | Same |
 | Precise location | **Collected, optional** | Only through photos. A photo can carry the place it was taken. The app removes that from JPEG, PNG and WebP photos, but not from **HEIC** photos, which it uploads as they are (`ui/pay/claims/PhotoLocation.kt:50`, types :22). This can happen in: Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:149`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:77`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:114`), site audits (`ui/site/SiteAuditCreateScreens.kt:155`), Health & Safety files (`ui/site/HealthSafetyScreen.kt:294`) and sub contractor documents (`ui/subcontractors/SubcontractorDocumentsController.kt:130`). It can't happen with claim photos (`ui/pay/claims/ClaimEvidencePhotoDrawing.kt:52`), the profile photo (`ui/profile/ProfilePhotoJpeg.kt:57`), certificates (`ui/qualifications/CertificatePick.kt:47`) or the company logo (`ui/orgsettings/OrgSettingsEditController.kt:363`): those are redrawn, which drops the location | [Certain] that a HEIC keeps it; [Likely] that Play counts it | **Different:** not declared; the iPhone redraws photos |
 
 When every photo is redrawn (P92), Precise location becomes **Not collected**, in its own PR.
@@ -179,10 +179,19 @@ P146 asks web for one list of what the apps collect, so both stores are answered
 
 ## 5. Cross-check with the website's list of suppliers
 
-The website's page (`https://projectplanner.us/processors`, web `lib/legal/processors.ts`) now names Android for sign-in, database and files (:24), notifications (:38) and App Check (:45). Two lines need a web session [Certain]:
+The website's page (`https://projectplanner.us/processors`, web `lib/legal/processors.ts`) now names Android for sign-in, database and files (:24), notifications (:38) and App Check (:45). Three lines need a web session [Certain]:
 
 1. It still says the list "does not include … Crashlytics" (:101). Android now uses it, so the page should name it **before** the app is on Play.
 2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:90`). That service gets only a country and a year, so it changes no answer here.
+3. It gives the map to the website only (:86: "OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", "Web"). Android's site map uses two of those four, so that line should name Android too.
+
+**What the site map sends** [Certain] (branch `site-map`, 24 Dec):
+
+- **OpenStreetMap** (`tile.openstreetmap.org`) gets the numbers of the map squares on the screen (`data/MapTiles.kt:112`).
+- **postcodes.io** (`api.postcodes.io`) gets the postcodes of jobs that have no pin and no coordinates in their address (`data/PostcodeLookup.kt:85`).
+- Neither gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself with a general name (`MAP_USER_AGENT`, known issue #692).
+
+The postcodes are building sites', not the person's, so no answer on this form changes [Likely].
 
 ## 6. Added since Q118, and two things to look for on the day
 
