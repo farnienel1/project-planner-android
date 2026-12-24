@@ -73,7 +73,11 @@ import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
+import us.projectplanner.android.rulebook.TimesheetEntryListTitles
+import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
+import us.projectplanner.android.rulebook.timesheetEntryListTitles
+import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
@@ -236,6 +240,12 @@ data class SheetEntry(
      */
     val editAmount: Double? = null,
     val editAmountText: String? = null,
+    /**
+     * The person's own sheet only (`timesheetLineAmountShown`): what the row shows, and the amount as entered struck
+     * through above it when the line manager edited or declined it. Null on a reviewer's page and when pay is hidden.
+     */
+    val shownAmount: String? = null,
+    val shownAmountWas: String? = null,
 )
 
 /**
@@ -300,6 +310,10 @@ data class SheetDetail(
     val managerSignedAtMs: Double? = null,
     /** The organisation's zone, for [operativeSignedAtMs] and [managerSignedAtMs]. */
     val timeZone: String = "",
+    /** The person's own sheet: the headings over its price work and expenses (`timesheetEntryListTitles`). Else null. */
+    val entryTitles: TimesheetEntryListTitles? = null,
+    /** Adding, changing and deleting price work, expenses and late extras ([OwnSheetEntriesBuilder]); null where [signing] is. */
+    val ownEntries: OwnSheetEntries? = null,
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -1144,6 +1158,10 @@ class PayData(
         // Money needs the organisation's currency (`resolveOrganizationCurrency`) and `formatMoney`: without either answer
         // the sheet says the rules are unavailable rather than guess a currency.
         var noMoneyAnswer = false
+        val operativeSigned = engine.isTimesheetOperativeSigned(fields) ?: return unavailable
+        val managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable
+        // The person's own page: a line manager's change shows as the new amount with the old one struck through.
+        val ownPage = labourRead != null
         suspend fun money(value: Double?): String? {
             if (!payVisible || value == null) return null
             return b.currency?.let { engine.formatMoney(value, it) } ?: run { noMoneyAnswer = true; null }
@@ -1155,6 +1173,9 @@ class PayData(
             val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
             val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
             val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
+            val shown = if (ownPage && amount != null && decided != null) {
+                engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = managerSigned)?.single() ?: return null
+            } else null
             SheetEntry(
                 id = row.text("id").orEmpty(),
                 title = row.text("title").orEmpty(),
@@ -1170,6 +1191,8 @@ class PayData(
                 decidedAmount = money(decided),
                 editAmount = if (payVisible) revised ?: amount else null,
                 editAmountText = if (payVisible) money(revised ?: amount) else null,
+                shownAmount = money(shown?.amount),
+                shownAmountWas = money(shown?.was),
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -1192,8 +1215,7 @@ class PayData(
         val extrasTotal = if (override) money(number("extras")) else null
         val total = if (override) money(number("total")) else null
         if (noMoneyAnswer) return unavailable
-        val operativeSigned = engine.isTimesheetOperativeSigned(fields) ?: return unavailable
-        val managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable
+        val entryTitles = if (ownPage) engine.timesheetEntryListTitles(managerSigned) ?: return unavailable else null
         val sheetStart = stored?.start ?: start
         val sheetEnd = stored?.end ?: end
         val labour: SheetLabour? = when (labourRead) {
@@ -1220,6 +1242,7 @@ class PayData(
                 }
             }
         }
+        var ownEntries: OwnSheetEntries? = null
         val signing = if (labourRead is OwnLabourRead.Ready && labour != null && signerIds != null) {
             val request = OwnSignRequest(
                 documentId = documentId,
@@ -1230,6 +1253,20 @@ class PayData(
                 inputs = labourRead.inputs,
             )
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
+            // Without the pay run or the currency nothing may be changed yet: the card above says it is still loading.
+            if (sheetStart != null && sheetEnd != null && b.currency != null) {
+                fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
+                ownEntries = OwnSheetEntriesBuilder(engine, zone).build(
+                    OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, who.subjectSelfSigned),
+                    loaded,
+                    OwnEntryFormData(
+                        person = approverRow(labourRead.inputs.person),
+                        roster = b.users.map(::approverRow),
+                        jobs = labourRead.inputs.jobs.map { job -> JsonObject(job.filterKeys { it == "jobNumber" || it == "siteName" }) },
+                        today = b.today,
+                    ),
+                ) { engine.formatMoney(it, b.currency) } ?: return unavailable
+            }
             OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val labourOffline = (labourRead as? OwnLabourRead.Ready)?.offline == true
@@ -1265,6 +1302,8 @@ class PayData(
                 operativeSignedAtMs = (fields["operativeSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 managerSignedAtMs = (fields["managerSignedAtMs"] as? JsonPrimitive)?.doubleOrNull,
                 timeZone = zone,
+                entryTitles = entryTitles,
+                ownEntries = ownEntries,
             ),
             offline = b.offline || offline || labourOffline,
         )
