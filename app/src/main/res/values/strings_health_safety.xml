@@ -80,6 +80,7 @@
     <string name="hs_declare_rams">I have read and understood this RAMS</string>
     <string name="hs_signature">Signature</string>
     <string name="hs_clear">Clear</string>
+    <string name="hs_search_clear">Clear search</string>
     <string name="hs_sign_with_finger">Sign with your finger</string>
     <string name="hs_hint_both">Confirm you have read the talk and add your signature to submit.</string>
     <string name="hs_hint_tick">Tick the declaration before submitting.</string>
