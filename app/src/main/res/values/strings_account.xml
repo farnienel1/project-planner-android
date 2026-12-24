@@ -325,13 +325,13 @@
         <item>Go to the \'More\' menu (tap the three dots at bottom right), then tap \'Operatives\' to see all your operatives.</item>
         <item>Use the \'Active\' and \'Inactive\' toggle at the top to filter operatives by their status.</item>
         <item>Tap the + button in the top right, then fill in first name, last name, email, phone, start date, and trade type.</item>
-        <item>Tap on an operative card, then tap the settings cog icon to edit their information, qualifications, and day rate.</item>
+        <item>Tap on an operative card, then tap the settings cog icon to edit their information and day rate.</item>
         <item>See them under Qualifications in the main menu (or Manage Users → Qualifications). Templates, expiry dates and certificates are changed on the iPhone or web app.</item>
         <item>Qualifications are added on the iPhone or web app, with issue dates and expiry dates. The app tracks which qualifications are expired.</item>
         <item>From the edit view, tap the delete button to remove an operative. This action cannot be undone.</item>
     </string-array>
     <string-array name="help_topic_operatives_tips">
-        <item>Keep qualification templates up to date so staff can assign them on My Qualifications</item>
+        <item>Keep qualification templates up to date on the iPhone or web app, so staff can assign them there</item>
         <item>Track qualification expiry dates to ensure compliance</item>
         <item>Set hourly rates for accurate cost tracking</item>
         <item>Deactivate operatives instead of deleting them to preserve history</item>
