@@ -253,11 +253,11 @@ internal class ReportWorld {
     var config: Flow<PlatformConfigSnapshot> = flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false))
     val needed = mutableListOf<List<String>>()
 
-    fun generator() = WeeklyReportGenerator(
+    fun generator(asked: BankHolidaysNow = BankHolidaysNow { _, _ -> holidays }) = WeeklyReportGenerator(
         engine = engine,
         lists = WeeklyReportLists(organization, users, operatives, bookings, managerBookings, subcontractorBookings, subcontractors, jobs, leave, downloadUnanswered),
         reads = reads,
-        holidays = { _, _ -> holidays },
+        holidays = asked,
         platformConfig = config,
         session = session,
         needDays = { synchronized(needed) { needed += it } },

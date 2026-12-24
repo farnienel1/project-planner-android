@@ -421,6 +421,21 @@ class WeeklyReportGeneratorTest {
         assertEquals(JsonPrimitive(false), world.engine.input("reportReadsCheck")["bankHolidaysFailed"])
     }
 
+    /** A try failed a moment ago: Generate and Try again ask the service again at once, or they would stop again for a minute. */
+    @Test fun generateAsksForTheBankHolidaysNow() = runTest {
+        world.engine.answers["parseCompanyDetails"] = { figuresObj("bankHolidayRegionId" to "GB-ENG-WLS") }
+        world.engine.answers["bankHolidayNagerCountry"] = { JsonPrimitive("GB") }
+        world.engine.answers["bankHolidaysForRegion"] = { args -> args[0] }
+        val service = object : NagerDateSource {
+            override suspend fun publicHolidays(year: Int, country: String): JsonArray? = null
+            override suspend fun publicHolidaysNow(year: Int, country: String): JsonArray =
+                JsonArray(listOf(figuresObj("dayKey" to "$year-12-25", "name" to "Christmas Day")))
+        }
+        val result = world.generator(BankHolidays(world.engine, service)).generate(world.range.first, world.range.second)
+        assertTrue("$result", result is WeeklyReportResult.Ready)
+        assertEquals(strings("2026-12-25"), world.engine.input("weeklyReportFigures")["bankHolidayDayKeys"])
+    }
+
     /** Bank holidays that are still on their way are waited for, not left out. */
     @Test fun bankHolidaysAreWaitedFor() = runTest {
         world.holidays = flow {

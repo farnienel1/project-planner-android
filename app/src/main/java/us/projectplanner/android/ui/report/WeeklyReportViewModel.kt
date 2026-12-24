@@ -149,7 +149,7 @@ class WeeklyReportViewModel @Inject constructor(
         engine = engine,
         lists = WeeklyReportLists(sources, shared.listener, session.organizationId),
         reads = reads,
-        holidays = { organization, years -> shared.bankHolidays.watch(flowOf(organization), flowOf(years), now = true) },
+        holidays = shared.bankHolidays,
         platformConfig = shared.platformConfigSnapshots,
         session = session,
         needDays = { shared.need(NEEDED_DAYS, it) },

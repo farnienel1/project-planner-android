@@ -86,7 +86,8 @@ fun interface NagerDateSource {
  * it is under [maxAgeMs] old, refreshed after that, and still used when the refresh fails.
  *
  * What an answer means is `bankHolidayServiceAnswer`'s (1.176.0, §4.1): a country Nager.Date has no list for answers an
- * empty list, which is no bank holidays and not a failure (known issue #29).
+ * empty list, which is no bank holidays and not a failure (known issue #29). A list saved before stays while it says so:
+ * one wrong 404 never turns a country's bank holidays into working days.
  *
  * One fetch and write at a time per country and year (a lock each); the file is written to a temporary file and moved
  * into place, so a reader never sees half a file. A failed fetch is not tried again for [retryAfterMs], unless somebody
@@ -126,7 +127,7 @@ class HttpNagerDateSource(
         val savedRows = saved?.second
         if (savedRows != null && nowMs() - saved.first < maxAgeMs) return savedRows.also { memory[key] = it }
         val now = nowMs()
-        if (noData[key]?.let { now - it < noDataRetryMs } == true) return NO_LIST
+        if (noData[key]?.let { now - it < noDataRetryMs } == true) return savedRows ?: NO_LIST
         if (askNow || failures[key]?.let { now - it < retryAfterMs } != true) {
             when (val fetched = fetch(year, country)) {
                 is Fetch.Rows -> {
@@ -139,7 +140,7 @@ class HttpNagerDateSource(
                 Fetch.NoData -> {
                     failures.remove(key)
                     noData[key] = now
-                    return NO_LIST
+                    return savedRows ?: NO_LIST
                 }
                 Fetch.Failed -> failures[key] = now
             }
@@ -191,6 +192,11 @@ class HttpNagerDateSource(
     }
 }
 
+/** The bank holidays for somebody who pressed a button that needs them ([NagerDateSource.publicHolidaysNow]). */
+fun interface BankHolidaysNow {
+    fun watchNow(organization: JsonObject, years: Set<Int>): Flow<BankHolidayYears>
+}
+
 /**
  * The organisation's bank holidays (RULEBOOK §4.1 "Which days are bank holidays"). The region is the organisation
  * document's (`parseCompanyDetails(...).bankHolidayRegionId`: the stored region, else the country's default); the
@@ -198,7 +204,7 @@ class HttpNagerDateSource(
  * iOS: `BankHolidayService` with `resolvedBankHolidayRegion`. Kotlin decides nothing about which days are holidays.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class BankHolidays(private val engine: RulebookEngine, private val source: NagerDateSource) {
+class BankHolidays(private val engine: RulebookEngine, private val source: NagerDateSource) : BankHolidaysNow {
     private data class Region(val region: String, val country: String)
 
     private suspend fun regionOf(organization: JsonObject?): Region? {
@@ -215,7 +221,7 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
      * Each new value of [askAgain] (pull to refresh on Annual leave, iOS `reloadBankHolidays(forceRefresh: true)`) asks
      * again for the years that are missing; loaded years are kept, so nothing shown goes away.
      *
-     * @param now somebody pressed a button that needs them ([NagerDateSource.publicHolidaysNow]).
+     * @param now as [watchNow].
      */
     fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>, askAgain: Flow<Int> = flowOf(0), now: Boolean = false): Flow<BankHolidayYears> = channelFlow {
         send(BankHolidayYears())
@@ -225,6 +231,8 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
             .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, combine(years, askAgain) { wanted, _ -> wanted }, now) }
             .collect { send(it) }
     }.distinctUntilChanged()
+
+    override fun watchNow(organization: JsonObject, years: Set<Int>): Flow<BankHolidayYears> = watch(flowOf(organization), flowOf(years), now = true)
 
     private fun yearsOf(region: Region, years: Flow<Set<Int>>, now: Boolean): Flow<BankHolidayYears> = channelFlow {
         val lock = Mutex()

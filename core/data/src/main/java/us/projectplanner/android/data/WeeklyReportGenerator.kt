@@ -79,7 +79,7 @@ class WeeklyReportLists(
  * stop it, as on web and iPhone: the names of deleted people (P621) and this company's own names for its people ([named]).
  * Writes nothing.
  *
- * @param holidays the bank holidays of some years for an organisation's document, asked for now ([BankHolidays.watch]).
+ * @param holidays the bank holidays of some years for an organisation's document, asked for now ([BankHolidays]).
  * @param needDays asks the booking download to hold these organisation days (`SessionDataViewModel.need`).
  * @param reads one-off reads from the server.
  */
@@ -87,7 +87,7 @@ class WeeklyReportGenerator(
     private val engine: RulebookEngine,
     private val lists: WeeklyReportLists,
     private val reads: UserDeleteReads,
-    private val holidays: (organization: JsonObject, years: Set<Int>) -> Flow<BankHolidayYears>,
+    private val holidays: BankHolidaysNow,
     private val platformConfig: Flow<PlatformConfigSnapshot>,
     private val session: Session,
     private val needDays: (List<String>) -> Unit,
@@ -297,7 +297,7 @@ class WeeklyReportGenerator(
         val years = (range.startDayKey.take(4).toInt()..range.endDayKey.take(4).toInt()).toSet()
         var latest = BankHolidayYears()
         withTimeoutOrNull(wait) {
-            holidays(organization, years).onEach { latest = it }.firstOrNull { it.rulesUnavailable || it.status(years) != HolidayStatus.Loading }
+            holidays.watchNow(organization, years).onEach { latest = it }.firstOrNull { it.rulesUnavailable || it.status(years) != HolidayStatus.Loading }
         }
         if (latest.rulesUnavailable) rules()
         return latest.dayKeys.takeIf { latest.status(years) == HolidayStatus.Loaded }

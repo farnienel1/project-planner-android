@@ -93,6 +93,22 @@ class HttpNagerDateSourceTest {
         assertEquals(rows, source(Service(500)).publicHolidays(2026, "GB"))
     }
 
+    /** One wrong 404 for the UK would count its bank holidays as leave for a day without a word. */
+    @Test fun anOldSavedListStaysWhenTheServiceSaysItHasNone() = runTest {
+        for (status in listOf(404, 204)) {
+            File(folder.root, "bank-holidays").deleteRecursively()
+            source(Service(200, christmas)).publicHolidays(2026, "GB")
+            now = File(folder.root, "bank-holidays/GB-2026.json").lastModified() + 31L * 24 * 60 * 60 * 1000
+            val service = Service(status, "")
+            val source = source(service)
+            assertEquals("$status", rows, source.publicHolidays(2026, "GB"))
+            // Also while the service is not asked again, and for somebody who pressed Generate.
+            assertEquals("$status", rows, source.publicHolidays(2026, "GB"))
+            assertEquals("$status", rows, source.publicHolidaysNow(2026, "GB"))
+            assertEquals("$status", 1, service.asked.size)
+        }
+    }
+
     @Test fun aCountryWithNoListIsLoadedNotMissing() = runTest {
         engine.answers["parseCompanyDetails"] = { figuresObj("bankHolidayRegionId" to "AE") }
         engine.answers["bankHolidayNagerCountry"] = { JsonPrimitive("AE") }
