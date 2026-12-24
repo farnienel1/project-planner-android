@@ -12,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.FirestoreValues
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.SandboxRulebookEngine
 import us.projectplanner.android.rulebook.constant
@@ -42,6 +43,7 @@ class SessionRepositoryTest {
 
     @Before fun reset() = runBlocking {
         docs.clear()
+        live.clear()
         store.forgetOrganization()
         store.setOwner("")
     }
@@ -280,6 +282,73 @@ class SessionRepositoryTest {
         val session = (repo.open(alice) as SessionGate.Open).session
         assertEquals("orgB", session.organizationId)
         assertEquals("admin", session.permissionLevel)
+    }
+
+    // Asked again while the app is open (SessionAccessWatch).
+
+    /** The documents the open session is asked about, apart from the ones a fresh open would read. */
+    private val live = mutableMapOf<String, DocumentRead>()
+    private val liveDocuments = object : DocumentReader {
+        override suspend fun serverThenCache(path: String) = live[path] ?: DocumentRead.Missing
+        override suspend fun serverOnly(path: String) = live[path] ?: DocumentRead.Missing
+    }
+
+    @Test fun theOpenCompanyIsAskedAboutAgainAndNothingIsRemembered() = runTest(timeout = 60.seconds) {
+        store.setOwner("someone-else")
+        store.rememberOrganization("orgC")
+        val acme = found("name" to "Acme Build", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "manager"))
+        live["organizations/orgA"] = acme
+        live["users/alice-uid"] = found("organizationId" to "orgA", "role" to "manager", *accepted)
+        assertEquals("manager", (repo.reopen(alice, "orgA", liveDocuments) as SessionGate.Open).session.permissionLevel)
+        live["users/alice-uid"] = found("organizationId" to "orgA", "role" to "manager", "isActive" to false, *accepted)
+        assertEquals(SessionGate.Deactivated("orgA"), repo.reopen(alice, "orgA", liveDocuments))
+
+        // Her account moved to another company (a switch on another device): the open one stays open.
+        live["users/alice-uid"] = found("organizationId" to "orgB", "role" to "operative", *accepted)
+        val visiting = repo.reopen(alice, "orgA", liveDocuments) as SessionGate.Open
+        assertEquals("orgA", visiting.session.organizationId)
+        assertEquals("this company's rights, not the other's", "manager", visiting.session.permissionLevel)
+
+        // Taken off this company, by the server's own answer: her account's company opens.
+        live["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ", "members" to mapOf("bob-uid" to "admin"))
+        live["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "operative"))
+        val moved = repo.reopen(alice, "orgA", liveDocuments) as SessionGate.Open
+        assertEquals("orgB", moved.session.organizationId)
+        assertEquals("operative", moved.session.permissionLevel)
+
+        assertEquals("what this phone remembers is not touched", "orgC", store.rememberedOrganizationId())
+        assertEquals("someone-else", store.ownerUserId())
+    }
+
+    @Test fun aPersonWithNoCompanyStaysThereUntilTheirAccountHasOne() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgC")
+        live["users/alice-uid"] = found("displayName" to "Alice", *accepted)
+        assertEquals(SessionGate.NoOrganization, repo.reopen(alice, null, liveDocuments))
+        live["users/alice-uid"] = found("organizationId" to "orgA", "role" to "operative", *accepted)
+        live["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ")
+        assertEquals("orgA", (repo.reopen(alice, null, liveDocuments) as SessionGate.Open).session.organizationId)
+    }
+
+    /** Copies that arrive through a live listener are JSON (`{seconds, nanoseconds}` for a time): the same answers. */
+    @Test fun aLiveCopyGivesTheSameAnswersAsARead() = runTest(timeout = 60.seconds) {
+        fun asListened(read: DocumentRead.Found) = DocumentRead.Found(
+            FirestoreJson.document(read.data).mapValues { (_, v) -> FirestoreValues.convert(v) }, fromCache = false,
+        )
+        val twoDaysAgo = Timestamp((now / 1000) - 2 * 86_400, 0)
+        val longAgo = Timestamp((now / 1000) - 90 * 86_400, 0)
+        val person = found("organizationId" to "orgA", "role" to "manager", "createdAt" to longAgo, *accepted)
+        for (extra in listOf(
+            "billing" to mapOf("status" to "past_due", "lastPaymentFailedAt" to twoDaysAgo),
+            "billing" to mapOf("status" to "past_due", "lastPaymentFailedAt" to longAgo),
+            "deletion" to mapOf("status" to "scheduled", "eraseAfter" to Timestamp(1_798_761_600L, 0)),
+        )) {
+            docs["users/alice-uid"] = person
+            docs["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ", extra)
+            live["users/alice-uid"] = asListened(person)
+            live["organizations/orgA"] = asListened(docs["organizations/orgA"] as DocumentRead.Found)
+            assertEquals("$extra", repo.open(alice), repo.reopen(alice, "orgA", liveDocuments))
+        }
     }
 
     private val engine get() = TestEngine.engine
