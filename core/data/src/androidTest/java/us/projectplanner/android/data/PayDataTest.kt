@@ -256,9 +256,12 @@ class PayDataTest {
                 "A booking has changed since this timesheet was exported. The exported timesheet stays as it was; please review and sign the update (a revision), or speak to your line manager if something isn't correct.",
             ),
         )) {
-            val mine = ready(data("ollie", change = olliesSignedWeek("2026-12-02", exported)).myTimesheets.filter { it !is PayLoad.Ready || it.value.pending.any { row -> row.change != null } })
+            val pay = data("ollie", change = olliesSignedWeek("2026-12-02", exported))
+            val mine = ready(pay.myTimesheets.filter { it !is PayLoad.Ready || it.value.pending.any { row -> row.change != null } })
             assertEquals(listOf("2026-11-30" to words), mine.pending.map { it.startDayKey to it.change })
             assertEquals(words, mine.past.first().change)
+            // The landing's button says it too (iOS `ownSheetTriangleMessage`).
+            assertEquals(words, ready(pay.landing.filter { it !is PayLoad.Ready || it.value.mineChange != null }).mineChange)
         }
     }
 

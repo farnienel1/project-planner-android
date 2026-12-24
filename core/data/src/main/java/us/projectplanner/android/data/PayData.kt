@@ -10,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -188,6 +189,8 @@ data class TimesheetsLanding(
     val exported: Int?,
     /** The viewer's own pay type is not known: [showsMine] is not decided yet. Null: known. */
     val ownPay: OwnPayWait? = null,
+    /** The yellow triangle on the My Timesheets button ([MyTimesheets.newestChange]); null: none, or not known yet. */
+    val mineChange: OwnSheetChange? = null,
 )
 
 /** One sheet on a list: a person and a pay run. */
@@ -265,6 +268,8 @@ data class MyTimesheets(
     val past: List<SheetRow>,
     /** The stored sheet [currentDocumentId] names; null while nothing is stored. */
     val current: SheetRow? = null,
+    /** The newest [SheetRow.change] of the last six pay runs, which the landing's button says (iOS `ownSheetTriangleMessage`); null: none. */
+    val newestChange: OwnSheetChange? = null,
     /** The viewer's own pay type is not known, so which runs were theirs to sign is not either: no list. Null: known. */
     val ownPay: OwnPayWait? = null,
 )
@@ -1056,7 +1061,7 @@ class PayData(
         fun team(sheet: Sheet, person: String) = TeamSheet(sheet.documentId, sheet.data, sheet.start, sheet.end, person)
         val changes = if (sheets.isEmpty()) emptyMap() else {
             val scanFrom = teamFacts.scanFrom(b) ?: return unavailable
-            sheets.map { it.start }.filter { it >= scanFrom }.minOrNull()?.let { needDays(listOf(it)) }
+            sheets.map { it.start }.filter { it >= scanFrom }.minOrNull()?.let { needBookings("team", it) }
             live?.let { ready -> teamFacts.changes(b, ready, sheets.map { team(it, owner.getValue(it.userId.lowercase())) }, scanFrom) ?: return unavailable }.orEmpty()
         }
         val queue = engine.userTimesheetQueue(JsonObject(input + mapOf(
@@ -1162,7 +1167,10 @@ class PayData(
         return Leaver(if (hint.isEmpty()) unknown else "$unknown · $hint", LeftPerson(chip = null))
     }
 
-    /** The Timesheets landing: the current run, which tiles show (`showsMyTimesheets`, `canOpenUserTimesheets`, `overtimeHubAccess`) and the counts. */
+    /**
+     * The Timesheets landing: the current run, which tiles show (`showsMyTimesheets`, `canOpenUserTimesheets`,
+     * `overtimeHubAccess`), the counts, and whether one of the viewer's own signed sheets changed. It never waits for the last two.
+     */
     val landing: Flow<PayLoad<TimesheetsLanding>> = base.then { b -> payOf(b, session.user).flatMapLatest { pay -> landing(b, pay) } }.distinctUntilChanged()
 
     /**
@@ -1196,12 +1204,19 @@ class PayData(
             awaiting = null, signed = null, exported = null,
             ownPay = if (known != null) null else OwnPayWait(failed = pay is PayRead.Failed, loadingText = loading, offline = (pay as? PayRead.Failed)?.offline == true),
         )
-        if (!showsUsers) return flowOf(PayLoad.Ready(landing, offline))
-        return userTimesheets.map { queue ->
+        val counted: Flow<PayLoad<TimesheetsLanding>> = if (!showsUsers) flowOf(PayLoad.Ready(landing, offline)) else userTimesheets.map { queue ->
             when (queue) {
                 is PayLoad.Ready -> PayLoad.Ready(landing.copy(awaiting = queue.value.awaiting.size, signed = queue.value.signed.size, exported = queue.value.exported.size), offline || queue.offline)
                 PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
                 PayLoad.Loading -> PayLoad.Ready(landing, offline)
+            }
+        }
+        if (!showsMine) return counted
+        return combine(counted, myTimesheets.onStart { if (myTimesheets.replayCache.isEmpty()) emit(PayLoad.Loading) }) { page, mine ->
+            when {
+                page !is PayLoad.Ready || mine == PayLoad.Loading -> page
+                mine is PayLoad.Ready -> PayLoad.Ready(page.value.copy(mineChange = mine.value.newestChange), page.offline || mine.offline)
+                else -> PayLoad.RulesUnavailable
             }
         }
     }
@@ -1213,9 +1228,33 @@ class PayData(
      * an old build stored without `userId` ([sheetsByDocumentId]), as web and iOS. The list waits for the person's own pay
      * ([payOf]), as [landing] does, and not for their bookings: those are read once, over the signed sheets of the last
      * six pay runs ([OwnSheets.span]), and a row whose bookings changed then says so ([OwnSheetChanges]). Bookings nobody
-     * could read leave every row as it is stored.
+     * could read leave every row as it is stored. Shared: the landing's triangle and the list are one read and one answer.
+     * While the people, the organisation or the day change, the page stands as it was until its rows are read again ([KeptMine]).
      */
-    val myTimesheets: Flow<PayLoad<MyTimesheets>> = base.then { b ->
+    val myTimesheets: SharedFlow<PayLoad<MyTimesheets>> = mineKept().shareIn(scope, sharing, 1)
+
+    /**
+     * What My Timesheets last showed and the bookings it was worked out from, for this session's person and organisation
+     * only: they stand while the same is read again (known issue #632), never over a refusal, no rulebook answer, an own pay
+     * that is not known any more, or another pay [profile].
+     */
+    private class KeptMine {
+        @Volatile var page: PayLoad.Ready<MyTimesheets>? = null
+        @Volatile var bookings: SheetBookings? = null
+        var profile: JsonObject? = null
+
+        fun clear() { page = null; bookings = null }
+    }
+
+    private fun mineKept(): Flow<PayLoad<MyTimesheets>> {
+        val kept = KeptMine()
+        return myTimesheets(kept).map { load ->
+            if (load == PayLoad.RulesUnavailable) kept.clear()
+            if (load == PayLoad.Loading) kept.page ?: load else load
+        }.distinctUntilChanged()
+    }
+
+    private fun myTimesheets(kept: KeptMine): Flow<PayLoad<MyTimesheets>> = base.then { b ->
         val ids = (b.timesheetViewer["aliasIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
         val current = engine.timesheetDocumentId(session.uid, b.run.startDayKey, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val selfSigned = selfSigned(listOf(session.user), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
@@ -1231,29 +1270,63 @@ class PayData(
                 PayLoad.Ready(theirs, offline)
             }
             .onStart { emit(PayLoad.Loading) }
-        val bookings: Flow<OwnLabourRead?> = span.flatMapLatest { days ->
-            if (days == null || platformConfig == null) flowOf<OwnLabourRead?>(null)
-            else ownLabourReads(b, session.user, days.first, days.second)
-                .map<OwnLabourRead, OwnLabourRead?> { read -> read.takeUnless { it is OwnLabourRead.Ready && !it.changesKnown && !it.inputs.bookingsFailed } }
-                .onStart { emit(null) }
+        val bookings = span.flatMapLatest { days ->
+            if (days == null || platformConfig == null) flowOf<PayLoad<SheetBookings?>>(PayLoad.Loading)
+            else sheetBookings(b, days.first, days.second).onStart { emit(PayLoad.Loading) }
         }.distinctUntilChanged()
         combine(payOf(b, session.user), stored, bookings) { pay, sheets, read -> Triple(pay, sheets, read) }.mapLatest { (pay, sheets, read) ->
             when {
-                pay == PayRead.RulesUnavailable || sheets == PayLoad.RulesUnavailable || read == OwnLabourRead.RulesUnavailable -> PayLoad.RulesUnavailable
-                pay !is PayRead.Known -> PayLoad.Ready(
-                    MyTimesheets(b.run, current, emptyList(), emptyList(), ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline,
-                )
-                sheets is PayLoad.Ready -> {
-                    val live = read as? OwnLabourRead.Ready
-                    buildMine(sheets.value, b, current, selfSigned, pay.profile, live?.takeIf { it.changesKnown }?.inputs, sheets.offline || pay.offline || live?.inputs?.bookingsFailed == true)
+                pay == PayRead.RulesUnavailable || sheets == PayLoad.RulesUnavailable || read == PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
+                pay !is PayRead.Known -> {
+                    kept.clear()
+                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
                 }
-                else -> PayLoad.Loading
+                sheets is PayLoad.Ready -> {
+                    // Until the bookings answer again, or fail, the last ones say which sheets changed.
+                    val held = (read as? PayLoad.Ready)?.also { kept.bookings = it.value }
+                    buildMine(sheets.value, b, current, selfSigned, pay.profile, kept.bookings, sheets.offline || pay.offline || held?.offline == true)
+                        .also { kept.page = it as? PayLoad.Ready; kept.profile = pay.profile }
+                }
+                else -> { if (kept.profile != pay.profile) kept.page = null; PayLoad.Loading }
             }
         }
-    }.distinctUntilChanged()
+    }
 
-    /** The bookings, their jobs and the person's pay are the server's: what changed since a signature can be told. */
-    private val OwnLabourRead.Ready.changesKnown: Boolean get() = inputs.bookingsLoaded && inputs.payProfileLoaded
+    /**
+     * The viewer's bookings from [first] to [last], as their signed sheets are checked against them. Somebody who downloads
+     * the company's whole collection (the plan of [Base.bookingPlan]) holds theirs in it, as User timesheets reads it, so
+     * nothing is read again; anyone else's own reads have them. Loading until the bookings, their jobs and the pay are the
+     * server's; null when a read failed.
+     */
+    private suspend fun sheetBookings(b: Base, first: String, last: String): Flow<PayLoad<SheetBookings?>> =
+        if (b.bookingPlan.orEmpty().any { it is PlannedQuery.All && it.collection == LABOUR_BOOKINGS }) {
+            needBookings("mine", first)
+            teamFacts.reads(b, payProfiles(b)).map { read ->
+                when (read) {
+                    TeamBookings.RulesUnavailable -> PayLoad.RulesUnavailable
+                    is TeamBookings.Waiting -> if (read.failed) PayLoad.Ready(null, offline = true) else PayLoad.Loading
+                    is TeamBookings.Ready -> if (read.answered) PayLoad.Ready(SheetBookings(read.labour, read.site, read.jobs, read.from), offline = false) else PayLoad.Loading
+                }
+            }
+        } else ownLabourReads(b, session.user, first, last).map { read ->
+            when (read) {
+                OwnLabourRead.RulesUnavailable -> PayLoad.RulesUnavailable
+                is OwnLabourRead.Ready -> read.inputs.let {
+                    when {
+                        it.bookingsLoaded && it.payProfileLoaded -> PayLoad.Ready(SheetBookings(it.bookings, it.managerSiteBookings, it.jobs, from = first), offline = false)
+                        it.bookingsFailed -> PayLoad.Ready(null, offline = true)
+                        else -> PayLoad.Loading
+                    }
+                }
+            }
+        }
+
+    /** The first day each list needs bookings from: the team's sheets and the viewer's own ask apart, and one never undoes the other. */
+    private val neededFrom = ConcurrentHashMap<String, String>()
+
+    private fun needBookings(list: String, dayKey: String) {
+        if (neededFrom.put(list, dayKey) != dayKey) needDays(neededFrom.values.toList())
+    }
 
     /**
      * The reads that find a sheet stored without `userId`: its document id names the person (`timesheet_{id}_…`). Asked for
@@ -1279,7 +1352,8 @@ class PayData(
     /**
      * The person's stored sheets, the latest version of each run, as rows in their stored state. [signed]: the ones somebody
      * signed. [scanFrom]: the first day of the last six pay runs, whose bookings are checked for changes, and [span] the days
-     * the signed ones among them cover; null when there is none.
+     * from the first signed one among them to the end of this pay run, so signing that one asks for nothing new; null when
+     * there is none.
      */
     private data class OwnSheets(
         val documents: List<StoredDocument>, val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
@@ -1295,7 +1369,7 @@ class PayData(
         val signed = sheets.filterIndexed { i, sheet -> rows[i].bucket != "unsigned" || sheet.data["weeklyReportOverride"] is JsonObject }
         val scanFrom = if (signed.isEmpty()) null else teamFacts.scanFrom(b) ?: return null
         val recent = signed.filter { scanFrom != null && it.start >= scanFrom }
-        return OwnSheets(documents, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to recent.maxOf { it.end })
+        return OwnSheets(documents, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to maxOf(b.run.endDayKey, recent.maxOf { it.end }))
     }
 
     private fun ownRow(documentId: String, start: String, end: String, bucket: String, revisionLabel: String) =
@@ -1305,7 +1379,7 @@ class PayData(
      * [held]'s rows with what the rulebook says of each one's booking change. A sheet with late extras waits for the line
      * manager again; anything else keeps its stored state beside the change's own words, as iOS `pastSubtitle`.
      */
-    private suspend fun withChanges(held: OwnSheets, b: Base, selfSigned: Boolean, profile: JsonObject?, live: OwnLabourInputs?): List<SheetRow>? {
+    private suspend fun withChanges(held: OwnSheets, b: Base, selfSigned: Boolean, profile: JsonObject?, live: SheetBookings?): List<SheetRow>? {
         val scanFrom = held.scanFrom ?: return held.rows
         val facts = OwnSheetChanges(engine, session)
         val changes = facts.changes(b, held.signed.map { StoredDocument(it.documentId, it.data) }, live, profile, scanFrom) ?: return null
@@ -1328,7 +1402,7 @@ class PayData(
      * (`showsMyTimesheets`, RULEBOOK §8, 1.11.0). [profile]: their private pay, which holds the pay type.
      */
     private suspend fun buildMine(
-        held: OwnSheets, b: Base, current: String, selfSigned: Boolean, profile: JsonObject?, live: OwnLabourInputs?, offline: Boolean,
+        held: OwnSheets, b: Base, current: String, selfSigned: Boolean, profile: JsonObject?, live: SheetBookings?, offline: Boolean,
     ): PayLoad<MyTimesheets> {
         val unavailable = PayLoad.RulesUnavailable
         val stored = withChanges(held, b, selfSigned, profile, live) ?: return unavailable
@@ -1357,7 +1431,9 @@ class PayData(
         val past = (stored + untouched).filterNot { it in thisRun && it.documentId == opened }
             .sortedWith(compareByDescending<SheetRow> { it.startDayKey }.thenByDescending { it.endDayKey })
         val pending = stored.filter { it.change != null || it.bucket == "awaiting" }.sortedByDescending { it.startDayKey }
-        return PayLoad.Ready(MyTimesheets(b.run, opened, pending, past, current = stored.firstOrNull { it.documentId == opened }), b.offline || offline)
+        // iOS looks at the last six pay runs only, newest first, for the landing's button.
+        val newest = pending.firstOrNull { it.change != null && held.scanFrom != null && it.startDayKey >= held.scanFrom }?.change
+        return PayLoad.Ready(MyTimesheets(b.run, opened, pending, past, current = stored.firstOrNull { it.documentId == opened }, newestChange = newest), b.offline || offline)
     }
 
     /**

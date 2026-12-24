@@ -2,8 +2,10 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -214,13 +216,16 @@ class OperativeSheetReadsTest {
      * `in` query) has downloaded only the bookings under the Operatives row, so the rest of the jobs are not in its list.
      */
     private inner class Rules(
-        private val uid: String, private val enforced: Boolean, private val refused: Set<String> = emptySet(), private val unanswered: Set<String> = emptySet(),
+        private val uid: String, private val enforced: Boolean, var refused: Set<String> = emptySet(), private val unanswered: Set<String> = emptySet(),
         private val data: Map<String, List<StoredDocument>> = stored,
     ) : PlannedListener {
         val jobsToCome = MutableStateFlow(emptySet<String>())
 
         /** Collections whose rows are only the copy this phone kept: the server has not answered yet. */
         val fromPhone = MutableStateFlow(emptySet<String>())
+
+        /** The people list; a new person starts every page's reads again. */
+        val people = MutableStateFlow(users)
 
         /** "collection field value", one for each value asked for. */
         val asked = mutableSetOf<String>()
@@ -260,7 +265,7 @@ class OperativeSheetReadsTest {
                 PlannedRows(data[q.collection].orEmpty().filter { it.id in q.ids && it.id !in toCome }, fromCache = q.ids.any { it in toCome }, failedSources = 0)
             }
         }
-        override fun listenUsers(organizationId: String) = whole("users", users)
+        override fun listenUsers(organizationId: String) = people.flatMapLatest { whole("users", it) }
         override fun listenOrganization(organizationId: String) = whole("organizations", listOf(StoredDocument("orgA", json("{}"))))
         private fun whole(name: String, rows: List<StoredDocument>) = fromPhone.map { kept ->
             if (name in refused) PlannedRows(emptyList(), fromCache = true, failedSources = 1) else PlannedRows(rows, fromCache = name in kept, failedSources = 0)
@@ -309,7 +314,7 @@ class OperativeSheetReadsTest {
 
     private fun TestScope.pages(
         uid: String, reads: PlannedListener, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules, privatePay: Boolean = false,
-        level: String = "operative", person: JsonObject = JsonObject(emptyMap()),
+        level: String = "operative", person: JsonObject = JsonObject(emptyMap()), needed: MutableList<List<String>> = mutableListOf(),
     ): Pages {
         val engine = CannedEngine(rules)
         val raw = JsonObject((users.firstOrNull { it.id == uid }?.data ?: json("""{"email":"$uid@example.test","formerUserIds":[]}""")) + person)
@@ -317,7 +322,7 @@ class OperativeSheetReadsTest {
         val config = obj("enforcedReads" to JsonPrimitive(enforced), "privatePay" to JsonPrimitive(privatePay))
         val now = { 1796724000000L }
         val org = OrganizationData(engine, reads, session, MutableStateFlow(config), flowOf(emptyList()), backgroundScope, nowMs = now)
-        val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)))
+        val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), needDays = { needed += it })
         return Pages(pay, OvertimeWork(engine, pay, org, reads, session, now))
     }
 
@@ -864,6 +869,137 @@ class OperativeSheetReadsTest {
         assertTrue("the bookings were read", one > 0)
         assertEquals("three sheets ask for no more than one does", one, reads("signed", 3))
         assertEquals(0, reads("unsigned", 3))
+    }
+
+    /** What the Timesheets landing asks besides; Mia's team has no sheet. */
+    private val landingRules = mapOf<String, (JsonArray) -> JsonElement>(
+        "canOpenUserTimesheets" to { a -> JsonPrimitive(a[0].jsonObject.getValue("viewer").id() == "mia") },
+        "seesEveryUserTimesheet" to { JsonPrimitive(false) },
+        "overtimeHubAccess" to { json("""{"showButton":false,"mine":false,"users":false}""") },
+        "OVERTIME_HUB_LABEL" to { JsonPrimitive("Overtime") },
+        "exportedTimesheetHistorySubjects" to { empty },
+        "userTimesheetQueue" to { empty },
+    )
+
+    /** The landing once My Timesheets is on it, and [ok]. */
+    private suspend fun landing(p: Pages, ok: (TimesheetsLanding) -> Boolean = { true }): TimesheetsLanding =
+        settled(p.pay.landing.filter { it !is PayLoad.Ready || it.value.showsMine && ok(it.value) }).value
+
+    /**
+     * iOS `ownSheetTriangleMessage` (parity A65): the landing's My Timesheets button says the change of the newest signed
+     * sheet that has one, of the last six pay runs, from the list's own answer: opening the list reads nothing again. While
+     * the bookings are still to come it says nothing. Fails without the fix: the button never said it.
+     */
+    @Test fun theLandingsButtonSaysTheNewestChange() = switchOffAndOn { on ->
+        val again = """"moved":{"reopened":true,"changed":true,"waitingFor":"person"}"""
+        val due = """"moved":{"reopened":false,"changed":true,"exported":true,"waitingFor":null}"""
+        val old = """"late":{"reopened":true,"changed":true,"waitingFor":"person"}"""
+        val sheets = listOf(sheet("sam", "2026-11-30", "2026-12-06", "exported", due), sheet("sam", "2026-11-23", "2026-11-29", "signed", again), sheet("sam", "2026-11-09", "2026-11-15", "signed", old))
+        val rules = Rules("sam", on, data = stored + ("settings" to sheets)).apply { fromPhone.value = setOf("bookings") }
+        val reads = CountsReads(rules, "bookings")
+        val sam = pages("sam", reads, on, listed + landingRules)
+        assertEquals("the bookings are still to come", listOf(null, null), listOf(landing(sam).mineChange, mine(sam).value.newestChange))
+        rules.fromPhone.value = emptySet()
+        assertEquals("TIMESHEET_REVISION_DUE_MESSAGE", landing(sam) { it.mineChange != null }.mineChange?.message)
+        val read = reads.count
+        assertEquals(3, mine(sam) { it.pending.size == 3 }.value.pending.size)
+        assertEquals("the list is the same read", read, reads.count)
+
+        val before = pages("sam", Rules("sam", on, data = stored + ("settings" to sheets.takeLast(1))), on, listed + landingRules)
+        val older = mine(before) { it.pending.isNotEmpty() }.value
+        assertEquals("the list says it of an older run, the button looks at the last six only", listOf("SIGNED_TIMESHEET_CHANGED_STATUS", null), listOf(older.pending.single().change?.status, older.newestChange))
+    }
+
+    /** A manager's landing holds the company's bookings already (iOS `BookingStore`): their own signed sheet is checked against those, from its first day. */
+    @Test fun aManagersOwnSheetIsCheckedAgainstTheBookingsTheirPhoneHolds() = switchOffAndOn { on ->
+        val again = """"moved":{"reopened":true,"changed":true,"waitingFor":"person"}"""
+        val rules = Rules("mia", on, data = stored + ("settings" to listOf(sheet("mia", "2026-11-30", "2026-12-06", "signed", again))))
+        val reads = CountsReads(rules, "bookings")
+        val needed = mutableListOf<List<String>>()
+        val mia = pages("mia", reads, on, listed + landingRules, level = "manager", needed = needed)
+        assertEquals("SIGNED_TIMESHEET_CHANGED_MESSAGE" to true, landing(mia) { it.mineChange != null }.let { it.mineChange?.message to it.showsUsers })
+        assertEquals("the whole collection, once, and nothing of her own", listOf("bookings all"), rules.asked.filter { it.startsWith("bookings ") })
+        assertEquals(1, reads.count)
+        assertEquals(listOf(listOf("2026-11-30")), needed)
+        assertEquals("SIGNED_TIMESHEET_CHANGED_STATUS", mine(mia) { it.pending.isNotEmpty() }.value.pending.single().change?.status)
+        assertEquals("the list is the same read", 1, reads.count)
+    }
+
+    /** [reads], where [slow] collections come from the server half a second after the phone's own empty copy. */
+    private class SlowServer(private val reads: PlannedListener, private val slow: Set<String>) : PlannedListener by reads {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            val rows = reads.listen(organizationId, queries, dateFromMs)
+            return if (queries.none { it.collection in slow }) rows else flow { emit(PlannedRows(emptyList(), fromCache = true, failedSources = 0)); delay(500); emitAll(rows) }
+        }
+    }
+
+    /**
+     * Known issues #632 and #837: the people list changes while the list and the landing are open. They stand as they were
+     * while everything is read again: never "Loading", the changed sheet stays under Pending and the button keeps its
+     * triangle. Bookings that then fail, and no rulebook answer, are said, and nothing kept comes back over them. Fails
+     * without the fix: the list said "Loading" and the row went back to "Signed off".
+     */
+    @Test fun whileTheListIsReadAgainItStandsAsItWas() = switchOffAndOn { on ->
+        val sheets = listOf(sheet("sam", "2026-11-30", "2026-12-06", "signed", """"moved":{"reopened":true,"changed":true,"waitingFor":"person"}"""))
+        val rules = Rules("sam", on, data = stored + ("settings" to sheets))
+        val answers = (listed + landingRules).toMutableMap()
+        val sam = pages("sam", SlowServer(rules, setOf("settings", "bookings")), on, answers)
+        val lists = mutableListOf<PayLoad<MyTimesheets>>()
+        val landings = mutableListOf<PayLoad<TimesheetsLanding>>()
+        backgroundScope.launch { sam.pay.myTimesheets.collect { lists += it } }
+        backgroundScope.launch { sam.pay.landing.collect { landings += it } }
+        advanceTimeBy(60_000)
+        fun changePeople(id: String) {
+            lists.subList(0, lists.size - 1).clear()
+            landings.subList(0, landings.size - 1).clear()
+            rules.people.value += StoredDocument(id, json("""{"email":"$id@example.test","employmentType":"paye","formerUserIds":[]}"""))
+            advanceTimeBy(60_000)
+        }
+        fun PayLoad<MyTimesheets>.pending() = (this as? PayLoad.Ready)?.value?.pending?.map { it.change?.status }
+
+        val asked = changesAskedWith.size
+        changePeople("ann")
+        assertTrue("it was read again", changesAskedWith.size > asked)
+        assertEquals(setOf(listOf("SIGNED_TIMESHEET_CHANGED_STATUS")), lists.map { it.pending() }.toSet())
+        assertEquals(setOf("SIGNED_TIMESHEET_CHANGED_STATUS"), landings.map { (it as? PayLoad.Ready)?.value?.mineChange?.status }.toSet())
+
+        rules.refused = setOf("bookings")
+        changePeople("bob")
+        assertFalse(lists.any { it is PayLoad.Loading })
+        assertEquals("its stored state, and that it could not be read", emptyList<String>() to true, lists.last().pending() to (lists.last() as PayLoad.Ready).offline)
+        rules.refused = emptySet()
+        changePeople("cat")
+        assertEquals(listOf("SIGNED_TIMESHEET_CHANGED_STATUS"), lists.last().pending())
+
+        answers -= "timesheetListBucket"
+        changePeople("dan")
+        assertEquals(PayLoad.RulesUnavailable, lists.last())
+        answers["timesheetListBucket"] = listed.getValue("timesheetListBucket")
+        changePeople("eve")
+        assertEquals("what was kept is not shown again after that", listOf(PayLoad.RulesUnavailable, PayLoad.Loading), lists.take(2))
+        assertEquals(listOf("SIGNED_TIMESHEET_CHANGED_STATUS"), lists.last().pending())
+    }
+
+    /** What was kept is of one pay type: once the pay profile says another, the runs it listed are not shown while the sheets are read. */
+    @Test fun theListKeptIsNotShownForAnotherPayType() = runTest(UnconfinedTestDispatcher()) {
+        val answers = listed + privatePayRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "selectableTimesheetPaymentRunPeriods" to runs("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06"),
+            "showsMyTimesheets" to { a -> JsonPrimitive(a[0].jsonObject["employmentType"] != JsonPrimitive("paye")) },
+        )
+        fun profile(type: String) = listOf(StoredDocument("sam", json("""{"employmentType":"$type"}""")))
+        val data = (stored + mapOf("settings" to emptyList(), "payProfiles" to profile("self_employed"))).toMutableMap()
+        val rules = Rules("sam", true, data = data)
+        val sam = pages("sam", SlowServer(rules, setOf("settings")), true, answers, privatePay = true)
+        val seen = mutableListOf<PayLoad<MyTimesheets>>()
+        backgroundScope.launch { sam.pay.myTimesheets.collect { seen += it } }
+        advanceTimeBy(60_000)
+        assertEquals(1, (seen.last() as PayLoad.Ready).value.past.size)
+        seen.clear()
+        data["payProfiles"] = profile("paye")
+        rules.people.value = users.take(2)
+        advanceTimeBy(60_000)
+        assertEquals("$seen", 0, seen.sumOf { (it as? PayLoad.Ready)?.value?.past?.size ?: 0 })
+        assertTrue(seen.last() is PayLoad.Ready)
     }
 
     /** The run now is the card at the top, which opens its one sheet, an older login's too (iOS `aliasSheetIds`). Of two, neither is hidden. */

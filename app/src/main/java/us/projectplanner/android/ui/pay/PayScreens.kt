@@ -526,15 +526,22 @@ internal fun TimesheetsLandingContent(
                     // `timesheetEntryCard` (`PPMenuRowLabel`, regular, :310).
                     val titleWeight = if (landing.showsUsers) FontWeight.SemiBold else FontWeight.Normal
                     if (landing.showsMine) {
-                        MenuRow(
-                            stringResource(R.string.pay_my_timesheets),
-                            Icons.Rounded.AccessTime,
-                            "pay.landing.mine",
-                            onMine,
-                            family = PPFamily.Plan,
-                            titleWeight = titleWeight,
-                            subtitle = stringResource(if (landing.showsUsers) R.string.pay_my_timesheets_subtitle else R.string.pay_my_timesheets_operative_subtitle),
-                        )
+                        Box {
+                            MenuRow(
+                                stringResource(R.string.pay_my_timesheets),
+                                Icons.Rounded.AccessTime,
+                                "pay.landing.mine",
+                                onMine,
+                                family = PPFamily.Plan,
+                                titleWeight = titleWeight,
+                                subtitle = stringResource(if (landing.showsUsers) R.string.pay_my_timesheets_subtitle else R.string.pay_my_timesheets_operative_subtitle),
+                            )
+                            // iOS (InvoicingView.swift:396–402, 458–464): beside a manager's chevron, 30 from the edge; in an operative's top right corner, 8 from it.
+                            landing.mineChange?.let { change ->
+                                if (landing.showsUsers) ChangedTriangle(change, "pay.landing.mine.changed", Modifier.align(Alignment.CenterEnd).padding(end = 20.dp), corner = false)
+                                else ChangedTriangle(change, "pay.landing.mine.changed", Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp))
+                            }
+                        }
                         first = false
                     }
                     if (landing.overtimeButton) {
@@ -696,14 +703,15 @@ private fun HubCard(title: String, status: String, detail: String, icon: ImageVe
 }
 
 /**
- * iOS `SignedTimesheetChangedTriangle` (SignedTimesheetChangeViews.swift:12–46), 6 from the card's top right corner: a
- * yellow triangle whose tap says what changed, with OK. The words are the rulebook's; the tap area is Android's 48.
+ * iOS `SignedTimesheetChangedTriangle` (SignedTimesheetChangeViews.swift:12–46): a yellow triangle whose tap says what
+ * changed, with OK. The words are the rulebook's; the tap area is Android's 48, the triangle in its [corner] (on a card, 6
+ * from its top right one) or its middle.
  */
 @Composable
-private fun ChangedTriangle(change: OwnSheetChange, tag: String, modifier: Modifier) {
+private fun ChangedTriangle(change: OwnSheetChange, tag: String, modifier: Modifier, corner: Boolean = true) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.testTag(tag), contentAlignment = Alignment.TopEnd) {
-        Icon(Icons.Rounded.Warning, contentDescription = change.label, tint = PPInk.Amber, modifier = Modifier.padding(top = 12.dp, end = 12.dp).size(16.dp))
+    Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.testTag(tag), contentAlignment = if (corner) Alignment.TopEnd else Alignment.Center) {
+        Icon(Icons.Rounded.Warning, contentDescription = change.label, tint = PPInk.Amber, modifier = Modifier.padding(top = if (corner) 12.dp else 0.dp, end = if (corner) 12.dp else 0.dp).size(16.dp))
     }
     if (open) AlertDialog(
         onDismissRequest = { open = false },

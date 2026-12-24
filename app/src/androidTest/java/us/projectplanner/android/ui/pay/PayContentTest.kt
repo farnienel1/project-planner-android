@@ -14,12 +14,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,6 +44,7 @@ import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.PayRange
 import us.projectplanner.android.data.OwnPayWait
+import us.projectplanner.android.data.OwnSheetChange
 import us.projectplanner.android.data.PayFailed
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PayRun
@@ -114,6 +117,30 @@ class PayContentTest {
         rule.onNodeWithTag("pay.landing.users").performClick()
         rule.onNodeWithTag("pay.landing.overtime").performClick()
         assertEquals(listOf("users", "overtime"), opened)
+    }
+
+    /**
+     * iOS `ownSheetTriangleMessage` (InvoicingView.swift:396–402, 458–464, known issue #837): the yellow triangle on the My
+     * Timesheets button, an operative's and a manager's, says what changed and opens no page. Fails without the fix: the
+     * button had no triangle.
+     */
+    @Test fun aChangedSheetOfTheirOwnPutsAYellowTriangleOnMyTimesheets() {
+        val due = OwnSheetChange("Update to sign", "Update to your exported timesheet", "A booking has changed since this timesheet was exported.")
+        val opened = mutableListOf<String>()
+        var shown by mutableStateOf(landing(showsMine = true, showsUsers = false))
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(shown), onBack = {}, onMine = { opened += "mine" }, onOvertime = {}, onUsers = {}) }
+        rule.onNodeWithTag("pay.landing.mine").assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.mine.changed").assertDoesNotExist()
+        for (manager in listOf(false, true)) {
+            shown = landing(showsMine = true, showsUsers = manager).copy(mineChange = due)
+            rule.onNodeWithTag("pay.landing.mine.changed").assertContentDescriptionEquals(due.label).performClick()
+            for (words in listOf(due.label, due.message)) rule.onNode(hasText(words) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            rule.onNodeWithTag("pay.landing.mine.changed.ok").performClick()
+            rule.onNodeWithText(due.message).assertDoesNotExist()
+            assertEquals("the triangle opens no page", emptyList<String>(), opened)
+        }
+        rule.onNodeWithTag("pay.landing.mine").performClick()
+        assertEquals(listOf("mine"), opened)
     }
 
     @Test fun nobodyWithoutAnySectionSeesUnavailable() {
@@ -677,7 +704,7 @@ class PayContentTest {
     @Test fun theTimesheetsLandingStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val opened = mutableListOf<String>()
         rule.showUnderEachCondition(content = {
-            TimesheetsLandingContent(PageState.Ready(landing(showsMine = true)), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" })
+            TimesheetsLandingContent(PageState.Ready(landing(showsMine = true).copy(mineChange = OwnSheetChange("", "Changed", "Sign again"))), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" })
         }) { condition ->
             rule.onNodeWithTag("pay.landing.back").assertUsable()
             rule.onNodeWithTag("pay.landing.title").assertUsable().assertTextNotCut()
@@ -692,6 +719,8 @@ class PayContentTest {
                 }
                 rule.assertTextsMatchIosLimit("pay.landing.$tile", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("pay.landing.$tile.detail"))
             }
+            rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.mine.changed"))
+            rule.onNodeWithTag("pay.landing.mine.changed").assertUsable()
             if (condition.dark) rule.onNode(hasText("Operative Timesheets") and hasAnyAncestor(hasTestTag("pay.landing.users")), useUnmergedTree = true).assertStandsOutInDark()
             listOf("awaiting", "signed", "exported").forEach { count ->
                 rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$count"))

@@ -18,6 +18,9 @@ import us.projectplanner.android.rulebook.timesheetRevisionDue
  */
 data class OwnSheetChange(val status: String, val label: String, val message: String)
 
+/** The server's bookings and jobs a person's signed sheets are checked against. [from]: the first day they and their jobs hold, `""` for every day. */
+internal data class SheetBookings(val labour: List<JsonObject>, val site: List<JsonObject>, val jobs: List<JsonObject>, val from: String)
+
 /**
  * What My Timesheets says of a signed sheet whose bookings changed since (parity A65, known issue #837; iOS
  * `MyTimesheetsHubView` `mustSignAgain` and `revisionDue`, over `SignedTimesheetChangeContext`). Reads and shapes only;
@@ -32,13 +35,13 @@ internal class OwnSheetChanges(private val engine: RulebookEngine, private val s
      * while they are not the server's. Then, and for a pay run before [scanFrom], only the sheet's late extras and the
      * server's own mark that the pay changed count, as on the iPhone (`listChangeWithoutBookings`). [profile]: their private pay.
      */
-    suspend fun changes(b: PayData.Base, sheets: List<StoredDocument>, live: OwnLabourInputs?, profile: JsonObject?, scanFrom: String): Map<String, JsonObject>? {
+    suspend fun changes(b: PayData.Base, sheets: List<StoredDocument>, live: SheetBookings?, profile: JsonObject?, scanFrom: String): Map<String, JsonObject>? {
         val profiles = profile?.let { mapOf((it.text("subjectId") ?: return null) to it) }
         val people = builder.people(b.users, profiles, session.organizationId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization)) ?: return null
         val answer = builder.bookingChanges(
             stored = sheets, people = people, profiles = profiles, organization = b.organization, invoicing = b.invoicing,
-            labour = live?.bookings.orEmpty(), site = live?.managerSiteBookings.orEmpty(), jobs = live?.jobs.orEmpty(), operatives = b.operatives,
-            todayKey = b.today, nowMs = Instant.parse(b.nowIso).toEpochMilli(), bookingsLoadedFrom = scanFrom.takeIf { live != null },
+            labour = live?.labour.orEmpty(), site = live?.site.orEmpty(), jobs = live?.jobs.orEmpty(), operatives = b.operatives,
+            todayKey = b.today, nowMs = Instant.parse(b.nowIso).toEpochMilli(), bookingsLoadedFrom = live?.let { maxOf(it.from, scanFrom) },
         ) ?: return null
         return answer.sheets.mapNotNull { row -> (row["bookingsChange"] as? JsonObject)?.let { (row.text("documentId") ?: return null) to it } }.toMap()
     }
