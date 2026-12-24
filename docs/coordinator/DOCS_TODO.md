@@ -1,21 +1,19 @@
-# For the next batch docs PR (coordinator's list, 23 Dec 2026)
+# For the next docs PR (coordinator's list, 24 Dec 2026)
 
-Do these after the next combined run has merged, in one docs PR: `python3 scripts/apply-doc-rows.py --apply`, then
-`python3 docs/coordinator/refresh-asks.py`, then the items below. Read every OLD / NEW pair the first script prints.
+The 23 and 24 Dec lists are done: the row files are in the two tables, the web requests are up to rulebook 1.164.0, and `ANDROID_PARITY.md`,
+`docs/HANDOVER.md` and the owner's list `docs/reports/NOT_FINISHED_24DEC.md` are written. For a new batch: `python3 scripts/apply-doc-rows.py
+--check`, then `--apply` (read every OLD / NEW pair it prints), then the items below. `docs/coordinator/refresh-asks.py` holds a fixed list
+of the numbers it moves (used up on 24 Dec): put the newly shipped ones in it first.
 
 **Checklist (`docs/ANDROID_PARITY_CHECKLIST.md`)**
-- A7, A16 and A80 are ready for ✅ once #376 has merged and its screen tests passed. A1, A6 and A82 stay 🟡 (A6 needs the
-  owner's phone check of the app lock). Then update the owner's checklist page too.
-- A26 / A28: drop P14 from the waiting column. A72: drop P161. A78: P8 is now Crashlytics. A49 / A69: P79 is `personSignatureName` (1.147.0).
+- A9, A31, A37 and A38 were marked ✅ by their own branch (`shell-lists-booking-parity`, #371, reviewed and merged). They are 🟡 "ready" until the
+  coordinator confirms them; then the count goes from 10 to 14 of 82. Change the line in `ANDROID_PARITY.md` and `docs/HANDOVER.md` too.
+- Update the owner's checklist page with A7, A16 and A80.
 
-**Known issues (`docs/ANDROID_KNOWN_ISSUES.md`)**
-- #145 is stale: the booking toast is built (#287, `BookingToastTracker`). Left: which notice raises it is copied from Swift until P217.
+**Handover**
+- Take "to confirm merged" off #405, #406 and this docs batch once they are in.
 
-**Web requests (`docs/reports/WEB_ASKS_FOR_LAUNCH.md`)**
-- Drop P14, P161 (iPhone only), P8 and P560, and every number shipped in 1.144.0-1.149.0. Move P217 and P77 out of the blocking group.
-- Tell web: `docs/RULEBOOK.md:2271` (an old changelog entry) says "Rules 1.148.0" where it said "Rules x.y.z".
-
-**Other**
-- `docs/ANDROID_DECISIONS.md:10` and `docs/ANDROID_ARCHITECTURE.md:20` still say "No Crashlytics" (8 Dec). The owner chose
-  Crashlytics on 23 Dec: correct both with or after #379.
-- Bring `ANDROID_PARITY.md` (feature list, repo root) up to date and write the final report the owner asked for in his 23 Dec brief.
+**Code, not docs**
+- Known issue #631 (`DeadlineEditController.kt`): with the next deadlines work.
+- #387: clear the export's note (`UnfinishedExports`) in its own sign-out step.
+- `docs/reports/NOT_FINISHED_24DEC.md`, "Still visible but not working": fix these first after launch, and take each line out when it is.
