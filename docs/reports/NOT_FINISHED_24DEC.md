@@ -110,10 +110,12 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 4. A timesheet kept under a person's older login: it opens without the button to sign, and doesn't say why (575).
 5. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
 6. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
+7. An open price work or expense claim form can leave the screen for a moment while pay details load again. What was typed is kept, but a
+   photo being added at that moment may have to be added again (632).
 
 **Works, but somebody is not told, and the screen doesn't say so**
-7. A new or finished task: the people on it get no notice (154).
-8. A material added to a job: its managers get no notice (240).
-9. A decision on leave: the person is told, their other line managers are not (203).
-10. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-11. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
+8. A new or finished task: the people on it get no notice (154).
+9. A material added to a job: its managers get no notice (240).
+10. A decision on leave: the person is told, their other line managers are not (203).
+11. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+12. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).

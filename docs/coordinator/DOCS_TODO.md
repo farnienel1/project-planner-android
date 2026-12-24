@@ -15,5 +15,6 @@ of the numbers it moves (used up on 24 Dec): put the newly shipped ones in it fi
 
 **Code, not docs**
 - Known issue #631 (`DeadlineEditController.kt`): with the next deadlines work.
+- Known issue #632 (`PayData`): keep the last known pay profile while it is read again; the iPhone's offline sentence.
 - #387: clear the export's note (`UnfinishedExports`) in its own sign-out step.
 - `docs/reports/NOT_FINISHED_24DEC.md`, "Still visible but not working": fix these first after launch, and take each line out when it is.

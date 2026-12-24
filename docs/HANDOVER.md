@@ -34,7 +34,7 @@ reviewed branch (#371): confirm them and it is 14.
   P650 to P654 and a few older ones), each with its file in `docs/reports/`. None holds up launch. **P601 is not agreed: do not build it.**
 - **After launch, first:** the list in `docs/reports/NOT_FINISHED_24DEC.md`, starting with "Still visible but not working". The rulebook already
   has the answer for most: Clients and Job types, Add variation, the line manager's changes, task files and notices, sub contractors,
-  phone reminders. A small fault to fix with the deadlines work: known issue #631.
+  phone reminders. Two small faults to fix early: known issues #631 (deadlines) and #632 (the pay pages load again for a moment).
 
 ### What the owner must do
 
@@ -50,7 +50,7 @@ reviewed branch (#371): confirm them and it is 14.
 
 ### Numbers in use, and the lesson of the day
 
-- Known issues are used up to **#631**: take **#632** next. Proposals are used up to **P654**: take **P655** next. Search first, open branches included.
+- Known issues are used up to **#632**: take **#633** next. Proposals are used up to **P654**: take **P655** next. Search first, open branches included.
 - **Join reviewed branches into one test run.** GitHub runs about 20 jobs at once and one full run is 17, so seven PRs each queueing their own
   would have taken the day. #405 and #406 carry the reviewed branches together, tested once; run the tests in the container first
   (`docs/coordinator/README.md`), and merge with a merge commit so each part shows as merged.
