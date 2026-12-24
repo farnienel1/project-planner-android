@@ -18,12 +18,12 @@ class WorkingHoursGlanceTest {
         "saturday":{"allHoursAtMultiplierMode":false,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"13:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true},
         "sunday":{"allHoursAtMultiplierMode":true,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"16:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":false}}""",
     )
-    private val glance = HoursGlance(weekdayPaid = 8.0, saturdayCountsAs = 7.25, sundayCountsAs = 8.0)
+    private val glance = HoursGlance(weekdayPaid = "8", saturdayCountsAs = "7.25", sundayCountsAs = "8")
 
     @Test fun theThreeLinesFollowTheDraft() {
         val week = HoursGlanceText.week(policy, glance)
         assertEquals(GlanceLine.Weekday("07:30", "16:00", "8h", "1.5"), week.weekday)
-        assertEquals(GlanceLine.Window("07:30", "13:00", "7h 15m", "2", unpaidLunch = false), week.saturday)
+        assertEquals(GlanceLine.Window("07:30", "13:00", "7.25h", "2", unpaidLunch = false), week.saturday)
         assertEquals(GlanceLine.EveryHour("2", unpaidLunch = true), week.sunday)
         val same = JsonObject(policy + ("sunday" to json("""{"sameAsSaturday":true}""")))
         assertEquals(GlanceLine.SameAsSaturday, HoursGlanceText.week(same, glance).sunday)
@@ -42,10 +42,6 @@ class WorkingHoursGlanceTest {
             assertEquals("—", (HoursGlanceText.week(draft, glance).weekday as GlanceLine.Weekday).paid)
         }
         assertEquals(DayBar(450, 960, 720, 750), HoursGlanceText.bar(policy))
-    }
-
-    @Test fun hoursReadAsOnTheIPhone() {
-        assertEquals(listOf("8h", "7h 15m", "0h", "0h 30m", "8h"), listOf(8.0, 7.25, 0.0, 0.5, 7.9999).map(HoursGlanceText::hours))
     }
 
     @Test fun sinceIsTheMonthAndTheShortYear() {

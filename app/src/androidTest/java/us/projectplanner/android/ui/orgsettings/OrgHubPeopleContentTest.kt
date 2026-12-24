@@ -118,7 +118,7 @@ class OrgHubPeopleContentTest {
             "hours.glance.sunday" to "Same as Saturday",
         )
         rule.showUnderEachCondition(content = {
-            Surface(color = PPInk.Page) { LazyColumn(Modifier.testTag("list")) { workingHoursPictures(policy, HoursGlance(8.0, 8.0, 8.0), "hours") } }
+            Surface(color = PPInk.Page) { LazyColumn(Modifier.testTag("list")) { workingHoursPictures(policy, HoursGlance("8", "8", "8"), "hours") } }
         }) { condition ->
             for ((tag, text) in lines) {
                 rule.onNodeWithTag("list").performScrollToNode(hasTestTag(tag.substringBeforeLast('.')))
@@ -132,7 +132,7 @@ class OrgHubPeopleContentTest {
 
     @Test fun aHalfTypedTimeAsksForAWholeOne() {
         val half = JsonObject(policy + ("standardDayStart" to JsonPrimitive("7")))
-        rule.setContent { LazyColumn { workingHoursPictures(half, HoursGlance(8.0, 8.0, 8.0), "hours") } }
+        rule.setContent { LazyColumn { workingHoursPictures(half, HoursGlance("8", "8", "8"), "hours") } }
         rule.onNodeWithTag("hours.timeline.invalid", useUnmergedTree = true).assertTextEquals("Enter valid 24h times to see the day.")
         rule.textOf("hours.glance.weekday").assertTextEquals("7–16:00 · — paid · OT 1.5x")
     }
@@ -143,7 +143,7 @@ class OrgHubPeopleContentTest {
             policy = policy, scheduleOptions = ScheduleOptionsDraft(), cutOffClock = JsonObject(emptyMap()), cutOff = CutOffDraft(), payRuns = null,
         )
         val saturday = WeekendHours("Lunch break on Saturday", "12:00–12:30, 30 min — the same as your weekday lunch.", paid = false, JsonPrimitive(30), "12:00", "12:30", "On a day rate, a booking that covers 07:30–13:00 is paid one full day.")
-        val edit = OrgEditState(mayEdit = true, hoursPreview = HoursPreview(null, null, null, null, HoursGlance(8.0, 8.0, 8.0), "The weekday note.", mapOf("saturday" to saturday)))
+        val edit = OrgEditState(mayEdit = true, hoursPreview = HoursPreview(null, null, null, null, HoursGlance("8", "8", "8"), "The weekday note.", mapOf("saturday" to saturday)))
         return { OrgSettingsEditContent(OrgSection.Hours, settings.copy(edit = base), edit, OrgEditActions(hoursField = { path, value -> fields += path to (value as JsonPrimitive).content }), onBack = {}) }
     }
 

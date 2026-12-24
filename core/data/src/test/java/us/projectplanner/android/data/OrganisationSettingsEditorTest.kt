@@ -195,9 +195,10 @@ class OrganisationSettingsEditorTest {
             "validatePayrollTimePolicy" to { _ -> JsonNull },
             "weekdayPaidDayPreview" to { _ -> json("""{"paidHours":7.25,"line":"LINE"}""") },
             "weekendCountsAsHours" to { a -> assertEquals("the whole draft is passed", policy, a[1]); if (a[0] == policy["saturday"]) JsonPrimitive(6.5) else JsonPrimitive(7.25) },
+            "formatOverviewHours" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content + " worded") },
         )
         val preview = editor(CannedEngine(rules)).hoursPreview(policy, policy, "Europe/London")!!
-        assertEquals(HoursGlance(weekdayPaid = 7.25, saturdayCountsAs = 6.5, sundayCountsAs = 7.25), preview.glance)
+        assertEquals(HoursGlance(weekdayPaid = "7.25 worded", saturdayCountsAs = "6.5 worded", sundayCountsAs = "7.25 worded"), preview.glance)
         val silent = editor(CannedEngine(rules - "weekendCountsAsHours" - "weekdayPaidDayPreview")).hoursPreview(policy, policy, "Europe/London")!!
         assertEquals(HoursGlance(), silent.glance)
     }

@@ -45,8 +45,6 @@ import us.projectplanner.android.ui.components.PPInk
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 // The two pictures of the draft at the top of Working hours (parity A72): iOS `dayTimelineCard` and
 // `weekAtAGlanceCard`. The times are the draft's own; every hour figure is the rulebook's ([HoursGlance]).
@@ -73,13 +71,8 @@ internal object HoursGlanceText {
     private fun JsonObject.flag(name: String): Boolean? = at(name)?.takeUnless { it.isString }?.booleanOrNull
     private fun JsonObject.multiplier(name: String): String = at(name)?.takeUnless { it.isString }?.doubleOrNull?.let(multiplierFormat::format) ?: NONE
 
-    /** iOS `formatHoursDisplay`: "8h", "7h 15m"; "—" with no answer. */
-    fun hours(hours: Double?): String {
-        if (hours == null) return NONE
-        val minutes = (abs(hours) * 60).roundToInt()
-        val sign = if (hours < 0) "-" else ""
-        return if (minutes % 60 == 0) "$sign${minutes / 60}h" else "$sign${minutes / 60}h ${minutes % 60}m"
-    }
+    /** The rulebook's hours with "h" ("7.25h"); "—" with no answer. */
+    fun hours(hours: String?): String = hours?.let { "${it}h" } ?: NONE
 
     fun week(policy: JsonObject, glance: HoursGlance): WeekGlance {
         val sunday = policy["sunday"] as? JsonObject ?: JsonObject(emptyMap())
@@ -94,7 +87,7 @@ internal object HoursGlanceText {
         )
     }
 
-    private fun weekend(day: JsonObject, countsAs: Double?): GlanceLine {
+    private fun weekend(day: JsonObject, countsAs: String?): GlanceLine {
         val unpaidLunch = day.flag("breakPaid") == false
         if (day.flag("allHoursAtMultiplierMode") == true) return GlanceLine.EveryHour(day.multiplier("allHoursMultiplier"), unpaidLunch)
         return GlanceLine.Window(day.words("definedWindowStart"), day.words("definedWindowEnd"), hours(countsAs), day.multiplier("outsideWindowMultiplier"), unpaidLunch)
