@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
 import us.projectplanner.android.rulebook.editUserTradeError
+import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.isSuperAdminAccount
 import us.projectplanner.android.rulebook.jobManagerRemovalWrites
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
@@ -138,6 +139,8 @@ interface UserEditing {
  * 1. The line manager lock (`lineManagerChanged`, `canChangeLineManager` → `LINE_MANAGER_LOCKED_MESSAGE`) and
  *    `lineManagerRequiredError` on the person as saved, as iOS checks them first; then `payRateRequiredError`,
  *    `memberNameValidationError` and, for a changed rate, `payRateChangeWrites` (refused while the history has not loaded).
+ *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: a toggle, the trade or a leave
+ *    setting of a person whose own company is another one refuses the whole save, before step 2 (RULEBOOK §11).
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
  *    `next` holds only the toggles that changed (`permissionsWriteMap` of the stored person against the draft; each as
@@ -247,6 +250,13 @@ class UserEditor(
             readPayCopy(session, loaded.stored.text("id").orEmpty()) ?: return UserEditSave.Failed(PAY_COPY_UNREAD)
         } else null
 
+        // The profile's writes are built, and refused, before anything is sent: a save the rulebook refuses writes nothing.
+        val profile = when (val built = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite, payCopy)) {
+            null -> return UserEditSave.RulesUnavailable
+            is ProfileOps.Refused -> return UserEditSave.Refused(built.message)
+            is ProfileOps.Ops -> built
+        }
+
         var partly = false
         // A failure before the roster row copy: when this save already wrote something (or retries the copy), the row
         // was not updated either, so the page keeps saying so and the next Save copies it.
@@ -263,14 +273,10 @@ class UserEditor(
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite, payCopy) ?: return stopped(failedRules(partly))
-        when (profile) {
-            is ProfileOps.Refused -> return stopped(if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message))
-            is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
-                when (val out = outcome(writer.batch(profile.ops, session.uid, SyncWriteTrigger.USER_ACTION), partly)) {
-                    is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
-                    else -> return stopped(out)
-                }
+        if (profile.ops.isNotEmpty()) {
+            when (val out = outcome(writer.batch(profile.ops, session.uid, SyncWriteTrigger.USER_ACTION), partly)) {
+                is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
+                else -> return stopped(out)
             }
         }
 
@@ -427,7 +433,7 @@ class UserEditor(
         data class Refused(val message: String) : ProfileOps
     }
 
-    /** The profile batch's writes (null: no rulebook answer). */
+    /** The profile batch's writes, or the rulebook's refusal of them (null: no rulebook answer). Nothing is sent here. */
     private suspend fun profileOps(
         session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?, leave: Map<String, JsonElement>, pay: PayFields.Fields?, payCopy: PayCopy?,
     ): ProfileOps? {
@@ -477,7 +483,14 @@ class UserEditor(
                 write = split.onUser
                 ops += split.ops
             }
-            if (!write.isEmpty) ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true, tokens = pay?.tokens.orEmpty()))
+            if (!write.isEmpty) {
+                // 1.174.0 §11: what is on the account is the person's own company's to change (web `prepareSaveUser`).
+                val refusal = engine.homeCompanyEditRefusal(
+                    session.organizationId, loaded.stored["organizationId"], write.set.keys + write.remove, edit.name?.firstName ?: loaded.person.text("firstName"),
+                ) ?: return null
+                refusal.value?.let { return ProfileOps.Refused(it) }
+                ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true, tokens = pay?.tokens.orEmpty()))
+            }
         }
         return ProfileOps.Ops(ops)
     }
