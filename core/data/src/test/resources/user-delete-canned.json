@@ -1,11 +1,11 @@
 {
- "taskViewerRoleAdmin": {
+ "staffAccountRoleAdmin": {
   "isSuperAdmin": false,
   "isAdmin": true,
-  "isManager": false,
+  "isManager": true,
   "isOperativeMode": false
  },
- "taskViewerRoleOperative": {
+ "staffAccountRoleOperative": {
   "isSuperAdmin": false,
   "isAdmin": false,
   "isManager": false,
