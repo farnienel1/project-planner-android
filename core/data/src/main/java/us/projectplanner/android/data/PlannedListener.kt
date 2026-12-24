@@ -62,6 +62,12 @@ interface PlannedListener {
     /** Live rows of a plan's queries under `organizations/{organizationId}`. */
     fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long? = null): Flow<PlannedRows>
 
+    /**
+     * [listen] for one query the security rules may refuse to some people whose page works without it: a refusal is an
+     * answer with no rows, never counted as failed and never asked again. Any other error counts and is retried.
+     */
+    fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> = listen(organizationId, listOf(query))
+
     /** Live top-level `users` of the organisation. */
     fun listenUsers(organizationId: String): Flow<PlannedRows>
 
@@ -87,6 +93,11 @@ class FirestorePlannedListener(
         return run(plannedSources(base::collection, queries, dateFromMs))
     }
 
+    override fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> {
+        val base = db.collection("organizations").document(organizationId)
+        return run(plannedSources(base::collection, listOf(query), null), refusalAnswers = true)
+    }
+
     /**
      * The organisation's people: top-level `users` where `organizationId ==` the id (iOS `userDocuments(whereOrganizationIdEquals:)`).
      * iOS also lists members whose document stores the organisation as a reference or path; that roster merge comes with
@@ -101,7 +112,8 @@ class FirestorePlannedListener(
     override fun listenDocument(path: String): Flow<PlannedRows> =
         run(listOf(PlannedSource.Doc(db.document(path), retry = true)))
 
-    private fun run(sources: List<PlannedSource>): Flow<PlannedRows> = callbackFlow {
+    /** [refusalAnswers]: see [listenUnlessRefused]. */
+    private fun run(sources: List<PlannedSource>, refusalAnswers: Boolean = false): Flow<PlannedRows> = callbackFlow {
         if (sources.isEmpty()) {
             trySend(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
             awaitClose { }
@@ -134,9 +146,9 @@ class FirestorePlannedListener(
                         attach(index, fallback, null, attempt)
                         return@addSnapshotListener
                     }
-                    state.failed(index)
+                    val retry = state.queryStopped(index, refused = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED, refusalAnswers)
                     emit()
-                    retries[index] = worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    if (retry) retries[index] = worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener

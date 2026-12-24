@@ -67,6 +67,10 @@ class SiteDataTest {
 
     /** Answers each query with the stored documents of its collection, `==` / `in` filters applied as Firestore would. */
     private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        /** What a query the rules may refuse answers instead (null: its stored documents). */
+        var unlessRefused: PlannedRows? = null
+        override fun listenUnlessRefused(organizationId: String, query: PlannedQuery): Flow<PlannedRows> =
+            unlessRefused?.let { flowOf(it) } ?: listen(organizationId, listOf(query))
         private fun matches(query: PlannedQuery, doc: StoredDocument) = when (query) {
             is PlannedQuery.Where -> doc.data.text(query.field) in query.values
             is PlannedQuery.Documents -> doc.id in query.ids
@@ -162,6 +166,21 @@ class SiteDataTest {
         assertEquals(listOf("n1", "o1", "o2"), page.variations.map { it.id })
         assertEquals("VO-004", engine.nextVariationNumber(page.exportRows, page.numberPrefix, page.numberPadding))
         assertEquals("o1's number is taken", "VO-002", engine.newVariationNumberChoice("VO-002", page.exportRows)!!.also { assertTrue("$it", it.error != null) }.voNumber)
+    }
+
+    /** The rules refuse a manager the list of settings copies: no "Last updated", and the next number is still right. */
+    @Test fun theRefusedSettingsCopiesAreNotAFailedRead() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        suspend fun page(): SiteState.Ready<VariationsPage> =
+            VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading } as SiteState.Ready
+        w.listener.unlessRefused = PlannedRows(emptyList(), fromCache = false, failedSources = 0)
+        val refused = page()
+        assertEquals(false, refused.offline)
+        assertEquals(listOf("v1", "v2", "v4"), refused.value.variations.map { it.id })
+        // VO-006 was the highest (a removed one).
+        assertEquals("VO-007", engine.nextVariationNumber(refused.value.exportRows, refused.value.numberPrefix, refused.value.numberPadding))
+        w.listener.unlessRefused = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        assertEquals("any other error counts", true, page().offline)
     }
 
     /** The Excel export's inputs (A52, iOS `VariationsListView.exportWorkbook`): every variation as read, costs, currency. */

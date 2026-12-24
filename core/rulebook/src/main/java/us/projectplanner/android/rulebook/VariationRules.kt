@@ -223,7 +223,8 @@ data class VariationPlanRow(val id: String, val from: String, val to: String, va
 
 /**
  * `variationRenumberPlan`'s answer: every variation not removed ([rows]), the ones whose number or place changes
- * ([changes]), and why the order may not be saved ([refused]: locked, or a pinned one would move).
+ * ([changes]), and why nothing may be renumbered ([refused]: a pinned one would move, or the tracker's order is locked,
+ * which is said even when no new order was given). Only a save reads [refused]; a page shows the [rows].
  */
 data class VariationRenumberPlan(val rows: List<VariationPlanRow>, val changes: List<VariationPlanRow>, val refused: String?)
 
