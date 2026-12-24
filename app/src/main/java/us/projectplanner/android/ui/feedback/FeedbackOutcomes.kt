@@ -12,6 +12,7 @@ import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
@@ -227,6 +228,16 @@ object FeedbackOutcomes {
     fun accountDeletion(result: DeletionOutcome): SaveFeedback = when (result) {
         DeletionOutcome.Deleted -> saved
         else -> refused
+    }
+
+    /**
+     * The person started their update to an exported timesheet (parity A65; iOS `MyTimesheetView.createRevisionAndOpen`:
+     * `Feedback.saved(true)` when it was made, `actionRefused` for a refusal). An update that was open already is only opened.
+     */
+    fun ownRevision(result: OwnRevisionOutcome): SaveFeedback? = when (result) {
+        is OwnRevisionOutcome.Open -> saved.takeIf { result.created }
+        OwnRevisionOutcome.AlreadyRunning -> null
+        is OwnRevisionOutcome.Offline, OwnRevisionOutcome.RulesUnavailable, is OwnRevisionOutcome.Refused, is OwnRevisionOutcome.Failed -> refused
     }
 
     /** A price work or expense line saved by its owner (iOS `PayeClaimsViews` → `timesheetSaved`). */

@@ -193,6 +193,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
             var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
+            val correcting by vm.correcting.collectAsStateWithLifecycle()
+            val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             OwnEntryFormRoute(vm, doc)
             SheetContent(
                 state,
@@ -201,6 +203,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     ui = signing.forSheet(doc),
                     open = signOpen,
                     onOpen = { signOpen = it },
+                    // Their own price work, expense or note save is answered first, so they sign the sheet with it on.
+                    waiting = changing.forSheet(doc).busy || note.unsaved,
                     onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
                 ),
                 entries = OwnEntriesActions(
@@ -209,6 +213,16 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onEdit = { own, entry -> vm.openEntry(own, entry.kind, entry.late, entry) },
                     onDelete = vm::deleteEntry,
                 ),
+                correct = SheetCorrectionActions(correcting.forSheet(doc)) { exported ->
+                    // The update takes this page's place, as the iPhone's page becomes the new version; not once they left it.
+                    vm.startRevision(doc, exported) { made ->
+                        if (nav.top == page) {
+                            nav.back()
+                            nav.open(Page(page.route, page.args + ("doc" to made)))
+                        }
+                    }
+                },
+                note = note,
                 review = SheetReviewActions(
                     ui = review.forSheet(doc),
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
@@ -731,7 +745,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
     manager: ManagerReviewActions = ManagerReviewActions(),
-    entries: OwnEntriesActions = OwnEntriesActions(),
+    entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(), note: OwnNoteActions = OwnNoteActions(),
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
     var viewing by rememberFileViewerRequest()
@@ -773,7 +787,7 @@ internal fun SheetContent(
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                ownSheetTopCards(sheet)
+                ownSheetTopCards(sheet, correct) { kind -> ask = EntryAsk.Add(kind, late = true) }
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item { SheetLabourCard(labour, sheet.cards?.leave.orEmpty(), leaveNotLoaded = sheet.cards?.leaveNotLoaded == true) }
                 sheet.payRuns?.let { runs -> item { SheetPayRunsCard(runs) } }
@@ -813,7 +827,9 @@ internal fun SheetContent(
                     sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
                 )
             }
-            sheet.managerNote?.let { note ->
+            val own = sheet.note
+            if (own != null) item(key = "note") { OwnNoteCard(own, note) }
+            else sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
                 item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
             }

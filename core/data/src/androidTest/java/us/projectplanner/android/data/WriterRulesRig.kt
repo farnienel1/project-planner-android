@@ -286,7 +286,7 @@ internal class WriterRulesRig(private val tag: String) {
     /**
      * Puts a starting document in with the Firestore emulator's admin access, created or replaced whole (two tests of
      * one class may seed the same document, such as my `userEmails` claim). A field whose value is `{"__seconds": n}`
-     * is stored as a timestamp.
+     * (and `"__nanos"`) is stored as a timestamp.
      */
     fun seed(parent: String, id: String, data: JsonObject) {
         val name = "projects/$PROJECT/databases/(default)/documents/$parent/$id"
@@ -327,7 +327,7 @@ internal class WriterRulesRig(private val tag: String) {
     private fun value(v: JsonElement): JsonObject = when {
         v is JsonNull -> JsonObject(mapOf("nullValue" to JsonNull))
         v is JsonObject && v.containsKey("__seconds") ->
-            JsonObject(mapOf("timestampValue" to JsonPrimitive(java.time.Instant.ofEpochSecond((v["__seconds"] as JsonPrimitive).longOrNull ?: 0).toString())))
+            JsonObject(mapOf("timestampValue" to JsonPrimitive(java.time.Instant.ofEpochSecond((v["__seconds"] as JsonPrimitive).longOrNull ?: 0, (v["__nanos"] as? JsonPrimitive)?.longOrNull ?: 0).toString())))
         v is JsonObject -> JsonObject(mapOf("mapValue" to JsonObject(mapOf("fields" to fields(v)))))
         v is JsonArray -> JsonObject(mapOf("arrayValue" to JsonObject(mapOf("values" to JsonArray(v.map(::value))))))
         v is JsonPrimitive && v.isString -> JsonObject(mapOf("stringValue" to v))
