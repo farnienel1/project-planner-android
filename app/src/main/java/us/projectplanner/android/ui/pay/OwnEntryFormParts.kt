@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +33,7 @@ import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -128,7 +128,7 @@ internal fun LazyListScope.ownEntryFields(ui: ClaimFormUi, priceWork: Boolean, w
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(stringResource(R.string.pay_entry_add_end_date), color = PPInk.Ink, modifier = Modifier.weight(1f))
-                Switch(checked = ui.fields.hasEnd, onCheckedChange = null)
+                PPSwitch(checked = ui.fields.hasEnd, onCheckedChange = null)
             }
             if (ui.fields.hasEnd) {
                 DayField(stringResource(R.string.pay_entry_end_date), ui.fields.to, ui.toText, "pay.claims.form.to") { day -> form.edit { it.copy(to = day) } }

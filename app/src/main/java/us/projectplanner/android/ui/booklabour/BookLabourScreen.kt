@@ -46,7 +46,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -98,6 +97,7 @@ import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
@@ -959,7 +959,7 @@ private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: 
                         .testTag("bookLabourFlow.noBreakOnThisBooking"),
                 ) {
                     Text(stringResource(R.string.book_labour_no_break), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                    Switch(checked = clock.breakRemoved, onCheckedChange = null)
+                    PPSwitch(checked = clock.breakRemoved, onCheckedChange = null)
                 }
             }
             Column(

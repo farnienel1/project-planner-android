@@ -23,7 +23,6 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +54,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -158,7 +158,7 @@ internal fun WholesalerHistoryContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(R.string.wholesaler_history_by_day), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        Switch(checked = filter.dayKey != null, onCheckedChange = null)
+                        PPSwitch(checked = filter.dayKey != null, onCheckedChange = null)
                     }
                     filter.dayKey?.let { day ->
                         val shown = MaterialsFormat.medium(day)

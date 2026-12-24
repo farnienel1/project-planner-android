@@ -43,7 +43,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,6 +88,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -327,7 +327,7 @@ private fun AttendanceSection(firmName: String, r: ScheduleSubcontractorUi.Ready
                     Text(stringResource(R.string.schedule_sub_general_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
                 Spacer(Modifier.width(8.dp))
-                Switch(checked = r.general, onCheckedChange = null, enabled = !r.saving)
+                PPSwitch(checked = r.general, onCheckedChange = null, enabled = !r.saving)
             }
             for (person in r.people) PersonRow(person, enabled = !r.saving) { actions.onPerson(person.id) }
         }

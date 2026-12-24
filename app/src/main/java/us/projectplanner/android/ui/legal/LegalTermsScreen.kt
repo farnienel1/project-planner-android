@@ -29,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -59,6 +58,7 @@ import us.projectplanner.android.ui.gates.GateAccountActions
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
+import us.projectplanner.android.ui.components.PPSwitch
 
 /** iOS system colours on this screen, which iOS draws with the standard (not navy) bar; light or dark with the app. */
 private object TermsColor {
@@ -198,7 +198,7 @@ fun LegalTermsContent(
                         ) {
                             Text(stringResource(R.string.legal_authorised, orgName), style = TermsText.Footnote, color = TermsColor.Label, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(12.dp))
-                            Switch(checked = ui.authorisedToBind, onCheckedChange = null)
+                            PPSwitch(checked = ui.authorisedToBind, onCheckedChange = null)
                         }
                     }
                 }

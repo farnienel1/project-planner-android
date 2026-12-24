@@ -40,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +66,7 @@ import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
@@ -266,7 +266,7 @@ private fun ToggleLine(title: String, why: String, on: Boolean, tag: String, onC
             Text(why, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = on, onCheckedChange = null)
+        PPSwitch(checked = on, onCheckedChange = null)
     }
 }
 

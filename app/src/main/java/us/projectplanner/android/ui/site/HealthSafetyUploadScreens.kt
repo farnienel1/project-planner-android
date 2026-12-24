@@ -37,7 +37,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +68,7 @@ import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -260,7 +260,7 @@ private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, ac
                     ) {
                         Text(stringResource(R.string.hsu_issuable), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        Switch(checked = form.issuableToClient, onCheckedChange = null, enabled = enabled)
+                        PPSwitch(checked = form.issuableToClient, onCheckedChange = null, enabled = enabled)
                     }
                 }
                 HsUploadKind.Talk -> {

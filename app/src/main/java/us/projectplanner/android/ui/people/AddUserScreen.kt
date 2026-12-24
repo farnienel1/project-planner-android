@@ -50,7 +50,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,6 +91,7 @@ import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StepTracker
@@ -604,7 +604,7 @@ private fun ModuleRow(row: PermissionToggleRow, onChange: (Boolean) -> Unit) {
                 Text(stringResource(R.string.add_user_module_included), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText)
             }
         } else {
-            Switch(checked = row.value, onCheckedChange = onChange, enabled = row.editable, modifier = Modifier.testTag(tag).semantics { contentDescription = row.label })
+            PPSwitch(checked = row.value, onCheckedChange = onChange, enabled = row.editable, modifier = Modifier.testTag(tag).semantics { contentDescription = row.label })
         }
     }
 }
@@ -622,7 +622,7 @@ private fun PlainToggleRow(title: String, note: String, on: Boolean, tag: String
             Text(note, fontSize = 12.sp, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = on, onCheckedChange = null)
+        PPSwitch(checked = on, onCheckedChange = null)
     }
 }
 
