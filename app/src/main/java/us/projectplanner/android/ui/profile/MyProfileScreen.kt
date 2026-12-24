@@ -122,6 +122,8 @@ import us.projectplanner.android.rulebook.profilePhotoTooLargeMessage
 import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.ui.files.copyPicked
 import java.io.File
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /**
  * My Profile (A18): what [AccountData.profile] shows, and the mobile number and billing details editors (wave 3
@@ -505,6 +507,7 @@ fun MyProfileScreen(
     viewModel: MyProfileViewModel,
     onBack: () -> Unit,
     onSettings: (() -> Unit)? = null,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "myProfile.refresh"),
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(visit) { viewModel.enter(visit) }
@@ -567,7 +570,7 @@ fun MyProfileScreen(
                     FigureDestination.Qualifications -> nav.open(Routes.MY_QUALIFICATIONS)
                 }
             },
-            onRetryFigures = viewModel::retryFigures,
+            onRetryFigures = { refresher.refresh(viewModel::retryFigures) },
             onChangePhoto = viewModel::changePhoto,
             onTakePhoto = takePhoto.takeIf { hasCamera },
             onPhotoLibrary = {

@@ -104,6 +104,12 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.theme.PPFont
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.theme.PPFamily
+import androidx.compose.foundation.lazy.LazyListScope
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -268,12 +274,31 @@ private fun EmptyTasks(title: String, body: String, tag: String) {
     }
 }
 
+/**
+ * iOS `TasksDetailView.errorState` (and `ProjectDetailView`'s): the tasks could not be read, so never "no tasks". Retry
+ * asks for them again ([refresh]); the page's loading row shows meanwhile, as iOS's store is loading then.
+ */
+private fun LazyListScope.tasksNotLoaded(refresh: PageRefresh?, tag: String) = item {
+    if (refresh?.refreshing == true) {
+        LoadingRow(tag)
+        return@item
+    }
+    Spacer(Modifier.height(12.dp))
+    PPCard(tag = "$tag.failed") {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
+            Text(stringResource(R.string.tasks_load_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+            refresh?.let { Button(onClick = it.onRefresh, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.tasks_retry)) } }
+        }
+    }
+}
+
 // MARK: - Tasks hub
 
 private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
     TasksHubUi.Loading -> PageState.Loading
     TasksHubUi.RulesUnavailable -> PageState.RulesUnavailable
-    is TasksHubUi.Ready -> PageState.Ready(this, offline)
+    is TasksHubUi.Ready -> PageState.Ready(this, offline && !failed)
 }
 
 @Composable
@@ -287,8 +312,9 @@ fun TasksHubScreen(
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`): both are live listeners
-    // here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`) and Retry
+    // (`TaskStoreAnswers.retry`): the live reads that failed are asked for again and what is waiting is sent (online only).
+    // The ones that work are kept (known issue #85), so the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     TasksHubContent(
         ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
@@ -343,7 +369,9 @@ internal fun TasksHubContent(
         stateItems(ui.pageState(), "tasks") { hub ->
             // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
             hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }
-            if (hub.tasks.isEmpty()) {
+            if (hub.failed) {
+                tasksNotLoaded(refresh, "tasks")
+            } else if (hub.tasks.isEmpty()) {
                 item {
                     val mine = hub.scope == "mine"
                     val (title, body) = when (hub.tab) {
@@ -369,7 +397,7 @@ private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
     // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
     JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
-    is JobTasksUi.Ready -> PageState.Ready(this, offline)
+    is JobTasksUi.Ready -> PageState.Ready(this, offline && !failed)
 }
 
 @Composable
@@ -380,8 +408,10 @@ fun JobTasksScreen(
     jobId: String,
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "jobTasks.refresh"),
 ) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val c = controller
@@ -391,7 +421,10 @@ fun JobTasksScreen(
         TaskFormHost(c, form)
     } else {
         TaskToastHost(c) {
-            JobTasksContent(ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask)
+            JobTasksContent(
+                ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask,
+                refresh = PageRefresh(refreshing) { refresher.refresh() },
+            )
         }
     }
     c?.let { TaskAlertHost(it) }
@@ -406,6 +439,8 @@ internal fun JobTasksContent(
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
     onNewTask: () -> Unit = {},
+    /** Retry when the tasks could not be read. Not a pull: iOS's job page has no `.refreshable`. */
+    refresh: PageRefresh? = null,
 ) {
     val ready = ui as? JobTasksUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -451,7 +486,9 @@ internal fun JobTasksContent(
         stateItems(ui.pageState(), "jobTasks") { job ->
             // RULEBOOK 1.91.0 §34: the main screen's filters and sort, without project / small works (iOS `ProjectDetailView`).
             job.filter?.let { filter -> item { TaskFilterSortBar(filter, "jobTasks", { showingFilters = true }, onSort, onFilters) } }
-            if (job.tasks.isEmpty()) {
+            if (job.failed) {
+                tasksNotLoaded(refresh, "jobTasks")
+            } else if (job.tasks.isEmpty()) {
                 item {
                     val (title, body) = when (job.pill) {
                         "completed" -> R.string.job_tasks_empty_completed to R.string.job_tasks_empty_completed_body

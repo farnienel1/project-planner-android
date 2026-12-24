@@ -187,18 +187,18 @@ fun AnnualLeaveScreen(
     val waitingRecords = (ui as? LeaveUi.Ready)?.waitingRecords
     LaunchedEffect(decisions, waitingRecords) { if (decisions != null && waitingRecords != null) decisions.check(waitingRecords) }
     val nav = LocalNavigator.current
-    // iOS `HolidayView` `.refreshable`: the leave, operatives and inbox are live listeners here and are kept (known issue
-    // #85); a pull sends what is waiting (online only) and asks again for bank holidays that could not be had
-    // (`reloadBankHolidays(forceRefresh: true)`).
+    // iOS `HolidayView` `.refreshable` and Retry: the leave, operatives and inbox reads that failed are asked for again (the
+    // ones that work are kept, known issue #85), what is waiting is sent (online only) and bank holidays that could not be
+    // had are asked for again (`reloadBankHolidays(forceRefresh: true)`).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val tooltip by viewModel.tooltip.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val changes by viewModel.changes.ui.collectAsStateWithLifecycle()
     AnnualLeaveContent(
-        ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
+        ui.whileAsking(refreshing), onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
         refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askAgain) },
-        onRetry = viewModel::askAgain,
+        onRetry = { refresher.refresh(viewModel::askAgain) },
         book = BookActions(
             onDay = viewModel::tapDay,
             onSlot = viewModel::pickSlot,

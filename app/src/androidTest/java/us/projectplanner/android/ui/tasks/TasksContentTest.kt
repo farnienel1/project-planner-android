@@ -36,6 +36,8 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import androidx.compose.runtime.mutableStateOf
+import us.projectplanner.android.ui.components.PageRefresh
 
 @RunWith(AndroidJUnit4::class)
 class TasksContentTest {
@@ -425,5 +427,24 @@ class TasksContentTest {
             rule.onNodeWithTag("task.completion.image.1.failed", useUnmergedTree = true).assertTextNotCut()
             rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertUsable()
         }
+    }
+
+    /** iOS `TasksDetailView.errorState`: tasks that could not be read are never "no tasks"; Retry asks again and shows loading. */
+    @Test fun tasksThatCouldNotBeReadSayRetry() {
+        val failed = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = true, failed = true)
+        val refreshing = mutableStateOf(false)
+        rule.setContent { TasksHubContent(failed, {}, {}, {}, {}, refresh = PageRefresh(refreshing.value) { refreshing.value = true }) }
+        rule.onNodeWithText("Tasks did not finish loading. Check the connection and try again.").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.empty").assertDoesNotExist()
+        rule.onNodeWithTag("tasks.retry").performClick()
+        rule.onNodeWithTag("tasks.failed").assertDoesNotExist()
+        assertEquals(true, refreshing.value)
+    }
+
+    @Test fun aJobsTasksThatCouldNotBeReadSayRetry() {
+        val failed = JobTasksUi.Ready(tabs, "active", emptyList(), offline = true, failed = true)
+        rule.setContent { JobTasksContent(failed, {}, {}, {}, refresh = PageRefresh(false) { picked += "retry" }) }
+        rule.onNodeWithTag("jobTasks.retry").performClick()
+        assertEquals(listOf("retry"), picked)
     }
 }
