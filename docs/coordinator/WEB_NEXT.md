@@ -4,7 +4,7 @@ For planning only. Never call or build on a function until its version is in And
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.164.0** (a2b1cfb4, checked there 24 Dec). Android has it from branch `sync-rulebook-1.164.0`. Next on web: 1.165.0, Health & Safety saves that keep a colleague's work when this phone's copy is behind.
+**Merged on web `main`:** up to **1.167.0** (c6b7e82c, checked there 24 Dec). Android has it from branch `sync-rulebook-1.167`. Next on web: 1.168.0 (Replace with no signal, a variation's number and its copy in one save) and 1.169.0 (leave notices, payment run lines, deadline history, task search, qualification saves).
 
 | Release, in merge order | What | Android work it unblocks |
 |---|---|---|
