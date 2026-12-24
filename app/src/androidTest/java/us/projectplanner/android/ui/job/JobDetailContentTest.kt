@@ -37,21 +37,21 @@ class JobDetailContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun ready(
-        operativeMode: Boolean = false,
+        managers: String? = "Mo Manager",
         location: String? = "1 High Street",
         description: String? = "Fit-out",
         daysLeft: Int? = 12,
         daysCaption: String? = null,
         mapsUrl: String? = MAPS_URL,
     ) = JobUi.Ready(
-        smallWorks = false, jobNumber = "P-104", siteName = "High Street", client = if (operativeMode) null else "Acme", status = "active",
-        typeLabel = "CAT A", openTasks = 2, progress = 37, daysLeft = daysLeft, daysCaption = daysCaption, operativeMode = operativeMode,
+        smallWorks = false, jobNumber = "P-104", siteName = "High Street", client = "Acme", status = "active",
+        typeLabel = "CAT A", openTasks = 2, progress = 37, daysLeft = daysLeft, daysCaption = daysCaption,
         tiles = listOf(
             JobTileUi(JobTile.Scheduling, 1, danger = true),
             JobTileUi(JobTile.Tasks, 2, danger = false),
             JobTileUi(JobTile.Deadlines, null, danger = false),
         ),
-        managers = "Mo Manager", timeline = "01 Dec 26 – 20 Dec 26", description = description, location = location, offline = false,
+        managers = managers, timeline = "01 Dec 26 – 20 Dec 26", description = description, location = location, offline = false,
         mapsUrl = mapsUrl,
     )
 
@@ -132,10 +132,13 @@ class JobDetailContentTest {
         assertEquals(1, locations)
     }
 
-    @Test fun anOperativeSeesNoClientAndTheirTasksTile() {
-        show(ready(operativeMode = true, description = null, location = null))
-        rule.onNodeWithText("Tasks").assertIsDisplayed()
+    /** iOS `detailSummaryCard`: the client always, the Manager row only with a manager, and the words for what is missing. */
+    @Test fun aJobWithoutAManagerDescriptionOrAddressSaysSo() {
+        show(ready(managers = null, description = null, location = null))
+        rule.onNodeWithText("My Tasks").assertIsDisplayed()
         rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.location"))
+        rule.onNodeWithTag("job.details.client").assertExists()
+        rule.onNodeWithTag("job.details.manager").assertDoesNotExist()
         rule.onNodeWithText("No description added").assertIsDisplayed()
         rule.onNodeWithText("Address, map and directions").assertIsDisplayed()
     }
