@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +56,11 @@ class LeaveQueueRulesEmulatorTest {
 
         @AfterClass @JvmStatic
         fun tearDown() = scope.cancel()
+    }
+
+    /** Before anything else: without the emulators nobody is set up, and a test that names a person first would fail, not skip. */
+    @Before fun onlyWithTheEmulators() {
+        rig()
     }
 
     private val engine get() = TestEngine.engine
