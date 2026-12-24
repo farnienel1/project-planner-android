@@ -682,7 +682,7 @@ private fun BookToCell(column: BookToColumn, selected: BookToColumn?, enabled: B
  * (large text on a small phone) stacked full width, so a word is never split. As [TextThenControls]. Look only, no rule.
  */
 @Composable
-private fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
+internal fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
     Layout(content) { tiles, constraints ->
         val width = constraints.maxWidth
         val gapPx = gap.roundToPx()

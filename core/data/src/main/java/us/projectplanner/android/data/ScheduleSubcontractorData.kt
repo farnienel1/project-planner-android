@@ -8,8 +8,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.text
 
@@ -49,11 +52,14 @@ sealed interface ScheduleSubcontractorState {
 
 /** What Schedule subcontractor reads (a fake in the screen's tests). */
 interface ScheduleSubcontractorSource {
-    /**
-     * The screen's reads. A Custom day stores no times (iOS `ScheduleSubcontractorView` writes none; RULEBOOK §4.3's
-     * `customHoursPrefillForDays` is only what a time editor opens with, and this screen has none; web P220).
-     */
+    /** The screen's reads. */
     fun state(): Flow<ScheduleSubcontractorState>
+
+    /**
+     * `customHoursPrefillForDays([dayKey])` under the working hours in effect that day: the times a Custom day opens on
+     * (P220, as web's `ScheduleSelectedDates`). [Answered.value] null: none. Null: no answer.
+     */
+    suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String): Answered<ScheduleHoursPrefill>?
 }
 
 /**
@@ -84,6 +90,12 @@ class ScheduleSubcontractorData(
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(values) }
             .distinctUntilChanged()
+    }
+
+    override suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String): Answered<ScheduleHoursPrefill>? {
+        val settings = sources.settings(snapshot.organization, listOf(dayKey), snapshot.now) ?: return null
+        val prefill = engine.customHoursPrefillForDays(settings.getValue(dayKey)["payrollPolicyState"] ?: JsonNull, listOf(dayKey), zone) ?: return null
+        return Answered(prefill.value?.let { ScheduleHoursPrefill(it.text("kind"), it.text("start"), it.text("end")) })
     }
 
     private suspend fun build(values: List<Any?>): ScheduleSubcontractorState {

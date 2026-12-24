@@ -24,6 +24,7 @@ import us.projectplanner.android.data.SubcontractorBookingDay
 import us.projectplanner.android.data.SubcontractorBookingRequest
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.SubcontractorBookingSaving
+import us.projectplanner.android.data.SubcontractorDayTimes
 import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
@@ -32,12 +33,16 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookingDaysMixWeekdayAndWeekend
+import us.projectplanner.android.rulebook.bookingWheelTimes
+import us.projectplanner.android.rulebook.customHoursTimesError
 import us.projectplanner.android.rulebook.scheduleQuickSelectDays
 import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
 import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
+import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.feedback.Feedback
@@ -52,8 +57,11 @@ data class SubFirmUi(val id: String, val name: String, val trade: String, val in
 /** One of the picked firm's people (iOS `attendanceSection`'s rows): their id as stored, name and trade, and whether they are ticked. */
 data class SubPersonUi(val id: String, val name: String, val trade: String?, val picked: Boolean)
 
-/** One chosen day (iOS `selectedDatesSection`): its label, the slots the rulebook offers that day, and the one picked. */
-data class SubDayUi(val dayKey: String, val label: String, val slots: List<String>, val slot: String)
+/**
+ * One chosen day (iOS `selectedDatesSection`): its label, the slots the rulebook offers that day, the one picked, and a
+ * Custom day's start and finish.
+ */
+data class SubDayUi(val dayKey: String, val label: String, val slots: List<String>, val slot: String, val times: SubDayTimesUi? = null)
 
 /** Why "Confirm booking" is greyed out (iOS `bookingFooter`'s `missing`), plus the rulebook's online-only gate. */
 sealed interface SubBlocked {
@@ -61,9 +69,28 @@ sealed interface SubBlocked {
     data object NoFirm : SubBlocked
     data object NoDates : SubBlocked
 
+    /** A Custom day's times cannot be booked: the rulebook's words (`customHoursTimesError`). */
+    data class Times(val message: String) : SubBlocked
+
     /** Offline: `offlineAvailability('booking.create_subcontractor')` keeps it online only (`OFFLINE_ONLINE_ONLY_MESSAGE`). */
     data class OnlineOnly(val message: String) : SubBlocked
 }
+
+/**
+ * A Custom day's start and finish (P220, owner decision 20 Dec: as web; the same tiles and wheels as Book labour's).
+ * [start] and [end] are what is saved ("HH:mm"; null: the rulebook gives none to open on), [startMinutes] and
+ * [endMinutes] where the wheels stand (`bookingWheelTimes`), [midnightFinish] its answer of that name, and [error] the
+ * rulebook's refusal of these times (`customHoursTimesError`).
+ */
+data class SubDayTimesUi(
+    val start: String?,
+    val end: String?,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val midnightFinish: Boolean = false,
+    val openField: TimeField? = null,
+    val error: String? = null,
+)
 
 /** The slots the chosen days take, for the bottom bar's chip (iOS `summaryLine`). */
 enum class SubSlotSummary { NONE, FULL_DAY, CUSTOM, MIXED }
@@ -135,7 +162,9 @@ sealed interface ScheduleSubcontractorUi {
  * Where iOS decides in Swift and the rulebook says otherwise, the rulebook wins: the quick chips skip bank holidays,
  * Saturday and Sunday may be booked together (iOS's "Book Saturday and Sunday separately" refusal is not a rule,
  * RULEBOOK §36 P54), `bookedBy` is the booker's name, and a save that kept nothing keeps the screen and says why (iOS
- * dismisses after every save). As iOS, a Custom day is stored without times (web P220).
+ * dismisses after every save). A Custom day has its own start and finish (P220, owner decision 20 Dec, as web; iOS
+ * asks for none yet): opened on `customHoursPrefillForDays` for that day, checked with `customHoursTimesError`, saved as
+ * `customHoursBookingFields` gives them.
  *
  * Dates are organisation day keys (`YYYY-MM-DD`, [Session.timeZone]); never the phone's zone.
  */
@@ -162,6 +191,10 @@ class ScheduleSubcontractorModel(
         val trade: String? = null,
         /** Each chosen day's slot (iOS `dateTimeSlots`). */
         val days: Map<String, String> = emptyMap(),
+        /** The start and finish picked on a Custom day; one not picked is the day's prefill. */
+        val times: Map<String, SubcontractorDayTimes> = emptyMap(),
+        /** The day and tile whose wheel is open. */
+        val clock: Pair<String, TimeField>? = null,
         val month: String? = null,
         val quick: Int? = null,
         val saving: Boolean = false,
@@ -200,6 +233,7 @@ class ScheduleSubcontractorModel(
         val sorted = d.days.keys.sorted()
         val days = sorted.map { day ->
             SubDayUi(
+                times = if (d.days.getValue(day) == WizardSlot.CUSTOM) timesUi(snap, day, d) ?: return unavailable else null,
                 dayKey = day,
                 label = engine.timesheetChangeDayLabel(day) ?: return unavailable,
                 slots = engine.allowedTimeSlotsOnDay(day, session.timeZone) ?: return unavailable,
@@ -251,10 +285,38 @@ class ScheduleSubcontractorModel(
                 picked == null -> SubBlocked.NoFirm
                 d.days.isEmpty() -> SubBlocked.NoDates
                 gateAnswer is ActionGate.Disabled -> SubBlocked.OnlineOnly(gateAnswer.message)
-                else -> null
+                else -> days.firstNotNullOfOrNull { it.times?.error }?.let(SubBlocked::Times)
             },
             saving = d.saving,
             offline = snap.failedSources > 0,
+        )
+    }
+
+    /** [dayKey]'s start and finish: those picked, else the day's prefill. Null: no answer. */
+    private suspend fun timesOf(snap: ScheduleSubcontractorSnapshot, dayKey: String, d: Draft): SubcontractorDayTimes? {
+        val own = d.times[dayKey]
+        if (own?.start != null && own.end != null) return own
+        val prefill = (source.prefill(snap, dayKey) ?: return null).value
+        return SubcontractorDayTimes(own?.start ?: prefill?.start, own?.end ?: prefill?.end)
+    }
+
+    private suspend fun timesUi(snap: ScheduleSubcontractorSnapshot, dayKey: String, d: Draft): SubDayTimesUi? {
+        val times = timesOf(snap, dayKey, d) ?: return null
+        val error = engine.customHoursTimesError(times.start, times.end) ?: return null
+        val wheels = engine.bookingWheelTimes(times.start, times.end) ?: return null
+        // A day that opened on 24:00 keeps offering it after another finish is picked, as Book labour.
+        val opened = if (d.times[dayKey]?.end == null) wheels else {
+            val prefill = (source.prefill(snap, dayKey) ?: return null).value
+            engine.bookingWheelTimes(prefill?.start, prefill?.end) ?: return null
+        }
+        return SubDayTimesUi(
+            start = times.start,
+            end = times.end,
+            startMinutes = BookingEditorController.minutesOf(wheels.start) ?: return null,
+            endMinutes = BookingEditorController.finishMinutes(wheels) ?: return null,
+            midnightFinish = wheels.midnightFinish || opened.midnightFinish,
+            openField = d.clock?.takeIf { it.first == dayKey }?.second,
+            error = error.value,
         )
     }
 
@@ -289,13 +351,13 @@ class ScheduleSubcontractorModel(
         val d = draft.value
         if (d.saving) return
         if (d.firmId == id) {
-            draft.update { it.copy(firmId = null, general = true, people = emptyList(), days = emptyMap(), quick = null) }
+            draft.update { it.copy(firmId = null, general = true, people = emptyList(), days = emptyMap(), times = emptyMap(), clock = null, quick = null) }
             return
         }
         val today = snapshot?.todayKey ?: return
         scope.launch {
             val slot = defaultSlot(today) ?: return@launch post(SubAlert.NotSaved(null))
-            draft.update { it.copy(firmId = id, general = true, people = emptyList(), days = mapOf(today to slot), quick = null, month = today) }
+            draft.update { it.copy(firmId = id, general = true, people = emptyList(), days = mapOf(today to slot), times = emptyMap(), clock = null, quick = null, month = today) }
         }
     }
 
@@ -333,7 +395,7 @@ class ScheduleSubcontractorModel(
         scope.launch {
             val d = draft.value
             if (dayKey in d.days) {
-                draft.update { it.copy(days = it.days - dayKey, quick = null) }
+                draft.update { it.without(dayKey).copy(quick = null) }
                 return@launch
             }
             val next = (d.days.keys + dayKey).sorted()
@@ -352,7 +414,7 @@ class ScheduleSubcontractorModel(
     /** ✕ on a chosen day. */
     fun removeDay(dayKey: String) {
         if (draft.value.saving) return
-        draft.update { it.copy(days = it.days - dayKey) }
+        draft.update { it.without(dayKey) }
     }
 
     /** A quick-select chip (`scheduleQuickSelectDays`: working days from today, bank holidays skipped); each day's slot resets. */
@@ -365,17 +427,42 @@ class ScheduleSubcontractorModel(
             val days = engine.scheduleQuickSelectDays(snap.todayKey, option.days, snap.bankHolidays.dayKeys)
                 ?: return@launch post(SubAlert.NotSaved(null))
             val slots = days.associateWith { defaultSlot(it) ?: return@launch post(SubAlert.NotSaved(null)) }
-            draft.update { it.copy(days = slots, quick = option.days, month = days.minOrNull()) }
+            draft.update { it.copy(days = slots, times = emptyMap(), clock = null, quick = option.days, month = days.minOrNull()) }
         }
     }
 
-    /** A day's slot picked on its segmented control (only a slot the rulebook offers that day). */
+    private fun Draft.without(dayKey: String) =
+        copy(days = days - dayKey, times = times - dayKey, clock = clock?.takeIf { it.first != dayKey })
+
+    /** A day's slot picked on its segmented control (only a slot the rulebook offers that day). Its times go with Custom, as web. */
     fun selectSlot(dayKey: String, slot: String) {
         val ready = _ui.value as? ScheduleSubcontractorUi.Ready ?: return
         val day = ready.days.firstOrNull { it.dayKey == dayKey } ?: return
         if (slot !in day.slots || draft.value.saving) return
-        draft.update { if (dayKey in it.days) it.copy(days = it.days + (dayKey to slot)) else it }
+        draft.update {
+            when {
+                dayKey !in it.days || it.days[dayKey] == slot -> it
+                else -> it.without(dayKey).copy(days = it.days + (dayKey to slot))
+            }
+        }
     }
+
+    /** A Custom day's Start or End tile: opens its wheel, or closes it (as Book labour). */
+    fun timeField(dayKey: String, field: TimeField) = changeCustom(dayKey) { d ->
+        val tapped = dayKey to field
+        d.copy(clock = tapped.takeIf { d.clock != tapped })
+    }
+
+    fun setStart(dayKey: String, minutes: Int) = setTimes(dayKey) { it.copy(start = BookingEditorController.clock(minutes)) }
+
+    fun setEnd(dayKey: String, minutes: Int) = setTimes(dayKey) { it.copy(end = BookingEditorController.clock(minutes)) }
+
+    private fun setTimes(dayKey: String, change: (SubcontractorDayTimes) -> SubcontractorDayTimes) = changeCustom(dayKey) { d ->
+        d.copy(times = d.times + (dayKey to change(d.times[dayKey] ?: SubcontractorDayTimes(null, null))))
+    }
+
+    private fun changeCustom(dayKey: String, change: (Draft) -> Draft) =
+        draft.update { if (it.saving || it.days[dayKey] != WizardSlot.CUSTOM) it else change(it) }
 
     /** The first slot `allowedTimeSlotsOnDay` offers on [dayKey] (iOS `defaultPickerSlot`: Full day, else Custom). */
     private suspend fun defaultSlot(dayKey: String): String? = engine.allowedTimeSlotsOnDay(dayKey, session.timeZone)?.firstOrNull()
@@ -392,8 +479,14 @@ class ScheduleSubcontractorModel(
         if (d.saving) return
         draft.update { it.copy(saving = true) }
         scope.launch {
-            // As iOS: each day with its slot, no times (a Custom day's hours are not asked for here; web P220).
-            val days = d.days.toSortedMap().map { (dayKey, slot) -> SubcontractorBookingDay(dayKey, slot) }
+            // Each day with its slot, and a Custom day's start and finish as last set.
+            val days = d.days.toSortedMap().map { (dayKey, slot) ->
+                val times = if (slot != WizardSlot.CUSTOM) null else timesOf(snap, dayKey, d) ?: run {
+                    draft.update { it.copy(saving = false) }
+                    return@launch post(SubAlert.NotSaved(null))
+                }
+                SubcontractorBookingDay(dayKey, slot, times)
+            }
             val firm = snap.firm(firmId)
             // Only the people the firm still lists: what is ticked on the screen is what is saved.
             val listed = firm?.let(::firmUi)?.people.orEmpty().map { it.id }.toSet()

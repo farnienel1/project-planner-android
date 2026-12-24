@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -78,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
+import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.schedulewizard.EqualOrStacked
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
@@ -591,7 +593,10 @@ internal fun TimeTile(title: String, value: String, active: Boolean, tag: String
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
+            val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
+            // The time is one word: tiles that cannot hold it side by side go one under the other ([TilesOrStack]), never "07:3" / "0".
+            val whole = with(LocalDensity.current) { widestWord(value, style).toDp() }
+            Text(value, Modifier.widthIn(min = whole), style = style)
         }
         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

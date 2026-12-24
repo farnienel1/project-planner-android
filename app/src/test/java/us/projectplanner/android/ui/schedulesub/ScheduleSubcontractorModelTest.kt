@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -21,6 +22,9 @@ import org.junit.Test
 import us.projectplanner.android.data.BankHoliday
 import us.projectplanner.android.data.BankHolidayYears
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.ScheduleHoursPrefill
+import us.projectplanner.android.data.SubcontractorDayTimes
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.ScheduleSubcontractorSnapshot
@@ -35,6 +39,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.SCHEDULE_WIZARD_ANSWERS
@@ -55,13 +60,22 @@ class ScheduleSubcontractorModelTest {
 
         /** The firms list is asked with the firms themselves: its answer is by the chip and the search ([FIRM_LISTS]). */
         private fun answer(function: String, args: JsonArray): RuleAnswer {
-            val firms = (args.firstOrNull() as? JsonArray)?.map { it as JsonObject }
+            fun firms() = (args[0] as JsonArray).map { it as JsonObject }
             return when (function) {
-                "subcontractorTrades" -> RuleAnswer.Value(JsonArray(if (firms!!.isEmpty()) emptyList() else TRADES.map(::JsonPrimitive)))
+                "subcontractorTrades" -> RuleAnswer.Value(JsonArray(if (firms().isEmpty()) emptyList() else TRADES.map(::JsonPrimitive)))
                 "subcontractorFirmList" -> {
                     val filter = args[1].toString()
                     val ids = FIRM_LISTS[filter] ?: return RuleAnswer.NoAnswer("$function $filter")
-                    RuleAnswer.Value(JsonArray(ids.mapNotNull { id -> firms!!.firstOrNull { it["id"] == JsonPrimitive(id) } }))
+                    RuleAnswer.Value(JsonArray(ids.mapNotNull { id -> firms().firstOrNull { it["id"] == JsonPrimitive(id) } }))
+                }
+                // P206, P212: the times as asked; the wheels stand where the times are, 24:00 is `midnightFinish`.
+                "customHoursTimesError" -> RuleAnswer.Value(if ("${text(args[0])}-${text(args[1])}" in REFUSED_TIMES) JsonPrimitive(ORDER_MESSAGE) else JsonNull)
+                "bookingWheelTimes" -> {
+                    val midnight = text(args[1]) == "24:00"
+                    RuleAnswer.Value(JsonObject(mapOf(
+                        "start" to args[0], "end" to if (midnight) JsonPrimitive("23:45") else args[1],
+                        "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(midnight), "midnightFinish" to JsonPrimitive(midnight),
+                    )))
                 }
                 else -> answer("$function $args")
             }
@@ -103,6 +117,14 @@ class ScheduleSubcontractorModelTest {
     private inner class Source(firms: List<JsonObject>? = null) : ScheduleSubcontractorSource {
         val state = MutableStateFlow<ScheduleSubcontractorState>(ScheduleSubcontractorState.Ready(firms?.let { snapshot(it) } ?: snapshot()))
         override fun state(): Flow<ScheduleSubcontractorState> = state
+
+        /** `customHoursPrefillForDays` by day. */
+        var prefills: Map<String, Answered<ScheduleHoursPrefill>?> = mapOf(
+            MONDAY to Answered(ScheduleHoursPrefill("weekday", "07:30", "16:00")),
+            TUESDAY to Answered(ScheduleHoursPrefill("weekday", "07:30", "16:00")),
+            SATURDAY to Answered(ScheduleHoursPrefill("weekend", "08:00", "13:00")),
+        )
+        override suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String) = prefills[dayKey]
     }
 
     private class Saver(var outcome: BookingSaveOutcome = CONFIRMED) : SubcontractorBookingSaving {
@@ -323,7 +345,7 @@ class ScheduleSubcontractorModelTest {
         h.model.toggleDay(SATURDAY)
         advanceUntilIdle()
         val ui = h.model.ready()
-        assertEquals(listOf(SubDayUi(SATURDAY, "Sat 19 Dec", listOf("CUSTOM"), "CUSTOM")), ui.days)
+        assertEquals(listOf(SubDayUi(SATURDAY, "Sat 19 Dec", listOf("CUSTOM"), "CUSTOM", SubDayTimesUi("08:00", "13:00", 8 * 60, 13 * 60))), ui.days)
         assertEquals(SubSlotSummary.CUSTOM, ui.slotSummary)
         // A slot the rulebook does not offer that day is not taken.
         h.model.selectSlot(SATURDAY, "FULL DAY")
@@ -344,6 +366,117 @@ class ScheduleSubcontractorModelTest {
         assertEquals(1, after.quickActive)
     }
 
+    // MARK: - A Custom day's start and finish (P220)
+
+    private fun ScheduleSubcontractorUi.Ready.times(day: String) = days.single { it.dayKey == day }.times
+
+    @Test
+    fun aCustomDayOpensOnItsHoursAndSavesTheTimesPicked() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val h = backgroundScope.harness(saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        // A Full day has no times, and none can be set on it.
+        assertNull(h.model.ready().times(MONDAY))
+        h.model.setStart(MONDAY, 9 * 60)
+        h.model.selectSlot(TUESDAY, "CUSTOM")
+        assertEquals(SubDayTimesUi("07:30", "16:00", 7 * 60 + 30, 16 * 60), h.model.ready().times(TUESDAY))
+        // A tile opens its wheel, the same tile closes it.
+        h.model.timeField(TUESDAY, TimeField.START)
+        assertEquals(TimeField.START, h.model.ready().times(TUESDAY)?.openField)
+        h.model.setStart(TUESDAY, 9 * 60 + 15)
+        h.model.timeField(TUESDAY, TimeField.END)
+        h.model.setEnd(TUESDAY, 14 * 60)
+        h.model.timeField(TUESDAY, TimeField.END)
+        assertEquals(SubDayTimesUi("09:15", "14:00", 9 * 60 + 15, 14 * 60), h.model.ready().times(TUESDAY))
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(
+            listOf(SubcontractorBookingDay(MONDAY, "FULL DAY"), SubcontractorBookingDay(TUESDAY, "CUSTOM", SubcontractorDayTimes("09:15", "14:00"))),
+            saver.requests.single().days,
+        )
+    }
+
+    @Test
+    fun timesTheRulebookRefusesCannotBeConfirmed() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val h = backgroundScope.harness(saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.selectSlot(MONDAY, "CUSTOM")
+        h.model.setStart(MONDAY, 16 * 60 + 15)
+        val ui = h.model.ready()
+        assertEquals(ORDER_MESSAGE, ui.times(MONDAY)?.error)
+        assertEquals(SubBlocked.Times(ORDER_MESSAGE), ui.blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.requests.isEmpty())
+        h.model.setEnd(MONDAY, 17 * 60)
+        assertNull(h.model.ready().blocked)
+    }
+
+    /** As web: another slot, the day taken off or a quick chip, and the times picked are gone. */
+    @Test
+    fun theTimesPickedGoWithCustom() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        suspend fun pick() {
+            h.model.selectSlot(MONDAY, "CUSTOM")
+            h.model.timeField(MONDAY, TimeField.START)
+            h.model.setStart(MONDAY, 9 * 60)
+            assertEquals("09:00", h.model.ready().times(MONDAY)?.start)
+            // Custom tapped again keeps them.
+            h.model.selectSlot(MONDAY, "CUSTOM")
+            assertEquals("09:00", h.model.ready().times(MONDAY)?.start)
+        }
+        val opened = SubDayTimesUi("07:30", "16:00", 7 * 60 + 30, 16 * 60)
+        pick()
+        h.model.selectSlot(MONDAY, "FULL DAY")
+        assertNull(h.model.ready().times(MONDAY))
+        h.model.selectSlot(MONDAY, "CUSTOM")
+        assertEquals(opened, h.model.ready().times(MONDAY))
+        pick()
+        h.model.removeDay(MONDAY)
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.selectSlot(MONDAY, "CUSTOM")
+        assertEquals(opened, h.model.ready().times(MONDAY))
+    }
+
+    /** 24:00 is offered only on a day that opens on it, also after another finish is picked (1.166.0). */
+    @Test
+    fun midnightIsOfferedOnlyOnADayThatOpensOnIt() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { prefills = prefills + (MONDAY to Answered(ScheduleHoursPrefill("weekday", "16:00", "24:00"))) }
+        val h = backgroundScope.harness(source = source)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        h.model.selectSlot(MONDAY, "CUSTOM")
+        h.model.selectSlot(TUESDAY, "CUSTOM")
+        assertEquals(24 * 60 to true, h.model.ready().times(MONDAY)!!.let { it.endMinutes to it.midnightFinish })
+        assertEquals(false, h.model.ready().times(TUESDAY)?.midnightFinish)
+        h.model.setEnd(MONDAY, 23 * 60)
+        assertEquals(23 * 60 to true, h.model.ready().times(MONDAY)!!.let { it.endMinutes to it.midnightFinish })
+    }
+
+    @Test
+    fun noAnswerForADaysHoursSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { prefills = prefills + (MONDAY to null) }
+        val h = backgroundScope.harness(source = source)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.selectSlot(MONDAY, "CUSTOM")
+        advanceUntilIdle()
+        assertEquals(ScheduleSubcontractorUi.RulesUnavailable, h.model.ui.value)
+    }
+
     // MARK: - Save
 
     @Test
@@ -361,8 +494,11 @@ class ScheduleSubcontractorModelTest {
         assertEquals("F1", request.firmId)
         assertEquals("projects", request.jobCollection)
         assertEquals(viewer, request.viewer)
-        // As iOS: each day with its slot and no times, Custom included (web P220).
-        assertEquals(listOf(SubcontractorBookingDay(MONDAY, "FULL DAY"), SubcontractorBookingDay(TUESDAY, "CUSTOM")), request.days)
+        // Each day with its slot; the Custom day with the times it opened on (P220).
+        assertEquals(
+            listOf(SubcontractorBookingDay(MONDAY, "FULL DAY"), SubcontractorBookingDay(TUESDAY, "CUSTOM", SubcontractorDayTimes("07:30", "16:00"))),
+            request.days,
+        )
         assertNull(h.model.alert.value)
         assertEquals(listOf(listOf(MONDAY, TUESDAY)), h.closed)
     }
@@ -451,6 +587,10 @@ class ScheduleSubcontractorModelTest {
         const val MONDAY = "2026-12-14"
         const val TUESDAY = "2026-12-15"
         const val SATURDAY = "2026-12-19"
+        const val ORDER_MESSAGE = "Choose an end time after the start time."
+        val REFUSED_TIMES = setOf("16:15-16:00")
+
+        fun text(value: JsonElement): String? = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
 
         fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) ->
             k to when (v) {
