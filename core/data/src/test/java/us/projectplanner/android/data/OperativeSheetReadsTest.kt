@@ -121,6 +121,7 @@ class OperativeSheetReadsTest {
         "timesheetWriterIsReviewer" to { JsonPrimitive(false) },
         "rateHistoryQueryPlan" to { json("""{"kind":"all"}""") },
         "parseTimesheetStatusFields" to { json("{}") },
+        "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
         "timesheetTotals" to { json("""{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"}""") },
         "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasWas":null,"note":null}""") },
@@ -344,6 +345,59 @@ class OperativeSheetReadsTest {
     }
 
     // MARK: - The person's own timesheet
+
+    /** Sam's own expenses, one of each decision, with `timesheetLineAmountShown` as the rulebook has it. */
+    private fun decidedEntries(onLines: Boolean): Map<String, (JsonArray) -> JsonElement> {
+        fun row(id: String, amount: Int, decision: String, revised: String) =
+            """{"id":"$id","title":"Tolls","dayKey":"2026-12-08","amount":$amount,"managerDecision":"$decision","managerRevisedAmount":$revised}"""
+        val rows = listOf(row("edited", 160, "edited", "100"), row("declined", 40, "declined", "null"), row("changed", 20, "pending", "0"), row("new", 15, "pending", "null"))
+        return rules + cannedMakeChangesRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetDecisionsApply" to { obj("onLines" to JsonPrimitive(onLines), "inTotals" to JsonPrimitive(onLines)) },
+            "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
+            "timesheetEntryEffectiveAmount" to { a -> if (a[0] == JsonPrimitive("declined")) JsonPrimitive(0) else if (a[1] == JsonNull) a[2] else a[1] },
+            "timesheetLineAmountShown" to { a ->
+                val line = a[0].jsonObject
+                fun number(name: String) = line.getValue(name).jsonPrimitive.content.toDouble()
+                val was = number("amount").takeIf { line["decisionsApply"] == JsonPrimitive(true) && it != number("paidAmount") }
+                obj("amount" to JsonPrimitive(if (was == null) number("amount") else number("paidAmount")), "was" to (was?.let(::JsonPrimitive) ?: JsonNull))
+            },
+            "claimEvidenceCountText" to { JsonPrimitive("") },
+            "timesheetEntryChangeWarning" to { JsonNull },
+            "formatMoney" to { a -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
+        )
+    }
+
+    /**
+     * The line manager's decisions show before anybody signs (1.171.0, P764), and not on a sheet exported without them; one
+     * declined and changed since pays nothing on either (web `TimesheetPeriodPage`).
+     */
+    @Test fun theLineManagersDecisionsShowOnThePersonsOwnEntriesWhenTheRulesSaySo() = switchOffAndOn { on ->
+        suspend fun shown(onLines: Boolean) = ownSheet(pages("sam", Rules("sam", on), on, decidedEntries(onLines)), "sam").value
+        val before = shown(onLines = true)
+        assertFalse("nobody has signed", before.managerSigned)
+        assertTrue(before.decisionsApply)
+        assertEquals(
+            listOf("£100.0" to "£160.0", "£0.0" to "£40.0", "£0.0" to "£20.0", "£15.0" to null),
+            before.expenses.map { it.shownAmount to it.shownAmountWas },
+        )
+        val exported = shown(onLines = false)
+        assertFalse(exported.decisionsApply)
+        assertEquals(
+            listOf("£160.0" to null, "£40.0" to null, "£0.0" to "£20.0", "£15.0" to null),
+            exported.expenses.map { it.shownAmount to it.shownAmountWas },
+        )
+    }
+
+    /** Without the rulebook's answer whether they count there is no page, never a figure: the person's own and a reviewer's. */
+    @Test fun noAnswerWhetherTheDecisionsCountIsNoSheet() = runTest(UnconfinedTestDispatcher()) {
+        for ((uid, answers) in listOf("sam" to rules, "mia" to reviewing + cannedMakeChangesRules)) {
+            for (wrong in listOf(null, """{}""", """{"onLines":true}""", """{"onLines":"true","inTotals":true}""")) {
+                val none = if (wrong == null) answers - "timesheetDecisionsApply" else answers + ("timesheetDecisionsApply" to { _: JsonArray -> json(wrong) })
+                val sheet = pages(uid, Rules(uid, enforced = true), true, none).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+                assertEquals("$uid: $wrong", PayLoad.RulesUnavailable, sheet.first { it !is PayLoad.Loading })
+            }
+        }
+    }
 
     /** Fails without the fix: the refused manager site bookings said "Could not load the bookings" and nobody could sign. */
     @Test fun anOperativeSeesTheirLabourAndSignsWithTheSwitchOffAndOn() = switchOffAndOn { on ->

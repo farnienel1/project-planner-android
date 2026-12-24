@@ -197,6 +197,21 @@ suspend fun RulebookEngine.timesheetLateExtraSignedAmount(sheet: JsonObject, id:
 
 // MARK: - The line manager's changes
 
+/**
+ * Whether the line manager's decisions count on a person's timesheet: [onLines] on its lines, their amounts and words,
+ * [inTotals] in its total and invoice (`extrasMode` `decided`), which a revision always does.
+ */
+data class TimesheetDecisionsApply(val onLines: Boolean, val inTotals: Boolean)
+
+/**
+ * `timesheetDecisionsApply(sheet)` (1.171.0, P764) of the stored sheet: they count as soon as they are made, but not on a
+ * sheet exported with neither a line manager's signature nor a signed copy. iOS: `TimesheetDraftAdjustments.decisionsApply`.
+ */
+suspend fun RulebookEngine.timesheetDecisionsApply(sheet: JsonObject): TimesheetDecisionsApply? {
+    val apply = call("timesheetDecisionsApply", args(sheet)).valueOrNull() as? JsonObject ?: return null
+    return TimesheetDecisionsApply(apply["onLines"].asFlag() ?: return null, apply["inTotals"].asFlag() ?: return null)
+}
+
 /** One line's amount as `timesheetLineAmountShown` gives it: [was] is the old amount, struck through, or null. */
 data class TimesheetAmountShown(val amount: Double, val was: Double?)
 
@@ -205,7 +220,7 @@ data class TimesheetLineAmount(val amount: Double, val paidAmount: Double, val d
 
 /**
  * `timesheetLineAmountShown({ amount, paidAmount, decision, decisionsApply })` (P494) for many lines: a declined line shows 0
- * and an edited one its new amount, each with the old amount beside it. [decisionsApply]: the line manager has signed. iOS:
+ * and an edited one its new amount, each with the old amount beside it. [decisionsApply]: [timesheetDecisionsApply]`.onLines`, or a review. iOS:
  * `TimesheetAdjustedAmountText` (its own copy of the rule). Null without an answer for any of them.
  */
 suspend fun RulebookEngine.timesheetLineAmountsShown(lines: List<TimesheetLineAmount>, decisionsApply: Boolean): List<TimesheetAmountShown>? {

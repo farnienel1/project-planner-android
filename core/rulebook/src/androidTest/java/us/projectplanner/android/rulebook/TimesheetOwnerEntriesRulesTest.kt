@@ -101,6 +101,9 @@ class TimesheetOwnerEntriesRulesTest {
                 )
             }
         }
+        every("timesheetDecisionsApply", 5) { a ->
+            engine.timesheetDecisionsApply(a[0] as? JsonObject ?: JsonObject(emptyMap()))?.let { obj("onLines" to JsonPrimitive(it.onLines), "inTotals" to JsonPrimitive(it.inTotals)) }
+        }
         every("timesheetEntryListTitles", 2) { a ->
             engine.timesheetEntryListTitles(a[0].jsonPrimitive.booleanOrNull!!)?.let { obj("priceWork" to text(it.priceWork), "expenses" to text(it.expenses)) }
         }
