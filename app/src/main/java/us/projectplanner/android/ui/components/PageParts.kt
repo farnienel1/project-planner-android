@@ -50,11 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -697,19 +700,31 @@ fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp
  * iOS `PPIconTile` (`PPDesign/PPIconTile.swift:22–31`): a rounded square (radius 29 % of the side) filled with the
  * [family]'s top-to-bottom gradient, a white glyph and a 0.5 hairline of white at 22 %. [size] defaults to the tinted
  * tile's 34 so a screen's layout is unchanged; menu rows pass iOS `PPMetrics.menuIcon` (31). The white glyph is an icon
- * (3:1 target), never words.
+ * (3:1 target), never words. [lifted] is iOS's `lifted: true`, the big tiles' soft shadow in the family's own colour.
  */
 @Composable
-fun IconTile(icon: ImageVector, family: PPFamily, size: Dp = 34.dp) {
-    GradientIconTile(icon, family.gradient, size, family.name)
+fun IconTile(icon: ImageVector, family: PPFamily, size: Dp = 34.dp, lifted: Boolean = false) {
+    GradientIconTile(icon, family.gradient, size, family.name, shadow = if (lifted) family.bottom.copy(alpha = 0.35f) else null)
 }
 
-/** The tile behind [IconTile]'s family overload, for any top-to-bottom [brush] ([familyName] marks it for tests). */
+/**
+ * iOS `.shadow(radius: 7, y: 5)` under a lifted tile. SwiftUI's radius is the blur's spread itself, Compose's about 1.7
+ * times it, so 12 draws iOS's 7.
+ */
+private val LIFT_BLUR = 12.dp
+private val LIFT_OFFSET = DpOffset(0.dp, 5.dp)
+
+/**
+ * The tile behind [IconTile]'s family overload, for any top-to-bottom [brush] ([familyName] marks it for tests), with
+ * the big tiles' soft [shadow] where iOS lifts it.
+ */
 @Composable
-fun GradientIconTile(icon: ImageVector, brush: Brush, size: Dp = 31.dp, familyName: String? = null) {
+fun GradientIconTile(icon: ImageVector, brush: Brush, size: Dp = 31.dp, familyName: String? = null, shadow: Color? = null) {
     val shape = RoundedCornerShape(size * 0.29f)
     Box(
-        Modifier.size(size).clip(shape).background(brush).border(0.5.dp, Color.White.copy(alpha = 0.22f), shape)
+        Modifier.size(size)
+            .then(if (shadow != null) Modifier.dropShadow(shape, Shadow(radius = LIFT_BLUR, color = shadow, offset = LIFT_OFFSET)) else Modifier)
+            .clip(shape).background(brush).border(0.5.dp, Color.White.copy(alpha = 0.22f), shape)
             .then(if (familyName != null) Modifier.semantics { ppTileFamily = familyName } else Modifier),
         contentAlignment = Alignment.Center,
     ) {

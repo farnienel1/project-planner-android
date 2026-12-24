@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,14 +90,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.HomeTaskLimitBanner
-import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.QuickActionGrid
+import us.projectplanner.android.ui.components.QuickActionTile
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.tabs.MainTab
@@ -112,15 +110,6 @@ import us.projectplanner.android.ui.theme.ppDynamic
 // `HomeQuickActionAddSheet`, `PPQuickActionTile`) and the admins' task-limit banner (`taskLimitWarningBanner`). Drawing
 // only: which tiles show, their order, their words, what "+" offers and what may be removed are the rulebook's
 // ([HomeQuickActionsState]); icons, colours and where a tile opens stay in each app (RULEBOOK §38).
-
-/** iOS `PPMetrics.quickActionColumns`, `quickActionIcon`, `quickActionRowSpacing`, `quickActionColumnSpacing`. */
-private const val COLUMNS = 4
-private val TILE_ICON = 58.dp
-private val ROW_SPACING = 18.dp
-private val COLUMN_SPACING = 6.dp
-
-/** iOS `PPQuickActionTile`'s label size, 12.5 pt (`@ScaledMetric(relativeTo: .caption)`). */
-private val TILE_NAME_SIZE = 12.5.sp
 
 /**
  * Where a tile opens on Android (iOS `HomeView.performQuickAction`): a main tab as iOS `selectTab`, else the page iOS
@@ -302,10 +291,10 @@ internal fun HomeQuickActionsGrid(
             val ids = state.tiles.map { it.id }
             Column(
                 Modifier.fillMaxWidth().padding(bottom = 18.dp).testTag("home.quickActions"),
-                verticalArrangement = Arrangement.spacedBy(ROW_SPACING),
+                verticalArrangement = Arrangement.spacedBy(QuickActionGrid.RowSpacing),
             ) {
-                state.tiles.chunked(COLUMNS).forEach { row ->
-                    Row(Modifier.fillMaxWidth().zIndex(if (row.any { it.id == dragging }) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(COLUMN_SPACING)) {
+                state.tiles.chunked(QuickActionGrid.COLUMNS).forEach { row ->
+                    Row(Modifier.fillMaxWidth().zIndex(if (row.any { it.id == dragging }) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(QuickActionGrid.ColumnSpacing)) {
                         row.forEach { tile ->
                             val index = ids.indexOf(tile.id)
                             val earlier = ids.getOrNull(index - 1)
@@ -362,7 +351,7 @@ internal fun HomeQuickActionsGrid(
                                     }
                                 },
                             )
-                            QuickActionTile(
+                            HomeTile(
                                 tile = tile,
                                 removable = customising && tile.id in state.removable,
                                 onRemove = { onRemove(tile.id) },
@@ -370,7 +359,7 @@ internal fun HomeQuickActionsGrid(
                                 modifier = Modifier.weight(1f).then(tileModifier).testTag("home.row.${tile.id}"),
                             )
                         }
-                        repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(QuickActionGrid.COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -378,12 +367,9 @@ internal fun HomeQuickActionsGrid(
     }
 }
 
-/**
- * iOS `PPQuickActionTile`: the 58-point family tile, then the rulebook's words in 12.5 semibold, two lines always
- * reserved, shrinking to 85 %, at most 82 wide; with the remove badge (iOS `PPRemoveBadgeLabel`) on its top-left corner.
- */
+/** iOS `PPQuickActionLabel` ([QuickActionTile]) with the rulebook's words, and the remove badge (iOS `PPRemoveBadgeLabel`) on its top-left corner. */
 @Composable
-private fun QuickActionTile(
+private fun HomeTile(
     tile: HomeQuickTile,
     removable: Boolean,
     onRemove: () -> Unit,
@@ -399,24 +385,12 @@ private fun QuickActionTile(
             if (actions.isNotEmpty()) customActions = actions
         },
     ) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            IconTile(quickActionIcon(tile.id), quickActionFamily(tile.id), size = TILE_ICON)
-            Text(
-                tile.title,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = TILE_NAME_SIZE),
-                fontWeight = FontWeight.SemiBold,
-                color = PPInk.Ink,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                autoSize = IosLineLimitShrink(TILE_NAME_SIZE, minScale = 0.85f),
-                modifier = Modifier.padding(top = 7.dp).widthIn(max = 82.dp).testTag("home.row.${tile.id}.title"),
-            )
-        }
+        QuickActionTile(
+            tile.title,
+            quickActionIcon(tile.id),
+            quickActionFamily(tile.id),
+            titleModifier = Modifier.testTag("home.row.${tile.id}.title"),
+        )
         if (removable) {
             val label = stringResource(R.string.home_quick_remove_a11y, spoken)
             Box(

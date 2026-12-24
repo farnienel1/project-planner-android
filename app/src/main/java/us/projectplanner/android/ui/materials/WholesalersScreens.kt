@@ -212,7 +212,7 @@ internal fun WholesalersContent(
                 item {
                     PPCard(tag = "wholesalers.empty") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 52.dp)
+                            IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 58.dp, lifted = true)
                             Spacer(Modifier.height(14.dp))
                             Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                             Spacer(Modifier.height(6.dp))

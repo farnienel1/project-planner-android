@@ -1,7 +1,8 @@
 package us.projectplanner.android.ui.job
 
-import us.projectplanner.android.ui.components.IosLineLimitShrink
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
@@ -70,10 +71,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTile
@@ -84,6 +83,8 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.QuickActionGrid
+import us.projectplanner.android.ui.components.QuickActionTile
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
@@ -383,61 +384,42 @@ private fun StatDivider() {
     Box(Modifier.width(1.dp).fillMaxHeight().background(PPColor.OnNavyStroke))
 }
 
+/** iOS `overviewTiles` (`ProjectDetailView.swift:590–636`): the Manage tiles in Home's quick-action grid, on the page itself. */
 @Composable
 private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        job.tiles.chunked(3).forEach { row ->
-            // The tiles in a row share one height (iOS: every label reserves its two lines), whatever their names take.
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { tile -> Tile(tile, Modifier.weight(1f).fillMaxHeight()) { onOpenTile(tile.tile) } }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(QuickActionGrid.RowSpacing)) {
+        job.tiles.chunked(QuickActionGrid.COLUMNS).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(QuickActionGrid.ColumnSpacing)) {
+                row.forEach { tile -> Tile(tile, Modifier.weight(1f)) { onOpenTile(tile.tile) } }
+                repeat(QuickActionGrid.COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
-/** iOS `PPQuickActionTile`'s label size, 12.5 pt (`PPHomeComponents.swift:340`). */
-private val TILE_NAME_SIZE = 12.5.sp
-
+/** iOS `PPManageTileLabel` (`PPNavyPageComponents.swift:104–127`): Home's quick-action tile, with a count badge on its icon. */
 @Composable
 private fun Tile(tile: JobTileUi, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        modifier.clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
-            .clickable(role = Role.Button, onClick = onClick).testTag("job.tile.${tile.tile.name}"),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(tile.tile.icon(), tile.tile.family(), size = 40.dp)
-            Text(
-                stringResource(tile.tile.label()),
-                // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,
-                // `PPHomeComponents.swift:340`, :357).
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = TILE_NAME_SIZE),
-                fontWeight = FontWeight.SemiBold,
-                color = PPInk.Ink,
-                textAlign = TextAlign.Center,
-                // iOS `PPQuickActionTile` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov "wrap"):
-                // two lines, both always reserved (`lineLimit(2, reservesSpace: true)`, `PPHomeComponents.swift:360`),
-                // shrinking to 85 % (`minimumScaleFactor(0.85)`, :361), then ending in "…" (SwiftUI's default tail
-                // truncation), at most 82 wide (`labelMaxWidth`, :326, :362).
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                autoSize = IosLineLimitShrink(TILE_NAME_SIZE, minScale = 0.85f),
-                modifier = Modifier.padding(top = 8.dp).widthIn(max = 82.dp),
-            )
-        }
-        val badge = tile.badge
-        if (badge != null && badge > 0) {
-            Text(
-                "$badge",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape)
-                    .background(if (tile.danger) PPInk.RedFill else PPInk.BrandFill)
-                    .padding(horizontal = 7.dp, vertical = 2.dp).testTag("job.tile.${tile.tile.name}.badge"),
-            )
+    Box(modifier.clickable(role = Role.Button, onClick = onClick).testTag("job.tile.${tile.tile.name}")) {
+        QuickActionTile(stringResource(tile.tile.label()), tile.tile.icon(), tile.tile.family()) {
+            val badge = tile.badge
+            if (badge != null && badge > 0) {
+                Text(
+                    "$badge",
+                    // iOS: `.caption2` bold with figures of one width, at least 20 by 20, ringed in the page's colour, 6 out
+                    // from the icon's top right corner.
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).testTag("job.tile.${tile.tile.name}.badge")
+                        .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                        .background(if (tile.danger) PPInk.RedFill else PPInk.BrandFill, CircleShape)
+                        .border(2.dp, PPInk.Page, CircleShape)
+                        .padding(horizontal = 5.dp)
+                        .wrapContentSize(Alignment.Center),
+                )
+            }
         }
     }
 }

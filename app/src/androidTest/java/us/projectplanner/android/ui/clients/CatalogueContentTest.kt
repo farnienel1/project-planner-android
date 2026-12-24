@@ -20,8 +20,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.subcontractors.FirmContent
@@ -29,6 +31,7 @@ import us.projectplanner.android.ui.subcontractors.FirmPersonUi
 import us.projectplanner.android.ui.subcontractors.FirmUi
 import us.projectplanner.android.ui.subcontractors.SubcontractorsContent
 import us.projectplanner.android.ui.subcontractors.SubcontractorsUi
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.works.WorkRow
 import us.projectplanner.android.ui.works.WorksKind
 
@@ -135,6 +138,12 @@ class CatalogueContentTest {
         rule.onNodeWithText("Bob Bee").assertIsDisplayed()
         rule.onNodeWithTag("subcontractors.row.s1").performClick()
         assertEquals(listOf("s1"), opened)
+    }
+
+    /** iOS `emptyState` (SubcontractorsView.swift:194): the big lifted tile over the words. */
+    @Test fun anEmptyFirmListHasTheIphonesTile() {
+        rule.setContent { SubcontractorsContent(PageState.Ready(SubcontractorsUi(emptyList(), canManage = true)), {}, {}) }
+        rule.assertLiftedTile("subcontractors.empty", PPFamily.Trade, on = PPInk.Card)
     }
 
     @Test fun aFirmShowsItsContact() {

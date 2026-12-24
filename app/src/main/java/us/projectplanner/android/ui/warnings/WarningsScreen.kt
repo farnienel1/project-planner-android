@@ -427,7 +427,7 @@ private fun WarningsHero(r: WarningsUi.Ready) {
                     modifier = Modifier.testTag("warnings.hero.count"),
                 )
             }
-            IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
+            IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp, lifted = true)
         }
         r.counts?.let { counts -> PriorityStats(counts.high, counts.medium, counts.low) }
         r.words?.legend?.let { legend ->
@@ -523,7 +523,7 @@ private fun WarningsEmpty(words: WarningsWords?) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 64.dp)
+        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 64.dp, lifted = true)
         // `WARNINGS_EMPTY_TITLE` and `WARNINGS_EMPTY_PRIORITY_TEXT` (1.137.0, P380): the iPhone's words, from the rulebook.
         Text(words?.emptyTitle ?: stringResource(R.string.warnings_empty), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.title"))
         words?.emptyText?.let { text ->

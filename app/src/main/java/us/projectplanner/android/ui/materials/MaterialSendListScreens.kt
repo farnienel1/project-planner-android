@@ -647,7 +647,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
         verticalArrangement = Arrangement.Center,
     ) {
         Spacer(Modifier.height(48.dp))
-        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 56.dp)
+        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 58.dp, lifted = true)
         Spacer(Modifier.height(16.dp))
         Text(
             stringResource(if (sent.type == MaterialRequestType.Quote) R.string.materials_email_quote_sent else R.string.materials_email_order_placed),

@@ -28,8 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.layout.Box
 import android.text.format.DateFormat
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -57,6 +55,7 @@ import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -280,11 +279,7 @@ internal fun NotificationsInboxContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        // iOS `PPIconTile(lifted: true)`: a soft shadow in the family's own colour (35 %, radius 7).
-                        val lift = PPFamily.System.bottom.copy(alpha = 0.35f)
-                        Box(Modifier.shadow(7.dp, RoundedCornerShape(58.dp * 0.29f), ambientColor = lift, spotColor = lift)) {
-                            FamilyTile(Icons.Rounded.NotificationsOff, PPFamily.System, 58.dp)
-                        }
+                        IconTile(Icons.Rounded.NotificationsOff, PPFamily.System, size = 58.dp, lifted = true)
                         // iOS: `.title3` rounded semibold (NotificationsView.swift:24–26).
                         Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                         Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
