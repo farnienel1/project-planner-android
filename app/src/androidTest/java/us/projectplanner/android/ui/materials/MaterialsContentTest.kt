@@ -34,6 +34,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertBeside
@@ -291,6 +293,43 @@ class MaterialsContentTest {
         rule.onNodeWithTag("catalogue.row.c-twin.unit", useUnmergedTree = true).assertTextEquals("Drum · 50m in one")
         rule.onNodeWithTag("catalogue.row.c-twin").performClick()
         assertEquals(listOf("c-twin"), opened)
+    }
+
+    /** iOS `heroCard`: Brands, Categories, Added today, of the whole catalogue whatever is searched. */
+    @Test fun theHeaderHasTheThreeFigures() {
+        val counts = Answered(MaterialCatalogueCounts(brands = 12, categories = 7, addedToday = 3))
+        var ui by mutableStateOf(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, counts))
+        rule.setContent { MaterialCatalogueContent(PageState.Ready(ui), "", onBack = {}, onSearch = {}, onItem = {}) }
+        fun figures() = mapOf("brands" to ("Brands" to "12"), "categories" to ("Categories" to "7"), "addedToday" to ("Added today" to "3")).forEach { (tag, shown) ->
+            rule.onNodeWithTag("catalogue.stat.$tag.label").assertTextEquals(shown.first)
+            rule.onNodeWithTag("catalogue.stat.$tag.value").assertTextEquals(shown.second)
+        }
+        figures()
+        ui = CatalogueUi(2, emptyList(), listOf(socket), counts)
+        rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 matches")
+        figures()
+    }
+
+    @Test fun noAnswerForTheFiguresKeepsTheCatalogue() {
+        val ui = PageState.Ready(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, Answered(null)))
+        rule.setContent { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) }
+        rule.onNodeWithTag("catalogue.stats.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("catalogue.stat.brands.value").assertDoesNotExist()
+        rule.onNodeWithTag("catalogue.count").assertTextEquals("2")
+        rule.onNodeWithTag("catalogue.group.Electrical").performClick()
+        rule.onNodeWithTag("catalogue.row.c-twin").assertIsDisplayed()
+    }
+
+    @Test fun theCataloguesFiguresUnderEachPhoneCondition() {
+        val ui = PageState.Ready(CatalogueUi(2480, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, Answered(MaterialCatalogueCounts(1204, 118, 1500))))
+        rule.showUnderEachCondition(content = { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) }) {
+            listOf("brands", "categories", "addedToday").forEach {
+                rule.onNodeWithTag("catalogue.stat.$it.value").assertUsable().assertTextNotCut()
+                rule.onNodeWithTag("catalogue.stat.$it.label").assertUsable().assertTextNotCut()
+            }
+            rule.onNodeWithTag("catalogue.page").performScrollToNode(hasTestTag("catalogue.group.Electrical"))
+            rule.onNodeWithTag("catalogue.group.Electrical").assertUsable()
+        }
     }
 
     @Test fun aCatalogueSearchShowsItsMatches() {

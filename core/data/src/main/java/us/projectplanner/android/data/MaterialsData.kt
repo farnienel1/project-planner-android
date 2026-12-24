@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.MaterialTexts
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.ResendLine
@@ -405,6 +407,11 @@ data class MaterialCatalogue(
     val groups: List<CatalogueGroup>,
     /** With a search: `rankMaterialRecords` over `catalogueRecordFromItem`, best first. Null with no search. */
     val matches: List<CatalogueItem>?,
+    /**
+     * The header's Brands, Categories and Added today, of the whole catalogue whatever is searched. Null when the page did
+     * not ask for them; [Answered] with null when the rules had no answer, which leaves the list as it is.
+     */
+    val counts: Answered<MaterialCatalogueCounts>? = null,
 )
 
 /** The organisation's `materialCatalogue`, read only, each item through `parseMaterialCatalogueDocument`. */

@@ -68,6 +68,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.OverviewTitle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +77,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -663,18 +666,19 @@ internal fun MaterialCatalogueContent(
     onRetryManage: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
-    val total = (ui as? PageState.Ready)?.value?.total
+    val ready = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.catalogue_title),
         tag = "catalogue",
         onBack = onBack,
         header = {
-            if (total != null) {
-                // iOS `heroCard` (MaterialsCatalogueFlow.swift:261–267).
+            if (ready != null) {
+                // iOS `heroCard` (MaterialsCatalogueFlow.swift:259–283).
                 OverviewTitle(
-                    stringResource(R.string.catalogue_eyebrow), "$total", stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
+                    stringResource(R.string.catalogue_eyebrow), "${ready.total}", stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
                     tile = TitleTileIcon(Icons.Rounded.Inventory2, PPFamily.Trade, 36.dp),
                 )
+                ready.counts?.let { CatalogueFigures(it.value) }
             }
         },
     ) {
@@ -725,6 +729,26 @@ internal fun MaterialCatalogueContent(
             }
         }
     }
+}
+
+/** "Brands", "Categories" and "Added today" of the whole catalogue, whatever is searched; [counts] null: the rules had no answer. */
+@Composable
+private fun CatalogueFigures(counts: MaterialCatalogueCounts?) {
+    if (counts == null) {
+        Text(
+            stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = Color.White,
+            modifier = Modifier.padding(top = 16.dp).testTag("catalogue.stats.rulesUnavailable"),
+        )
+        return
+    }
+    NavyStats(
+        listOf(
+            NavyStat("${counts.brands}", stringResource(R.string.catalogue_brands), "catalogue.stat.brands"),
+            NavyStat("${counts.categories}", stringResource(R.string.catalogue_categories), "catalogue.stat.categories"),
+            NavyStat("${counts.addedToday}", stringResource(R.string.catalogue_added_today), "catalogue.stat.addedToday"),
+        ),
+        Modifier.padding(top = 16.dp),
+    )
 }
 
 @Composable

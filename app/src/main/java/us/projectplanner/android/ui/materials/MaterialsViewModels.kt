@@ -41,6 +41,8 @@ import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.fromServer
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.MaterialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -422,7 +424,13 @@ data class CatalogueRowUi(
 
 data class CatalogueGroupUi(val category: String, val rows: List<CatalogueRowUi>)
 
-data class CatalogueUi(val total: Int, val groups: List<CatalogueGroupUi>, val matches: List<CatalogueRowUi>?)
+data class CatalogueUi(
+    val total: Int,
+    val groups: List<CatalogueGroupUi>,
+    val matches: List<CatalogueRowUi>?,
+    /** The header's figures, of the whole catalogue. [Answered] with null: the rules had no answer for them. */
+    val counts: Answered<MaterialCatalogueCounts>? = null,
+)
 
 internal fun catalogueRow(item: CatalogueItem): CatalogueRowUi = CatalogueRowUi(
     id = item.row.text("id").orEmpty(),
@@ -506,6 +514,7 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
                         total = state.value.items.size,
                         groups = state.value.groups.map { g -> CatalogueGroupUi(g.category, g.items.map(::catalogueRow)) },
                         matches = state.value.matches?.map(::catalogueRow),
+                        counts = state.value.counts,
                     ),
                     offline = state.failedSources > 0,
                 )

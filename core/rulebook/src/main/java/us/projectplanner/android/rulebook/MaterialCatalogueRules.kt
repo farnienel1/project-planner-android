@@ -61,6 +61,11 @@ suspend fun RulebookEngine.materialCatalogueItemFields(item: JsonObject): JsonOb
 suspend fun RulebookEngine.materialCatalogueItemWriteFields(before: JsonObject?, next: JsonObject): JsonElement? =
     call("materialCatalogueItemWriteFields", args(before ?: JsonNull, next)).valueOrNull()
 
+// MARK: - The header's figures (§28)
+
+/** `materialCatalogueCounts(...)`: how many brands and categories the whole catalogue has, and what was added today. */
+data class MaterialCatalogueCounts(val brands: Int, val categories: Int, val addedToday: Int)
+
 // MARK: - CSV (§28 "Catalogue CSV")
 
 /** `MATERIAL_CATALOGUE_CSV_HEADER`: the blank template's only line. iOS: `CanonicalBusinessEngine.materialCatalogueCsvHeader`. */
