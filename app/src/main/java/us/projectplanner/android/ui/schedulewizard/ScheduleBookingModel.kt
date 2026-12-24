@@ -61,6 +61,7 @@ import us.projectplanner.android.rulebook.bookingReplaceLabel
 import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.jobTypeDisplay
 import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
 import us.projectplanner.android.rulebook.namedSlotKind
 import us.projectplanner.android.rulebook.offlineAvailability
@@ -177,6 +178,8 @@ sealed interface ScheduleBookingUi {
         val jobNumber: String,
         val siteName: String,
         val address: String?,
+        /** The client and the job's stored type, "Acme · CAT A" (iOS `bookingHeaderDetail`); the client alone when no type is stored. */
+        val jobDetail: String = "",
         val smallWorks: Boolean,
         val todayKey: String,
         /** The month shown (null: no answer for its layout). */
@@ -495,6 +498,7 @@ class ScheduleBookingModel(
             jobNumber = job.text("jobNumber").orEmpty(),
             siteName = job.text("siteName").orEmpty(),
             address = job.text("siteAddress")?.ifBlank { null },
+            jobDetail = listOf((job["client"] as? JsonObject)?.text("name"), engine.jobTypeDisplay(job)?.text("label")).filterNot { it.isNullOrBlank() }.joinToString(" · "),
             smallWorks = snap.jobCollection == SMALL_WORKS,
             todayKey = snap.todayKey,
             month = month,

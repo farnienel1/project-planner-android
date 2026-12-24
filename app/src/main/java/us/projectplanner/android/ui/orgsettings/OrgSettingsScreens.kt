@@ -86,6 +86,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -260,6 +261,7 @@ internal fun OrgSettingsHubContent(
     val ready = (settings as? AccountLoad.Ready)?.value
     PPPage(
         title = stringResource(R.string.org_title),
+        inlineOver = stringResource(R.string.org_over_title),
         tag = "organisationSettingsHub",
         onBack = onBack,
         header = { ready?.let { Column { OrgHero(it); OrgOwnerLine(people) } } },
@@ -369,6 +371,11 @@ internal fun OrgSettingsHubContent(
 private const val PAGE_ROUTE = Routes.ORGANISATION_SETTINGS_PAGE
 private const val MANAGE_USERS_ROUTE = Routes.MANAGE_USERS
 
+/** The Warnings page's large title and what the page is for (iOS `headerBar`, OrganisationWarningsSettingsView.swift:198–209). */
+@Composable
+internal fun OrgWarningsHeading(tag: String) =
+    NavyPageTitle(stringResource(R.string.org_warnings), tag, Modifier.padding(top = 16.dp), subtitle = stringResource(R.string.org_warnings_header))
+
 @Composable
 private fun OrgHero(s: OrganisationSettings) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
@@ -381,10 +388,7 @@ private fun OrgHero(s: OrganisationSettings) {
             }
         }
         Spacer(Modifier.width(14.dp))
-        Column {
-            Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
-            Text(stringResource(R.string.org_country_company, s.countryTitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
-        }
+        NavyPageTitle(s.name, "organisationSettingsHub", subtitle = stringResource(R.string.org_country_company, s.countryTitle))
     }
 }
 
@@ -495,7 +499,7 @@ internal fun OrgSettingsPageContent(
         title = title,
         tag = tag,
         onBack = onBack,
-        subtitle = if (section == OrgSection.Warnings) stringResource(R.string.org_warnings_header) else null,
+        header = { if (section == OrgSection.Warnings) OrgWarningsHeading(tag) },
         plainBar = section != OrgSection.Warnings,
     ) {
         stateItems(settings.asPageState(), tag) { s ->

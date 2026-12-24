@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
@@ -144,9 +145,11 @@ internal fun SelectPeopleContent(
         when {
             picker.loading -> item { LoadingRow("selectOperatives") }
             picker.rows.isEmpty() -> item {
-                Column(Modifier.fillMaxWidth().padding(24.dp).testTag("selectOperatives.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.select_people_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Text(stringResource(R.string.select_people_empty_message), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                // iOS `emptyState` (SelectOperativesView.swift:219–233).
+                Column(Modifier.fillMaxWidth().padding(24.dp).testTag("selectOperatives.empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(Icons.Rounded.PersonOff, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(48.dp).testTag("selectOperatives.empty.icon"))
+                    Text(stringResource(R.string.select_people_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.select_people_empty_message), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                 }
             }
             else -> for (row in picker.rows) item(key = row.person.key) {

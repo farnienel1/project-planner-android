@@ -206,7 +206,7 @@ private fun hoursTitleWidth(standard: String): Int =
         widestWord(standard, MaterialTheme.typography.bodySmall),
     )
 
-private val TitleTile = 34.dp
+private val TitleTile = 31.dp
 private val TitleGap = 13.dp
 
 @Composable

@@ -5,6 +5,9 @@
     <!-- Timesheets landing -->
     <string name="pay_timesheets_title">Timesheets</string>
     <string name="pay_current_payment_run">CURRENT PAYMENT RUN</string>
+    <!-- When the organisation pays, under the run: "Paid every Friday", "Paid on day 15 & 30". -->
+    <string name="pay_paid_every">Paid every %1$s</string>
+    <string name="pay_paid_on_days">Paid on day %1$s</string>
     <string name="pay_unavailable_title">Timesheets unavailable</string>
     <string name="pay_unavailable_body">No timesheet section is available for this account.</string>
     <!-- The person's private pay type could not be read (iPhone `PrivatePayOverlayReadiness`). -->

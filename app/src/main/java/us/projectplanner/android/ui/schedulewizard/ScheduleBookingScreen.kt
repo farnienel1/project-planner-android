@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,8 +31,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -65,7 +67,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,7 +87,11 @@ import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.components.EmptyCard
-import us.projectplanner.android.ui.components.JobHeaderTitle
+import us.projectplanner.android.ui.components.EqualOrStacked
+import us.projectplanner.android.ui.components.GlanceHeadline
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.NavyStat
+import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -94,11 +99,13 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.StepTracker
+import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.JobHeaderBlock
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 /*
@@ -322,78 +329,33 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
 @Composable
 private fun Header(r: ScheduleBookingUi.Ready) {
     Column(Modifier.padding(top = 8.dp)) {
-        JobHeaderTitle(r.jobNumber, r.siteName, r.smallWorks, "scheduleOperative")
-        r.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
-        if (r.smallWorks) Text(stringResource(R.string.schedule_booking_small_works), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-        Spacer(Modifier.padding(top = 14.dp))
+        JobHeaderBlock(r.jobNumber, r.siteName, r.smallWorks, "scheduleOperative", r.jobDetail, r.address)
+        Spacer(Modifier.padding(top = 10.dp))
         if (r.readyToReview) {
-            Text(stringResource(R.string.schedule_booking_glance), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-            // iOS `PPGlanceHeadline`: `.title2` rounded bold (PPBookingComponents.swift:224–234).
-            Text(r.totalText ?: stringResource(R.string.schedule_booking_dash), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("scheduleOperative.glance"))
-            Text(pluralStringResource(R.plurals.schedule_booking_shifts, r.shifts, r.shifts), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
-            EqualOrStacked(8.dp, Modifier.padding(top = 12.dp).fillMaxWidth()) {
-                Stat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), Modifier)
-                Stat(r.people.size.toString(), stringResource(R.string.schedule_booking_people_label), Modifier)
-                Stat(r.perDayText, stringResource(R.string.schedule_booking_per_day_label), Modifier)
-            }
+            GlanceHeadline(
+                stringResource(R.string.schedule_booking_glance), r.totalText ?: stringResource(R.string.schedule_booking_dash), "scheduleOperative.glance",
+                pluralStringResource(R.plurals.schedule_booking_shifts, r.shifts, r.shifts),
+            )
+            // iOS `PPStatRow` (ScheduleOperativeView.swift:859–863).
+            NavyStats(
+                listOf(
+                    NavyStat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), "scheduleOperative.stat.days"),
+                    NavyStat(r.people.size.toString(), stringResource(R.string.schedule_booking_people_label), "scheduleOperative.stat.people"),
+                    NavyStat(r.perDayText, stringResource(R.string.schedule_booking_per_day_label), "scheduleOperative.stat.perDay"),
+                ),
+                Modifier.padding(top = 14.dp), compact = true,
+            )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("scheduleOperative.steps")) {
-                val datesDone = r.selectedDays.isNotEmpty()
-                Step(1, stringResource(R.string.schedule_booking_step_dates), done = datesDone, current = !datesDone)
-                Step(2, stringResource(R.string.schedule_booking_step_hours), done = datesDone, current = false)
-                Step(3, stringResource(R.string.schedule_booking_step_people), done = r.people.isNotEmpty(), current = datesDone && r.people.isEmpty())
-            }
+            val datesDone = r.selectedDays.isNotEmpty()
+            StepTracker(
+                listOf(
+                    TrackerStep(1, stringResource(R.string.schedule_booking_step_dates), done = datesDone, current = !datesDone),
+                    TrackerStep(2, stringResource(R.string.schedule_booking_step_hours), done = datesDone, current = false),
+                    TrackerStep(3, stringResource(R.string.schedule_booking_step_people), done = r.people.isNotEmpty(), current = datesDone && r.people.isEmpty()),
+                ),
+                Modifier.testTag("scheduleOperative.steps"),
+            )
         }
-    }
-}
-
-/**
- * Tiles side by side at equal widths (iOS's `HStack`: the glance figures, Start and End, Edit booking's slot chips), or one under another, full width, when a
- * tile's longest word would not fit its share (large text on a small phone), so no word is split. Look only.
- */
-@Composable
-internal fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable () -> Unit) {
-    Layout(content, modifier) { measurables, constraints ->
-        val gap = spacing.roundToPx()
-        val width = constraints.maxWidth
-        val count = measurables.size.coerceAtLeast(1)
-        val share = (width - gap * (count - 1)) / count
-        val beside = share > 0 && measurables.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
-        if (beside) {
-            val height = measurables.maxOf { it.maxIntrinsicHeight(share) }
-            val placeables = measurables.map { it.measure(Constraints.fixed(share, height)) }
-            layout(width, height) { placeables.forEachIndexed { i, p -> p.placeRelative(i * (share + gap), 0) } }
-        } else {
-            val placeables = measurables.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
-            val height = placeables.sumOf { it.height } + gap * (placeables.size - 1).coerceAtLeast(0)
-            layout(width, height) {
-                var y = 0
-                placeables.forEach { p -> p.placeRelative(0, y); y += p.height + gap }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Stat(value: String, label: String, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill).padding(10.dp)) {
-        // iOS `PPStatRow`: `.title2` rounded bold (PPBookingComponents.swift:264–266).
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavySecondary)
-    }
-}
-
-@Composable
-private fun Step(number: Int, title: String, done: Boolean, current: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(24.dp).clip(CircleShape).background(if (done) PPInk.Green else if (current) Color.White else PPColor.OnNavyFill),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(if (done) "✓" else number.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (current && !done) PPColor.Navy else Color.White)
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 
@@ -597,7 +559,7 @@ private fun Tile(label: String, value: String, hint: String, tag: String, onClic
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
         // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
     }
 }
 
@@ -624,10 +586,19 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
     }
     if (r.people.isEmpty()) {
         PPCard(tag = "scheduleOperative.emptyPeople") {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.schedule_booking_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                Button(onClick = actions.onAddPeople, enabled = r.selectedDays.isNotEmpty(), modifier = Modifier.testTag("scheduleOperative.addPeopleEmpty")) {
-                    Text(stringResource(R.string.schedule_booking_add_people))
+            // iOS: the people tile beside the words, then "Add people" over the card's width (ScheduleOperativeView.swift:1246–1275).
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconTile(Icons.Rounded.Groups, PPFamily.People, 36.dp)
+                    Text(stringResource(R.string.schedule_booking_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+                }
+                Button(
+                    onClick = actions.onAddPeople, enabled = r.selectedDays.isNotEmpty(), shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("scheduleOperative.addPeopleEmpty"),
+                ) {
+                    Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.schedule_booking_add_people), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 if (r.selectedDays.isEmpty()) Text(stringResource(R.string.schedule_booking_dates_first_short), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -307,7 +308,6 @@ class SiteAuditCreateContentTest {
     @Test fun eachPageUnderEachCondition() {
         val pages = listOf(
             Triple(base, "siteAuditCreate", "siteAuditCreate.visibility"),
-            Triple(base.copy(step = SiteAuditStep.Items), "siteAuditItems", "siteAuditItems.empty"),
             Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item))), "siteAuditItems", "siteAuditItems.row.i1"),
             Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.save"),
             Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditPreview.submit"),
@@ -324,8 +324,18 @@ class SiteAuditCreateContentTest {
                 bar[name]?.let { scroll(name, it); rule.onNodeWithTag(it).assertIsDisplayed() }
                 scroll(name, last)
                 rule.onNodeWithTag(last).assertIsDisplayed()
-                if (last == "siteAuditItems.empty") rule.assertTextsNotCut(last)
             }
+        }
+    }
+
+    /** The photos page before the first photo, on its own: the page above starts at its top each time it opens. */
+    @Test fun noPhotosYetUnderEachCondition() {
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Items), Recorder(base.copy(step = SiteAuditStep.Items)), onClose = {}) }) {
+            rule.onNodeWithTag("siteAuditItems.preview").assertIsDisplayed()
+            scroll("siteAuditItems", "siteAuditItems.empty")
+            rule.onNodeWithTag("siteAuditItems.empty").assertIsDisplayed()
+            rule.assertTextsNotCut("siteAuditItems.empty")
+            scroll("siteAuditItems", "siteAuditItems.tip")
         }
     }
 
@@ -343,11 +353,11 @@ class SiteAuditCreateContentTest {
         rule.setContent { JobSiteAuditsContent(PageState.Ready(auditsPage), onBack = {}, onOpen = {}, onAdd = { added++ }) }
         rule.onNodeWithContentDescription("Add site audit").performClick()
         assertEquals(1, added)
-        rule.onNodeWithText("All 2").assertIsDisplayed()
-        rule.onNodeWithTag("siteAudits.chip.Snags").performClick()
+        rule.onNodeWithText("All · 2").assertIsDisplayed()
+        rule.onNodeWithTag("siteAudits.chip.Snags").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.row.s1").assertExists()
         rule.onNodeWithTag("siteAudits.row.g1").assertDoesNotExist()
-        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performClick()
+        rule.onNodeWithTag("siteAudits.chip.Pre-Start").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.empty").assertExists()
     }
 }

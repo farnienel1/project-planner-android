@@ -22,8 +22,11 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditListStats
+import us.projectplanner.android.rulebook.WorksListAnswerCache
+import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
@@ -44,6 +47,7 @@ import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditsVisibleToViewer
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.worksListMembership
+import us.projectplanner.android.rulebook.worksTabs
 
 /**
  * One item of a site audit. [photoUrl] is `safeExternalUrl` of the stored image link (null: none, or refused);
@@ -97,6 +101,8 @@ data class SiteAuditsPage(
     val reportJob: JsonObject? = null,
     /** `siteAuditListStats` of [audits]: the figures and the type chips above the list. */
     val stats: SiteAuditListStats? = null,
+    /** When the newest of [audits] was submitted (its author is the first audit's), as [SentMoment] counts the days. */
+    val lastSubmitted: SentMoment? = null,
 )
 
 /**
@@ -158,6 +164,7 @@ class SiteAuditData(
     private val jobId: String,
     private val kind: String,
     scope: CoroutineScope,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, jobSiteAudits(engine, listener, session, jobId)) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
         .mapLatest { (viewer, jobs, rows) -> build(viewer, jobs, rows) }
@@ -172,15 +179,24 @@ class SiteAuditData(
         val job = (engine.jobWithId(jobs.items, jobId) ?: return SiteState.RulesUnavailable).value
         val views = siteAuditViews(engine, visible, session.timeZone) ?: return SiteState.RulesUnavailable
         val stats = engine.siteAuditListStats(visible) ?: return SiteState.RulesUnavailable
+        val newestFirst = views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }
+        val lastSubmitted = newestFirst.firstOrNull()?.createdAtMs?.let { submitted(it) ?: return SiteState.RulesUnavailable }
         return SiteState.Ready(
             SiteAuditsPage(
                 SiteJob(jobId, kind, job?.text("jobNumber").orEmpty(), job?.text("siteName").orEmpty()),
-                views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE },
+                newestFirst,
                 siteAuditReportJob(job),
                 stats,
+                lastSubmitted,
             ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
         )
+    }
+
+    /** The organisation's day of [atMs] (`dayKeysInOrganizationZone`) and how many days before its today that was (`calendarDaysBetween`). */
+    private suspend fun submitted(atMs: Long): SentMoment? {
+        val (day, today) = engine.dayKeysInOrganizationZone(listOf(atMs, nowMs()).map(DailyOverviewInput::iso), session.timeZone) ?: return null
+        return SentMoment(atMs, day, engine.calendarDaysBetween(day, today) ?: return null)
     }
 }
 
@@ -267,16 +283,10 @@ class SiteAuditJobsData(
     private val kind: String,
     scope: CoroutineScope,
     works: Flow<WorksListState> = WorksListData(engine, org, listener, session, kind, scope).list,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val list = works.shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
-
-    private val seen: Flow<SiteState<List<JsonObject>>> = list.map { state ->
-        when (state) {
-            WorksListState.Loading -> SiteState.Loading
-            WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
-            is WorksListState.Ready -> SiteState.Ready(state.visible, offline = state.failedSources > 0)
-        }
-    }
+    private val answers = WorksListAnswerCache()
 
     val create: Flow<SiteState<SiteAuditJobChoice>> = list.mapLatest { state ->
         when (state) {
@@ -289,7 +299,7 @@ class SiteAuditJobsData(
                     SiteAuditJobChoice(
                         allowed = true,
                         jobs = state.visible.map(::job),
-                        tabs = state.tabs.mapValues { (_, jobs) -> jobs.mapNotNull { it.text("id") }.toSet() },
+                        tabs = state.tabs.ids(),
                         reportJobs = state.visible.mapNotNull { row -> siteAuditReportJob(row)?.let { row.text("id").orEmpty() to it } }.toMap(),
                     ),
                     offline = state.failedSources > 0,
@@ -298,17 +308,20 @@ class SiteAuditJobsData(
         }
     }.distinctUntilChanged()
 
-    val browse: Flow<SiteState<List<SiteAuditJob>>> = org.viewer.flatMapLatest { viewer ->
+    val browse: Flow<SiteState<SiteAuditBrowse>> = org.viewer.flatMapLatest { viewer ->
         when (viewer) {
             ViewerState.Loading -> flowOf(SiteState.Loading)
             ViewerState.RulesUnavailable -> flowOf(SiteState.RulesUnavailable)
             is ViewerState.Ready -> when (viewer.operativeMode()) {
                 null -> flowOf(SiteState.RulesUnavailable)
-                false -> seen.map { state ->
+                false -> list.map { state ->
                     when (state) {
-                        SiteState.Loading -> SiteState.Loading
-                        SiteState.RulesUnavailable -> SiteState.RulesUnavailable
-                        is SiteState.Ready -> SiteState.Ready(state.value.map(::job), state.offline)
+                        WorksListState.Loading -> SiteState.Loading
+                        WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
+                        is WorksListState.Ready -> SiteState.Ready(
+                            SiteAuditBrowse(state.visible.map(::job), state.counts, state.tabs.ids(), operative = false),
+                            offline = state.failedSources > 0,
+                        )
                     }
                 }
                 true -> withTheirOwn(viewer.personIds())
@@ -316,20 +329,28 @@ class SiteAuditJobsData(
         }
     }.distinctUntilChanged()
 
-    private fun withTheirOwn(ids: List<String>): Flow<SiteState<List<SiteAuditJob>>> {
+    private fun withTheirOwn(ids: List<String>): Flow<SiteState<SiteAuditBrowse>> {
         val written = listener.listen(session.organizationId, ids.chunked(IDS_IN_ONE_QUERY).map { PlannedQuery.Where("siteAudits", "createdByUserId", "in", it) })
-        return combine(seen, org.jobs, written) { seen, jobs, written -> Triple(seen, jobs, written) }.mapLatest { (seen, jobs, written) ->
-            if (seen is SiteState.RulesUnavailable || jobs is Live.RulesUnavailable) return@mapLatest SiteState.RulesUnavailable
-            if (seen !is SiteState.Ready || jobs !is Live.Rows) return@mapLatest SiteState.Loading
+        return combine(list, org.jobs, written) { seen, jobs, written -> Triple(seen, jobs, written) }.mapLatest { (seen, jobs, written) ->
+            if (seen is WorksListState.RulesUnavailable || jobs is Live.RulesUnavailable) return@mapLatest SiteState.RulesUnavailable
+            if (seen !is WorksListState.Ready || jobs !is Live.Rows) return@mapLatest SiteState.Loading
             val members = engine.worksListMembership(jobs.items, kind) ?: return@mapLatest SiteState.RulesUnavailable
             val audits = engine.parseSiteAudits(written.documents, session.timeZone) ?: return@mapLatest SiteState.RulesUnavailable
             val authored = engine.siteAuditAuthoredJobIds(audits, ids) ?: return@mapLatest SiteState.RulesUnavailable
             // An audit may name its job in the other case (see [jobSiteAudits]).
             val keys = engine.normalizeDocumentIds(members.map { it.text("id").orEmpty() }) ?: return@mapLatest SiteState.RulesUnavailable
-            val shown = engine.normalizeDocumentIds(seen.value.mapNotNull { it.text("id") } + authored)?.toSet() ?: return@mapLatest SiteState.RulesUnavailable
-            SiteState.Ready(members.filterIndexed { index, _ -> keys[index] in shown }.map(::job), offline = seen.offline || written.failedSources > 0)
+            val shown = engine.normalizeDocumentIds(seen.visible.mapNotNull { it.text("id") } + authored)?.toSet() ?: return@mapLatest SiteState.RulesUnavailable
+            val theirs = members.filterIndexed { index, _ -> keys[index] in shown }
+            // The figures and the filters count the jobs of their audits too (iOS `mergedWorksForSiteAudit`).
+            val tabs = engine.worksTabs(theirs, DailyOverviewInput.iso(nowMs()), session.timeZone, answers) ?: return@mapLatest SiteState.RulesUnavailable
+            val counts = PICKER_TABS.associateWith { key ->
+                (tabs.counts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return@mapLatest SiteState.RulesUnavailable
+            }
+            SiteState.Ready(SiteAuditBrowse(theirs.map(::job), counts, tabs.tabs.ids(), operative = true), offline = seen.failedSources > 0 || written.failedSources > 0)
         }
     }
+
+    private fun Map<String, List<JsonObject>>.ids(): Map<String, Set<String>> = mapValues { (_, jobs) -> jobs.mapNotNull { it.text("id") }.toSet() }
 
     private fun job(row: JsonObject) = SiteAuditJob(
         id = row.text("id").orEmpty(), kind = kind, jobNumber = row.text("jobNumber").orEmpty(), siteName = row.text("siteName").orEmpty(),
@@ -341,6 +362,13 @@ class SiteAuditJobsData(
         const val IDS_IN_ONE_QUERY = 10
     }
 }
+
+/**
+ * The hub's Projects / Small works list: every job whose audits this person may look at, `worksTabCounts` of them ([counts]:
+ * `all`, `active`, `upcoming`, `completed`) and `worksInTab`'s ids for each tab but All ([tabs]). [operative]: they see the
+ * jobs they are booked on and those of the audits they wrote, which the empty list says.
+ */
+data class SiteAuditBrowse(val jobs: List<SiteAuditJob> = emptyList(), val counts: Map<String, Int> = emptyMap(), val tabs: Map<String, Set<String>> = emptyMap(), val operative: Boolean = false)
 
 /**
  * The jobs a new audit may be made on. Not [allowed]: this person may not add site audits. [tabs] is the job list's

@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,7 +123,7 @@ class SiteDataTest {
 
     /** The Site audit hub's projects on the test's day (the picker's Active / Upcoming / Completed). */
     private fun hub(w: World) = SiteAuditJobsData(
-        engine, w.org, w.listener, w.session, "projects", w.scope, WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list,
+        engine, w.org, w.listener, w.session, "projects", w.scope, WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list, now,
     )
 
     /**
@@ -342,7 +343,7 @@ class SiteDataTest {
         // Opened by the capital form itself, the job is still the job.
         assertEquals("P1", ready(SiteAuditData(engine, w.org, w.listener, w.session, "P-NOW", "projects", w.scope).page).job.jobNumber)
         // The hub lists the job of an audit they wrote, whichever case it names it in.
-        assertTrue("p-off" in ready(hub(w).browse).map { it.id })
+        assertTrue("p-off" in ready(hub(w).browse).jobs.map { it.id })
     }
 
     /** `siteAuditsVisibleToViewer`: an operative sees what is marked visible to operatives (a missing mark is visible) and their own. */
@@ -357,19 +358,28 @@ class SiteDataTest {
     @Test fun theHubsJobs() = runTest(timeout = 120.seconds) {
         val boss = world(audits)
         val theirs = hub(boss)
-        assertTrue("p-now" in ready(theirs.browse).map { it.id })
+        val browse = ready(theirs.browse)
+        assertTrue("p-now" in browse.jobs.map { it.id })
+        assertEquals("the list's figures are the list's own", browse.jobs.size, browse.counts["all"])
+        assertEquals(browse.tabs.getValue("active").size, browse.counts["active"])
+        assertTrue("p-now" in browse.tabs.getValue("active"))
+        assertFalse(browse.operative)
         val choice = ready(theirs.create)
         assertTrue(choice.allowed)
-        assertEquals(ready(theirs.browse), choice.jobs)
+        assertEquals(browse.jobs, choice.jobs)
         assertEquals(SiteAuditJob("p-now", "projects", "P1", "High Street", "1 High St, Leeds"), choice.jobs.first { it.id == "p-now" })
         assertTrue("p-now" in choice.tabs.getValue("active"))
         assertEquals("the client on the audit's PDF", "Acme", choice.reportJobs.getValue("p-now").text("clientName"))
 
         val jobs = hub(world(audits + cancelledOnOff, uid = "op-uid"))
-        assertTrue("the job of an audit they wrote", "p-off" in ready(jobs.browse).map { it.id })
-        assertTrue("p-now" in ready(jobs.browse).map { it.id })
+        val own = ready(jobs.browse)
+        assertTrue("the job of an audit they wrote", "p-off" in own.jobs.map { it.id })
+        assertTrue("p-now" in own.jobs.map { it.id })
+        assertTrue(own.operative)
+        assertEquals("the figures count the jobs of their audits too", own.jobs.size, own.counts["all"])
+        assertEquals("every job is under one of the three filters", own.jobs.map { it.id }.toSet(), own.tabs.values.flatten().toSet())
         assertEquals("the Site audit toggle is on until it is stored off", listOf("p-now"), ready(jobs.create).jobs.map { it.id })
-        assertEquals("no audit of theirs", listOf("p-now"), ready(hub(world(cancelledOnOff, uid = "op-uid")).browse).map { it.id })
+        assertEquals("no audit of theirs", listOf("p-now"), ready(hub(world(cancelledOnOff, uid = "op-uid")).browse).jobs.map { it.id })
         val off = base.getValue("users").map { if (it.id == "op-uid") StoredDocument(it.id, JsonObject(it.data + ("siteAudit" to JsonPrimitive(false)))) else it }
         assertEquals("the toggle off", SiteAuditJobChoice(), ready(hub(world(audits + cancelledOnOff + ("users" to off), uid = "op-uid")).create))
     }

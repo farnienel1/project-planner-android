@@ -143,6 +143,7 @@
 
     <!-- Organisation settings hub (iOS OrganisationSettingsHubView) -->
     <string name="org_title">Organisation</string>
+    <string name="org_over_title">Settings ›</string>
     <string name="org_country_company">%1$s · Company</string>
     <string name="org_section_identity">Identity</string>
     <string name="org_company_details">Company details</string>

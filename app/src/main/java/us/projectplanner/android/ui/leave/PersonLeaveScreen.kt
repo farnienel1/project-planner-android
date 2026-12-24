@@ -21,10 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +60,8 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.NavyPageTitle
+import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -170,11 +171,14 @@ internal fun PersonLeaveContent(
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
         tag = "personLeave",
-        roundedTitle = true,
         onBack = onBack,
-        subtitle = shown?.subtitle,
-        // iOS `headerCard`: the trade under the name, when there is one.
-        header = { shown?.trade?.takeIf(String::isNotEmpty)?.let { TradePill(it) } },
+        // iOS `headerCard` (OperativeAnnualLeaveViews.swift:1097–1110): the name and its line, then the trade when there is one.
+        header = {
+            shown?.let { person ->
+                NavyPageTitle(person.name, "personLeave", Modifier.padding(top = 16.dp), subtitle = person.subtitle)
+                person.trade?.takeIf(String::isNotEmpty)?.let { NavyPill(it, Modifier.padding(top = 12.dp).testTag("personLeave.trade"), Icons.Rounded.Construction) }
+            }
+        },
     ) {
         stateItems(ui, "personLeave") { page ->
             when (page) {
@@ -309,20 +313,6 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
                 onRemove = remove?.takeIf { row.id in it.ids }?.let { { it.onRemove(row.id) } },
             )
         }
-    }
-}
-
-/** iOS `PPOnNavyPill(text: person.tradeLabel, symbol: "wrench.and.screwdriver.fill")`. */
-@Composable
-private fun TradePill(text: String) {
-    Row(
-        Modifier.padding(top = 10.dp).defaultMinSize(minHeight = 26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp).testTag("personLeave.trade"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Build, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 
@@ -479,15 +469,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
         header = {
             if (shown != null) {
                 // iOS `PPNavyPageTitle(eyebrow:title:subtitle:)`: the page's name in capitals, the person, their email.
-                Text(
-                    stringResource(R.string.leave_report_title).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp),
-                )
-                Text(
-                    shown.name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
-                    modifier = Modifier.testTag("leaveReport.name"),
-                )
-                shown.email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("leaveReport.email")) }
+                NavyPageTitle(shown.name, "leaveReport", Modifier.padding(top = 12.dp), eyebrow = stringResource(R.string.leave_report_title), subtitle = shown.email)
                 // iOS year pills: newest first; the chosen one white with navy text; `.subheadline` rounded bold with
                 // monospaced digits (HolidayReportView.swift:172–175): Nunito's digits are all one width.
                 Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

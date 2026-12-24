@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -290,8 +288,16 @@ fun PPPage(
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     header: @Composable ColumnScope.() -> Unit = {},
-    /** iOS inline title (Settings): the title sits small in the bar, as the header below shows something else large. */
-    inlineTitle: Boolean = false,
+    /**
+     * iOS's `.navigationBarTitleDisplayMode(.inline)`: the title sits small in the bar. Every iPhone page has it: a page whose
+     * header also shows something large draws it in [header] ([NavyPageTitle], [OverviewTitle]). False draws the title large
+     * under the bar instead.
+     */
+    inlineTitle: Boolean = true,
+    /** With [inlineTitle]: iOS's small line over the title in the bar ("Settings ›" over "Organisation"). */
+    inlineOver: String? = null,
+    /** The title at the start of the bar, beside the round back button, on the pages that have no iPhone bar ([StartTitleStyle]). */
+    startTitle: StartTitleStyle? = null,
     glassBack: Boolean = false,
     contentSheet: Boolean = false,
     /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
@@ -325,9 +331,7 @@ fun PPPage(
     /**
      * iOS `ToolbarItem(placement: .cancellationAction)` on the navy bar (a sheet's "Close"): drawn at the start of the
      * bar in place of the back chevron, so [onBack] must be null (passing both fails a debug build; a release build
-     * shows [leading]). An [inlineTitle] is laid out as
-     * UIKit does ([LeadingBar]): centred when it fits beside the button, otherwise just past it. Navy bar only (not
-     * [systemBar]). With [actions] too (Home's profile: the gear and "Done"), the title is centred between them.
+     * shows [leading]). Navy bar only (not [systemBar]).
      */
     leading: (@Composable RowScope.() -> Unit)? = null,
     body: LazyListScope.() -> Unit,
@@ -337,7 +341,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)
         }
         return
     }
@@ -361,8 +365,7 @@ fun PPPage(
             val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
             Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
-                    // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                    val start: @Composable RowScope.() -> Unit = {
                         if (onBack != null && glassBack) {
                             OnNavyCircleButton(36.dp, "$tag.back", onBack)
                         } else if (onBack != null) {
@@ -372,13 +375,19 @@ fun PPPage(
                                 contentAlignment = Alignment.Center,
                             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                         }
-                        if (onBack == null && leading != null) {
-                            LeadingBar(leading, if (inlineTitle) ({ InlineTitle(title, tag) }) else null, Modifier.weight(1f))
-                        } else {
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
-                        }
-                        actions()
+                        leading?.invoke(this)
                     }
+                    // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
+                    if (startTitle != null) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                            start()
+                            StartTitle(startTitle, title, subtitle, tag, Modifier.weight(1f).padding(horizontal = 12.dp))
+                            actions()
+                        }
+                        header()
+                        return@Column
+                    }
+                    NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
                     if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
                     subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
                     header()
@@ -536,28 +545,30 @@ fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modi
 }
 
 /**
- * [PPPage]'s bar with a [leading] button (iOS `.cancellationAction`) and an optional inline [title], as UIKit lays them
- * out: the title centred on the bar when it fits beside the button, otherwise moved along just past it, and cut with
- * "…" only when it is wider than all the room after the button.
+ * [PPPage]'s navy bar with an inline [title], as UIKit lays it out: the button at the start (Back, or a sheet's "Close"), the
+ * [actions] at the end and the title centred on the bar when it fits between them, otherwise moved along just past what is in
+ * its way, and cut with "…" only when it is wider than all the room between them.
  */
 @Composable
-private fun LeadingBar(leading: @Composable RowScope.() -> Unit, title: (@Composable () -> Unit)?, modifier: Modifier) {
+private fun NavyBar(start: @Composable RowScope.() -> Unit, title: (@Composable () -> Unit)?, actions: @Composable RowScope.() -> Unit, modifier: Modifier) {
     Layout(
         content = {
-            Row(verticalAlignment = Alignment.CenterVertically) { leading() }
+            Row(verticalAlignment = Alignment.CenterVertically) { start() }
+            Row(verticalAlignment = Alignment.CenterVertically) { actions() }
             Box { title?.invoke() }
         },
         modifier = modifier,
     ) { measurables, constraints ->
+        val width = constraints.maxWidth
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val button = measurables[0].measure(loose)
-        val room = (constraints.maxWidth - button.width).coerceAtLeast(0)
-        val text = measurables[1].measure(loose.copy(maxWidth = room))
-        val height = maxOf(button.height, text.height, constraints.minHeight)
-        layout(constraints.maxWidth, height) {
+        val end = measurables[1].measure(loose)
+        val button = measurables[0].measure(loose.copy(maxWidth = (width - end.width).coerceAtLeast(0)))
+        val text = measurables[2].measure(loose.copy(maxWidth = (width - button.width - end.width).coerceAtLeast(0)))
+        val height = maxOf(button.height, end.height, text.height, constraints.minHeight)
+        layout(width, height) {
             button.placeRelative(0, (height - button.height) / 2)
-            val centred = (constraints.maxWidth - text.width) / 2
-            val x = centred.coerceIn(button.width, (constraints.maxWidth - text.width).coerceAtLeast(button.width))
+            end.placeRelative(width - end.width, (height - end.height) / 2)
+            val x = ((width - text.width) / 2).coerceIn(button.width, (width - end.width - text.width).coerceAtLeast(button.width))
             text.placeRelative(x, (height - text.height) / 2)
         }
     }
@@ -576,9 +587,46 @@ internal fun barButtonFontSize(): TextUnit = with(LocalDensity.current) { (17.dp
  * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
  */
 @Composable
-private fun InlineTitle(title: String, tag: String) {
-    val size = with(LocalDensity.current) { 17.dp.toSp() }
-    Text(title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
+private fun InlineTitle(title: String, tag: String, over: String?) {
+    val (size, small) = with(LocalDensity.current) { 17.dp.toSp() to 11.dp.toSp() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        over?.let { Text(it, fontSize = small, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary, maxLines = 1, modifier = Modifier.testTag("$tag.overTitle")) }
+        Text(title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
+    }
+}
+
+/** What [PPPage] draws beside the round back button (give the page `glassBack` too) where the iPhone hides its own bar. */
+enum class StartTitleStyle {
+    /**
+     * iOS `HSNavBar` (HSComponents.swift:209–253), on Deadlines and Health & Safety: the title in 20 bold on one line shrinking
+     * to 70 %, the subtitle in 12 medium on one line shrinking to 85 %, each then ending in "…". Both are fixed sizes on the
+     * iPhone, which do not grow with its text size.
+     */
+    Bar,
+
+    /** iOS `managersNavyHeader` (ManagersView.swift:129–149): the page's own large title ([NavyPageTitle]) in that row. */
+    Page,
+}
+
+@Composable
+private fun StartTitle(style: StartTitleStyle, title: String, subtitle: String?, tag: String, modifier: Modifier) {
+    if (style == StartTitleStyle.Page) {
+        Box(modifier) { NavyPageTitle(title, tag, subtitle = subtitle) }
+        return
+    }
+    val (size, small) = with(LocalDensity.current) { 20.dp.toSp() to 12.dp.toSp() }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            title, fontSize = size, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            autoSize = IosLineLimitShrink(size, minScale = 0.7f), modifier = Modifier.testTag("$tag.title"),
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle, fontSize = small, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                autoSize = IosLineLimitShrink(small, minScale = 0.85f), modifier = Modifier.testTag("$tag.subtitle"),
+            )
+        }
+    }
 }
 
 /**
@@ -700,12 +748,12 @@ fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp
 
 /**
  * iOS `PPIconTile` (`PPDesign/PPIconTile.swift:22–31`): a rounded square (radius 29 % of the side) filled with the
- * [family]'s top-to-bottom gradient, a white glyph and a 0.5 hairline of white at 22 %. [size] defaults to the tinted
- * tile's 34 so a screen's layout is unchanged; menu rows pass iOS `PPMetrics.menuIcon` (31). The white glyph is an icon
+ * [family]'s top-to-bottom gradient, a white glyph and a 0.5 hairline of white at 22 %. [size] is iOS's own default,
+ * `PPMetrics.menuIcon` (31), where the iPhone names none. The white glyph is an icon
  * (3:1 target), never words. [lifted] is iOS's `lifted: true`, the big tiles' soft shadow in the family's own colour.
  */
 @Composable
-fun IconTile(icon: ImageVector, family: PPFamily, size: Dp = 34.dp, lifted: Boolean = false) {
+fun IconTile(icon: ImageVector, family: PPFamily, size: Dp = 31.dp, lifted: Boolean = false) {
     GradientIconTile(icon, family.gradient, size, family.name, shadow = if (lifted) family.bottom.copy(alpha = 0.35f) else null)
 }
 
@@ -901,31 +949,6 @@ fun EmptyCard(text: String, tag: String) {
         color = PPInk.Ink2,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(18.dp).testTag(tag),
     )
-}
-
-/**
- * A stat tile on the navy header (count over label), as the iPhone's hero tiles: white in light mode, the dark card in
- * dark mode (iOS draws its navy header in dark mode).
- */
-@Composable
-fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier.height(IntrinsicSize.Min).clip(shape).background(PPInk.Card)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Tab, onClick = onClick) else Modifier)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-    ) {
-        Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
-            // iOS `statMiniCard` (InvoicingView.swift:569–572): `.title` rounded bold, monospaced digits.
-            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = colour)
-            // iOS `statMiniCard` (InvoicingView.swift:567–583): at most two lines (`lineLimit(2)`, :577), no scale, then "…".
-            Text(
-                label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = if (tag != null) Modifier.testTag("$tag.label") else Modifier,
-            )
-        }
-    }
 }
 
 /**

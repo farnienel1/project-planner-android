@@ -25,6 +25,9 @@ import us.projectplanner.android.ui.components.PPNavyPlainBarKey
 import us.projectplanner.android.ui.components.PPTileFamilyKey
 import us.projectplanner.android.ui.theme.PPFamily
 import kotlin.math.abs
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.TextUnit
 
 /**
  * The node tagged [tag] draws exactly one icon tile, and it is iOS `PPIconTile` in [family]'s gradient (white glyph on
@@ -45,6 +48,13 @@ fun SemanticsNodeInteractionsProvider.assertWordsOnlyRow(tag: String, title: Str
     val row = onNodeWithTag(tag).getUnclippedBoundsInRoot()
     val words = onNode(hasText(title) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).getUnclippedBoundsInRoot()
     assertEquals("$tag's words start", 14f, (words.left - row.left).value, 0.6f)
+}
+
+/** The words tagged [tag] are set at [size] (iOS's text style in points, before the phone's own text size). */
+fun SemanticsNodeInteractionsProvider.assertTextSize(tag: String, size: TextUnit) {
+    val layouts = mutableListOf<TextLayoutResult>()
+    onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    assertEquals("$tag's text size", size, layouts.single().layoutInput.style.fontSize)
 }
 
 /** The one icon tile inside the node tagged [tag]. */

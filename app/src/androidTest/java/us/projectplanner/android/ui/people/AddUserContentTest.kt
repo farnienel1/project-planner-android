@@ -209,6 +209,20 @@ class AddUserContentTest {
         rule.onNodeWithText("Trade").assertIsDisplayed()
     }
 
+    /** iOS's gradient tiles (AddUserView.swift:194, :1056; StaffTradeTypeFormSection.swift:78), not pale squares. */
+    @Test fun theGhostTheTradeAndTheLeaveSwitchHaveTheIphonesIcons() {
+        var step by mutableStateOf(1)
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = step)).copy(tradeShown = true)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostToggle"))
+        rule.assertFamilyTile("addUser.ghostToggle", PPFamily.Trade, 30.dp)
+        rule.runOnIdle { step = 2 }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeType"))
+        rule.assertFamilyTile("addUser.tradeType", PPFamily.Trade, 32.dp)
+        rule.runOnIdle { step = 3 }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.annualLeaveAllowance"))
+        rule.assertFamilyTile("addUser.annualLeaveAllowance", PPFamily.Trade, 30.dp)
+    }
+
     /** iOS `TradeTypeInventory.suggestions`: six at most, and a tap fills the box. */
     @Test fun typingAnOtherTradeOffersTheOnesThatMatch() {
         val actions = Recorder()
