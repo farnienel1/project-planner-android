@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
+import us.projectplanner.android.rulebook.textConstant
 
 /**
  * Materials, the material catalogue, wholesalers and qualifications from stored documents, through the rulebook's

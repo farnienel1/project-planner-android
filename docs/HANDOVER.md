@@ -27,7 +27,8 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 | the closing pull request | Overtime changed in quarter hours; signing your own timesheet signs the figures you saw (P601); every row file applied to the two tables |
 | #423 | The site map, and with it Home, a job's page and Create project |
 | #427 (batch 18) | Rulebooks 1.168.0 to 1.171.0 and the screens that waited for them: Weekly report, leave, catalogue figures, sub contractors, Change Super Admin; picture tests like the iPhone's |
-| batch 19, this one | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
+| #428 (batch 19) | Rulebook 1.172.0: My Profile, the file viewer, reminder lines in Notifications, role counts, Health & Safety search; the picture faults; nothing promises what isn't there |
+| batch 20, this one | Rulebook 1.173.0: timesheet saves, Cancel changes, a line manager's decisions in your own figures; qualifications of somebody without a staff row; what you typed on a deadline is kept; a second company's own bookings |
 
 ### What waits
 
@@ -37,10 +38,9 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 - **Branch `use-rulebook-1167`** holds finished work that waits for P764 (rulebook 1.171.0) and P765: "Generate Timesheet" on the person's own sheet
   (known issue #699) and a line manager's decisions in its figures before they sign it off (#777). Do not build either again. What needed no
   missing rule went in with branch `ready-1167`.
-- **P785 (known issue #840):** the rule is in rulebook 1.173.0 (branch `sync-rulebook-1.173.0`); Android's part is on branch
-  `timesheets-save-plan`, with the save rules of 1.171.0. The iPhone has to take 1.173.0 too.
-- **Written, not merged yet:** `qualifications-rest` (#657, #658), `deadline-form-kept` (#601), `timesheets-shown-sheet` (P764),
-  `settings-lows`. The four rules P678, P655, P60 and P97 come in web's 1.175.0; the plans are in `docs/coordinator/plans-1172/`.
+- **P785 (known issue #840)** is in with batch 20. The iPhone still has to take rulebook 1.173.0.
+- **Being built on rulebook 1.174.0:** `task-two-people`, `firms-two-people`, `home-company-edit`, `replace-people-1172`. The four rules P678,
+  P655, P60 and P97 come in web's 1.175.0, for A73, A45, A81 and A68.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
 - **After launch, by web's own list:** P655, P678, P709, P710, P350, P480, P481, P483, P730, P590, P592 to P596, P700 to P702, P111 (e), P530,
   P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
@@ -58,7 +58,7 @@ phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#871**: take **#872** next. Proposals are used up to **P792**: take **P793** next. Search first, open branches
+- Known issues are used up to **#872**: take **#873** next. Proposals are used up to **P794**: take **P795** next. Search first, open branches
   included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.
