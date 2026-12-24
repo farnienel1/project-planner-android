@@ -324,25 +324,37 @@ class QualificationsContentTest {
     /** Somebody else's certificate can be reported from a long press; your own cannot (iOS `isMyQualifications`). */
     @Test fun somebodyElsesCertificateCanBeReported() {
         val reported = mutableListOf<FileReportTarget>()
-        var mine by mutableStateOf(false)
+        var owner by mutableStateOf("u2")
         val actions = object : QualificationsFormActions { override fun report(file: FileReportTarget) { reported += file } }
         rule.setContent {
             CompositionLocalProvider(LocalFileReports provides Reports) {
-                MyQualificationsContent(listed(form(ipaf).copy(operativeId = "op1")), onBack = {}, mine = mine, actions = actions)
+                MyQualificationsContent(listed(form(ipaf).copy(operativeId = "op1", certificatePeople = FileReportPeople("u1", ownerUserId = owner))), onBack = {}, mine = owner == "u1", actions = actions)
             }
         }
         reach("personQualifications", "row.Q2.view").performTouchInput { longClick() }
         rule.onNodeWithTag("personQualifications.row.Q2.view.report").performClick()
         assertEquals(listOf(FileReportTarget("qualification_certificate", "op1", "https://files.test/ipaf.pdf")), reported)
-        mine = true
+        owner = "u1"
         rule.waitForIdle()
         reach("myQualifications", "row.Q2.view").performTouchInput { longClick() }
         rule.onNodeWithText("Report a problem with this file").assertDoesNotExist()
     }
 
+    /** One's own page opened through Edit user is still one's own certificate: the rulebook decides, not which page it is. */
+    @Test fun ownCertificateThroughEditUserHasNoReport() {
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides Reports) {
+                MyQualificationsContent(listed(form(ipaf).copy(certificatePeople = FileReportPeople("u1", ownerUserId = "u1"))), onBack = {}, mine = false)
+            }
+        }
+        reach("personQualifications", "row.Q2.view").performTouchInput { longClick() }
+        rule.onNodeWithText("Report a problem with this file").assertDoesNotExist()
+    }
+
     private object Reports : FileReports {
         override val online = MutableStateFlow(true)
-        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?) = "Report a problem with this file"
+        override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?) =
+            "Report a problem with this file".takeIf { people?.ownerUserId != people?.viewerUserId }
         override suspend fun form(): FileReportForm? = null
         override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = FileReportOutcome.Sent

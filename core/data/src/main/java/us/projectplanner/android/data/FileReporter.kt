@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.FileReportInput
 import us.projectplanner.android.rulebook.FileReportWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.fileReportAllowed
 import us.projectplanner.android.rulebook.fileReportCollectionPath
 import us.projectplanner.android.rulebook.fileReportDetailsMax
 import us.projectplanner.android.rulebook.fileReportLinkLabel
@@ -20,7 +21,6 @@ import us.projectplanner.android.rulebook.fileReportSentCopy
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.fileReportStoragePath
 import us.projectplanner.android.rulebook.fileReportWriteFields
-import us.projectplanner.android.rulebook.isFileReportSurface
 import java.util.UUID
 
 /**
@@ -95,7 +95,7 @@ interface FileReports {
  * "Report a problem with this file" (parity A24 / D1 "File report sheet"), the twin of iOS
  * `FirebaseBackend.submitFileReport` (Core/FirebaseBackend+FileReports.swift). Every answer is the rulebook's
  * (web `lib/canonical/fileReports.ts`): whether a file may be reported ([linkLabel]: `FILE_REPORT_LINK_LABEL`,
- * `isFileReportSurface`, `fileReportStoragePath`), the document (`fileReportWriteFields`) and where it goes
+ * `fileReportAllowed`, `fileReportStoragePath`), the document (`fileReportWriteFields`) and where it goes
  * (`fileReportCollectionPath`). This class only routes the answer to [FirestoreWriter].
  *
  * The write: one create of `organizations/{orgId}/fileReports/{new id}` with exactly the builder's fields plus
@@ -118,13 +118,14 @@ class FileReporter(
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : FileReports {
     /**
-     * The link's words for [target], or null when no link shows: the rulebook has no label, the surface is not one of
-     * its surfaces, or the reference names no Storage object (iOS `FileReportMenuButton`: hidden "when the rulebook has
-     * no label or the file reference is not a Storage file"). With no rulebook answer there is no link either, as on iOS.
+     * The link's words for [target], or null when no link shows: the rulebook has no label, this person may not report
+     * this file (`fileReportAllowed`: not their own evidence or certificate, not a place it does not list), or the
+     * reference names no Storage object (iOS `FileReportMenuButton`: hidden "when the rulebook has no label or the file
+     * reference is not a Storage file"). With no rulebook answer there is no link either, as on iOS.
      */
     override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?): String? {
         val label = engine.fileReportLinkLabel() ?: return null
-        if (engine.isFileReportSurface(target.surface) != true) return null
+        if (engine.fileReportAllowed(target.surface, people?.viewerUserId, people?.uploadedByUserId, people?.ownerUserId) != true) return null
         engine.fileReportStoragePath(target.fileRef)?.value ?: return null
         return label
     }

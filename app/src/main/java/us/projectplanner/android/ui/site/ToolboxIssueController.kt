@@ -40,7 +40,6 @@ import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.rulebook.ToolboxScheduleTime
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.dayKeyTextEach
-import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxIssueCopy
 import us.projectplanner.android.rulebook.toolboxIssueOutcomeCopy
@@ -324,8 +323,7 @@ class ToolboxIssueController(
         val detail = engine.toolboxTalkDetailText(talk) ?: return PageState.RulesUnavailable
         val uploaded = talk.text("source") == "uploaded"
         val file = listOf(talk.text("fileURL").takeIf { uploaded })
-        val safe = engine.safeExternalUrls(file) ?: return PageState.RulesUnavailable
-        val open = engine.openableStoredFileRefs(file, safe) ?: return PageState.RulesUnavailable
+        val open = engine.openableStoredFileRefs(file) ?: return PageState.RulesUnavailable
         return PageState.Ready(
             ToolboxTalkPage(
                 ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), detail),

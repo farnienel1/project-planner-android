@@ -451,8 +451,8 @@ class SiteDataTest {
     }
 
     /**
-     * Known issue #78 (8): each item's stored `imagePath` is checked by the rulebook (`safeExternalUrl`,
-     * `fileReportStoragePath`, `storedFileKind` through `openableStoredFileRefs`) before the page fetches it. The owner's
+     * Known issue #78 (8): each item's stored `imagePath` is checked by the rulebook (`storedFileTarget`
+     * through `openableStoredFileRefs`) before the page fetches it. The owner's
      * private path is fetched as written; a link the rulebook refuses is never fetched and says it could not be read;
      * an item with no photo has none.
      */
@@ -468,8 +468,9 @@ class SiteDataTest {
                 )),
         )))
         val items = ready(PersonalSiteAuditData(engine, w.listener, w.session, w.scope).page).audits.single().items
-        assertEquals(listOf(own, null, null, null), items.map { it.photoRef })
-        assertEquals(listOf(false, true, true, false), items.map { it.photoRefused })
+        // A path nobody may read is still a path to the rulebook (1.172.0): Storage refuses it, and the page says it could not be read.
+        assertEquals(listOf(own, null, "../secret.jpg", null), items.map { it.photoRef })
+        assertEquals(listOf(false, true, false, false), items.map { it.photoRefused })
     }
 
     // MARK: Health & Safety
