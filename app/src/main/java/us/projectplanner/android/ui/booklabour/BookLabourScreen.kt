@@ -571,6 +571,9 @@ private fun ContinueBar(r: BookLabourUi.Ready, actions: BookLabourActions) {
 
 // MARK: - Book yourself in
 
+/** A list's corners: iOS's `ManagerSelfBookingLocationPickerSheet` draws 12, Book labour `PPMetrics.cardRadius`. */
+private fun listRadius(r: BookLabourUi.Ready): Dp = if (r.selfBooking) 12.dp else 22.dp
+
 /**
  * Book yourself in's first page (iOS `ManagerSelfBookingLocationPickerSheet`, `MyScheduleView.swift:2296–2373`): the day,
  * "Company locations" (`enabledScheduleLocations`, only when `canBookOtherLocationsFor` allows), "My projects and small
@@ -585,9 +588,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: Bo
     if (r.locations.isNotEmpty()) item { LocationList(r, actions) }
     item { GroupTitle(stringResource(R.string.book_yourself_my_jobs)) }
     if (r.managedJobs.isEmpty()) {
-        item { EmptyCard(stringResource(R.string.book_yourself_no_my_jobs), "bookYourself.noMyJobs") }
+        item { EmptyCard(stringResource(R.string.book_yourself_no_my_jobs), "bookYourself.noMyJobs", radius = listRadius(r)) }
     } else item {
-        PPCard(tag = "bookYourself.myJobs") {
+        PPCard(radius = listRadius(r), tag = "bookYourself.myJobs") {
             r.managedJobs.forEachIndexed { i, job ->
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
                 ListRow(
@@ -606,7 +609,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: Bo
     }
     item { GroupTitle(stringResource(R.string.book_yourself_jobs)) }
     item {
-        PPCard(tag = "bookYourself.jobs") {
+        PPCard(radius = listRadius(r), tag = "bookYourself.jobs") {
             ListRow(
                 tag = "bookYourself.projects",
                 onClick = { actions.onJobs(false) },
@@ -743,7 +746,7 @@ private fun OtherNoteText(r: BookLabourUi.Ready) {
 
 @Composable
 private fun LocationList(r: BookLabourUi.Ready, actions: BookLabourActions) {
-    PPCard(tag = "bookLabourFlow.locations") {
+    PPCard(radius = listRadius(r), tag = "bookLabourFlow.locations") {
         r.locations.forEachIndexed { i, location ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
             // iOS `scheduleLocationPickVisuals`.
@@ -806,7 +809,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
     }
     item { GroupTitle(stringResource(if (smallWorks) R.string.book_labour_active_small_works else R.string.book_labour_active_projects, r.jobs.size)) }
     item {
-        PPCard(tag = "bookLabourFlow.jobs") {
+        PPCard(radius = listRadius(r), tag = "bookLabourFlow.jobs") {
             if (r.jobs.isEmpty()) {
                 Text(
                     stringResource(R.string.book_labour_no_matches),

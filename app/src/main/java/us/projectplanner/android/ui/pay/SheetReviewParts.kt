@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -387,14 +388,19 @@ internal fun LazyListScope.reviewSignOff(sheet: SheetDetail) {
     val exported = sheet.bucket == "exported"
     if (sheet.managerSigned || exported) {
         item {
-            PPCard(tag = "pay.review.signedOff") {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.pay_review_signed_off), fontWeight = FontWeight.Bold, color = PPInk.GreenText)
-                    Text(
-                        stringResource(if (exported) R.string.pay_review_exported_note else R.string.pay_review_signed_off_note),
-                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signedOffNote"),
-                    )
+            // iOS: a green band with corners of 12 and the note under it on the page, no card (InvoicingView.swift:7824–7842).
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().testTag("pay.review.signedOff"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.GreenTint).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.GreenText, modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.pay_review_signed_off), style = MaterialTheme.typography.bodyLarge, color = PPInk.GreenText)
                 }
+                Text(
+                    stringResource(if (exported) R.string.pay_review_exported_note else R.string.pay_review_signed_off_note),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signedOffNote"),
+                )
             }
         }
         return

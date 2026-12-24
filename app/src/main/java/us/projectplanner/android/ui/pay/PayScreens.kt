@@ -993,7 +993,7 @@ internal fun SheetContent(
                 reviewEntries(sheet, reviewing)
                 sheet.managerNote?.let { note ->
                     item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
-                    item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+                    item { PPCard(radius = 14.dp, tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
                 }
                 reviewSignatures(sheet)
                 reviewSignOff(sheet)
@@ -1018,7 +1018,7 @@ internal fun SheetContent(
             if (own != null) item(key = "note") { OwnNoteCard(own, note) }
             else sheet.managerNote?.let { note ->
                 item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
-                item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+                item { PPCard(radius = 14.dp, tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
             }
             sheet.signing?.let { signing ->
                 ownSheetSigning(sheet, signing, sign)
@@ -1026,7 +1026,7 @@ internal fun SheetContent(
             }
             item { GroupTitle(stringResource(R.string.pay_signatures)) }
             item {
-                PPCard(tag = "pay.sheet.signatures") {
+                PPCard(radius = 14.dp, tag = "pay.sheet.signatures") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (sheet.operativeSigned) {
                             Text(
@@ -1061,7 +1061,7 @@ internal fun PageState<SheetDetail>.making(signedOff: String?): PageState<SheetD
 /** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
 @Composable
 internal fun SheetNoticesCard(notices: List<SheetNotice>) {
-    PPCard(tag = "pay.sheet.notices") {
+    PPCard(radius = 12.dp, tag = "pay.sheet.notices") {
         notices.forEachIndexed { i, notice ->
             if (i > 0) RowDivider()
             Row(Modifier.fillMaxWidth().background(if (notice.info) PPInk.BlueTint else PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {

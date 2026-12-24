@@ -55,7 +55,7 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 internal fun MaterialDeliveryEditor(delivery: DeliveryUi, onDay: (String) -> Unit, onTime: (Int) -> Unit, onRetry: () -> Unit) {
     var pickingDay by rememberSaveable { mutableStateOf(false) }
     var pickingTime by rememberSaveable { mutableStateOf(false) }
-    PPCard(tag = TAG) {
+    PPCard(radius = 20.dp, tag = TAG) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.materials_delivery_title), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("$TAG.title"))
             Text(stringResource(R.string.materials_delivery_note), fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$TAG.note"))

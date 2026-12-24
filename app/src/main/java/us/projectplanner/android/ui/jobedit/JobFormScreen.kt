@@ -978,7 +978,10 @@ internal fun initials(name: String): String {
     return value.ifEmpty { "?" }
 }
 
-/** iOS read-only team card for someone who may not change the managers (`canChangeJobManagers` false). */
+/**
+ * iOS's read-only managers for someone who may not change them (`canChangeJobManagers` false): words on the page, with no card
+ * behind them (EditProjectView.swift:558–571).
+ */
 @Composable
 private fun ManagersReadOnly(ui: JobFormUi.Ready) {
     val assigned = stringResource(R.string.job_form_assigned_manager)
@@ -986,7 +989,7 @@ private fun ManagersReadOnly(ui: JobFormUi.Ready) {
         val label = m.name.trim().ifEmpty { assigned }
         m.note?.let { "$label ($it)" } ?: label
     }
-    PPCard(tag = "jobForm.managersReadOnly") {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).testTag("jobForm.managersReadOnly")) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(stringResource(R.string.job_form_managers), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.height(6.dp))
