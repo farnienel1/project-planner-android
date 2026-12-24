@@ -2,57 +2,61 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-## START HERE: 24 Dec 2026, evening
+## START HERE: 24 Dec 2026, night
 
 The coordinator runs the Android work: it starts builders, has every pull request (PR) reviewed by somebody else, fixes what fails and
-merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). The section after this one is
-still in force; everything below that is history.
+merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026"
+below still counts; everything after it is history.
 
-**Where it stands.** The seven core flows the owner asked for on 24 Dec are written, reviewed and covered by automatic tests: Dismiss on
-Warnings, signing your own timesheet, issuing toolbox talks, the Weekly report's PDF and Excel, timesheet export by email with Download
-PDF, changing deadlines, and My Schedule in the phone's calendar. **The owner has tried none of them on a phone yet.** Launch stays 1 January.
-**14 of the 82 checklist rows are ✅** (17%): A3, A5, A7, A8, A9, A16, A17, A20, A21, A23, A31, A37, A38, A80.
+**Where it stands.** **43 of the 82 screens are ✅** (52%): A2 to A10, A12, A13, A15 to A17, A19 to A23, A25, A26, A31 to A34, A36 to A38,
+A41, A46, A48, A49, A51, A57, A60, A64, A66, A69, A72, A74, A75, A79, A80. The other 39 are built apart from named parts, each written in
+its row of `ANDROID_PARITY_CHECKLIST.md`; most of those parts need a rule the rulebook does not have yet. **The owner has tried none of it
+on a real phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_24DEC.md`, the owner's own list.
 
 ### What went in on 24 Dec
 
 | Pull request | What |
 |---|---|
-| #394, #396 (merged) | Warnings: the rulebook's cards and words, and Dismiss, double bookings included |
-| #395, #397 (merged) | Rulebook 1.161.0, then 1.163.0 |
-| #398 (merged) | My Schedule: "Add this week to Calendar" |
-| #405 (merged) | Signing your own timesheet (#399), issuing toolbox talks (#400), Weekly report files (#401), rulebook 1.164.0 (#404) |
-| #406 (built on #405) | Timesheet export (#402), changing deadlines (#403), and two branches with no PR of their own: `own-pay-type` (PAYE people no longer offered My Timesheets when private pay is on, known issue #625) and `hide-unfinished` (known issue #630) |
-| the closing pull request, this one | Every row file is in the two tables; `ANDROID_PARITY.md`; the owner's list `docs/reports/NOT_FINISHED_24DEC.md`; three dead ends that now say where to go (#37, #148, #575); two small faults (#631, #632) |
+| #394 to #407 | The seven core flows: Dismiss on Warnings, signing your own timesheet, issuing toolbox talks, Weekly report files, timesheet export, changing deadlines, the phone's calendar; then the closing batch |
+| #408, #413, #415 | Rulebooks 1.165.0, 1.166.0 and 1.167.0 |
+| #409, #412 | Clients and Job types, variations, uploads, reminders, qualifications, sub contractors, files on tasks and deadlines, materials |
+| #410 | Operatives can load and sign their own timesheet with the server's stricter reading rules on |
+| #416, #417 | Schedule, timesheet review, people, leave, company settings and ten more pages, compared line by line with the iPhone |
+| #421 (with #418, #419 and #420 inside it) | A line manager's Make changes and Cancel changes, every past pay run, one unreadable record no longer blanks a page, every page makes room for the keyboard, the shrunk release build started on a phone emulator, corrected Data safety answers, the store pictures, the owner's phone walkthrough |
 
 ### What waits
 
-- **#387** (sign-out clears the phone's saved copy): after launch. It restarts the app at sign-out, so its own sign-out step must also clear
-  the export's note (`UnfinishedExports`; review of #402). Its question for the owner is in its rows file.
-- **Web:** rulebook **1.165.0** is being written there: Health & Safety saves that keep a colleague's work. Take it in its own PR once merged.
-- **Open requests to web:** the list is `docs/reports/WEB_ASKS_FOR_LAUNCH.md`, "New since 23 Dec" (P602, P610, P620 to P622, P630 to P636,
-  P650 to P654 and a few older ones), each with its file in `docs/reports/`. None holds up launch. **P601 is not agreed: do not build it.**
-- **After launch, first:** the list in `docs/reports/NOT_FINISHED_24DEC.md`, starting with "Still visible but not working". The rulebook already
-  has the answer for most: Clients and Job types, Add variation, the line manager's changes, task files and notices, sub contractors,
-  phone reminders.
+- **The owner's yes in the web and iPhone chat** to rulebooks **1.168.0, 1.169.0 and 1.170.0**; 1.171.0 and 1.172.0 follow. They finish the
+  most screens: `docs/coordinator/WEB_NEXT.md` says what each brings. Take each in its own PR once web has merged it.
+- **The site map** (A44, and parts of A1, A11, A39 and A40) is built on branch `site-map` and not joined: it waits for the owner's yes to the
+  app sending its name to OpenStreetMap and postcodes.io (known issue #692). When it goes in, take the map lines out of
+  `NOT_FINISHED_24DEC.md` (#25, #148, #171, #630).
+- **P785 (known issue #840):** an expense or price work declined during "Make changes" stays at £0 after "Cancel changes", on all three
+  apps. Web confirmed it and fixes it before launch, in the first version after 1.172.0. Do not write a second version here.
+- **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
+- **After launch, by web's own list:** P655, P678, P709, P710, P350, P480, P481, P483, P730, P590, P592 to P596, P700 to P702, P111 (e), P530,
+  P110, P765, P780 to P782. Screens whose only open part is one of these stay 🟡 until then.
+- **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
 
 ### What the owner must do
 
-1. **Try each of the seven core flows on his phone**, and the app lock. A flow counts as done only when he has.
-   With the calendar: Google Calendar, and Samsung Calendar or Outlook if he uses them (known issue #610).
-2. **Switch Crashlytics on** (it is in since #379): (1) open the app's project in the Firebase console; (2) Run, Crashlytics, choose the
-   Android app, Enable; (3) reports come only from a signed release build, so nothing shows until there is one; (4) in the Play Console, App
-   content, Data safety: Crash logs and Diagnostics are collected, not shared, required, for App functionality, not linked to identity; (5) in
-   the web chat, check that Crashlytics is on the website's processors list.
-3. **Play Console and Firebase:** the steps are on their own page, `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
-   `docs/release/PLAY_DATA_SAFETY.md`. Still to come from him: the upload key, made and kept on his Mac (O2; never in GitHub's
-   secrets), a look at the new app icon (the iPhone's, redrawn; not seen on a phone yet), and his yes for a tester build. Nothing is uploaded before that yes.
+1. **Walk through the app on a real phone** with `docs/release/PHONE_WALKTHROUGH.md` (60 steps, one sitting). It closes about 26 items of the
+   launch checklist, the seven core flows included. One real push message must arrive on that phone too.
+2. **Switch Crashlytics on, then Play Console and Firebase:** `docs/release/RELEASE_GUIDE.md` (O1 to O8), with the Data safety answers in
+   `docs/release/PLAY_DATA_SAFETY.md` and the store words and pictures in `PLAY_STORE_LISTING.md` and `play/`. The upload key is made and
+   kept on his Mac. Nothing is uploaded before his yes to a tester build.
+3. **Answer:** Q84 and Q85 (where the map centres; `docs/reports/WEB_PROMPT_P100_P115.md`), P710 (sending a new RAMS out to be signed; known
+   issue #706), and #472 (picture tests; suggested: no).
 
-### Numbers in use, and the lesson of the day
+### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#632**: take **#633** next. Proposals are used up to **P654**: take **P655** next. Search first, open branches included.
-- **Join reviewed branches into one test run.** GitHub runs about 20 jobs at once and one full run is 17, so seven PRs each queueing their own
-  would have taken the day. #405 and #406 carry the reviewed branches together, tested once; run the tests in the container first
-  (`docs/coordinator/README.md`), and merge with a merge commit so each part shows as merged.
+- Known issues are used up to **#841**: take **#842** next. Proposals are used up to **P786**: take **P787** next. Search first, open branches
+  included.
+- **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
+  each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.
+- **A test that types and then taps** on a page that makes room for the keyboard calls `keepKeyboardDown()` before it starts
+  (`SystemBack.kt`), or the tap can land beside its button while the keyboard slides away.
+- **A new rulebook function** goes into the stand-in rules of every test class whose screen now calls it, or those tests fail with no answer.
 
 ## Still in force from 23 Dec 2026
 
