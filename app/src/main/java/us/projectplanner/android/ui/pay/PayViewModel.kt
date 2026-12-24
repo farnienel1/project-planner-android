@@ -35,8 +35,11 @@ import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
+import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.EntryReviewOutcome
+import us.projectplanner.android.data.FetchMode
+import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.AmountEditOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
@@ -56,6 +59,7 @@ import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimFormWork
+import us.projectplanner.android.ui.pay.claims.ClaimReportPages
 import us.projectplanner.android.ui.pay.claims.ClaimReportPdf
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
@@ -65,6 +69,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.site.SiteAuditReportController
+import us.projectplanner.android.ui.site.SiteAuditReportImages
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -91,6 +97,7 @@ class PayViewModel @Inject constructor(
     private val states = HashMap<String, StateFlow<PageState<Any?>>>()
     private var engine: RulebookEngine? = null
     private var session: Session? = null
+    private var listener: PlannedListener? = null
     private var audits: PersonalSiteAuditData? = null
     private val claimControllers = HashMap<String, ClaimsController>()
     private val claimForms = HashMap<String, Pair<PayeClaimFormWork, ClaimFormController>>()
@@ -144,6 +151,7 @@ class PayViewModel @Inject constructor(
         entriesState.value = OwnEntriesUi()
         this.engine = shared.engine
         this.session = session
+        listener = shared.listener
         data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays)
         audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
     }
@@ -161,7 +169,17 @@ class PayViewModel @Inject constructor(
     fun claims(key: String): ClaimsController = claimControllers.getOrPut(key) {
         val session = session ?: error("PayViewModel.open first")
         val engine = engine ?: error("PayViewModel.open first")
-        ClaimsController(engine, editor, session, viewModelScope, ClaimReportPdf(engine, fetcher, session.timeZone, ::viewerFolder))
+        val listener = listener ?: error("PayViewModel.open first")
+        val brands = PayReportBrands(engine, SiteAuditReportImages(engine, fetcher)) {
+            organizationLogoUrl(engine, listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS)
+        }
+        val pdf = ClaimReportPdf(
+            engine, session.timeZone,
+            fetch = { fetcher.fetch(it, FetchMode.Document) },
+            brand = { brands.load(it, right = ClaimReportPages.MARGIN + ClaimReportPages.WIDTH, maxWidth = ClaimReportPages.WIDTH / 2) },
+            folder = ::viewerFolder,
+        )
+        ClaimsController(engine, editor, session, viewModelScope, pdf)
     }
 
     /**

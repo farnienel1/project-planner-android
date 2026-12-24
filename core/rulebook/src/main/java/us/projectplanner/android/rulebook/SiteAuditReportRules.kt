@@ -45,6 +45,16 @@ suspend fun RulebookEngine.siteAuditReportTextWidths(layout: DrawingLayout): Lis
 }
 
 /**
+ * `siteAuditReportPageLabel(page, total)` for each of a document's [total] pages: "Page 2 of 3", the shared page number of
+ * the report PDFs (P94). Null when any answer is missing. iOS: `PayeClaimReportCanvas.drawFooter`.
+ */
+suspend fun RulebookEngine.siteAuditReportPageLabels(total: Int): List<String>? {
+    if (total <= 0) return emptyList()
+    return batchInTrips((1..total).map { RuleCall("siteAuditReportPageLabel", args(JsonPrimitive(it), JsonPrimitive(total))) })
+        .map { (it.valueOrNull() as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+}
+
+/**
  * `SITE_AUDIT_REPORT_COLORS`: the report's colours by name (`ink`, `muted`, `border`, …), `#RRGGBB`. Android fills the
  * box of a picture that did not load with `border` (#EEF0F3), the grey iOS `SiteAuditPDFBuilder.draw` and web
  * `siteAuditReportPdf.ts` write themselves. Null when the engine had no answer. iOS: not read (the colour is in Swift).

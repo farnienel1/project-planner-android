@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +23,15 @@ class DocumentBrandRulesTest {
         assertEquals(row.tile!!.x + 96f + 12f, row.nameX, 0.05f)
         assertEquals("the row ends at the right margin", 814f, row.tile!!.x + row.width, 0.05f)
         assertTrue(row.nameRest.isEmpty())
+    }
+
+    /** No logo stored: the name alone at the right margin. */
+    @Test fun withoutALogoTheNameStandsAlone() = runTest {
+        val row = answered(engine.documentBrandRow(0f, 567f, 393f, "Raccord MEP Ltd", null, null, 0f))
+        assertNull(row.logo)
+        assertNull(row.tile)
+        assertEquals(listOf("Raccord MEP Ltd"), row.lines.map { it.text })
+        assertTrue("${row.nameX}", row.nameX > 567f - 393f && row.nameX < 567f)
     }
 
     @Test fun aNameTooLongComesBackWholeAndAnEmptyOneLeavesTheLogoAlone() = runTest {

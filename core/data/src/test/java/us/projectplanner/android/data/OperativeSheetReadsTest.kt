@@ -162,6 +162,8 @@ class OperativeSheetReadsTest {
         "overtimeUserSubjects" to { a -> list(if (a[0].id() == "mia") listOf("sam", "pia") else emptyList()) },
         "isPayeAccount" to { a -> JsonPrimitive(a[0].jsonObject["employmentType"] == JsonPrimitive("paye")) },
         "formatPayePayrunDay" to { a -> a[0] },
+        "PAYE_PAGES_COPY" to { json("""{"currentPayrun":"Current","pastPayruns":"Past","customRange":"Custom","noPastPayruns":"None yet","rangeStart":"Start","rangeEnd":"End","savedOvertimeReports":"Saved","savedReportsForRange":"Saved here","savedReportsFailed":"Not loaded","savedReportSaving":"saving…","waitingForApproval":"Waiting"}""") },
+        "payeRangeText" to { a -> JsonPrimitive("${a[0].jsonObject.getValue("start").jsonPrimitive.content} – ${a[0].jsonObject.getValue("end").jsonPrimitive.content}") },
         "OVERTIME_REPORT_TOTAL_LABEL" to { JsonPrimitive("Total overtime") },
         "OVERTIME_NO_LINES_MESSAGE" to { JsonPrimitive("There is no overtime in this range.") },
         // The lines are stood in for by the bookings the rule was given.
@@ -184,7 +186,15 @@ class OperativeSheetReadsTest {
         "canEditPayeClaim" to { JsonPrimitive(true) },
         "claimEvidenceCountText" to { JsonPrimitive("") },
         "payeClaimReportReady" to { JsonPrimitive(false) },
+        // A self-employed person's claims: one entry for each sheet the rule was given.
+        "overtimeReportsNewestFirst" to { a -> a[0] },
+        "timesheetClaimRows" to { a ->
+            claimSheetsAskedWith = a[0].jsonArray
+            JsonArray(a[0].jsonArray.map { obj("sheetId" to it.jsonObject.getValue("id"), "id" to JsonPrimitive("e1"), "title" to JsonPrimitive("Tiling"), "amount" to JsonPrimitive(255), "startDate" to JsonPrimitive("2026-12-07"), "endDate" to JsonPrimitive("2026-12-07"), "receiptName" to JsonPrimitive("Receipt noted")) })
+        },
+        "priceWorkJobNumberText" to { JsonPrimitive("—") },
     )
+    private var claimSheetsAskedWith: JsonArray? = null
     private var linesAskedWith: JsonObject? = null
 
     /**
@@ -530,6 +540,33 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("pw1"), claims.value.rows.map { it.id })
         assertFalse(claims.offline)
         assertTrue("${reads.asked}", "priceWorkItems personUserId pia" in reads.asked)
+    }
+
+    /**
+     * A self-employed person has no items of their own: the page lists the entries on their timesheets, read under every id
+     * they go by. The older login's refused read hides nothing; their own refused says the timesheets could not be loaded.
+     */
+    @Test fun aSelfEmployedPersonsClaimsComeFromTheirTimesheets() = switchOffAndOn { on ->
+        val sheets = listOf("sam", "sam-old").map { StoredDocument("timesheet_${it}_1", json("""{"userId":"$it"}""")) } + StoredDocument("payroll", json("""{"userId":"sam"}"""))
+        val latest = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            // As the packed rule: only a timesheet's own document is one.
+            "timesheetVersionsForPeriod" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject.text("documentId")!!.startsWith("timesheet_") }) },
+            "timesheetLatestVersion" to { a -> a[0] },
+            "parseTimesheetEntries" to { a -> obj("owners" to (a[2].jsonObject["ownerUserIds"] ?: JsonNull)) },
+        )
+        for (viewer in listOf("sam", "mia")) {
+            val reads = Rules(viewer, on, data = stored + ("settings" to sheets))
+            val load = settled(pages(viewer, reads, on, latest).pay.claims("sam", "priceWork", FROM, TO))
+            val claims = load.value.timesheets!!
+            assertFalse(load.offline)
+            assertEquals(listOf("sam", "sam-old"), reads.askedFor("settings"))
+            assertEquals(if (viewer == "mia") listOf("timesheet_sam_1|e1", "timesheet_sam-old_1|e1") else listOf("timesheet_sam_1|e1"), claims.rows.map { it.key })
+            assertEquals("files uploaded under another login are still theirs", list(listOf("sam", "sam-old")), claimSheetsAskedWith!!.first().jsonObject.getValue("entries").jsonObject["owners"])
+            assertEquals(listOf("Tiling", "£255.00", "2026-12-07", "—", true, "£255.00"), claims.rows.first().let { listOf(it.title, it.figure, it.dates, it.jobNumber, it.receiptOnlyNoted, claims.total) })
+            assertTrue("nothing to add, tick or report", !load.value.paye && !load.value.writable && !load.value.reportReady)
+        }
+        val refused = settled(pages("sam", Rules("sam", on, refused = setOf("settings")), on, latest).pay.claims("sam", "priceWork", FROM, TO))
+        assertTrue(refused.value.timesheets!!.failed)
     }
 
     private companion object {

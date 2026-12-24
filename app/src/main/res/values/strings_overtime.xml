@@ -14,6 +14,7 @@
     <string name="ot_waiting_decider">Waiting for their line manager or an admin.</string>
     <string name="ot_saved_reports">SAVED REPORTS FOR THIS RANGE</string>
     <string name="ot_share_pdf">Share PDF</string>
+    <string name="ot_report_hours">%1$s overtime</string>
     <string name="ot_cross_mine">I didn\'t work these overtime hours</string>
     <string name="ot_tick_mine">Confirm this line</string>
     <string name="ot_cog">Change start, finish or rate</string>

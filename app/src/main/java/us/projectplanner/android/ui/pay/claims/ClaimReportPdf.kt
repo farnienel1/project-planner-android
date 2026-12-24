@@ -16,24 +16,27 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
-import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.payeClaimEvidencePages
+import us.projectplanner.android.rulebook.payeClaimEvidencePagesText
+import us.projectplanner.android.rulebook.payeClaimReportCaptions
 import us.projectplanner.android.rulebook.payeClaimReportRows
+import us.projectplanner.android.rulebook.siteAuditReportPageLabels
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.pay.PayReportBrand
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.min
 
 /**
  * A4 pages drawn with Android's [PdfDocument] (owner Q33): text that wraps, a page footer, images fitted to a box.
- * Shared by the claim report and the personal site audit copy. Sizes are PDF points, as iOS draws them.
+ * Draws the personal site audit copy; the claim report ([ClaimReportPages]) and the pages that show a photo share its
+ * colours and its picture and PDF reading. Sizes are PDF points, as iOS draws them.
  */
 internal class PdfPages(private val footer: String) {
     val document = PdfDocument()
@@ -80,13 +83,6 @@ internal class PdfPages(private val footer: String) {
         c.restore()
         if (advance) y += layout.height
         return layout.height.toFloat()
-    }
-
-    fun height(value: String, size: Float, width: Float, bold: Boolean = false): Float =
-        if (value.isBlank()) 0f else layout(value, text(size, Color.BLACK, bold), width).height.toFloat()
-
-    fun fill(rect: RectF, colour: Int) {
-        canvas?.drawRect(rect, Paint().apply { color = colour })
     }
 
     /** Draws [bitmap] fitted inside the rest of the page, centred. */
@@ -163,12 +159,23 @@ internal class PdfPages(private val footer: String) {
             return turned
         }
 
+        /** Whether [file] looks like a picture the phone can read ([decode] may still fail on a damaged one). */
+        fun isPicture(file: File): Boolean = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            .also { BitmapFactory.decodeFile(file.path, it) }.let { it.outWidth > 0 && it.outHeight > 0 }
+
+        /** How many pages the PDF [file] has; 0 when it cannot be read. */
+        fun pdfPageCount(file: File): Int = try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor -> PdfRenderer(descriptor).use { it.pageCount } }
+        } catch (e: Exception) {
+            0
+        }
+
         /**
          * Renders the pages of the PDF [file] one at a time (about 150 dpi, at most [MAX_PDF_PAGE_PX] on the longer
-         * side, as the in-app viewer caps them) and hands each to [draw], recycling it after: only one page bitmap is
-         * held at once. False when the file cannot be read or has no pages.
+         * side, as the in-app viewer caps them) and hands each to [draw] with its own width and height in points,
+         * recycling it after: only one page bitmap is held at once. False when the file cannot be read or has no pages.
          */
-        fun eachPdfPage(file: File, draw: (Bitmap) -> Unit): Boolean = try {
+        fun eachPdfPage(file: File, draw: (Bitmap, Int, Int) -> Unit): Boolean = try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
                 PdfRenderer(descriptor).use { renderer ->
                     if (renderer.pageCount == 0) return false
@@ -179,7 +186,7 @@ internal class PdfPages(private val footer: String) {
                             try {
                                 bitmap.eraseColor(Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                                draw(bitmap)
+                                draw(bitmap, page.width, page.height)
                             } finally {
                                 bitmap.recycle()
                             }
@@ -198,165 +205,83 @@ internal class PdfPages(private val footer: String) {
 }
 
 /**
- * The price work / expenses claim report PDF (iOS `PayeClaimReportPDF.makeFile`). Every word on it is the rulebook's:
- * `payeClaimReportRows` (title, period, company, "made … by …", columns, rows, total, footer) and
- * `payeClaimEvidencePages` (one page per piece of evidence: its heading, `drawAs`), with `PAYE_CLAIM_EVIDENCE_NOT_DRAWN_NOTE`
- * and `PAYE_CLAIM_EVIDENCE_UNREADABLE_NOTE`. iOS's own words (the header labels, "ITEMS" / "EVIDENCE", "Page N of M",
- * "The file's page(s) follow.") are not drawn (P94, known issue #71); the page number is drawn alone.
+ * The price work / expenses claim report PDF (iOS `PayeClaimReportPDF.makeFile`), drawn by [ClaimReportPages]. Every word on
+ * it is the rulebook's: `payeClaimReportRows`, `PAYE_CLAIM_REPORT_CAPTIONS`, `payeClaimEvidencePages` (one page per piece of
+ * evidence), `payeClaimEvidencePagesText`, `siteAuditReportPageLabel` and the two evidence notes. [brand]: the company logo
+ * and name ([PayReportBrands]); null when there is no answer, and the company is then under "Company" only.
  */
 class ClaimReportPdf(
     private val engine: RulebookEngine,
-    private val fetcher: StoredFileFetcher,
     private val timeZone: String,
+    private val fetch: suspend (path: String) -> FetchOutcome,
+    private val brand: suspend (companyName: String) -> PayReportBrand?,
     private val folder: () -> File,
 ) : ClaimPdfMaker {
-    override suspend fun make(report: JsonObject, generatedByName: String?, words: ClaimWords): File? {
+    override suspend fun make(report: JsonObject, generatedByName: String?, words: ClaimWords): ClaimPdf? {
         val rows = engine.payeClaimReportRows(report, timeZone, generatedByName) ?: return null
         val pages = engine.payeClaimEvidencePages(report) ?: return null
-        // Read every file first (iOS reads them before drawing); a failed read is the unreadable note.
-        val files = HashMap<String, File?>()
-        for (page in pages) {
-            val path = page.text("path") ?: continue
-            if (page.text("drawAs") == "listed" || path in files) continue
-            files[path] = when (val fetched = fetcher.fetch(path, FetchMode.Document)) {
-                is FetchOutcome.Fetched -> fetched.file
-                else -> null
-            }
-        }
+        val captions = engine.payeClaimReportCaptions() ?: return null
+        val content = ClaimReportContent.of(report.text("kind").orEmpty(), rows, captions)
+        val files = HashMap<String, File>()
         return try {
-            withContext(Dispatchers.IO) { draw(report, rows, pages, files, words) }
+            // The logo loads beside the evidence, which is read before anything is drawn (as iOS).
+            val logo = coroutineScope {
+                val loading = async { brand(content.company) }
+                for (page in pages) {
+                    val path = page.text("path") ?: continue
+                    if (page.text("drawAs") == "listed" || path in files) continue
+                    (fetch(path) as? FetchOutcome.Fetched)?.let { files[path] = it.file }
+                }
+                loading.await()
+            }
+            var listed = 0
+            fun unread(text: String) = ClaimEvidenceContent.Note(text).also { listed += 1 }
+            val evidence = pages.map { page ->
+                val file = files[page.text("path")]
+                ClaimReportContent.heading(page) to when {
+                    page.text("drawAs") == "listed" -> unread(words.notDrawnNote)
+                    file == null -> unread(words.unreadableNote)
+                    page.text("drawAs") == "image" -> if (withContext(Dispatchers.IO) { PdfPages.isPicture(file) }) ClaimEvidenceContent.Image(file) else unread(words.notDrawnNote)
+                    else -> {
+                        val count = withContext(Dispatchers.IO) { PdfPages.pdfPageCount(file) }
+                        if (count == 0) unread(words.unreadableNote)
+                        else ClaimEvidenceContent.Pdf(file, count, engine.payeClaimEvidencePagesText(count) ?: return null)
+                    }
+                }
+            }
+            val total = withContext(Dispatchers.IO) { ClaimReportPages(content, logo, emptyList(), words) { _, _, _ -> null }.apply { draw(evidence) }.number }
+            val labels = engine.siteAuditReportPageLabels(total) ?: return null
+            withContext(Dispatchers.IO) { write(report, content, logo, labels, words, evidence, listed) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             null
         } finally {
-            files.values.filterNotNull().forEach { it.delete() }
+            files.values.forEach { it.delete() }
         }
     }
 
-    private fun draw(report: JsonObject, rows: JsonObject, pages: List<JsonObject>, files: Map<String, File?>, words: ClaimWords): File {
-        val pdf = PdfPages(rows.text("footer").orEmpty())
-        pdf.newPage()
-        summary(pdf, report, rows)
-        for (page in pages) evidencePage(pdf, page, files[page.text("path")], words)
-        val kind = if (report.text("kind") == "priceWork") "price-work" else "expenses"
-        // iOS `makeFile`'s file name: kind, the person's name dashed, the range.
-        val name = report.text("userName").orEmpty().replace(" ", "-").replace("/", "-").ifEmpty { "report" }
-        val dir = folder().apply { mkdirs() }
-        val file = File(dir, "$kind-$name-${report.text("rangeStart").orEmpty()}-${report.text("rangeEnd").orEmpty()}.pdf")
-        pdf.write(file)
-        return file
-    }
-
-    private fun summary(pdf: PdfPages, report: JsonObject, rows: JsonObject) {
-        val priceWork = report.text("kind") == "priceWork"
-        // Header block: the title, the company, the person, the period and "made … by …".
-        pdf.fill(RectF(0f, 0f, PdfPages.WIDTH, 4f), PdfPages.CYAN)
-        pdf.paragraph(rows.text("documentTitle").orEmpty(), 20f, PdfPages.NAVY, bold = true)
-        pdf.y += 4f
-        listOf("companyName", "personName", "period", "generated").forEach { key ->
-            pdf.paragraph(rows.text(key).orEmpty(), 10f, PdfPages.SLATE)
+    private fun write(
+        report: JsonObject, content: ClaimReportContent, logo: PayReportBrand?, labels: List<String>, words: ClaimWords,
+        evidence: List<Pair<ClaimEvidenceHeading, ClaimEvidenceContent>>, listed: Int,
+    ): ClaimPdf {
+        val document = PdfDocument()
+        try {
+            var open: PdfDocument.Page? = null
+            val pages = ClaimReportPages(content, logo, labels, words) { number, width, height ->
+                open?.let(document::finishPage)
+                document.startPage(PdfDocument.PageInfo.Builder(width, height, number).create()).also { open = it }.canvas
+            }
+            pages.draw(evidence)
+            open?.let(document::finishPage)
+            // iOS `makeFile`'s file name: kind, the person's name dashed, the range.
+            val kind = if (content.priceWork) "price-work" else "expenses"
+            val name = report.text("userName").orEmpty().replace(" ", "-").replace("/", "-").ifEmpty { "report" }
+            val file = File(folder().apply { mkdirs() }, "$kind-$name-${report.text("rangeStart").orEmpty()}-${report.text("rangeEnd").orEmpty()}.pdf")
+            file.outputStream().use(document::writeTo)
+            return ClaimPdf(file, listed + pages.failed)
+        } finally {
+            document.close()
         }
-        pdf.y += 12f
-        val titles = (rows["columns"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
-        val widths = columns(priceWork)
-        header(pdf, titles, widths)
-        val items = (rows["rows"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-        if (items.isEmpty()) pdf.paragraph(rows.text("empty").orEmpty(), 10f, PdfPages.SLATE)
-        for (row in items) {
-            val cells = buildList {
-                add(row.text("date").orEmpty())
-                add(row.text("jobNumber").orEmpty())
-                add(row.text("name").orEmpty())
-                if (priceWork) add(row.text("approvedBy").orEmpty())
-                add(row.text("amount").orEmpty())
-            }
-            val span = PdfPages.CONTENT - widths.last()
-            val below = listOf(row.text("description").orEmpty(), row.text("evidenceNote").orEmpty()).filter(String::isNotBlank)
-            val height = maxOf(cells.indices.maxOf { pdf.height(cells[it], 9f, widths[it] - 6f) }, 12f) +
-                below.sumOf { pdf.height(it, 8f, span - 6f).toDouble() }.toFloat() + 10f
-            if (height > pdf.room) {
-                pdf.newPage()
-                header(pdf, titles, widths)
-            }
-            val top = pdf.y + 5f
-            var x = PdfPages.MARGIN
-            cells.forEachIndexed { i, cell ->
-                pdf.y = top
-                pdf.paragraph(cell, 9f, if (i == 1 || (priceWork && i == 3)) PdfPages.SLATE else PdfPages.NAVY, bold = i == cells.lastIndex, x = x + 3f, width = widths[i] - 6f, advance = false)
-                x += widths[i]
-            }
-            pdf.y = top + cells.indices.maxOf { pdf.height(cells[it], 9f, widths[it] - 6f) }
-            below.forEach { pdf.paragraph(it, 8f, PdfPages.SLATE, x = PdfPages.MARGIN + 3f, width = span - 6f) }
-            pdf.y = top - 5f + height
-            pdf.fill(RectF(PdfPages.MARGIN, pdf.y - 0.5f, PdfPages.WIDTH - PdfPages.MARGIN, pdf.y), PdfPages.HAIRLINE)
-        }
-        pdf.y += 14f
-        if (pdf.room < 60f) pdf.newPage()
-        val box = RectF(PdfPages.MARGIN, pdf.y, PdfPages.WIDTH - PdfPages.MARGIN, pdf.y + 44f)
-        pdf.fill(box, PdfPages.NAVY)
-        val top = pdf.y
-        pdf.y = top + 8f
-        pdf.paragraph(rows.text("totalLabel").orEmpty(), 9f, Color.rgb(158, 184, 209), x = PdfPages.MARGIN + 12f, width = PdfPages.CONTENT / 2, advance = false)
-        pdf.y = top + 20f
-        pdf.paragraph(rows.text("totalAmount").orEmpty(), 16f, Color.WHITE, bold = true, x = PdfPages.MARGIN + 12f, width = PdfPages.CONTENT - 24f, advance = false)
-        pdf.y = top + 44f
-    }
-
-    /** iOS `PayeClaimReportPDF.columns`: fixed widths, the name column takes the rest. */
-    private fun columns(priceWork: Boolean): List<Float> {
-        val fixed = if (priceWork) listOf(104f, 72f, 0f, 96f, 82f) else listOf(96f, 86f, 0f, 92f)
-        val name = PdfPages.CONTENT - fixed.sum()
-        return fixed.mapIndexed { i, w -> if (i == 2) name else w }
-    }
-
-    private fun header(pdf: PdfPages, titles: List<String>, widths: List<Float>) {
-        val height = 20f
-        pdf.fill(RectF(PdfPages.MARGIN, pdf.y, PdfPages.WIDTH - PdfPages.MARGIN, pdf.y + height), PdfPages.NAVY)
-        val top = pdf.y + 5f
-        var x = PdfPages.MARGIN
-        titles.forEachIndexed { i, title ->
-            pdf.y = top
-            pdf.paragraph(title, 8f, Color.WHITE, bold = true, x = x + 3f, width = (widths.getOrNull(i) ?: 60f) - 6f, advance = false)
-            x += widths.getOrNull(i) ?: 0f
-        }
-        pdf.y = top - 5f + height
-    }
-
-    private fun evidencePage(pdf: PdfPages, page: JsonObject, file: File?, words: ClaimWords) {
-        pdf.newPage()
-        pdf.paragraph(page.text("evidenceTitle").orEmpty(), 9f, PdfPages.SLATE, bold = true)
-        pdf.paragraph(page.text("itemName").orEmpty(), 16f, PdfPages.NAVY, bold = true)
-        pdf.paragraph(
-            listOf("date", "jobNumber", "amount", "approvedBy").mapNotNull { page.text(it)?.takeIf(String::isNotBlank) }.joinToString(" · "),
-            9f, PdfPages.SLATE,
-        )
-        (page["notes"] as? JsonArray)?.forEach { note -> (note as? JsonPrimitive)?.content?.let { pdf.paragraph(it, 9f, PdfPages.SLATE) } }
-        pdf.y += 10f
-        when (page.text("drawAs")) {
-            "image" -> {
-                val bitmap = file?.let { PdfPages.decode(it) }
-                if (bitmap == null) note(pdf, if (file == null) words.unreadableNote else words.notDrawnNote)
-                else bitmap.also { pdf.image(it) }.recycle()
-            }
-            "pdf" -> {
-                // The file's pages follow, one per page (iOS appends them; its caption line is P94 and not drawn).
-                val drawn = file != null && PdfPages.eachPdfPage(file) { bitmap ->
-                    pdf.newPage()
-                    pdf.image(bitmap)
-                }
-                if (!drawn) note(pdf, words.unreadableNote)
-            }
-            else -> note(pdf, words.notDrawnNote)
-        }
-    }
-
-    private fun note(pdf: PdfPages, text: String) {
-        val height = pdf.height(text, 10f, PdfPages.CONTENT - 24f) + 20f
-        pdf.fill(RectF(PdfPages.MARGIN, pdf.y, PdfPages.WIDTH - PdfPages.MARGIN, pdf.y + height), PdfPages.WARN_FILL)
-        val top = pdf.y
-        pdf.y = top + 10f
-        pdf.paragraph(text, 10f, PdfPages.WARN, x = PdfPages.MARGIN + 12f, width = PdfPages.CONTENT - 24f, advance = false)
-        pdf.y = top + height
     }
 }

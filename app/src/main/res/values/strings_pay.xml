@@ -133,17 +133,10 @@
     <string name="pay_nobody_to_show">Nobody to show.</string>
     <string name="pay_overtime">Overtime</string>
     <string name="pay_price_work_tile">Price work</string>
-    <string name="pay_current_paye_payrun">Current PAYE payrun</string>
     <string name="pay_past_paye_payruns">Past PAYE payruns</string>
-    <string name="pay_paid_on">Paid %1$s</string>
-    <!-- G71 / G73: Past PAYE payruns and Custom date range, the iPhone's screen words (OvertimeViews.swift :492–600,
-         PayeClaimsViews.swift :161–284). No rulebook constant names them (known issue #186, proposal P277). -->
+    <!-- G71 / G73: the titles of Past PAYE payruns and Custom date range, shown before the rules have loaded. The words
+         on the pages are the rulebook's (PAYE_PAGES_COPY). -->
     <string name="pay_custom_date_range">Custom date range</string>
-    <string name="pay_no_past_payruns">No past PAYE payruns yet.</string>
-    <string name="pay_saved_overtime_reports">SAVED OVERTIME REPORTS</string>
-    <string name="pay_saved_reports_failed">Saved reports could not be loaded.</string>
-    <string name="pay_custom_start">Start</string>
-    <string name="pay_custom_end">End</string>
     <string name="pay_custom_view_overtime">View Overtime</string>
     <string name="pay_custom_view_price_work">View Price work</string>
     <string name="pay_custom_view_expenses">View Expenses</string>
@@ -168,16 +161,27 @@
     <string name="pay_claims_making_report">Making report…</string>
     <string name="pay_claims_making_pdf">Making PDF…</string>
     <string name="pay_claims_saved_reports">SAVED REPORTS</string>
+    <string name="pay_claims_saved_report_line">%1$d item(s) · made %2$s · Share PDF</string>
+    <!-- iOS PayeClaimsSectionView: the Add tile on a person's own ranges page. -->
+    <string name="pay_claims_online_only">Online only</string>
+    <string name="pay_claims_no_payday_price_work">Open Custom date range to add price work until the PAYE payday is set.</string>
+    <string name="pay_claims_no_payday_expense">Open Custom date range to add an expense until the PAYE payday is set.</string>
+    <!-- iOS PayeClaimsRangeView.timesheetList: a self-employed person's entries on their timesheets, read only. -->
+    <string name="pay_claims_agreed_by">Agreed by %1$s</string>
+    <string name="pay_claims_timesheet_decision">Timesheet: %1$s</string>
+    <string name="pay_claims_timesheet_total">Total %1$s · read-only, from their timesheets</string>
+    <string name="pay_claims_timesheets_failed">Their timesheets could not be read.</string>
+    <!-- ClaimEvidenceLinks and PayeClaimDetailSheet: the evidence that is a copy of a personal site audit. -->
+    <string name="pay_claims_audit_copy_name">%1$s (personal site audit copy)</string>
     <string name="pay_claims_failed">This could not be saved. Try again.</string>
     <string name="pay_claims_close">Close</string>
     <string name="pay_claims_cancel">Cancel</string>
     <string name="pay_claims_keep_it">Keep it</string>
     <string name="pay_claims_deleting">Deleting…</string>
-    <string name="pay_claims_add">Add</string>
     <string name="pay_claims_save">Save</string>
     <string name="pay_claims_adding">Adding…</string>
     <string name="pay_claims_saving">Saving…</string>
-    <string name="pay_claims_uploading">Uploading %1$d of %2$d…</string>
+    <string name="pay_claims_uploading">Uploading evidence %1$d of %2$d…</string>
     <string name="pay_claims_edit_price_work">Edit Price Work</string>
     <!-- iOS PayeClaimDetailSheet's bar title (PayeClaimsViews.swift:792). -->
     <string name="pay_claims_detail_bar_price_work">Price work</string>
@@ -192,6 +196,13 @@
     <string name="pay_claims_from">From</string>
     <string name="pay_claims_to">To</string>
     <string name="pay_claims_approved_by">Approved by</string>
+    <string name="pay_claims_approved_by_required">Approved by (required)</string>
+    <!-- "Amount (GBP)": the rulebook's amount label and the organisation's currency. -->
+    <string name="pay_claims_amount_in">%1$s (%2$s)</string>
+    <!-- iOS PayeClaimAttachedEvidenceRow: what a picked piece of evidence is, with its size. -->
+    <string name="pay_claims_pending_photo">Photo · JPEG · %1$s</string>
+    <string name="pay_claims_pending_pdf">PDF · %1$s</string>
+    <string name="pay_claims_pending_audit">Personal site audit · a PDF copy is attached when you add</string>
     <string name="pay_claims_choose_approver">Choose an admin or manager</string>
     <string name="pay_claims_approver_row">%1$s (%2$s)</string>
     <string name="pay_claims_saved_tap">Saved · tap to open</string>

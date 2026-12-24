@@ -32,11 +32,11 @@ data class DocumentBrandRow(
 
 /**
  * `documentBrandRow({ y, right, maxWidth, name, logo, logoPadding, nameOverflow: 'continue' })`: the row for [name] and a
- * logo of [logoWidth] by [logoHeight] pixels, its top at [y] and ending at [right]. A name that is too long comes back in
+ * logo of [logoWidth] by [logoHeight] pixels (none: the name alone), its top at [y] and ending at [right]. A name that is too long comes back in
  * [DocumentBrandRow.nameRest], never cut. iOS: `CanonicalBusinessEngine.documentBrandRow`.
  */
 suspend fun RulebookEngine.documentBrandRow(
-    y: Float, right: Float, maxWidth: Float, name: String, logoWidth: Int, logoHeight: Int, logoPadding: Float,
+    y: Float, right: Float, maxWidth: Float, name: String, logoWidth: Int?, logoHeight: Int?, logoPadding: Float,
 ): DocumentBrandRow? {
     val input = JsonObject(
         mapOf(
@@ -44,7 +44,7 @@ suspend fun RulebookEngine.documentBrandRow(
             "right" to JsonPrimitive(right),
             "maxWidth" to JsonPrimitive(maxWidth),
             "name" to JsonPrimitive(name),
-            "logo" to JsonObject(mapOf("width" to JsonPrimitive(logoWidth), "height" to JsonPrimitive(logoHeight))),
+            "logo" to if (logoWidth == null || logoHeight == null) JsonNull else JsonObject(mapOf("width" to JsonPrimitive(logoWidth), "height" to JsonPrimitive(logoHeight))),
             "logoPadding" to JsonPrimitive(logoPadding),
             "nameOverflow" to JsonPrimitive("continue"),
         ),

@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.OvertimeReportItem
 import us.projectplanner.android.data.SavedReports
+import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
@@ -262,6 +264,8 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                 onRange = { start, end -> openRange(kind, start, end) },
                 onPast = { nav.open(Routes.PAYE_PAST_PAYRUNS, "person" to person, "kind" to kind) },
                 onCustom = { nav.open(Routes.PAYE_CUSTOM_RANGE, "person" to person, "kind" to kind) },
+                // iOS `PayeClaimsRangeView(openAdd: true)`: the current payrun's list with the form already open.
+                onAdd = { start, end -> nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end, "add" to "1") },
             )
         }
         Routes.PAYE_PAST_PAYRUNS -> {
@@ -1217,8 +1221,9 @@ private fun kindTitle(kind: String): String = stringResource(when (kind) {
 })
 
 /**
- * Nothing but a note when the viewer may not see the person, or the person is self-employed (iOS `OvertimeRangesView`,
- * `PayeClaimsSectionView`). True when the page goes on.
+ * Nothing but a note when the viewer may not see the person, or the person is self-employed and this is overtime (iOS
+ * `OvertimeRangesView`). A self-employed person's price work and expenses are the entries on their timesheets: the note says
+ * so and the page goes on (iOS `PayeClaimsSectionView`). True when the page goes on.
  */
 private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String): Boolean {
     if (!ranges.visible) {
@@ -1236,7 +1241,7 @@ private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: Stri
                 "$tag.selfEmployed",
             )
         }
-        return false
+        return kind != "overtime"
     }
     return true
 }
@@ -1244,7 +1249,8 @@ private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: Stri
 /**
  * One person's ranges of one kind (iOS `OvertimeRangesView` :388, `PayeClaimsSectionView` :95): the current payrun's
  * label (`payePayrunLabel`, else `PAYE_PAYDAY_NOT_SET_MESSAGE`) and the three tiles, Current PAYE payrun, Past PAYE
- * payruns (greyed when there is neither a current nor a past payrun, as iOS's `disabled:`) and Custom date range.
+ * payruns (greyed when there is neither a current nor a past payrun, as iOS's `disabled:`) and Custom date range; on the
+ * person's own price work or expenses a fourth, Add ([onAdd]), greyed while no payday is set.
  */
 @Composable
 internal fun PayRangesContent(
@@ -1254,16 +1260,18 @@ internal fun PayRangesContent(
     onRange: (start: String, end: String) -> Unit,
     onPast: () -> Unit = {},
     onCustom: () -> Unit = {},
+    onAdd: (start: String, end: String) -> Unit = { _, _ -> },
 ) {
     PPPage(plainBar = true, title = kindTitle(kind), tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
             if (!rangesShown(ranges, kind, "pay.ranges")) return@stateItems
             item { Note(ranges.current?.label ?: ranges.notSetMessage, "pay.ranges.current.label") }
+            val add = ranges.addLabels[kind]?.takeIf { ranges.mine && ranges.paye }
             item {
                 PPCard(tag = "pay.ranges.tiles") {
                     val current = ranges.current
                     MenuRow(
-                        stringResource(R.string.pay_current_paye_payrun),
+                        ranges.words.currentPayrun,
                         Icons.Rounded.CalendarMonth,
                         "overtime.range.current",
                         { if (current != null) onRange(current.start, current.end) },
@@ -1273,7 +1281,7 @@ internal fun PayRangesContent(
                     RowDivider()
                     val noPast = current == null && ranges.past.isEmpty()
                     MenuRow(
-                        stringResource(R.string.pay_past_paye_payruns),
+                        ranges.words.pastPayruns,
                         Icons.Rounded.History,
                         "overtime.range.past",
                         onPast, // iOS: greyed (opacity 0.55) but still a NavigationLink (OvertimeViews.swift:435)
@@ -1281,8 +1289,23 @@ internal fun PayRangesContent(
                         family = null, titleWeight = OvertimeTileWeight,
                     )
                     RowDivider()
-                    MenuRow(stringResource(R.string.pay_custom_date_range), Icons.Rounded.DateRange, "overtime.range.custom", onCustom, family = null, titleWeight = OvertimeTileWeight)
+                    MenuRow(ranges.words.customRange, Icons.Rounded.DateRange, "overtime.range.custom", onCustom, family = null, titleWeight = OvertimeTileWeight)
+                    if (add != null) {
+                        RowDivider()
+                        MenuRow(
+                            add,
+                            Icons.Rounded.Add,
+                            "payeClaims.range.add",
+                            { if (current != null) onAdd(current.start, current.end) },
+                            titleColor = if (current == null) PPInk.Ink2 else PPInk.Ink,
+                            subtitle = stringResource(R.string.pay_claims_online_only),
+                            family = null, titleWeight = OvertimeTileWeight,
+                        )
+                    }
                 }
+            }
+            if (add != null && ranges.current == null) {
+                item { Note(stringResource(if (kind == "expense") R.string.pay_claims_no_payday_expense else R.string.pay_claims_no_payday_price_work), "pay.ranges.add.noPayday") }
             }
         }
     }
@@ -1290,7 +1313,7 @@ internal fun PayRangesContent(
 
 /**
  * Past PAYE payruns (G73; iOS `OvertimePastPayrunsView` :492, `PayeClaimsPastPayrunsView` :161): `payePastPayruns`,
- * newest first, each "Paid {`formatPayePayrunDay`}"; none: "No past PAYE payruns yet." when a payday is set, else
+ * newest first, each with its `payePayrunPaidText`; none: `PAYE_PAGES_COPY`'s sentence when a payday is set, else
  * `PAYE_PAYDAY_NOT_SET_MESSAGE`. [reports] are the saved reports of the kind, under the payruns.
  */
 @Composable
@@ -1299,7 +1322,7 @@ internal fun PastPayrunsContent(
     kind: String,
     onBack: () -> Unit,
     onRange: (start: String, end: String) -> Unit,
-    reports: LazyListScope.() -> Unit = {},
+    reports: LazyListScope.(PayePagesCopy) -> Unit = {},
 ) {
     PPPage(
         plainBar = true,
@@ -1312,7 +1335,7 @@ internal fun PastPayrunsContent(
             if (!rangesShown(ranges, kind, "pay.past")) return@stateItems
             if (ranges.past.isEmpty()) {
                 item {
-                    Note(if (ranges.current != null) stringResource(R.string.pay_no_past_payruns) else ranges.notSetMessage, "pay.past.empty")
+                    Note(if (ranges.current != null) ranges.words.noPastPayruns else ranges.notSetMessage, "pay.past.empty")
                 }
             } else {
                 item {
@@ -1324,14 +1347,14 @@ internal fun PastPayrunsContent(
                                 Icons.Rounded.History,
                                 "overtime.range.past.${run.start}",
                                 { onRange(run.start, run.end) },
-                                subtitle = stringResource(R.string.pay_paid_on, run.paidDay),
+                                subtitle = run.paidText,
                                 family = null, titleWeight = OvertimeTileWeight,
                             )
                         }
                     }
                 }
             }
-            reports()
+            reports(ranges.words)
         }
     }
 }
@@ -1342,7 +1365,7 @@ internal fun PastPayrunsContent(
  * and shares it, as the lines page does ([OvertimeLinesPage]).
  */
 @Composable
-internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): LazyListScope.() -> Unit {
+internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): LazyListScope.(PayePagesCopy) -> Unit {
     val state by vm.state("overtimeReports|$person") { it.overtimeReports(person) }.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sharing by remember { mutableStateOf<JsonObject?>(null) }
@@ -1358,12 +1381,13 @@ internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): Lazy
         sharing = null
     }
     val busy = sharing != null
-    return { overtimeReportItems(state, busy, shareFailed) { if (!busy) sharing = it } }
+    return { words -> overtimeReportItems(state, words, busy, shareFailed) { if (!busy) sharing = it } }
 }
 
 /** What [rememberOvertimeReportItems] draws. Separate so the page tests can draw it from a made-up state. */
 internal fun LazyListScope.overtimeReportItems(
     state: PageState<SavedReports<OvertimeReportItem>>,
+    words: PayePagesCopy,
     busy: Boolean,
     shareFailed: Boolean,
     onShare: (JsonObject) -> Unit,
@@ -1373,9 +1397,9 @@ internal fun LazyListScope.overtimeReportItems(
         PageState.RulesUnavailable -> item { Note(stringResource(R.string.engine_failed), "pay.past.reports.rulesUnavailable") }
         is PageState.Ready -> {
             val saved = state.value
-            if (saved.failed) item { Note(stringResource(R.string.pay_saved_reports_failed), "pay.past.reports.failed") }
+            if (saved.failed) item { Note(words.savedReportsFailed, "pay.past.reports.failed") }
             if (saved.items.isNotEmpty()) {
-                item { GroupTitle(stringResource(R.string.pay_saved_overtime_reports)) }
+                item { GroupTitle(words.savedOvertimeReports) }
                 item {
                     PPCard(tag = "pay.past.reports") {
                         saved.items.forEachIndexed { i, report ->
@@ -1385,7 +1409,7 @@ internal fun LazyListScope.overtimeReportItems(
                                 Icons.Rounded.Description,
                                 "pay.past.reports.${report.id}",
                                 { if (!busy) onShare(report.rows) },
-                                subtitle = listOf(report.rows.text("total").orEmpty(), report.rows.text("generated").orEmpty(), stringResource(R.string.ot_share_pdf))
+                                subtitle = listOf(stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), report.generated, stringResource(R.string.ot_share_pdf))
                                     .filter(String::isNotBlank).joinToString(" · "),
                                 family = null, titleWeight = OvertimeTileWeight,
                             )
@@ -1466,9 +1490,9 @@ internal fun PayCustomRangeContent(
             if (!rangesShown(ranges, kind, "pay.custom")) return@stateItems
             item {
                 PPCard(tag = "pay.custom.days") {
-                    CustomDayRow(stringResource(R.string.pay_custom_start), startText ?: startKey.orEmpty(), "pay.custom.start") { picking = "start" }
+                    CustomDayRow(ranges.words.rangeStart, startText ?: startKey.orEmpty(), "pay.custom.start") { picking = "start" }
                     RowDivider(start = 20.dp)
-                    CustomDayRow(stringResource(R.string.pay_custom_end), endText ?: endKey.orEmpty(), "pay.custom.end") { picking = "end" }
+                    CustomDayRow(ranges.words.rangeEnd, endText ?: endKey.orEmpty(), "pay.custom.end") { picking = "end" }
                 }
             }
             item {
