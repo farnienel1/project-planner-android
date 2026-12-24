@@ -101,6 +101,8 @@ sealed interface PlannedQuery {
      * record is gone). When they refuse the whole read, each value is asked on its own and only the refused ones are left
      * out, named in `PlannedRows.skipped` (web `queryIdsSkippingRefused`). Never set where the answer is signed or paid
      * from: a refused read there must stay a failed one. Not used together with [newest].
+     *
+     * With [op] [ID_STARTS_WITH] ([field] is then [DOCUMENT_ID]): the documents whose own id starts with one of the values.
      */
     data class Where(
         override val collection: String,
@@ -116,6 +118,14 @@ sealed interface PlannedQuery {
 
     /** `a in [...] OR b in [...]` (own leave). Parts with no values are left out by the caller. */
     data class AnyOf(override val collection: String, val parts: List<Pair<String, List<String>>>) : PlannedQuery
+
+    companion object {
+        /** The [Where.op] of a read by the start of the document's id. No rulebook plan names it. */
+        const val ID_STARTS_WITH = "idStartsWith"
+
+        /** The document's own id, as a [Where.field]. */
+        const val DOCUMENT_ID = "__name__"
+    }
 }
 
 /** Reads the `queries` of a plan. Null when any entry has a shape this app doesn't know: read nothing, never guess. */

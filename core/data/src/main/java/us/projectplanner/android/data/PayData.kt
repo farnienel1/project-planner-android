@@ -125,6 +125,7 @@ import us.projectplanner.android.rulebook.taskViewerRoles
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.timesheetDocumentPrefix
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
 import us.projectplanner.android.rulebook.timesheetListBucket
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
@@ -1196,18 +1197,43 @@ class PayData(
     /**
      * My Timesheets: the person's stored sheets under every id they go by (`userId ==` each `personIdSet` id, as iOS
      * `listPersonTimesheetStates`, a refused other id left out: [underEveryId]), the latest version of each run, bucketed by `timesheetListBucket`. "Pending" is
-     * a sheet waiting for the line manager (`awaiting`); every other stored sheet is "Past".
+     * a sheet waiting for the line manager (`awaiting`); every other stored sheet is "Past". An admin's list also has their
+     * sheets an old build stored without `userId` ([sheetsByDocumentId]), as web and iOS.
      */
     val myTimesheets: Flow<PayLoad<MyTimesheets>> = base.then { b ->
         val ids = (b.timesheetViewer["aliasIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
         val current = engine.timesheetDocumentId(session.uid, b.run.startDayKey, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val selfSigned = selfSigned(listOf(session.user), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
-        underEveryId("settings", (listOf(session.uid) + ids).distinct())
+        val own = (listOf(session.uid) + ids).distinct()
+        val byDocumentId = sheetsByDocumentId(own) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        underEveryId("settings", own, others = byDocumentId)
             .distinctUntilChanged()
             .settled({ listOf(it) }) { rows, offline ->
-                buildMine(rows, b, current, selfSigned, offline)
+                val theirs = sheetsOfPerson(rows.documents, own) ?: return@settled PayLoad.RulesUnavailable
+                buildMine(rows.copy(documents = theirs), b, current, selfSigned, offline)
             }
     }.distinctUntilChanged()
+
+    /**
+     * The reads that find a sheet stored without `userId`: its document id names the person (`timesheet_{id}_…`). Asked for
+     * by an admin only: the security rules refuse that list to everybody else while private pay is on, as it is for every
+     * company (web `timesheetLookupPlan`, iOS `PersonTimesheetLookup.lookupPlan`). Null: no rulebook answer.
+     */
+    private suspend fun sheetsByDocumentId(ids: List<String>): List<PlannedQuery>? {
+        if (session.permissionLevel != "admin") return emptyList()
+        val prefix = engine.timesheetDocumentPrefix() ?: return null
+        return ids.map { PlannedQuery.Where("settings", PlannedQuery.DOCUMENT_ID, PlannedQuery.ID_STARTS_WITH, listOf("$prefix${it}_"), skipRefused = true) }
+    }
+
+    /**
+     * The [documents] of the person who goes by [ids]: a stored `userId` decides, so nobody else's is ever listed; one
+     * without is whose its document id names (`timesheetDocumentSubjectId`). Web `personTimesheetDocs`, iOS
+     * `PersonTimesheetLookup.documentsForPerson`.
+     */
+    private suspend fun sheetsOfPerson(documents: List<StoredDocument>, ids: List<String>): List<StoredDocument>? = documents.filter { document ->
+        val owner = document.data.text("userId")?.trim()?.ifEmpty { null } ?: engine.timesheetDocumentSubjectId(document.id) ?: return null
+        ids.any { it.equals(owner, ignoreCase = true) }
+    }
 
     private suspend fun buildMine(rows: PlannedRows, b: Base, current: String, selfSigned: Boolean, offline: Boolean): PayLoad<MyTimesheets> {
         val sheets = sheets(rows.documents, b) ?: return PayLoad.RulesUnavailable

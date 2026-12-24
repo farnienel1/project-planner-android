@@ -61,6 +61,7 @@ class OperativeSheetReadsEmulatorTest {
 
         /** As Tom, but self-employed, so she signs timesheets. */
         private lateinit var bea: WriterRulesRig.Person
+        private lateinit var ada: WriterRulesRig.Person
         private val documents = mutableMapOf<String, JsonObject>()
 
         private fun seconds(day: String) = JsonObject(mapOf("__seconds" to JsonPrimitive(Instant.parse("${day}T00:00:00Z").epochSecond)))
@@ -76,8 +77,9 @@ class OperativeSheetReadsEmulatorTest {
                 pia = r.person("pia", "operative")
                 tom = r.person("tom", "operative")
                 bea = r.person("bea", "operative")
+                ada = r.person("ada", "admin")
                 val org = "organizations/${r.org}"
-                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed")) {
+                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed", ada to "self_employed")) {
                     val managed = who != mia
                     val document = JsonObject(who.document + rigObj(
                         "employmentType" to type, "payBasis" to "day", "dayRate" to 255, "formerUserIds" to if (who == tom || who == bea) emptyList() else listOf("old-${who.uid}"),
@@ -226,6 +228,17 @@ class OperativeSheetReadsEmulatorTest {
     @Test fun myTimesheetsIsUpToDateForSomeoneWithAnOlderLogin() = runBlocking<Unit> {
         rig()
         for (enforced in listOf(true, false)) pages(sam, enforced) { p -> shown("switch $enforced", p.pay.myTimesheets) { !it.offline } }
+    }
+
+    /** An old build stored it without `userId`: found by its document id, which the rules let an admin ask for. */
+    @Test fun anAdminsOldSheetStoredWithoutTheirIdIsListed() = runBlocking<Unit> {
+        rig()
+        val old = engine.timesheetDocumentId(ada.uid, "2026-11-16", WriterRulesRig.ZONE)!!
+        rig().seed("organizations/${rig().org}/settings", old, rigObj("weekStartKey" to "2026-11-16", "weekEndKey" to "2026-11-22"))
+        pages(ada, enforced = true) { p ->
+            val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && (it.value.pending + it.value.past).isNotEmpty() }
+            assertEquals(listOf(old), (mine.pending + mine.past).map { it.documentId })
+        }
     }
 
     // MARK: - Overtime and claims
