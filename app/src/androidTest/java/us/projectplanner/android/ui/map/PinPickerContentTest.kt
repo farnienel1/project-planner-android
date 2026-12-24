@@ -2,6 +2,15 @@ package us.projectplanner.android.ui.map
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,6 +22,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -83,6 +96,55 @@ class PinPickerContentTest {
         rule.onNodeWithTag("pinPicker.use").assertIsNotEnabled()
         rule.onNodeWithTag("pinPicker.cancel").assertIsNotEnabled()
         rule.onNodeWithText("Saving…").assertIsDisplayed()
+    }
+
+    /** TalkBack and switches, which cannot touch a place on the map: the map's own action puts the pin in its middle. */
+    @Test fun aScreenReaderPutsThePinInTheMiddle() {
+        var saving by mutableStateOf(false)
+        rule.setContent { PinPickerContent(null, office, onCancel = {}, onUse = { used += it }, saving = saving) }
+        val click = { rule.onNodeWithTag("pinPicker.map").fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick) }
+        assertEquals("Put the pin in the middle of the map", click()?.label)
+        rule.runOnUiThread { assertTrue(click()!!.action!!.invoke()) }
+        rule.onNodeWithTag("pinPicker.map.pin.site").assertIsDisplayed()
+        rule.onNodeWithTag("pinPicker.use").assertIsEnabled().performClick()
+        assertEquals(office.latitude, used.single().latitude, 0.0005)
+        assertEquals(office.longitude, used.single().longitude, 0.0005)
+        rule.runOnIdle { saving = true }
+        rule.waitForIdle()
+        assertEquals("not while it is being saved", null, click())
+    }
+
+    /** The reason a pin was not saved is read out when it comes: the reader is still on "Use this pin". */
+    @Test fun aPinThatWasNotSavedIsReadOut() {
+        var message by mutableStateOf<String?>(null)
+        rule.setContent { PinPickerContent(office, office, onCancel = {}, onUse = {}, message = message) }
+        rule.runOnIdle { message = "This was deleted on another device." }
+        rule.onNodeWithTag("pinPicker.message").assertTextEquals("This was deleted on another device.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    /** With the app in the background a missing tile is not asked for every 15 seconds; back on screen it is. */
+    @Test fun noTileIsAskedForWhileThePageIsNotOnScreen() {
+        val asked = CopyOnWriteArrayList<MapTile>()
+        val state = OsmMapState(OsmMapState.MapArea(office, 0.02))
+        val source = MapTileSource { tile -> asked += tile; null }
+        val page = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        rule.runOnUiThread { page.lifecycle.currentState = Lifecycle.State.RESUMED }
+        rule.setContent { CompositionLocalProvider(LocalMapTiles provides source, LocalLifecycleOwner provides page) { OsmMap(state, emptyList(), "map") } }
+        rule.waitUntil(5_000) { asked.isNotEmpty() }
+        val inView = rule.runOnIdle { state.tiles().size }
+        rule.mainClock.advanceTimeBy(16_000)
+        rule.runOnIdle { assertEquals("missing, so asked for again", inView * 2, asked.size) }
+
+        rule.runOnUiThread { page.lifecycle.currentState = Lifecycle.State.CREATED }
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.runOnIdle { assertEquals("nothing in the background", inView * 2, asked.size) }
+
+        rule.runOnUiThread { page.lifecycle.currentState = Lifecycle.State.RESUMED }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.runOnIdle { assertEquals("asked again at once", inView * 3, asked.size) }
     }
 
     /** The map asks its source for the tiles in view, each once, and for nothing else. */

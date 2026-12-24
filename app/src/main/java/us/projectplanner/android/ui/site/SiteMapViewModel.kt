@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.nav.StartsAgain
+import us.projectplanner.android.ui.overview.overviewDaysToLoad
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
 import javax.inject.Inject
@@ -125,7 +126,7 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
             days.withLock {
                 val today = shared.engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone)
                 noDay.value = today == null
-                today?.let(::show)
+                today?.let { show(it) }
             }
         }
     }
@@ -136,7 +137,7 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
         source.value = Source(
             engine = shared.engine,
             org = org,
-            map = SiteMapData(shared.engine, org, shared.listener, session, day, completed, lookup, viewModelScope),
+            map = SiteMapData(shared.engine, org, shared.listener, session, day, completed, lookup, viewModelScope, shared.isOnline),
             overview = DailyOverviewData(shared.engine, org, shared.listener, session, shared.bankHolidays, viewModelScope),
             session = session,
         )
@@ -176,7 +177,8 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
     fun usePin(place: MapPoint) {
         val s = source.value ?: return
         val draft = pin.value?.takeIf { !it.saving } ?: return
-        val job = s.map.job(draft.job.id, draft.job.kind) ?: return
+        // Null when the job was deleted while its pin was being set: the editor says so.
+        val job = s.map.job(draft.job.id, draft.job.kind)
         pin.value = draft.copy(saving = true, error = null)
         viewModelScope.launch {
             val outcome = editor.setPin(s.session, job, draft.job.kind, place.latitude, place.longitude)
@@ -193,8 +195,9 @@ class SiteMapViewModel @Inject constructor(private val editor: JobEditor, privat
         }
     }
 
-    private fun show(key: String) {
+    /** Shows [key], and asks for its bookings: the day before and after too, as Daily Overview, whose figures the card shows. */
+    private suspend fun show(key: String) {
         day.value = key
-        shared?.need("siteMap", listOf(key))
+        shared?.run { need("siteMap", engine.overviewDaysToLoad(listOf(key))) }
     }
 }

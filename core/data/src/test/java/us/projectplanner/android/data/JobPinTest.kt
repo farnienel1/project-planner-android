@@ -109,6 +109,16 @@ class JobPinTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    /** The job was deleted while its pin was being set: the rulebook's words (iOS `savePin`), never silence. */
+    @Test fun aJobDeletedMeanwhileIsSaidSo() = runTest {
+        val sink = FakeSink()
+        val outcome = editor(Canned(canned), sink).setPin(session, null, "projects", 51.4975, -0.1612)
+        assertEquals(JobSaveOutcome.Refused("This was deleted on another device."), outcome)
+        val without = Canned(canned.filter { it["function"]!!.jsonPrimitive.content != "EDIT_OF_MISSING_DOCUMENT_MESSAGE" })
+        assertEquals(JobSaveOutcome.RulesUnavailable, editor(without, sink).setPin(session, null, "projects", 51.4975, -0.1612))
+        assertTrue(sink.written.isEmpty())
+    }
+
     /** No `jobSaveFields` answer: nothing is written. */
     @Test fun noRulebookAnswerWritesNothing() = runTest {
         val sink = FakeSink()

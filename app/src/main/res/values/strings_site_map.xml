@@ -12,6 +12,7 @@
     <string name="site_map_empty">No jobs to show.</string>
     <string name="site_map_locating">Finding the jobs on the map…</string>
     <string name="site_map_pin">%1$s, %2$s</string>
+    <string name="site_map_jobs">Jobs on the map</string>
     <string name="site_map_untitled">Untitled site</string>
     <string name="site_map_previous">Previous</string>
     <string name="site_map_next">Next</string>

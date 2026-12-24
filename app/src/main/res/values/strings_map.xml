@@ -9,6 +9,7 @@
     <string name="pin_picker_cancel">Cancel</string>
     <string name="pin_picker_use">Use this pin</string>
     <string name="pin_picker_hint">Tap the map where the site is.</string>
+    <string name="pin_picker_centre">Put the pin in the middle of the map</string>
     <string name="pin_picker_site">Site</string>
     <string name="pin_picker_saving">Saving…</string>
 </resources>

@@ -35,6 +35,11 @@
    }
   },
   {
+   "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+   "args": [],
+   "answer": "This was deleted on another device."
+  },
+  {
    "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
    "args": [],
    "answer": "Connect to the internet to change this"

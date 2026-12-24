@@ -657,3 +657,18 @@ internal suspend fun bookingsCover(engine: RulebookEngine, windows: List<Downloa
     }
     return true
 }
+
+/**
+ * How far the booking [lists] can be trusted to hold everything on [dayKeys] (My Schedule's week, the site map's day):
+ * [WeekBookings.Loading] until each comes from a download that reaches the days and the day before them ([bookingsCover])
+ * and has a server answer or has failed ([Live.Rows.serverAnswered]; Firestore gives this phone's saved rows first, even
+ * online).
+ */
+internal suspend fun bookingsArrived(engine: RulebookEngine, lists: List<Live.Rows>, dayKeys: List<String>, downloadUnanswered: Boolean, timeZone: String): WeekBookings {
+    val covered = bookingsCover(engine, lists.map { it.window }, dayKeys, downloadUnanswered, timeZone) ?: return WeekBookings.RulesUnavailable
+    return when {
+        !covered || lists.any { !it.serverAnswered } -> WeekBookings.Loading
+        lists.any { it.failedSources > 0 } -> WeekBookings.MayBeMissing
+        else -> WeekBookings.Arrived
+    }
+}

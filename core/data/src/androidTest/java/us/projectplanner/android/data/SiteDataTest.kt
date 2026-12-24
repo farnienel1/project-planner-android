@@ -112,7 +112,7 @@ class SiteDataTest {
         val listener = Listener(docs)
         val scope = CoroutineScope(Dispatchers.Default)
         val session = session(uid, docs)
-        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-08")), scope, nowMs = now)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", "2026-12-08")), scope, nowMs = now)
         return World(listener, session, org, scope)
     }
 
@@ -610,7 +610,7 @@ class SiteDataTest {
 
     private fun siteMap(w: World, http: HttpClient, done: Flow<Boolean> = flowOf(false)): SiteMapData {
         val folder = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "site-map-test-${java.util.UUID.randomUUID()}")
-        return SiteMapData(engine, w.org, w.listener, w.session, flowOf("2026-12-08"), done, PostcodeLookup(engine, folder, http), w.scope)
+        return SiteMapData(engine, w.org, w.listener, w.session, flowOf("2026-12-08"), done, PostcodeLookup(engine, folder, http), w.scope, online = flowOf(true))
     }
 
     private suspend fun placed(map: SiteMapData): SiteMapPage =
@@ -637,6 +637,7 @@ class SiteDataTest {
         assertTrue(page.unplaced.all { it.canSetPin && !it.lookupFailed })
         assertEquals("2 jobs could not be placed on the map.", page.unplacedText)
         assertEquals(MapPoint(51.5, -0.1), page.office)
+        assertEquals("the download reaches the day and the day before, and has answered", WeekBookings.Arrived, page.bookings)
         assertEquals("Dock Road", map.job("p-pin", "projects")?.text("siteAddress"))
         assertNull(map.job("p-pin", "smallWorks"))
     }

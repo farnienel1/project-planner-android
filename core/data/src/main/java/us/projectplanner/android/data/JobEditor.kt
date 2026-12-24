@@ -421,21 +421,24 @@ class JobEditor(
 
     /**
      * A pin set by hand for a job the site map could not place (iOS `OrgSitesMapView` "Set pin", web `SetSitePinButton`).
-     * [job] is the `parseJobDocument` row as the map read it. The write is `jobSaveFields` with only `useMapPin`,
-     * `latitude` and `longitude` given and `mayChangeManagers` false, so the rulebook decides the pin's fields and nothing
-     * else on the job is written; plus `writeMetadataFields(uid, 'android')` and the server `updatedAt`. A place the
-     * rulebook does not take as a pin (`siteMapPlacement`: 0, 0 or off the map) is [JobSaveOutcome.NothingChanged].
+     * [job] is the `parseJobDocument` row as the map read it; null when the map holds it no more (deleted while the pin
+     * was being set): refused in the rulebook's words (`EDIT_OF_MISSING_DOCUMENT_MESSAGE`), as iOS `savePin`. The write is
+     * `jobSaveFields` with only `useMapPin`, `latitude` and `longitude` given and `mayChangeManagers` false, so the
+     * rulebook decides the pin's fields and nothing else on the job is written; plus `writeMetadataFields(uid, 'android')`
+     * and the server `updatedAt`. A place the rulebook does not take as a pin (`siteMapPlacement`: 0, 0 or off the map) is
+     * [JobSaveOutcome.NothingChanged].
      *
      * Online only, as an edit of the job ([JOB_EDIT_ACTION], P225).
      */
-    suspend fun setPin(session: Session, job: JsonObject, collection: String, latitude: Double, longitude: Double): JobSaveOutcome {
+    suspend fun setPin(session: Session, job: JsonObject?, collection: String, latitude: Double, longitude: Double): JobSaveOutcome {
         when (val g = gate(creating = false)) {
             ActionGate.Enabled -> Unit
             is ActionGate.Disabled -> return JobSaveOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return JobSaveOutcome.RulesUnavailable
         }
-        val id = job.text("id") ?: return JobSaveOutcome.RulesUnavailable
         val pin = engine.siteMapStoredPin(JsonPrimitive(latitude), JsonPrimitive(longitude)) ?: return JobSaveOutcome.NothingChanged
+        if (job == null) return engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE")?.let { JobSaveOutcome.Refused(it) } ?: JobSaveOutcome.RulesUnavailable
+        val id = job.text("id") ?: return JobSaveOutcome.RulesUnavailable
         val saveContext = JsonObject(mapOf(
             "collection" to JsonPrimitive(collection),
             "timeZone" to JsonPrimitive(session.timeZone),

@@ -8,18 +8,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,9 +35,11 @@ import us.projectplanner.android.data.SiteMapJobView
 import us.projectplanner.android.data.SiteMapPage
 import us.projectplanner.android.data.SiteMapPerson
 import us.projectplanner.android.data.SiteMapUnplacedJob
+import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -53,6 +62,7 @@ class SiteMapContentTest {
         ),
         unplacedText = "2 jobs could not be placed on the map. 1 job is waiting for the postcode lookup — retry.",
         office = office,
+        bookings = WeekBookings.Arrived,
     )
     private val day = SiteMapJobDay(
         "p1", "2026-12-08", "Mo Manager", "24", "2", "1.5", listOf("Al Away", null),
@@ -115,6 +125,60 @@ class SiteMapContentTest {
         assertEquals(listOf(-1, 1), moves)
     }
 
+    /** Two jobs at one postcode: their pins are exactly on top of each other, so only the last drawn can be tapped. */
+    @Test fun twoJobsAtOnePlaceAreEachOpenedFromTheList() {
+        val under = placed.copy(id = "p9", jobNumber = "P9", siteName = "High Street flat")
+        val waitingForItsPostcode = placed.copy(id = "p8", siteName = "Not placed yet", point = null)
+        show(ui.copy(page = PageState.Ready(page.copy(jobs = listOf(under, placed, waitingForItsPostcode, small)))))
+        scrollTo("siteMap.map")
+        assertEquals(rule.onNodeWithTag("siteMap.map.pin.p1").getUnclippedBoundsInRoot(), rule.onNodeWithTag("siteMap.map.pin.p9").getUnclippedBoundsInRoot())
+        rule.onNodeWithTag("siteMap.map.pin.p9").performClick()
+        assertEquals("a tap reaches the pin on top only", "p1", selections.last())
+        rule.runOnIdle { ui = ui.copy(selected = null) }
+
+        // The rulebook's order, and only the jobs that have a pin.
+        scrollTo("siteMap.job.s1")
+        rule.onNodeWithTag("siteMap.job.p8").assertDoesNotExist()
+        rule.onNodeWithTag("siteMap.job.s1").assertTextEquals("Mews", "S1 · Small Works").assertIsNotSelected()
+        scrollTo("siteMap.job.p9")
+        rule.onNodeWithTag("siteMap.job.p9").assertTextEquals("High Street flat", "P9 · Project").performClick()
+        assertEquals("p9", selections.last())
+        // The page goes back to the map, with the job's card open under it.
+        rule.onNodeWithTag("siteMap.map").assertIsDisplayed()
+        rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed().assertTextEquals("High Street flat")
+        scrollTo("siteMap.job.p1")
+        rule.onNodeWithTag("siteMap.job.p9").assertIsSelected()
+        rule.onNodeWithTag("siteMap.job.p1").assertIsNotSelected().performClick()
+        rule.onNodeWithTag("siteMap.map").assertIsDisplayed()
+        rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed().assertTextEquals("High Street")
+    }
+
+    @Test fun noListWithoutAJobOnTheMap() {
+        show(ui.copy(page = PageState.Ready(page.copy(jobs = listOf(placed.copy(point = null)), locating = true), offline = true)))
+        scrollTo("siteMap.hint")
+        rule.onNodeWithTag("siteMap.jobs").assertDoesNotExist()
+    }
+
+    /** The day's bookings are not on the phone yet, so nothing is counted. */
+    @Test fun noFigureIsShownUntilTheDaysBookingsAreHere() {
+        val nobody = small.copy(peopleOnSite = 0)
+        val empty = day.copy(jobId = "s1", hours = "0", overtimeHours = "0", overtimeRate = null, people = emptyList())
+        show(ui.copy(page = PageState.Ready(page.copy(jobs = listOf(nobody), bookings = WeekBookings.Loading)), selected = "s1", jobDay = PageState.Ready(empty)))
+        scrollTo("siteMap.card")
+        rule.onAllNodesWithText("…").assertCountEquals(4)
+        rule.onNodeWithTag("siteMap.card.noBookings").assertDoesNotExist()
+
+        rule.runOnIdle { ui = ui.copy(page = PageState.Ready(page.copy(jobs = listOf(nobody), bookings = WeekBookings.RulesUnavailable))) }
+        rule.onAllNodesWithText("…").assertCountEquals(4)
+        rule.onNodeWithTag("siteMap.card.rulesUnavailable").performScrollTo().assertIsDisplayed()
+
+        for (here in listOf(WeekBookings.Arrived, WeekBookings.MayBeMissing)) {
+            rule.runOnIdle { ui = ui.copy(page = PageState.Ready(page.copy(jobs = listOf(nobody), bookings = here))) }
+            rule.onAllNodesWithText("…").assertCountEquals(0)
+            rule.onNodeWithTag("siteMap.card.noBookings").performScrollTo().assertIsDisplayed()
+        }
+    }
+
     /** The figures of another job, or of the day before a move, are never shown as this one's. */
     @Test fun figuresOfAnotherDayAreNotShown() {
         show(ui.copy(selected = "s1", jobDay = PageState.Ready(day)))
@@ -169,6 +233,10 @@ class SiteMapContentTest {
         show(ui.copy(page = PageState.Ready(page.copy(jobs = emptyList(), unplaced = emptyList(), unplacedText = null))))
         scrollTo("siteMap.empty")
         rule.onNodeWithTag("siteMap.empty").assertIsDisplayed()
+        // A finished job booked that day may still come with the day's bookings.
+        rule.runOnIdle { ui = ui.copy(page = PageState.Ready(page.copy(jobs = emptyList(), unplaced = emptyList(), unplacedText = null, bookings = WeekBookings.Loading))) }
+        rule.onNodeWithTag("siteMap.empty").assertDoesNotExist()
+        rule.onNodeWithTag("siteMap.jobs.loading").assertExists()
     }
 
     @Test fun loadingIsNeverEmpty() {
@@ -195,6 +263,30 @@ class SiteMapContentTest {
             rule.onNodeWithText("Overtime", useUnmergedTree = true).assertTextNotCut()
             rule.onNodeWithTag("siteMap.previous").assertUsable()
             rule.onNodeWithTag("siteMap.next").assertUsable()
+            scrollTo("siteMap.job.s1")
+            rule.onNodeWithTag("siteMap.job.s1").assertUsable()
+            rule.assertTextsNotCut("siteMap.job.s1")
+            if (condition.dark) rule.onNodeWithText("Mews").assertStandsOutInDark()
+        }
+    }
+
+    /** A long name keeps its room beside "Small Works", or has the whole width above it. */
+    @Test fun aLongNameUnderEachCondition() {
+        val long = small.copy(siteName = "Knightsbridge Apartments refurbishment, second floor")
+        rule.showUnderEachCondition(content = {
+            SiteMapContent(SiteMapUi(PageState.Ready(page.copy(jobs = listOf(long))), selected = "s1", jobDay = PageState.Loading))
+        }) { condition ->
+            scrollTo("siteMap.card")
+            rule.onNodeWithTag("siteMap.card.name").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("siteMap.card.kind").assertUsable().assertTextNotCut()
+            val card = rule.onNodeWithTag("siteMap.card").getUnclippedBoundsInRoot()
+            val name = rule.onNodeWithTag("siteMap.card.name").getUnclippedBoundsInRoot()
+            val kind = rule.onNodeWithTag("siteMap.card.kind").getUnclippedBoundsInRoot()
+            assertTrue("the name has ${name.width} of ${card.width}", name.width > card.width * 0.35f)
+            val beside = name.right <= kind.left
+            assertTrue("$name and $kind overlap", beside || name.bottom <= kind.top)
+            if (condition.fontScale == 1f) assertTrue("beside each other, as the iPhone", beside)
+            if (condition.fontScale == 2f && condition.small) assertTrue("one above the other", !beside)
         }
     }
 

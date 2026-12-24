@@ -2,10 +2,12 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -50,7 +52,7 @@ data class SiteMapJobView(
     val client: String,
     /** Where its pin goes (`siteMapPlacement`); null while its postcode is looked up, or when it has no place. */
     val point: MapPoint?,
-    /** `siteMapPins.peopleCount`: people on site that day, each once. */
+    /** `siteMapPins.peopleCount`: people on site that day, each once. To be shown only once [SiteMapPage.bookingsKnown]. */
     val peopleOnSite: Int,
 )
 
@@ -84,12 +86,21 @@ data class SiteMapPage(
     val locating: Boolean = false,
     /** The office's pin (`parseCompanyDetails`), where the map opens; null when none is saved. */
     val office: MapPoint? = null,
-)
+    /** How much of the day's bookings has arrived, by My Schedule's own check ([bookingsArrived]). */
+    val bookings: WeekBookings = WeekBookings.Loading,
+) {
+    /** The day's figures may be shown. Until then "0" on site would only mean "not downloaded yet". */
+    val bookingsKnown: Boolean get() = bookings == WeekBookings.Arrived || bookings == WeekBookings.MayBeMissing
+}
 
 /**
  * The site map for an organisation day (RULEBOOK §21), as iOS `OrgSitesMapView`: the people on each live job
  * (`siteMapPins`), the jobs shown (`siteMapJobShown`), where each goes (`siteMapPlacement`: the saved pin, "lat, lng" text
  * in the address, else its postcode, asked of [lookup]) and the ones that could not be placed. Read only.
+ *
+ * The caller asks [OrganizationData]'s `neededDayKeys` for the day and the day before it. The jobs show as they come;
+ * [SiteMapPage.bookings] says whether the day's bookings have arrived, as My Schedule's week does: while the phone is
+ * [online] it waits [WarningsData.WAIT_FOR_SERVER_MS] at most, then shows what the phone has ("Last updated").
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SiteMapData(
@@ -101,18 +112,38 @@ class SiteMapData(
     includeCompleted: Flow<Boolean>,
     private val lookup: PostcodeLookup,
     private val scope: CoroutineScope,
+    online: Flow<Boolean>,
 ) {
     private class Built(val state: SiteState<SiteMapPage>, val pending: List<String>)
 
-    val page: Flow<SiteState<SiteMapPage>> = combine(
+    private val built: Flow<SiteState<SiteMapPage>> = combine(
         listOf(
             dayKey, org.viewer, org.jobs, org.bookings, org.managerBookings, org.users, org.operatives, org.managers,
-            includeCompleted, officePin(engine, listener, session), lookup.known,
+            includeCompleted, officePin(engine, listener, session), lookup.known, org.downloadStartUnanswered,
         ),
     ) { it.toList() }
         .mapLatest { build(it) }
         .onEach { built -> if (built.pending.isNotEmpty()) scope.launch { lookup.ask(built.pending) } }
         .map { it.state }
+        .distinctUntilChanged()
+
+    /** The day once its bookings have been waited for long enough; null before. */
+    private val waitedFor: Flow<String?> = dayKey.distinctUntilChanged().flatMapLatest { day ->
+        flow {
+            emit(null)
+            delay(WarningsData.WAIT_FOR_SERVER_MS)
+            emit(day)
+        }
+    }
+
+    val page: Flow<SiteState<SiteMapPage>> = combine(built, online.distinctUntilChanged(), waitedFor) { state, isOnline, waited ->
+        val page = (state as? SiteState.Ready)?.value
+        if (page != null && page.bookings == WeekBookings.Loading && (!isOnline || waited == page.dayKey)) {
+            SiteState.Ready(page.copy(bookings = WeekBookings.MayBeMissing), offline = true)
+        } else {
+            state
+        }
+    }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
@@ -179,6 +210,7 @@ class SiteMapData(
             unplacedText = text.value,
             locating = pending.isNotEmpty(),
             office = values[9] as MapPoint?,
+            bookings = bookingsArrived(engine, listOf(bookings, managerBookings), listOf(day), values[11] as Boolean, session.timeZone),
         )
         return Built(SiteState.Ready(page, offline = live.any { it.failedSources > 0 }), pending)
     }

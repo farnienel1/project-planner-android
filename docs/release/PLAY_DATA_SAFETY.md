@@ -48,7 +48,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 | Name | **Collected, required** | People's names, including colleagues you invite (`data/AddUserData.kt:407`) | [Certain] | Same |
 | Email address | **Collected, required** | Sign-in (`data/AuthRepository.kt:72`), password reset, sent to the website (`data/PasswordResetSender.kt:115`), which sends the email; Firebase sends it only when the website says it can't (:55), a colleague's email in Add user (`data/AddUserData.kt:404`) and in their invitation (`data/FirebaseInviteEmailSender.kt:57`) | [Certain] | Same |
 | User IDs | **Collected, required** | The account's id is saved with every change (`data/write/FirestoreWriter.kt:225`) | [Certain] | Same |
-| Address | **Not collected** | No home address. The addresses in the app belong to jobs, companies and wholesalers | [Likely] | Same |
+| Address | **Not collected** | Not the address of the person using the app. The addresses in it belong to jobs (a small work can be at a customer's home), companies and wholesalers | [Likely] | Same |
 | Phone number | **Collected, optional** | My Profile (`data/OwnAccountWriter.kt:120`), a colleague's number in Add user (`data/AddUserData.kt:413`), and the sender's number in a material email (`data/MaterialRequestEmail.kt:112`) | [Certain] | Same |
 | Race and ethnicity | **Not collected** | No such field | [Certain] | Same |
 | Political or religious beliefs | **Not collected** | No such field | [Certain] | Same |
@@ -185,13 +185,13 @@ The website's page (`https://projectplanner.us/processors`, web `lib/legal/proce
 2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:90`). That service gets only a country and a year, so it changes no answer here.
 3. It gives the map to the website only (:86: "OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", "Web"). Android's site map uses two of those four, so that line should name Android too.
 
-**What the site map sends** [Certain] (branch `site-map`, 24 Dec):
+**What the maps send** [Certain] (branch `site-map`, 24 Dec). There are three: the site map, the small map on a job's Location page, and the pin picker ("Set pin on map" on Create project, Create small works and Edit job, and "Set pin" on the site map):
 
-- **OpenStreetMap** (`tile.openstreetmap.org`) gets the numbers of the map squares on the screen (`data/MapTiles.kt:112`).
-- **postcodes.io** (`api.postcodes.io`) gets the postcodes of jobs that have no pin and no coordinates in their address (`data/PostcodeLookup.kt:85`).
+- **OpenStreetMap** (`tile.openstreetmap.org`) gets the numbers of the map squares on the screen, from all three (`data/MapTiles.kt:112`). The squares show roughly where the job being looked at is.
+- **postcodes.io** (`api.postcodes.io`) gets the job's postcode, only when the job has no pin and no coordinates in its address: every such job shown on the site map, and the one job on its Location page (`data/PostcodeLookup.kt:85`). The pin picker sends no postcode.
 - Neither gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself with a general name (`MAP_USER_AGENT`, known issue #692).
 
-The postcodes are building sites', not the person's, so no answer on this form changes [Likely].
+What goes is the job's postcode, never as anyone's home address. A small work can be at a customer's home, though, so it can be a customer's own postcode; it goes with no name, job or account beside it. It is not the address of the person using the app, so no answer on this form changes [Likely].
 
 ## 6. Added since Q118, and two things to look for on the day
 

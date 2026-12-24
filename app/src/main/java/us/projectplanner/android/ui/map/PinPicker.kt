@@ -24,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -85,7 +87,8 @@ internal fun PinPickerContent(pin: MapPoint?, start: MapPoint?, onCancel: () -> 
         Text(
             message ?: stringResource(R.string.pin_picker_hint),
             style = MaterialTheme.typography.bodyMedium, color = if (message != null) PPInk.RedText else PPInk.Ink2,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).testTag("pinPicker.message"),
+            // Read out when it changes: the pin that was not saved is said while the reader is still on "Use this pin".
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("pinPicker.message"),
         )
         OsmMap(
             map,
@@ -93,6 +96,7 @@ internal fun PinPickerContent(pin: MapPoint?, start: MapPoint?, onCancel: () -> 
             tag = "pinPicker.map",
             modifier = Modifier.weight(1f).fillMaxWidth(),
             onTap = { if (!saving) chosen = it },
+            centreLabel = if (saving) null else stringResource(R.string.pin_picker_centre),
         )
         Spacer(Modifier.navigationBarsPadding())
     }

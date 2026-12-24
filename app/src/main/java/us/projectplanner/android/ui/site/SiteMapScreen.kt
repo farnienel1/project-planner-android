@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -58,10 +63,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -69,16 +78,19 @@ import us.projectplanner.android.data.SiteMapJobDay
 import us.projectplanner.android.data.SiteMapJobView
 import us.projectplanner.android.data.SiteMapPage
 import us.projectplanner.android.data.SiteMapUnplacedJob
+import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.map.JOB_SPAN
 import us.projectplanner.android.ui.map.London
@@ -143,8 +155,10 @@ private fun openingArea(office: MapPoint?): OsmMapState.MapArea {
 
 /**
  * iOS `OrgSitesMapView` for one state (tests drive this): the key and "Show completed jobs", the jobs that could not be
- * placed, the map with a pin for each job, and the tapped job's card. The map asks for no pictures unless the screen
- * provides them ([us.projectplanner.android.ui.map.LocalMapTiles]).
+ * placed, the map with a pin for each job, the tapped job's card, and the jobs on the map as a list (web
+ * `SiteMapJobButtons`; the iPhone has none, and no way of its own through pins on the same spot): two jobs at one postcode
+ * have their pins exactly on top of each other, so each is opened from its row. The map asks for no pictures unless the
+ * screen provides them ([us.projectplanner.android.ui.map.LocalMapTiles]).
  */
 @Composable
 internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActions()) {
@@ -156,11 +170,23 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
         LaunchedEffect(ui.selected, chosen == null) { if (ui.selected != null && chosen == null) actions.onSelect(null) }
     }
     val map = if (page != null) rememberOsmMapState { openingArea(page.office) } else null
-    PPPage(plainBar = true, title = stringResource(R.string.site_map_title), tag = "siteMap", onBack = actions.onBack) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    /** A job opened from its pin or its row: the map goes to it and its card opens (iOS `didSelect`). */
+    val open = { job: SiteMapJobView ->
+        job.point?.let { map?.show(OsmMapState.MapArea(it, JOB_SPAN)) }
+        actions.onSelect(job.id)
+    }
+    PPPage(plainBar = true, title = stringResource(R.string.site_map_title), tag = "siteMap", onBack = actions.onBack, listState = list) {
         stateItems(ui.page, "siteMap") { ready ->
-            item { Controls(ui.completed, actions.onCompleted) }
-            ready.unplacedText?.let { text -> item { UnplacedRow(text) { listing = true } } }
-            if (ready.locating) item { Note(stringResource(R.string.site_map_locating), "siteMap.locating") }
+            // One item, so the map is always the item after it ([mapItem]).
+            item {
+                Column {
+                    Controls(ui.completed, actions.onCompleted)
+                    ready.unplacedText?.let { text -> UnplacedRow(text) { listing = true } }
+                    if (ready.locating) Note(stringResource(R.string.site_map_locating), "siteMap.locating")
+                }
+            }
             if (map != null) item(key = "map") {
                 OsmMap(
                     map,
@@ -171,17 +197,26 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
                     // The rest of the page shows below it, so there is always somewhere to scroll from.
                     modifier = Modifier.fillMaxWidth().fillParentMaxHeight(if (chosen != null) 0.45f else 0.62f),
                     selectedPin = chosen?.id,
-                    onPin = { id ->
-                        ready.jobs.firstOrNull { it.id == id }?.point?.let { map.show(OsmMapState.MapArea(it, JOB_SPAN)) }
-                        actions.onSelect(id)
-                    },
+                    onPin = { id -> ready.jobs.firstOrNull { it.id == id }?.let(open) },
                     onTap = { actions.onSelect(null) },
                 )
             }
             when {
                 chosen != null -> item(key = "card") { JobCard(chosen, ready, ui.jobDay, actions.onShift) }
+                // A finished job shows on a day it is booked on, so there may be one until the day's bookings are here.
+                ready.jobs.isEmpty() && ready.bookings == WeekBookings.Loading -> item { LoadingRow("siteMap.jobs") }
                 ready.jobs.isEmpty() -> item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
                 else -> item { Hint() }
+            }
+            val placed = ready.jobs.filter { it.point != null }
+            if (placed.isNotEmpty()) {
+                item(key = "jobs") { SectionTitle(stringResource(R.string.site_map_jobs), Modifier.semantics { heading() }.testTag("siteMap.jobs"), rounded = false) }
+                itemsIndexed(placed, key = { _, job -> "job.${job.kind}.${job.id}" }) { index, job ->
+                    PlacedJobRow(job, chosen = job.id == chosen?.id, first = index == 0, last = index == placed.lastIndex) {
+                        open(job)
+                        scope.launch { list.animateScrollToItem(mapItem(ui.page)) }
+                    }
+                }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -205,6 +240,9 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
         )
     }
 }
+
+/** Where the map is on the page: after the bar, the "Last updated" line when there is one, and the controls. */
+private fun mapItem(page: PageState<*>): Int = if ((page as? PageState.Ready)?.offline == true) 3 else 2
 
 @Composable
 private fun kindText(kind: String) = stringResource(if (kind == "smallWorks") R.string.site_map_small_works_kind else R.string.site_map_project)
@@ -268,26 +306,82 @@ private fun Hint() {
     }
 }
 
+/** A job on the map, in the order the rulebook gave them (`siteMapPins`): opens the same card as its pin. */
+@Composable
+private fun PlacedJobRow(job: SiteMapJobView, chosen: Boolean, first: Boolean, last: Boolean, onOpen: () -> Unit) {
+    val top = if (first) 16.dp else 0.dp
+    val bottom = if (last) 16.dp else 0.dp
+    Column(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(PPInk.Card)
+            .then(if (chosen) Modifier.background(kindColour(job.kind).copy(alpha = 0.12f)) else Modifier)
+            .selectable(chosen, role = Role.Button, onClick = onOpen).testTag("siteMap.job.${job.id}"),
+    ) {
+        if (!first) RowDivider(14.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(kindColour(job.kind)))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(job.siteName.ifEmpty { stringResource(R.string.site_map_untitled) }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(
+                    listOf(job.jobNumber, kindText(job.kind)).filter { it.isNotEmpty() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * iOS's `HStack` of a job's name and its kind: beside each other while the name keeps at least half the width and its
+ * longest word fits, else the kind goes under the name (large text on a small phone). Look only.
+ */
+@Composable
+private fun NameAndKind(gap: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { (name, kind), constraints ->
+        val width = constraints.maxWidth
+        val space = gap.roundToPx()
+        val kindPart = kind.measure(Constraints(maxWidth = width))
+        val left = width - kindPart.width - space
+        val beside = left * 2 >= width && name.minIntrinsicWidth(Constraints.Infinity) <= left
+        val namePart = name.measure(Constraints(maxWidth = if (beside) left else width))
+        if (beside) {
+            val height = maxOf(namePart.height, kindPart.height)
+            layout(width, height) {
+                namePart.placeRelative(0, (height - namePart.height) / 2)
+                kindPart.placeRelative(width - kindPart.width, (height - kindPart.height) / 2)
+            }
+        } else {
+            val under = 6.dp.roundToPx()
+            layout(width, namePart.height + under + kindPart.height) {
+                namePart.placeRelative(0, 0)
+                kindPart.placeRelative(0, namePart.height + under)
+            }
+        }
+    }
+}
+
 /** iOS `infoCard`: the job, its figures for the day, who is on leave, the day's Previous / Next, and who is booked. */
 @Composable
 private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<SiteMapJobDay>, onShift: (Int) -> Unit) {
-    // Figures of the day before a move (or of the job tapped before) are never shown as this one's.
-    val day = (state as? PageState.Ready)?.value?.takeIf { it.jobId == job.id && it.dayKey == page.dayKey }
+    // Figures of the day before a move (or of the job tapped before) are never shown as this one's, nor any while the
+    // day's bookings are still on their way: "0" and "No bookings" would only mean "not downloaded yet".
+    val day = (state as? PageState.Ready)?.value?.takeIf { page.bookingsKnown && it.jobId == job.id && it.dayKey == page.dayKey }
     val na = stringResource(R.string.site_map_na)
     Column(Modifier.fillMaxWidth().padding(top = 14.dp).testTag("siteMap.card")) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(Icons.Rounded.LocationOn, PPFamily.Sites, size = 36.dp)
             Spacer(Modifier.width(12.dp))
-            // iOS `infoCard`: `.headline` rounded bold (OrgSitesMapView.swift:112–114).
-            Text(
-                job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
-                color = PPInk.Ink, modifier = Modifier.weight(1f).testTag("siteMap.card.name"),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                kindText(job.kind), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(kindColour(job.kind)),
-                modifier = Modifier.clip(CircleShape).background(kindColour(job.kind).copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+            NameAndKind(8.dp, Modifier.weight(1f)) {
+                // iOS `infoCard`: `.headline` rounded bold (OrgSitesMapView.swift:112–114).
+                Text(
+                    job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
+                    color = PPInk.Ink, modifier = Modifier.testTag("siteMap.card.name"),
+                )
+                Text(
+                    kindText(job.kind), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(kindColour(job.kind)),
+                    modifier = Modifier.clip(CircleShape).background(kindColour(job.kind).copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("siteMap.card.kind"),
+                )
+            }
         }
         PPCard(Modifier.padding(top = 5.dp), radius = 16.dp) {
             InfoRow(stringResource(R.string.site_map_job_number), job.jobNumber.ifEmpty { na })
@@ -300,8 +394,8 @@ private fun JobCard(job: SiteMapJobView, page: SiteMapPage, state: PageState<Sit
                 InfoRow(stringResource(R.string.site_map_manager), day?.manager, tag = "siteMap.card.manager")
             }
         }
-        Tiles(job, day)
-        if (state is PageState.RulesUnavailable) {
+        Tiles(if (page.bookingsKnown) job.peopleOnSite.toString() else null, day)
+        if (state is PageState.RulesUnavailable || page.bookings == WeekBookings.RulesUnavailable) {
             Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("siteMap.card.rulesUnavailable"))
         }
         val unknown = stringResource(R.string.site_map_unknown_person)
@@ -356,9 +450,9 @@ private fun People(day: SiteMapJobDay) {
     }
 }
 
-/** iOS's four summary tiles: across the page, or two by two on a narrow phone or with large text. */
+/** iOS's four summary tiles: across the page, or two by two on a narrow phone or with large text. "…" for a figure not known yet. */
 @Composable
-private fun Tiles(job: SiteMapJobView, day: SiteMapJobDay?) {
+private fun Tiles(onSite: String?, day: SiteMapJobDay?) {
     val waiting = "…"
     val overtime = when {
         day == null -> waiting
@@ -366,7 +460,7 @@ private fun Tiles(job: SiteMapJobView, day: SiteMapJobDay?) {
         else -> stringResource(R.string.site_map_hours_value, day.overtimeHours)
     }
     val tiles = listOf(
-        Tile(Icons.Rounded.People, job.peopleOnSite.toString(), stringResource(R.string.site_map_on_site), "onSite"),
+        Tile(Icons.Rounded.People, onSite ?: waiting, stringResource(R.string.site_map_on_site), "onSite"),
         Tile(Icons.Rounded.Schedule, day?.let { stringResource(R.string.site_map_hours_value, it.hours) } ?: waiting, stringResource(R.string.site_map_hours), "hours"),
         Tile(Icons.Rounded.LocalFireDepartment, overtime, stringResource(R.string.site_map_overtime), "overtime"),
         Tile(Icons.Rounded.WbSunny, day?.onLeave?.size?.toString() ?: waiting, stringResource(R.string.site_map_on_leave), "onLeave"),

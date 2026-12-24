@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -65,11 +66,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
@@ -191,8 +197,9 @@ data class MapPin(val id: String, val place: MapPoint, val label: String, val co
 /**
  * OpenStreetMap's map, drawn in Compose (owner, 8 Dec: the iPhone's tiles, no Google Maps key): drag to move, pinch or
  * double tap to zoom, + and − for anyone who can't, a pin for each of [pins], and OpenStreetMap's name, which its
- * licence asks to be shown. [onTap] gets the place tapped (the pin picker). [interactive] false is a still picture
- * (the job's Location page, iOS `interactionModes: []`).
+ * licence asks to be shown. [onTap] gets the place tapped (the pin picker); [centreLabel] is what a screen reader offers
+ * for anyone who can't touch a place: it taps the middle of the map. [interactive] false is a still picture (the job's
+ * Location page, iOS `interactionModes: []`).
  */
 @Composable
 fun OsmMap(
@@ -203,13 +210,20 @@ fun OsmMap(
     selectedPin: String? = null,
     onPin: ((String) -> Unit)? = null,
     onTap: ((MapPoint) -> Unit)? = null,
+    centreLabel: String? = null,
     interactive: Boolean = true,
 ) {
     val source = LocalMapTiles.current
     val density = LocalDensity.current.density
     val pictures = remember(source) { TilePictures() }
     val tapped by rememberUpdatedState(onTap)
-    if (source != null) LaunchedEffect(source, state) { pictures.follow(state, source) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while the page is on screen, as `repeatOnLifecycle(STARTED)`, but on Compose's own clock, which the tests move:
+    // with the app in the background no missing picture is asked for again.
+    if (source != null) LaunchedEffect(source, state, lifecycle) {
+        lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) }.distinctUntilChanged()
+            .collectLatest { onScreen -> if (onScreen) pictures.follow(state, source) }
+    }
 
     val description = stringResource(R.string.map_description)
     val gestures = if (!interactive) Modifier else Modifier
@@ -227,7 +241,10 @@ fun OsmMap(
         }
     Box(modifier.clipToBounds().background(EmptyMap).onSizeChanged { state.resized(it.width / density.toDouble(), it.height / density.toDouble()) }) {
         Box(
-            Modifier.fillMaxSize().then(gestures).semantics { contentDescription = description }.testTag(tag)
+            Modifier.fillMaxSize().then(gestures).semantics {
+                contentDescription = description
+                if (centreLabel != null) onClick(centreLabel) { tapped?.invoke(state.centre); true }
+            }.testTag(tag)
                 .drawBehind { drawTiles(state, pictures) },
         )
         // Only the pins in view are drawn; which they are changes far less often than the map moves.

@@ -117,12 +117,12 @@ sealed interface MyScheduleState {
     ) : MyScheduleState
 }
 
-/** How much of a week's bookings this phone has. Data readiness, not a rule (as [WarningsData.waitForServer]). */
+/** How much of a week's bookings (or the site map's day's) this phone has. Data readiness, not a rule (as [WarningsData.waitForServer]). */
 enum class WeekBookings {
     /** Still on their way: rows can be missing. The page waits. */
     Loading,
 
-    /** The server has answered for the whole week and the day before it. */
+    /** The server has answered for every day asked for and the day before them. */
     Arrived,
 
     /** Offline, a failed read, or no server answer in time: only what this phone has, so rows may be missing. */
@@ -217,20 +217,6 @@ class MyScheduleData(
         return combine(built, online.distinctUntilChanged(), waited) { state, isOnline, timedOut ->
             if (state is MyScheduleState.Ready && state.bookings == WeekBookings.Loading && (!isOnline || timedOut)) state.copy(bookings = WeekBookings.MayBeMissing) else state
         }.distinctUntilChanged()
-    }
-
-    /**
-     * What the rows say by themselves: [WeekBookings.Loading] until both booking lists come from a download that reaches
-     * the week and the day before it ([bookingsCover]) and have a server answer or have failed ([Live.Rows.serverAnswered];
-     * Firestore gives this phone's saved rows first, even online).
-     */
-    private suspend fun arrived(lists: List<Live.Rows>, dayKeys: List<String>, downloadUnanswered: Boolean): WeekBookings {
-        val covered = bookingsCover(engine, lists.map { it.window }, dayKeys, downloadUnanswered, zone) ?: return WeekBookings.RulesUnavailable
-        return when {
-            !covered || lists.any { !it.serverAnswered } -> WeekBookings.Loading
-            lists.any { it.failedSources > 0 } -> WeekBookings.MayBeMissing
-            else -> WeekBookings.Arrived
-        }
     }
 
     override fun retryDownload() = org.retryDownloadStart()
@@ -350,7 +336,7 @@ class MyScheduleData(
             leave = leave.items,
             jobs = jobs.items,
             policyState = settings.getValue(weekStart).policyState(),
-            bookings = arrived(listOf(bookings, managerBookings), dayKeys, values[12] as Boolean),
+            bookings = bookingsArrived(engine, listOf(bookings, managerBookings), dayKeys, values[12] as Boolean, zone),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }
