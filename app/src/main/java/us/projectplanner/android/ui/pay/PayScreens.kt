@@ -189,8 +189,10 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
+            val removal by vm.removal.collectAsStateWithLifecycle()
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
+            var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             OwnEntryFormRoute(vm, doc)
             SheetContent(
@@ -214,6 +216,17 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     editing = editing,
                     onEditing = { editing = it },
                     onEditAmount = { entry, text, onSaved -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text, onSaved) } },
+                ),
+                manager = ManagerReviewActions(
+                    signOpen = managerSignOpen,
+                    onSignOpen = { managerSignOpen = it },
+                    editing = editing,
+                    onEditing = { editing = it },
+                    onSave = { request, key, action, onSaved -> vm.managerSave(request, key, action, onSaved) },
+                    removal = removal.forSheet(doc),
+                    onAskRemoval = vm::askRemoval,
+                    onRemove = vm::removeBooking,
+                    onCloseRemoval = vm::closeRemoval,
                 ),
             )
         }
@@ -481,8 +494,7 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.Groups,
                             "pay.landing.users",
                             onUsers,
-                            // iOS says "Review, sign off and export …" (InvoicingView.swift:500–501). Android says only what it
-                            // does today: the line manager's counter-signature is not built yet (known issue #410).
+                            // iOS "Review, sign off and export …" (InvoicingView.swift:500–501).
                             subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
                             // iOS draws the count as a white caption on a brand capsule (InvoicingView.swift:546–553).
                             badge = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
@@ -713,12 +725,14 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 
 /**
  * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
- * Timesheet: ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off
- * section ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
+ * Timesheet: with the pay run's labour read ([SheetDetail.manager]) all of it through [manager] ([managerReviewItems]),
+ * else ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off section
+ * ([reviewSignOff]). The person's own sheet ends with its signing part through [sign] ([ownSheetSigning]).
  */
 @Composable
 internal fun SheetContent(
     state: PageState<SheetDetail>, onBack: () -> Unit, sign: SheetSignActions = SheetSignActions(), review: SheetReviewActions = SheetReviewActions(),
+    manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(),
 ) {
     var ask by remember { mutableStateOf<EntryAsk?>(null) }
@@ -727,6 +741,7 @@ internal fun SheetContent(
     val ready = (state as? PageState.Ready)?.value
     ready?.let { ReviewAmountEdit(it, review) }
     SignTimesheetSheet(state, sign)
+    ManagerReviewSheets(state, review.ui, manager)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     PPPage(
         systemBar = true,
@@ -752,6 +767,10 @@ internal fun SheetContent(
         },
     ) {
         stateItems(state, "pay.sheet") { sheet ->
+            sheet.manager?.let { managed ->
+                managerReviewItems(sheet, managed, review, manager)
+                return@stateItems
+            }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
             val labour = sheet.labour
             if (labour != null) {
@@ -964,7 +983,7 @@ private val WORD_BREAK = Regex("\\s+|(?<=[-/])")
  * is split and the text is never made smaller.
  */
 @Composable
-private fun AmountBesideOrUnder(modifier: Modifier, longestWord: Int, main: @Composable () -> Unit, amount: @Composable () -> Unit) {
+internal fun AmountBesideOrUnder(modifier: Modifier, longestWord: Int, main: @Composable () -> Unit, amount: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(contents = listOf(main, amount), modifier = modifier) { (mainParts, amountParts), constraints ->
         val gap = 8.dp.roundToPx()
         val width = constraints.maxWidth
