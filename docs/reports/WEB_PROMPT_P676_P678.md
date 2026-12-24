@@ -28,8 +28,8 @@ P677. Export the times the settings pages offer: every half hour from 00:00 to 2
 (OrganisationMaterialCutOffSettingsView), Android as the same steps. Move the constant into lib/canonical (for example
 `SETTINGS_CLOCK_OPTIONS`), used by the cut-off and by the "Timesheet reminders" deadline and notice times.
 
-P678. `validateAnnualLeaveDefaults` checks the 12-month leave year only, and RULEBOOK §4.4 leaves days per year to the
-apps. Let it also refuse days per year that is not a number above zero, with the iPhone's sentence "Enter a valid annual
+P678. `validateAnnualLeaveDefaults` checks the 12-month leave year only. RULEBOOK §4.4 does not say who checks days per
+year; only the comment on that function in `annualLeaveBalance.ts` says the app does. Let it also refuse days per year that is not a number above zero, with the iPhone's sentence "Enter a valid annual
 leave allowance (a positive number of days)." (OrganisationAnnualLeaveDefaultsView), so `annualLeaveDefaultsWriteFields`
 refuses it too. Today it writes 0 or a negative number if an app forgets the check.
 ```
