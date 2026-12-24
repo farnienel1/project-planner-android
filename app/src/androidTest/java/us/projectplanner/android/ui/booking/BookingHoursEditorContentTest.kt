@@ -184,6 +184,8 @@ class BookingHoursEditorContentTest {
         val midnight = ready.copy(endText = "24:00", endMinutes = 24 * 60, midnightFinish = true)
         var ui by mutableStateOf(midnight.copy(openField = TimeField.END))
         rule.setContent { BookingHoursEditorContent(ui, actions) }
+        // The page first, then the hour within its own small wheel: a tap on an hour below the edge of the screen reaches nothing.
+        rule.onNodeWithTag("bookingEditor.wheels").performScrollTo()
         rule.onNodeWithTag("bookingEditor.hour.24").performScrollTo().assertTextEquals("24").assertIsSelected().performClick()
         rule.onNodeWithTag("bookingEditor.minute.0").assertIsSelected()
         rule.onNodeWithTag("bookingEditor.minute.15").assertDoesNotExist()
