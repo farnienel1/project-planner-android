@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
@@ -30,6 +31,7 @@ import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.customHoursBookingFields
 import us.projectplanner.android.rulebook.customHoursBreakWarning
+import us.projectplanner.android.rulebook.customHoursTimesError
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.isWeekendDayKey
 import us.projectplanner.android.rulebook.overtimeMultiplierCreateFields
@@ -53,6 +55,7 @@ import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.booking.CreateHeading
 import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.booking.Glance
+import us.projectplanner.android.ui.booking.HoursReviewUi
 import us.projectplanner.android.ui.booking.RateCard
 import us.projectplanner.android.ui.booking.RateChip
 import us.projectplanner.android.ui.booking.RateOption
@@ -77,6 +80,7 @@ import kotlin.math.abs
  * @property opening `customHoursPrefillForDays`' times, opened on when [initial] has none.
  * @property initial the hours shown now (everyone's, or the person's on the first day), or null.
  * @property personName null: the hours for everyone ("Hours"); else that person's ("Edit booking").
+ * @property review ⚙ on a timesheet's labour line, in place of a new booking.
  */
 data class WizardHoursSheetInput(
     val dayKeys: List<String>,
@@ -88,6 +92,23 @@ data class WizardHoursSheetInput(
     val opening: Pair<String, String>,
     val initial: ScheduleHoursChoice?,
     val personName: String?,
+    val review: HoursReview? = null,
+)
+
+/**
+ * The sheet as ⚙ on a timesheet's labour line opens it (iOS `TimesheetPayrollLineEditHoursSheet`): one booking of one day,
+ * which may end after midnight, saved to that booking.
+ */
+class HoursReview(
+    val subtitle: String,
+    /** `TIMESHEET_REVIEW_EDIT_BOOKING_NOTE`. */
+    val note: String,
+    /** An overtime line shows its rate and no break; a standard line the break and no rate. */
+    val overtimeLine: Boolean,
+    /** What the booking would pay with these hours; [Answered.value] null while they cannot be saved. Null: no rulebook answer. */
+    val amount: suspend (ScheduleHoursChoice) -> Answered<String>?,
+    /** Saves them to the booking: null once saved, else why not (the sheet stays open and says it). */
+    val save: suspend (ScheduleHoursChoice) -> String?,
 )
 
 /**
@@ -145,6 +166,8 @@ class WizardHoursSheet(
         val rateSheetPick: Double? = null,
         val warning: BreakWarning? = null,
         val busy: Boolean = false,
+        /** Why the hours of a [HoursReview] were not saved. */
+        val refusal: String? = null,
     )
 
     private sealed interface Load {
@@ -155,8 +178,12 @@ class WizardHoursSheet(
 
     private val load = MutableStateFlow<Load>(Load.Loading)
     private val inputs = MutableStateFlow(Inputs())
-    private val heading = CreateHeading(input.personName)
-    private val base = BookingEditorUi(personName = "", initials = "", subtitle = "", canDelete = false, loading = true, create = heading)
+    private val review = input.review
+    private val heading = if (review == null) CreateHeading(input.personName) else null
+    private val base = BookingEditorUi(
+        personName = "", initials = "", subtitle = "", canDelete = false, loading = true, create = heading,
+        review = review?.let { HoursReviewUi(it.subtitle, it.note) },
+    )
     private var done = false
 
     val ui: StateFlow<BookingEditorUi> = combine(load, inputs) { l, i -> l to i }
@@ -262,7 +289,7 @@ class WizardHoursSheet(
         val policy = f.policy
         val probe = probe(i)
         // iOS `showsGlance`: a selection with a Saturday or Sunday keeps its figures in the per-day cards.
-        val showsGlance = !f.weekend
+        val showsGlance = !f.weekend && (review == null || i.end > i.start)
 
         // The rate control (iOS `overtimeRateControl`); a create sheet always shows the card (`createRateControl`).
         val control = engine.overtimeRateControl(rateInput(f, i), input.organization, timeZone)
@@ -312,7 +339,7 @@ class WizardHoursSheet(
                 },
             )
         } else null
-        val saveLabel = if (showsGlance) engine.saveHoursLabel(total) ?: return null else null
+        val saveLabel = if (showsGlance && review == null) engine.saveHoursLabel(total) ?: return null else null
 
         val segments = (result["segments"] as? JsonArray).orEmpty().mapNotNull { s ->
             val seg = s as? JsonObject ?: return@mapNotNull null
@@ -323,7 +350,7 @@ class WizardHoursSheet(
         val showsBreak = f.breakApplies && i.breakOn
         val timeline = Timeline(segments, if (showsBreak) f.dayBreak?.int("start") else null, if (showsBreak) f.dayBreak?.int("end") else null)
 
-        val breakCard = if (f.breakApplies) {
+        val breakCard = if (f.breakApplies && review?.overtimeLine != true) {
             val caption = if (i.breakOn) {
                 val deduction = engine.bookingBreakDeductionText(policy, day, probe, timeZone) ?: return null
                 deduction.value ?: f.breakText?.text("label")
@@ -333,7 +360,7 @@ class WizardHoursSheet(
 
         var rateCard: RateCard? = null
         var rateSheet: RateSheet? = null
-        if (control != null && choices != null) {
+        if (review?.overtimeLine != false && control != null && choices != null) {
             val titles = HashMap<Double?, String>()
             for (v in titleValues) titles[v] = (v ?: orgMultiplier)?.let(::hours).orEmpty()
             fun title(value: Double?) = titles[value].orEmpty()
@@ -395,6 +422,8 @@ class WizardHoursSheet(
             )
         }
 
+        val revised = if (review == null) null else review.amount(times(i).let { (start, end) -> ScheduleHoursChoice(input.customWord, start, end, !i.breakOn, i.rate) }) ?: return null
+
         return BookingEditorUi(
             personName = "",
             initials = "",
@@ -421,6 +450,7 @@ class WizardHoursSheet(
             error = i.error,
             create = heading,
             perDay = input.dayKeys.size > 1,
+            review = review?.let { HoursReviewUi(it.subtitle, it.note, amount = revised?.value, saving = i.busy, refusal = i.refusal) },
         )
     }
 
@@ -490,6 +520,9 @@ class WizardHoursSheet(
         save(breakWarningConfirmed = true)
     }
 
+    /** The refusal of a [HoursReview]'s save was read. */
+    fun closeRefusal() = inputs.update { it.copy(refusal = null) }
+
     /** "Go back and change the hours". */
     fun goBack() = inputs.update { it.copy(warning = null) }
 
@@ -507,7 +540,10 @@ class WizardHoursSheet(
         inputs.update { it.copy(busy = true, error = null) }
         scope.launch {
             val choice = try {
-                saved(breakWarningConfirmed)
+                val asked = if (review == null) saved(breakWarningConfirmed) else reviewed(breakWarningConfirmed)
+                val refused = if (asked == null || review == null) null else review.save(asked)
+                if (refused != null) inputs.update { it.copy(refusal = refused) }
+                asked.takeIf { refused == null }
             } finally {
                 inputs.update { it.copy(busy = false) }
             }
@@ -520,12 +556,14 @@ class WizardHoursSheet(
         return null
     }
 
+    /** `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off its time and was not touched keeps that time. */
+    private fun times(i: Inputs): Pair<String, String> =
+        (if (i.startTouched) clock(i.start) else i.keepStart ?: clock(i.start)) to (if (i.endTouched) clock(i.end) else i.keepEnd ?: clock(i.end))
+
     private suspend fun saved(breakWarningConfirmed: Boolean): ScheduleHoursChoice? {
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
-        // `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off its time and was not touched keeps that time.
-        val startAsked = if (i.startTouched) clock(i.start) else i.keepStart ?: clock(i.start)
-        val endAsked = if (i.endTouched) clock(i.end) else i.keepEnd ?: clock(i.end)
+        val (startAsked, endAsked) = times(i)
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): the booking's fields, or the rulebook's refusal (a time
         // missing, a finish not after the start, a rate of its own that cannot be booked), before anything else is asked.
         val fields = when (val answer = engine.customHoursBookingFields(startAsked, endAsked, !i.breakOn, i.rate, f.organizationRate)) {
@@ -535,30 +573,51 @@ class WizardHoursSheet(
         }
         val start = fields.workStartTime ?: return fail(EditorMessage.RulesUnavailable)
         val end = fields.workEndTime ?: return fail(EditorMessage.RulesUnavailable)
+        if (!mayGoOn(f, i, start, end, breakWarningConfirmed)) return null
+        return ScheduleHoursChoice(input.customWord, start, end, breakRemoved = fields.isBreakRemoved, rate = fields.otMultiplierOverride)
+    }
+
+    /** The hours of a [HoursReview]: the times may run past midnight (`customHoursTimesError`), and its booking keeps its rate when it is not changed. */
+    private suspend fun reviewed(breakWarningConfirmed: Boolean): ScheduleHoursChoice? {
+        val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
+        val i = inputs.value
+        val (start, end) = times(i)
+        val refused = engine.customHoursTimesError(start, end, allowOvernight = true) ?: return fail(EditorMessage.RulesUnavailable)
+        refused.value?.let { return fail(EditorMessage.Text(it)) }
+        if (!mayGoOn(f, i, start, end, breakWarningConfirmed)) return null
+        return ScheduleHoursChoice(input.customWord, start, end, breakRemoved = !i.breakOn, rate = i.rate)
+    }
+
+    /** False when the unpaid-break prompt or the rate stops this save: the sheet then says why. */
+    private suspend fun mayGoOn(f: Fixed, i: Inputs, start: String, end: String, breakWarningConfirmed: Boolean): Boolean {
+        fun stop(message: EditorMessage): Boolean {
+            fail(message)
+            return false
+        }
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
-        if (f.breakApplies && !breakWarningConfirmed) {
+        if (f.breakApplies && !breakWarningConfirmed && review?.overtimeLine != true) {
             val custom = JsonObject(mapOf(
                 "timeSlot" to JsonPrimitive(input.customWord),
                 "workStartTime" to JsonPrimitive(start),
                 "workEndTime" to JsonPrimitive(end),
                 "isBreakRemoved" to JsonPrimitive(!i.breakOn),
             ))
-            val warning = engine.customHoursBreakWarning(f.policy, f.day, custom, timeZone) ?: return fail(EditorMessage.RulesUnavailable)
+            val warning = engine.customHoursBreakWarning(f.policy, f.day, custom, timeZone) ?: return stop(EditorMessage.RulesUnavailable)
             val message = warning.value
             if (message != null) {
-                val shown = breakWarning(f, i, message) ?: return fail(EditorMessage.RulesUnavailable)
+                val shown = breakWarning(f, i, message) ?: return stop(EditorMessage.RulesUnavailable)
                 inputs.update { it.copy(warning = shown) }
                 // Feedback guide §4 `warningShown`: the unpaid-break warning stops this save (iOS, haptic only).
                 Feedback.play(FeedbackEvent.WARNING_SHOWN)
-                return null
+                return false
             }
         }
         // RULEBOOK §25 `overtimeMultiplierValidationError` (iOS `validatedOtMultiplier`): only a changed rate is checked.
         if (i.rate != input.initial?.rate) {
-            val invalid = engine.overtimeMultiplierValidationError(i.rate) ?: return fail(EditorMessage.RulesUnavailable)
-            invalid.value?.let { return fail(EditorMessage.Text(it)) }
+            val invalid = engine.overtimeMultiplierValidationError(i.rate) ?: return stop(EditorMessage.RulesUnavailable)
+            invalid.value?.let { return stop(EditorMessage.Text(it)) }
         }
-        return ScheduleHoursChoice(input.customWord, start, end, breakRemoved = fields.isBreakRemoved, rate = fields.otMultiplierOverride)
+        return true
     }
 
     private suspend fun breakWarning(f: Fixed, i: Inputs, message: String): BreakWarning? {

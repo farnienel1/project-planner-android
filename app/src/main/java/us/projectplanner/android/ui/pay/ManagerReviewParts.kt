@@ -23,6 +23,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,12 +46,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
+import us.projectplanner.android.data.BookingChanges
 import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerDraftRevision
 import us.projectplanner.android.data.ManagerLabourLine
 import us.projectplanner.android.data.ManagerLateExtra
 import us.projectplanner.android.data.ManagerSheet
@@ -62,6 +66,7 @@ import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryDecisions
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
+import us.projectplanner.android.rulebook.TimesheetCorrection
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -88,6 +93,18 @@ internal data class ManagerReviewActions(
     val onAskRemoval: (ManagerSheetRequest, ManagerLabourLine) -> Unit = { _, _ -> },
     val onRemove: () -> Unit = {},
     val onCloseRemoval: () -> Unit = {},
+    /** ⚙ on a labour line. */
+    val onEditHours: (ManagerSheetRequest, ManagerLabourLine) -> Unit = { _, _ -> },
+    /** Make changes (the sign-off it was pressed on), or null: stop making them. */
+    val onMakeChanges: (String?) -> Unit = {},
+    /** Cancel changes, once agreed to. */
+    val onCancelChanges: (ManagerSheetRequest) -> Unit = {},
+    /** "Correct this timesheet" on an exported sheet: its next revision. */
+    val onCreateRevision: (ManagerSheetRequest) -> Unit = {},
+    /** "Save changes and send" on a draft revision. */
+    val onSendRevision: (ManagerSheetRequest) -> Unit = {},
+    /** "Cancel revision", once agreed to, and the version the draft corrects. */
+    val onCancelRevision: (ManagerSheetRequest, String) -> Unit = { _, _ -> },
 )
 
 /** What is saving, for a labour line, a late extra and the signature. */
@@ -95,6 +112,8 @@ internal fun lineKey(line: ManagerLabourLine) = lineKey(line.id)
 internal fun lineKey(lineId: String) = "line:$lineId"
 internal fun lateKey(entry: SheetEntry) = "late:${entry.id}"
 internal const val SIGN_KEY = "sign"
+internal const val CANCEL_KEY = "cancelChanges"
+internal const val REVISION_KEY = "revision"
 
 /**
  * Review Timesheet once the pay run's bookings and pay are read (parity A67; iOS `OperativeTimesheetReviewView`,
@@ -102,19 +121,105 @@ internal const val SIGN_KEY = "sign"
  * sign-off, the signatures and the sign-off. Every line, figure and what may be pressed is [ManagerSheet]'s.
  */
 internal fun LazyListScope.managerReviewItems(sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
+    managed.cards?.let { cards -> item { OwnStatusCard(cards.status) } }
+    managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
+    if (managed.correction != null || managed.cancelChanges != null) item { CorrectionCard(managed, review.ui, actions) }
+    managed.cards?.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changes") } }
     if (managed.notices.isNotEmpty()) item { SheetNoticesCard(managed.notices) }
+    managed.cards?.takeIf { it.earlier.isNotEmpty() }?.let { cards -> item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) } }
     item { GroupTitle(stringResource(R.string.pay_manager_breakdown)) }
     item { BreakdownCard(sheet, managed, review.ui, actions) }
     reviewEntries(sheet, review)
     if (managed.lateExtras.isNotEmpty()) {
         item { GroupTitle(stringResource(R.string.pay_manager_late_title)) }
-        item { LateExtrasCard(managed, review.ui, actions) }
+        item { LateExtrasCard(managed, review, actions) }
     }
     reviewSignatures(sheet)
     when (val signOff = managed.signOff) {
         ManagerSignOff.None -> Unit
         ManagerSignOff.Done -> reviewSignOff(sheet)
         is ManagerSignOff.Open -> item { SignOffPart(signOff, review.ui, actions) }
+    }
+}
+
+/**
+ * "Correct this timesheet" on a signed-off sheet (iOS `TimesheetCorrectionEntryView`; web's status card): its button and what
+ * it does, or only why nothing can be corrected here. While making changes: what ⚙ and ✕ do now, and "Stop making changes".
+ * Under them "Cancel changes" once something was changed, which asks first.
+ */
+@Composable
+private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val correction = managed.correction
+    val cancel = managed.cancelChanges
+    PPCard(tag = "pay.manager.correct") {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (correction != null && managed.making) {
+                Text(correction.activeNote, style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
+                CorrectionButton(correction.stopLabel, enabled = ui.busy == null, tag = "pay.manager.correct.stop") { actions.onMakeChanges(null) }
+            } else if (correction != null) {
+                if (correction.action == TimesheetCorrection.MAKE_CHANGES) {
+                    CorrectionButton(correction.label, enabled = ui.busy == null, tag = "pay.manager.correct.button") { actions.onMakeChanges(correction.signedOff) }
+                } else if (correction.action == TimesheetCorrection.CREATE_REVISION) {
+                    CorrectionButton(correction.label, enabled = ui.busy == null, tag = "pay.manager.correct.button") { actions.onCreateRevision(managed.request) }
+                    if (ui.busy == REVISION_KEY) SavingText("pay.manager.correct.saving")
+                } else Text(correction.label, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.manager.correct.label"))
+                correction.help?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.manager.correct.help")) }
+            }
+            if (cancel != null) {
+                CorrectionButton(cancel.label, enabled = ui.busy == null, tag = "pay.manager.cancelChanges", destructive = true) { asking = true }
+                if (ui.busy == CANCEL_KEY) SavingText("pay.manager.cancelChanges.saving")
+            }
+        }
+    }
+    if (asking && cancel != null) AskFirst(cancel.label, cancel.question, stringResource(R.string.pay_manager_keep_changes), "pay.manager.cancelChanges", onKeep = { asking = false }) {
+        asking = false
+        actions.onCancelChanges(managed.request)
+    }
+}
+
+/** A red question before something is undone or deleted: [label] does it, [keep] leaves it. */
+@Composable
+private fun AskFirst(label: String, question: String, keep: String, tag: String, onKeep: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text(label) },
+    text = { Text(question) },
+    confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("$tag.confirm")) { Text(label, color = PPInk.RedText) } },
+    dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("$tag.keep")) { Text(keep) } },
+    modifier = Modifier.testTag("$tag.ask"),
+)
+
+/**
+ * A revision this reviewer has not sent yet (iOS `TimesheetRevisionDraftButtons` in the status card): "Save changes and send"
+ * is grey until something differs from the exported timesheet, "Cancel revision" asks first, and the line under them says
+ * what to do.
+ */
+@Composable
+private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val draft = revision.draft
+    PPCard(tag = "pay.manager.revision") {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { actions.onSendRevision(managed.request) }, enabled = draft.canSend && ui.busy == null, shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pay.manager.revision.send"),
+            ) { Text(draft.sendLabel, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+            CorrectionButton(draft.cancelLabel, enabled = ui.busy == null, tag = "pay.manager.revision.cancel", destructive = true) { asking = true }
+            if (ui.busy == REVISION_KEY) SavingText("pay.manager.revision.saving")
+            Text(draft.help, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.manager.revision.help"))
+        }
+    }
+    if (asking) AskFirst(draft.cancelLabel, revision.question, stringResource(R.string.pay_manager_keep_revision), "pay.manager.revision.cancel", onKeep = { asking = false }) {
+        asking = false
+        actions.onCancelRevision(managed.request, revision.previousId)
+    }
+}
+
+@Composable
+private fun CorrectionButton(label: String, enabled: Boolean, tag: String, destructive: Boolean = false, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {
+        Text(label, fontWeight = FontWeight.SemiBold, color = if (!enabled) PPInk.Ink2 else if (destructive) PPInk.RedText else PPInk.BlueText)
     }
 }
 
@@ -187,8 +292,9 @@ private val WORD_END = Regex("\\s+|(?<=[-/])")
 
 /**
  * iOS `managerPayrollLineRow`: the day, the line's title and times, an overtime line's calculation, the overlap chip, the
- * amount (with the old one struck through beside it), and ✓ and ✕ (its booking: [BookingRemovalDialog]) while the sheet is open
- * for review. A declined line is struck through at 55 %. ⚙ (change the hours) is not built here yet.
+ * amount (with the old one struck through beside it), and its buttons: ✓ while the sheet is open for review, ✕ (its booking:
+ * [BookingRemovalDialog]) and ⚙ (its booking's hours) also while making changes and on a revision not signed yet. A declined
+ * line is struck through at 55 %.
  */
 @Composable
 private fun LabourLineRow(line: ManagerLabourLine, ui: SheetReviewUi, actions: ManagerReviewActions, managed: ManagerSheet) {
@@ -232,16 +338,21 @@ private fun LabourLineRow(line: ManagerLabourLine, ui: SheetReviewUi, actions: M
                 Text(line.amount, fontWeight = FontWeight.Bold, color = if (line.amountWas != null) PPInk.BlueText else PPInk.Ink, modifier = Modifier.testTag("$tag.amount"))
             }
         }
-        if (line.canApprove) {
+        val open = managed.changes == BookingChanges.OPEN
+        if (line.canApprove || open && (line.canRemoveBooking || line.canEditBooking)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionButton(
+                if (line.canApprove) ActionButton(
                     Icons.Rounded.Check, PPInk.Green, selected = !declined, inactive = declined, enabled = ui.busy == null,
                     label = stringResource(R.string.pay_review_approve, "$day ${line.title}"), tag = "$tag.approve",
                 ) { actions.onSave(managed.request, lineKey(line), ManagerAction.ApproveLine(line.id)) {} }
-                if (line.canRemoveBooking) ActionButton(
-                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = !declined, enabled = ui.busy == null,
+                if (open && line.canRemoveBooking) ActionButton(
+                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = line.canApprove && !declined, enabled = ui.busy == null,
                     label = stringResource(R.string.pay_manager_remove_booking, "$day ${line.title}"), tag = "$tag.remove",
                 ) { actions.onAskRemoval(managed.request, line) }
+                if (open && line.canEditBooking) ActionButton(
+                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = ui.busy == null,
+                    label = stringResource(R.string.pay_manager_edit_hours, "$day ${line.title}"), tag = "$tag.edit",
+                ) { actions.onEditHours(managed.request, line) }
                 if (ui.busy == lineKey(line)) SavingText("$tag.saving")
             }
         }
@@ -255,7 +366,7 @@ private fun SavingText(tag: String) {
 
 /** iOS `reviewLateExtrasCard`: price work and expenses the person added after sign-off, each decided and saved by itself. */
 @Composable
-private fun LateExtrasCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun LateExtrasCard(managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
     PPCard(tag = "pay.manager.late") {
         managed.lateExtrasNote?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("pay.manager.late.note"))
@@ -263,15 +374,16 @@ private fun LateExtrasCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
         }
         managed.lateExtras.forEachIndexed { i, late ->
             if (i > 0) RowDivider()
-            LateExtraRow(late, i, managed, ui, actions)
+            LateExtraRow(late, i, managed, review, actions)
         }
     }
 }
 
 /** iOS `lateExtraReviewRow`: ✓ ✕ ⚙ with nothing chosen while it waits, or where it stands. */
 @Composable
-private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions) {
     val entry = late.entry
+    val ui = review.ui
     val tag = "pay.manager.late.$index"
     val declined = entry.decision == TimesheetEntryDecisions.DECLINED
     val approved = entry.decision == TimesheetEntryDecisions.APPROVED || entry.decision == "edited"
@@ -295,6 +407,7 @@ private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerShe
                 modifier = Modifier.padding(start = 8.dp).testTag("$tag.amount"),
             )
         }
+        EvidenceLinks(entry.evidence, entry.legacyReceipt, tag, review.onOpenFile)
         if (late.reviewable) {
             val free = ui.busy == null
             fun decide(decision: String) =

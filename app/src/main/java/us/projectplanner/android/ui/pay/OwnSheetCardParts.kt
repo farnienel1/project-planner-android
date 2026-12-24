@@ -83,7 +83,7 @@ internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit
 
 /** iOS `TimesheetEarlierVersionsList`: each version before this one and when it was exported, read only. */
 @Composable
-private fun EarlierVersionsCard(title: String, versions: List<EarlierVersion>, timeZone: String) {
+internal fun EarlierVersionsCard(title: String, versions: List<EarlierVersion>, timeZone: String) {
     PPCard(tag = "pay.sheet.earlier") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)

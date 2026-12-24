@@ -16,10 +16,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.BookingHours
+import us.projectplanner.android.data.BookingHoursAsked
 import us.projectplanner.android.data.BookingRemoval
 import us.projectplanner.android.data.BookingRemovalAsked
+import us.projectplanner.android.data.HoursTyped
 import us.projectplanner.android.data.ManagerAction
-import us.projectplanner.android.data.ManagerBookingRemover
+import us.projectplanner.android.data.ManagerBookingEditor
 import us.projectplanner.android.data.ManagerLabourLine
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.ManagerSheetRequest
@@ -40,6 +43,8 @@ import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
+import us.projectplanner.android.data.ReviewerChangesUndo
+import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.EntryReviewOutcome
 import us.projectplanner.android.data.AmountEditOutcome
@@ -69,11 +74,16 @@ import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.schedulewizard.HoursReview
+import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
+import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import us.projectplanner.android.data.RevisionOutcome
+import us.projectplanner.android.data.TimesheetRevisions
 
 /**
  * The pay pages' data for the session: one [PayData] (its listeners shared by every pay page) and one state per open
@@ -86,7 +96,9 @@ class PayViewModel @Inject constructor(
     private val amountEditor: TimesheetEntryAmountEditor,
     private val ownSaver: OwnTimesheetSaver,
     private val managerSaver: ManagerTimesheetSaver,
-    private val bookingRemover: ManagerBookingRemover,
+    private val bookingEditor: ManagerBookingEditor,
+    private val changesUndo: ReviewerChangesUndo,
+    private val revisions: TimesheetRevisions,
     private val entriesSaver: OwnTimesheetEntriesSaver,
     private val revisions: OwnTimesheetRevisions,
     private val ownNotes: OwnTimesheetNotes,
@@ -110,6 +122,11 @@ class PayViewModel @Inject constructor(
 
     /** ✕ on a labour line of the sheet under review: the open question, or what came of it. */
     val removal: StateFlow<BookingRemovalUi> = removalState.asStateFlow()
+
+    private val hoursState = MutableStateFlow<LineHoursSheet?>(null)
+
+    /** ⚙ on a labour line of the sheet under review: its open Edit Hours sheet. */
+    val hoursSheet: StateFlow<LineHoursSheet?> = hoursState.asStateFlow()
 
     private val signState = MutableStateFlow(SheetSignUi())
 
@@ -167,6 +184,7 @@ class PayViewModel @Inject constructor(
         claimForms.clear()
         reviewState.value = SheetReviewUi()
         removalState.value = BookingRemovalUi()
+        hoursState.value = null
         signState.value = SheetSignUi()
         correctionState.value = SheetCorrectionUi()
         closeEntryForm()
@@ -350,13 +368,13 @@ class PayViewModel @Inject constructor(
         ManagerSaveOutcome.Unconfirmed -> context.getString(unconfirmed)
     }
 
-    /** ✕ on a labour line: the rulebook's question before the booking changes ([ManagerBookingRemover.ask]), or why it cannot. */
+    /** ✕ on a labour line: the rulebook's question before the booking changes ([ManagerBookingEditor.ask]), or why it cannot. */
     fun askRemoval(request: ManagerSheetRequest, line: ManagerLabourLine) {
         val session = session ?: return
         if (reviewState.value.busy != null) return
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(line))
         viewModelScope.launch {
-            val asked = bookingRemover.ask(session, request, line)
+            val asked = bookingEditor.ask(session, request, line)
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(
                 documentId = request.documentId, request = request,
@@ -366,7 +384,7 @@ class PayViewModel @Inject constructor(
         }
     }
 
-    /** The reviewer agreed to the open question: the booking changes ([ManagerBookingRemover.remove]). */
+    /** The reviewer agreed to the open question: the booking changes ([ManagerBookingEditor.remove]). */
     fun removeBooking() {
         val session = session ?: return
         val open = removalState.value
@@ -376,15 +394,106 @@ class PayViewModel @Inject constructor(
         removalState.value = BookingRemovalUi()
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = lineKey(removal.lineId))
         viewModelScope.launch {
-            val outcome = bookingRemover.remove(session, request, removal)
+            val outcome = bookingEditor.remove(session, request, removal)
             reviewState.value = SheetReviewUi(documentId = request.documentId)
             removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
+        }
+    }
+
+    /** Cancel changes, agreed to ([ReviewerChangesUndo]); [onDone] runs once everything is back as it was. */
+    fun cancelChanges(request: ManagerSheetRequest, onDone: () -> Unit = {}) {
+        val session = session ?: return
+        if (reviewState.value.busy != null) return
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = CANCEL_KEY)
+        viewModelScope.launch {
+            val outcome = changesUndo.cancel(session, request)
+            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(outcome))
+            if (outcome is ManagerSaveOutcome.BookingChanged) onDone()
+        }
+    }
+
+    /** "Correct this timesheet" on an exported sheet ([TimesheetRevisions.create]); [onOpen] shows the revision. */
+    fun createRevision(request: ManagerSheetRequest, onOpen: (String) -> Unit) = revise(request, onOpen) { revisions.create(it, request) }
+
+    /** "Save changes and send" on a draft revision ([TimesheetRevisions.send]). */
+    fun sendRevision(request: ManagerSheetRequest) = revise(request, {}) { revisions.send(it, request) }
+
+    /** "Cancel revision", agreed to ([TimesheetRevisions.cancel]); [onOpen] shows the version it corrected. */
+    fun cancelRevision(request: ManagerSheetRequest, previousId: String, onOpen: (String) -> Unit) = revise(request, onOpen) { revisions.cancel(it, request, previousId) }
+
+    private fun revise(request: ManagerSheetRequest, onOpen: (String) -> Unit, act: suspend (Session) -> RevisionOutcome) {
+        val session = session ?: return
+        if (reviewState.value.busy != null) return
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = REVISION_KEY)
+        viewModelScope.launch {
+            val outcome = act(session)
+            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            when (outcome) {
+                is RevisionOutcome.Open -> {
+                    outcome.message?.let { removalState.value = BookingRemovalUi(documentId = outcome.documentId, notice = it) }
+                    onOpen(outcome.documentId)
+                }
+                is RevisionOutcome.Told -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = outcome.message)
+                is RevisionOutcome.Stopped -> removalState.value = BookingRemovalUi(
+                    documentId = request.documentId,
+                    notice = managerWords(outcome.outcome, notNow = R.string.pay_manager_revision_not_now, unconfirmed = R.string.pay_manager_booking_unconfirmed),
+                )
+            }
         }
     }
 
     /** The question was turned down, or the notice was read. */
     fun closeRemoval() {
         removalState.value = BookingRemovalUi()
+    }
+
+    /** ⚙ on a labour line: its booking's hours ([ManagerBookingEditor.hours]) on the Edit Hours sheet, or why they cannot be changed. */
+    fun editHours(request: ManagerSheetRequest, line: ManagerLabourLine) {
+        val session = session ?: return
+        val engine = engine ?: return
+        if (reviewState.value.busy != null || hoursState.value != null) return
+        val key = lineKey(line)
+        reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
+        viewModelScope.launch {
+            val asked = bookingEditor.hours(session, request, line)
+            reviewState.value = SheetReviewUi(documentId = request.documentId)
+            when (asked) {
+                is BookingHoursAsked.No -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(asked.outcome))
+                is BookingHoursAsked.Open -> hoursState.value = LineHoursSheet(request.documentId, hoursSheet(engine, session, request, asked.hours))
+            }
+        }
+    }
+
+    private fun hoursSheet(engine: RulebookEngine, session: Session, request: ManagerSheetRequest, hours: BookingHours): WizardHoursSheet {
+        fun typed(choice: ScheduleHoursChoice) = HoursTyped(choice.start.orEmpty(), choice.end.orEmpty(), choice.breakRemoved, choice.rate)
+        val input = WizardHoursSheetInput(
+            dayKeys = listOf(hours.dayKey),
+            policies = mapOf(hours.dayKey to hours.policy),
+            policyState = hours.policyState,
+            organization = hours.organization,
+            weekendNotes = emptyList(),
+            customWord = hours.customSlot,
+            opening = hours.start to hours.end,
+            initial = ScheduleHoursChoice(hours.customSlot, hours.start, hours.end, hours.breakRemoved, hours.rate),
+            personName = null,
+            review = HoursReview(
+                subtitle = hours.subtitle,
+                note = hours.note,
+                overtimeLine = hours.overtimeLine,
+                amount = { bookingEditor.preview(session, hours, typed(it)) },
+                save = { choice ->
+                    val outcome = bookingEditor.saveHours(session, request, hours, typed(choice))
+                    if (outcome is ManagerSaveOutcome.BookingChanged) {
+                        // Saved: the sheet closes, and the page says where the change went (iOS `reviewBookingNotice`).
+                        removalState.value = BookingRemovalUi(documentId = request.documentId, notice = outcome.message)
+                        null
+                    } else if (outcome == ManagerSaveOutcome.Busy) context.getString(R.string.pay_manager_booking_busy)
+                    else removalWords(outcome)
+                },
+            ),
+        )
+        return WizardHoursSheet(engine, session.timeZone, viewModelScope, input) { hoursState.value = null }
     }
 
     private fun removalWords(outcome: ManagerSaveOutcome): String? =
@@ -507,6 +616,9 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
     PayLoad.RulesUnavailable -> PageState.RulesUnavailable
     is PayLoad.Ready -> PageState.Ready(value, offline)
 }
+
+/** The Edit Hours sheet open over the sheet [documentId]. */
+class LineHoursSheet(val documentId: String, val sheet: WizardHoursSheet)
 
 /** ✕ on a labour line of the sheet [documentId]: the question that is open ([removal]), or what to tell the reviewer ([notice]). */
 data class BookingRemovalUi(

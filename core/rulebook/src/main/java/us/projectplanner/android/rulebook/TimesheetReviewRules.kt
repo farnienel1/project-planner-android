@@ -110,3 +110,11 @@ suspend fun RulebookEngine.timesheetEntryEffectiveAmount(decision: String, revis
         "timesheetEntryEffectiveAmount",
         args(JsonPrimitive(decision), revisedAmount?.let(::JsonPrimitive) ?: JsonNull, JsonPrimitive(amount)),
     ).valueOrNull().numberAnswer()
+
+/**
+ * `timesheetEntryDeclinedWaiting(entry)` (1.167.0) for each of [entries] (`{ managerDecision, managerRevisedAmount }`): one the
+ * line manager declined and the person has changed since. It pays nothing until it is reviewed again. No iOS wrapper yet.
+ */
+suspend fun RulebookEngine.timesheetEntriesDeclinedWaiting(entries: List<JsonObject>): List<Boolean>? =
+    if (entries.isEmpty()) emptyList()
+    else batchInTrips(entries.map { RuleCall("timesheetEntryDeclinedWaiting", args(it)) }).map { it.valueOrNull().boolAnswer() ?: return null }
