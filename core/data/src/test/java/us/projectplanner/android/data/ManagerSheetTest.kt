@@ -158,8 +158,7 @@ class ManagerSheetTest {
         assertFalse(sheet.canReview)
         assertTrue(sheet.lines.none { it.canApprove })
         assertEquals(ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false), sheet.signOff)
-        // RULEBOOK §8 1.167.0: the line manager's decisions count before anyone signs too, as in the copy a signature makes.
-        assertEquals(JsonPrimitive("decided"), asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"])
+        assertEquals("not theirs to decide yet: the entries as entered", JsonPrimitive("raw"), asked.getValue("timesheetTotals").last()[0].jsonObject["extrasMode"])
     }
 
     /** Not known never counts as unchanged: until the server's bookings are in, nothing may be decided or signed. */

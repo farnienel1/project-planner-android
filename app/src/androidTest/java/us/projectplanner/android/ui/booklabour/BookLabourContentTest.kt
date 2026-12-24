@@ -571,7 +571,8 @@ class BookLabourContentTest {
                 rule.textOf("bookYourself.standardDay").assertStandsOutInDark()
                 on("managerSelfBookingEntry.AM")
                 rule.textOf("managerSelfBookingEntry.AM").assertStandsOutInDark()
-                rule.textOf("managerSelfBookingEntry.PM").assertStandsOutInDark()
+                // "PM" is the chosen one here: white on the blue fill, the same in both modes.
+                rule.textOf("managerSelfBookingEntry.FULL_DAY").assertStandsOutInDark()
             }
         }
     }
