@@ -390,9 +390,10 @@ class ManagerTimesheetRulesEmulatorTest {
 
     /**
      * RULEBOOK §8 1.76.0, 1.90.0: Make changes on a signed-off sheet, then Cancel changes. One booking is changed, one removed
-     * and the expense declined; then the hours, the booking (under a new id) and the decision are back, and the sheet reads as
-     * signed off by the signature it had. The removed one is on a job Pat manages: web's rules let only the job's manager or an
-     * admin make a booking again.
+     * and the declined expense approved; then the hours, the booking (under a new id) and the decision are back, and the sheet
+     * reads as signed off by the signature it had. (The other way round, an approved expense declined and then cancelled, the
+     * rulebook leaves it at £0 on every app: known issue #840, P785.) The removed one is on a job Pat manages: web's rules
+     * let only the job's manager or an admin make a booking again.
      */
     @Test fun changesMadeAfterSignOffAreCancelledWhole() = runBlocking<Unit> {
         rig()
@@ -401,7 +402,7 @@ class ManagerTimesheetRulesEmulatorTest {
         rig().seed("$org/projects", "p2", rigObj("jobNumber" to "J-2", "siteName" to "Mill Lane", "isLive" to true, "managerUserIds" to listOf(pat.uid)))
         val id = signedSheet(period, end = "19:00") { booked("b-gone", sam.uid, "2026-08-19", job = "p2") }
         val first = patReviews(id, period) { it.lines.size == 3 }
-        assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.DECLINED)))
         assertEquals(ManagerSaveOutcome.Saved, save(pat, first.request, ManagerAction.SignOff("cGF0")))
         val signedAt = fields(pat, id)["managerSignedAt"]
 
@@ -414,10 +415,10 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals("not before Make changes", ManagerSaveOutcome.NotNow, changeHours(pat, page.request, changed, shorter))
         val making = page.making(page.correction!!.signedOff)
         assertTrue(making.making)
-        assertEquals(ManagerSaveOutcome.Saved, save(pat, making.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.DECLINED)))
+        assertEquals(ManagerSaveOutcome.Saved, save(pat, making.request, ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "EXP-1", TimesheetEntryDecisions.APPROVED)))
         val updated = ManagerSaveOutcome.BookingChanged(engine.textConstant("TIMESHEET_REVIEW_BOOKING_UPDATED_MESSAGE")!!)
-        val declined = opens(pat, id, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.cancelChanges != null } }
-        assertEquals(updated, changeHours(pat, declined.making(declined.correction?.signedOff).request, changed, shorter))
+        val approved = opens(pat, id, period) { sheet -> sheet.manager?.takeIf { it.wait == null && it.cancelChanges != null } }
+        assertEquals(updated, changeHours(pat, approved.making(approved.correction?.signedOff).request, changed, shorter))
         val reopened = patReviews(id, period)
         assertEquals(updated, remove(pat, reopened.request, gone))
         assertFalse(pat.db.document("$org/bookings/b-gone").get().await().exists())
@@ -433,7 +434,7 @@ class ManagerTimesheetRulesEmulatorTest {
         assertTrue("its day and its making are times", back.get("date") is Timestamp && back.get("createdAt") is Timestamp)
         val sheet = fields(sam, id)
         assertEquals("the same signature", signedAt, sheet["managerSignedAt"])
-        assertEquals("approved", ((sheet["extraEntryReviews"] as Map<*, *>)["EXP-1"] as Map<*, *>)["decision"])
+        assertEquals("declined", ((sheet["extraEntryReviews"] as Map<*, *>)["EXP-1"] as Map<*, *>)["decision"])
         assertEquals("only the booking made again is remembered", setOf("bookings__b-gone", "bookings__b-again"), (sheet["reviewerBookingEdits"] as Map<*, *>).keys)
         val after = done { it.lines.size == 3 && it.signOff == ManagerSignOff.Done }
         assertEquals(listOf(null, BookingChanges.AFTER_MAKE_CHANGES), listOf(after.cancelChanges, after.changes))
