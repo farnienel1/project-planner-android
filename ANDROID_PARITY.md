@@ -80,7 +80,7 @@ Columns: iOS / Web = the platform has it (Y), does not (—), or partly (part). 
 |---|---|---|---|---|---|---|
 | Role-based pages (`navigationPages`) | Y | Y | Done | P0 | `ui/nav/MenuCatalog.kt:282` `sectionsFor(pages)`; `MenuRules.kt` | — |
 | Switch organisation | Y | Y | Done | P0 | `ui/switchorg/SwitchOrganisationScreen.kt` | — (A8 ✅) |
-| Main shell: bottom bar, role tabs, edit bar | Y | part | Partial | P0 | `ui/tabs/MainTabs.kt`, `TabBarViewModel.kt` | — (A9 ✅) |
+| Main shell: bottom bar, role tabs, edit bar | Y | Y | Done | P0 | `ui/tabs/MainTabs.kt`, `TabBarViewModel.kt` | — (A9 ✅) |
 | More sheet (NAVIGATE/TOOLS/TEAM/APP) | Y | Y | Partial | P1 | `ui/nav/MenuCatalog.kt:253-280` | Clients and Job types rows are left out until their pages are built (#560) |
 | Organisation settings hub | Y | Y | Partial | P1 | `ui/orgsettings/OrgSettingsHubScreen.kt` | Hub read only; sub-pages edit (below) |
 | Company details, currency | Y | Y | Partial | P1 | `ui/orgsettings/` | Saves (A71) |
@@ -114,7 +114,7 @@ Columns: iOS / Web = the platform has it (Y), does not (—), or partly (part). 
 | Book labour (from Daily Overview) | Y | Y | Partial | P0 | `ui/booklabour/BookLabourScreen.kt`; string `book_labour_unlisted_note` | Lists and books everyone the iPhone does (#144); small differences (#500 to #504) |
 | Job scheduling week grid | Y | Y | Partial | P0 | `ui/schedule/JobSchedulingScreen.kt` | A whole group booking can't be edited in one go (#92) |
 | Schedule booking, select people | Y | Y | Partial | P0 | `ui/schedulewizard/ScheduleBookingScreen.kt` | No trade picker (#139) |
-| Clash / leave gate ("Check these days") | Y | Y | Partial | P0 | `BookingLeaveGateSheet.kt` | Double bookings and leave are both listed; the ✅ is for the coordinator to confirm (A31) |
+| Clash / leave gate ("Check these days") | Y | Y | Done | P0 | `BookingLeaveGateSheet.kt` | Double bookings and leave are both listed (A31 ✅) |
 | Booking hours editor (rate, break, delete) | Y | Y | Partial | P0 | `core/rulebook/.../BookingEditRules.kt`; `ui/booking/` | The overtime reopen and "Booking cancelled" notices are built; small differences (A32) |
 | Schedule subcontractor / edit | Y | Y | Partial | P1 | `ui/schedulesub/ScheduleSubcontractorScreen.kt` | A firm's people can be ticked (#146); small differences (#147) |
 | Booking toast | Y | — | Done | P2 | `ui/shell/BookingToast.kt` | — |
@@ -134,7 +134,7 @@ Columns: iOS / Web = the platform has it (Y), does not (—), or partly (part). 
 
 | Feature | iOS | Web | Android status | Priority | Evidence | What's missing / blocker |
 |---|---|---|---|---|---|---|
-| Projects / Small works lists | Y | Y | Partial | P0 | `ui/works/` | Compared line by line in #371; the ✅ is for the coordinator to confirm (A37) |
+| Projects / Small works lists | Y | Y | Done | P0 | `ui/works/` | — (A37 ✅) |
 | My works picker | Y | Y | Done | P1 | `ui/works/` (A38) | — |
 | Job detail (hero, tiles, details, location) | Y | Y | Partial | P0 | `ui/job/JobDetailScreen.kt`; every `JobTile` routed (`PageRegistry.kt` `Routes.JOB`) | A39 detail |
 | Create / edit job, managers, map pin | Y | Y | Partial | P1 | `ui/jobedit/JobFormScreen.kt`, `JobEditFlags.ENABLED = true` | Online only; no map pin (#148) and no "Create client…" shortcuts (#149) |
