@@ -473,4 +473,71 @@ class TaskEditControllerTest {
         assertTrue(engine.missed.toString(), engine.missed.isEmpty())
         job.cancel()
     }
+
+    // MARK: - Android closed the app behind the camera or a file picker
+
+    @Test fun aNewTaskComesBackAsItWasTyped() = runTest {
+        val first = withFiles(FakeEditing())
+        assertNull("closed: nothing to keep", first.filled())
+        first.openNew(board(), "J1")
+        runCurrent()
+        first.change(first.form.value!!.draft.copy(title = "Fix gate", details = "Rear gate"))
+        first.addItem()
+        first.changeItem("NEW", "Hinges")
+        pick(first, "one.jpg")
+        val filled = first.filled()!!
+
+        val again = withFiles(FakeEditing())
+        again.reopen(board(), null, filled)
+        runCurrent()
+        val ui = again.form.value!!
+        assertEquals(listOf("Fix gate", "Rear gate", "J1"), with(ui.draft) { listOf(title, details, locationId) })
+        assertEquals(listOf("Hinges"), ui.draft.items.map { it.title })
+        assertEquals(listOf("one.jpg"), again.files!!.ui.value!!.files.map { it.name })
+        assertTrue("Cancel still asks before it is thrown away", ui.changed)
+
+        // Still open (the phone was only turned): what was typed since stays.
+        again.change(ui.draft.copy(title = "Fix rear gate"))
+        again.reopen(board(), null, filled)
+        runCurrent()
+        assertEquals("Fix rear gate", again.form.value!!.draft.title)
+
+        // While it is being saved nothing is kept: a form brought back then could make the task twice.
+        uploads.holds["one.jpg"] = CompletableDeferred()
+        again.saveForm()
+        runCurrent()
+        assertTrue(again.form.value!!.busy)
+        assertNull(again.filled())
+    }
+
+    @Test fun anEditAndTheCompleteStepComeBackOnTheirOwnTask() = runTest {
+        val editing = withFiles(FakeEditing())
+        editing.openEdit(board(), task)
+        runCurrent()
+        editing.change(editing.form.value!!.draft.copy(title = "Fix front gate"))
+        val typed = editing.filled()!!
+        val edited = withFiles(FakeEditing())
+        // Not New task's.
+        edited.reopen(board(), null, typed)
+        runCurrent()
+        assertNull(edited.form.value)
+        edited.reopen(board(), task, typed)
+        runCurrent()
+        assertEquals("T1" to "Fix front gate", edited.form.value!!.let { it.editingId to it.draft.title })
+
+        val completing = withFiles(FakeEditing())
+        completing.openComplete(task, isAssignee = true)
+        runCurrent()
+        completing.toggleTick("i1")
+        runCurrent()
+        completing.changeNotes("Lock fitted")
+        pick(completing, "done.jpg")
+        val again = withFiles(FakeEditing())
+        again.reopen(board(mine = setOf("T1")), task, completing.filled()!!)
+        runCurrent()
+        val step = again.complete.value!!
+        assertEquals(listOf("i1") to "Lock fitted", step.ticks to step.notes)
+        assertTrue(step.isAssignee)
+        assertEquals(listOf("done.jpg"), again.files!!.ui.value!!.files.map { it.name })
+    }
 }

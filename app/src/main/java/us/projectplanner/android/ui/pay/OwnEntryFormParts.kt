@@ -26,18 +26,39 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.serialization.Serializable
 import us.projectplanner.android.R
+import us.projectplanner.android.data.OwnEntryRef
+import us.projectplanner.android.data.OwnSheetEntries
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.pay.claims.ClaimFormActions
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 
-/** The open Add / Edit form of the person's own timesheet [documentId]. */
-class OwnEntryForm(val documentId: String, val kind: String, val form: ClaimFormController, val words: ClaimWords, val look: OwnEntryFormLook)
+/** The open Add / Edit form of the [entry] of the person's own timesheet [documentId]; [isNew]: Add. */
+class OwnEntryForm(val documentId: String, val entry: OwnEntryRef, val isNew: Boolean, val form: ClaimFormController, val words: ClaimWords, val look: OwnEntryFormLook) {
+    val kind: String get() = entry.kind
+
+    @Serializable
+    private data class Filled(val kind: String, val id: String, val late: Boolean, val isNew: Boolean, val form: String)
+
+    /** The entry and its form ([ClaimFormController.filled]), as the page keeps them for when Android closes the app. */
+    fun filled(): String? = form.filled()?.let { Filled(entry.kind, entry.id, entry.late, isNew, it).asFilled() }
+
+    /** What [filled] kept. */
+    class Before(val entry: OwnEntryRef, val isNew: Boolean, val form: String)
+
+    companion object {
+        fun before(filled: String): Before? = readFilled<Filled>(filled)?.let { Before(OwnEntryRef(it.kind, it.id, it.late), it.isNew, it.form) }
+    }
+}
 
 /** What the claim form says differently on a timesheet (iOS `TimesheetMoneyEntrySheet`): its title and its save button. */
 data class OwnEntryFormLook(val title: String, val saveChanges: String) {
@@ -58,11 +79,15 @@ data class OwnEntryFormLook(val title: String, val saveChanges: String) {
     }
 }
 
-/** The open form over the sheet [documentId], if there is one. */
+/** The open form over the sheet [documentId], if there is one. [entries]: what the person may change on it, once it is loaded. */
 @Composable
-internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String) {
+internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: OwnSheetEntries?) {
     val open by vm.entryForm.collectAsStateWithLifecycle()
-    val entry = open?.takeIf { it.documentId == documentId } ?: return
+    val entry = open?.takeIf { it.documentId == documentId }
+    // Android closed the app with the form open (behind the camera, say): it opens again as it was.
+    val filled = rememberFilledForm(documentId) { entry?.filled() }
+    LaunchedEffect(entries != null) { if (entries != null) filled.take()?.let { vm.reopenEntry(entries, it) } }
+    if (entry == null) return
     val online by vm.online.collectAsStateWithLifecycle()
     LaunchedEffect(online, entry) { entry.form.refreshGate() }
     ClaimFormRoute(vm, entry.form, entry.kind, entry.words, onClose = vm::closeEntryForm, timesheet = entry.look)

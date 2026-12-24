@@ -4,6 +4,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,8 +44,14 @@ class LegalTermsViewModel @Inject constructor(
     private val _ui = MutableStateFlow(LegalTermsUi())
     val ui: StateFlow<LegalTermsUi> = _ui.asStateFlow()
 
+    /** An acceptance on its way. */
+    private var accepting: Job? = null
+
     fun keepFor(userId: String) {
-        if (_ui.value.userId != userId) _ui.value = LegalTermsUi(userId = userId)
+        if (_ui.value.userId == userId) return
+        // What came of the former person's acceptance is never said to this one; once sent, it stays sent.
+        accepting?.cancel()
+        _ui.value = LegalTermsUi(userId = userId)
     }
 
     fun accept(documentId: String) = _ui.update { it.copy(accepted = it.accepted + documentId) }
@@ -59,7 +66,7 @@ class LegalTermsViewModel @Inject constructor(
     fun welcome(session: Session, isSuperAdmin: Boolean, onSaved: () -> Unit) {
         if (!canWelcome(isSuperAdmin)) return
         _ui.update { it.copy(saving = true, error = null) }
-        viewModelScope.launch {
+        accepting = viewModelScope.launch {
             val result = writer.accept(
                 userId = session.uid,
                 // As web and iOS: the email stored on users/{uid}, else the sign-in email.

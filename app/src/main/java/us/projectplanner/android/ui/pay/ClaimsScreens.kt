@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.site.BarPill
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.pay.claims.Approver
 import us.projectplanner.android.ui.pay.claims.ClaimCard
@@ -178,6 +179,9 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
             form?.open(null)
         }
     }
+    // Android closed the app with the form open (behind the camera, say): it opens again as it was.
+    val filled = rememberFilledForm(key) { form?.filled() }
+    LaunchedEffect(form, claims?.writable) { if (form != null && claims?.writable == true) filled.take()?.let(form::reopen) }
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     // The review plan is made again whenever the claims change (iOS makes it on every draw).
     LaunchedEffect(claims) { claims?.let(controller::claimsChanged) }
@@ -488,7 +492,7 @@ internal fun ClaimFormRoute(
     val ui by form.ui.collectAsStateWithLifecycle()
     val current = ui ?: return
     LaunchedEffect(current.done) { if (current.done) onClose() }
-    var pickingAudit by remember { mutableStateOf(false) }
+    var pickingAudit by rememberSaveable { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     val scope = rememberCoroutineScope()
     val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)

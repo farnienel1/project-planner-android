@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineSyncControl
@@ -110,6 +111,15 @@ private val summaryJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = 
 internal suspend fun RulebookEngine.withBookingTexts(changes: List<QueuedChange>): List<QueuedChange> =
     changes.map { change -> change.booking?.let { offlineSyncBookingText(it.json()) }?.takeIf(String::isNotBlank)?.let { change.copy(bookingText = it) } ?: change }
 
+/** [gone] each time the person signed in is gone: signed out, or somebody else in their place. Nobody signed in yet is no change. */
+internal suspend fun Flow<String?>.whenPersonGoes(gone: () -> Unit) {
+    var before: String? = null
+    collect { uid ->
+        if (before != null && uid != before) gone()
+        before = uid
+    }
+}
+
 /** The signed-in account and its organisation's zone, for "Not synced" and for when each change was queued. */
 private data class NotSyncedAccount(val uid: String, val timeZone: String)
 
@@ -130,8 +140,20 @@ class OfflineSyncViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val engine: RulebookEngine,
     private val opener: NotSyncedOpener,
+    lateRefusals: LateRefusals,
 ) : ViewModel() {
     private val account = MutableStateFlow<NotSyncedAccount?>(null)
+
+    init {
+        // The next person to sign in never starts on "Not synced", or with "Change not saved", because of the one before.
+        viewModelScope.launch {
+            auth.user.map { it?.uid }.whenPersonGoes {
+                account.value = null
+                opener.opened()
+                lateRefusals.shown()
+            }
+        }
+    }
 
     /** The page's words, asked each time the engine is ready; null without an answer (nothing is guessed). */
     private val texts: StateFlow<OfflineSyncResultTexts?> = engine.state.filterIsInstance<EngineState.Ready>()

@@ -474,4 +474,117 @@ class SiteAuditCreateControllerTest {
         advanceUntilIdle()
         assertEquals("p1", r.ui.draft!!.job!!.id)
     }
+
+    /** Android closed the app behind the camera, before the first item was saved: nothing of the audit is in the store yet. */
+    @Test fun thePageComesBackAsItWasLeftWhenAndroidClosedTheApp() = runTest {
+        assertNull("not open: nothing to keep", Rig(this).form.filled())
+        val first = opened()
+        first.form.edit { it.copy(customTitle = "Plant") }
+        first.form.next()
+        first.form.newItem()
+        first.form.editItem { it.copy(title = "Door") }
+        advanceUntilIdle()
+        val itemId = first.ui.item!!.id
+
+        val again = Rig(this)
+        // The camera's photo is here before the form is open again.
+        again.form.itemPhoto(picked(), itemId)
+        again.form.open(job, filled = first.form.filled())
+        advanceUntilIdle()
+        assertEquals("Plant", again.ui.draft!!.customTitle)
+        assertEquals(SiteAuditStep.Items, again.ui.step)
+        assertTrue(again.ui.jobLocked)
+        assertEquals("Door", again.ui.item!!.title)
+        assertTrue("with its photo", again.ui.canSaveItem)
+
+        // Closed again before the item was saved: its photo is kept too, unless it is gone from the phone.
+        val filled = again.form.filled()
+        val photo = again.form.photo(again.ui.item!!)!!
+        // The app's start clears photos a day old that belong to no kept draft: not this one, days later.
+        again.store.sweep(owner, System.currentTimeMillis() + 7 * 24 * 60 * 60 * 1000L)
+        val third = Rig(this)
+        third.form.open(job, filled = filled)
+        advanceUntilIdle()
+        assertEquals(photo, third.form.photo(third.ui.item!!))
+        photo.delete()
+        val fourth = Rig(this)
+        fourth.form.open(job, filled = filled)
+        advanceUntilIdle()
+        assertEquals("Door", fourth.ui.item!!.title)
+        assertFalse(fourth.ui.canSaveItem)
+    }
+
+    /** Once the phone has the draft the page keeps only which one it is (Android keeps little with a page). */
+    @Test fun anAuditOnThePhoneComesBackFromThere() = runTest {
+        val first = withItem()
+        val filled = first.form.filled()!!
+        assertFalse(filled, "Door" in filled)
+        val again = Rig(this)
+        again.form.open(filled = filled)
+        advanceUntilIdle()
+        assertEquals(listOf("Door"), again.ui.draft!!.items.map { it.title })
+        assertEquals(SiteAuditStep.Items, again.ui.step)
+        assertTrue(again.ui.jobLocked)
+    }
+
+    /** Android closed the app on the success page: that page comes back, whether the audit is still to be sent or is saved. */
+    @Test fun aSubmittedAuditComesBackOnItsOwnPage() = runTest {
+        val first = withItem()
+        first.form.next()
+        first.form.submit()
+        advanceUntilIdle()
+        val filled = first.form.filled()!!
+        val draft = first.sending.submitted.single()
+
+        // Not sent yet: the phone still has it, and the sender says where it is.
+        first.store.save(owner, draft.copy(submittedAtMs = 5_000L))
+        val waiting = Rig(this)
+        waiting.form.open(filled = filled)
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, waiting.ui.step)
+        assertNull(waiting.ui.sending(emptyMap()))
+        assertEquals(SiteAuditSendState.Waiting, waiting.ui.sending(mapOf(draft.id to SiteAuditSendState.Waiting)))
+
+        // Sent since: it is gone from the phone. The page says it is saved and can still open it on its job.
+        first.store.remove(owner, draft.id)
+        val sent = Rig(this)
+        sent.form.open(filled = filled)
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, sent.ui.step)
+        assertEquals(draft.id to job, sent.ui.draft!!.let { it.id to it.job })
+        assertEquals(SiteAuditSendState.Saved, sent.ui.sending(emptyMap()))
+        assertFalse("Back closes the page", sent.form.back())
+        // Nothing makes a draft of it again.
+        sent.form.jobGone()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted, sent.ui.step)
+        assertTrue(sent.kept().isEmpty())
+    }
+
+    /** A restored audit without a job can be given one: only one that has its job is held to it. */
+    @Test fun aRestoredAuditIsNeverHeldToAJobItHasNot() = runTest {
+        val first = withItem()
+        val filled = first.form.filled()
+        first.store.remove(owner, first.ui.draft!!.id)
+        val gone = Rig(this)
+        gone.form.open(filled = filled)
+        advanceUntilIdle()
+        assertNull(gone.ui.draft!!.job)
+        assertFalse(gone.ui.jobLocked)
+        assertEquals(SiteAuditStep.Details, gone.ui.step)
+    }
+
+    @Test fun aRestoredAuditWhoseJobIsGoneCanBeGivenAnother() = runTest {
+        val first = opened()
+        val again = Rig(this)
+        again.form.open(filled = first.form.filled())
+        advanceUntilIdle()
+        assertTrue(again.ui.jobLocked)
+        again.form.jobGone()
+        advanceUntilIdle()
+        assertNull(again.ui.draft!!.job)
+        assertFalse(again.ui.jobLocked)
+        again.form.edit { it.copy(job = job) }
+        assertTrue(again.ui.canGoToItems)
+    }
 }
