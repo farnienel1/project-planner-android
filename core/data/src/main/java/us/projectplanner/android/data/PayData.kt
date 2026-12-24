@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -117,9 +118,10 @@ data class PayRun(val startDayKey: String, val endDayKey: String, val label: Str
 
 /**
  * The viewer's own pay details are not known yet, so nothing is decided from their pay type (iOS `ownPayWaitingCard`):
- * being read ([loadingText], the rulebook's `TIMESHEET_EXPORT_PAY_LOADING_MESSAGE`), or [failed].
+ * being read ([loadingText], the rulebook's `TIMESHEET_EXPORT_PAY_LOADING_MESSAGE`), or [failed]. [offline]: failed
+ * because the phone is offline and holds no copy, which the iPhone words differently (`ownOfflineMessage`).
  */
-data class OwnPayWait(val failed: Boolean, val loadingText: String)
+data class OwnPayWait(val failed: Boolean, val loadingText: String, val offline: Boolean = false)
 
 /** Whose pay type a page needed and could not read: the page says so instead of deciding (web `PayStatusNotice`). */
 enum class PayFailed { OWN, THEIRS }
@@ -578,34 +580,62 @@ class PayData(
     private sealed interface PayRead {
         data object RulesUnavailable : PayRead
         data object Loading : PayRead
-        data object Failed : PayRead
 
-        /** [profile] null: none, or private pay is off, and the users row counts as stored. [offline]: the phone's copy. */
-        data class Known(val profile: JsonObject?, val offline: Boolean = false) : PayRead
+        /** [offline]: the server gave no answer and the phone holds no copy; false: an error or a refusal. */
+        data class Failed(val offline: Boolean) : PayRead
+
+        /**
+         * [profile] null: none, or private pay is [off], and the users row counts as stored. [offline]: the phone's copy,
+         * or an answer kept from before.
+         */
+        data class Known(val profile: JsonObject?, val offline: Boolean = false, val off: Boolean = false) : PayRead
     }
 
     /**
+     * The last answer about each person's pay, by their own and former ids, for this session's organisation only (web
+     * `lastGood`, iOS `ownPayOverlay.record`): it stands while the same person is read again, and when the server cannot
+     * be asked. Only [payOf] reads it, so it decides what a page shows and is never signed, priced or exported from.
+     */
+    private val lastPay = ConcurrentHashMap<String, PayRead.Known>()
+
+    /**
      * [person]'s pay profile ([OwnPayProfile]: their own id, else a login id they had before). The phone's copy counts
-     * while the server cannot be asked, as on the iPhone: for showing only, and never as "no profile".
+     * while the server cannot be asked, as on the iPhone: for showing only, and never as "no profile". While it is read
+     * again [lastPay] stands; a refusal drops it.
      */
     private fun payOf(b: Base, person: JsonObject): Flow<PayRead> = flow {
+        val key = "${person.text("id")}|${person["formerUserIds"]}"
+        fun keep(known: PayRead.Known): PayRead = known.also { lastPay[key] = it }
+        fun unanswered(): PayRead = lastPay[key]?.copy(offline = true) ?: PayRead.Failed(offline = true)
         emitAll(payProfiles(b).transformLatest { state ->
             when (state) {
                 RosterPayProfiles.RulesUnavailable -> emit(PayRead.RulesUnavailable)
-                RosterPayProfiles.Off -> emit(PayRead.Known(null))
-                RosterPayProfiles.Loading -> emit(PayRead.Loading)
+                RosterPayProfiles.Off -> emit(keep(PayRead.Known(null, off = true)))
+                RosterPayProfiles.SwitchLoading -> emit(lastPay[key] ?: PayRead.Loading)
+                RosterPayProfiles.Loading -> {
+                    // Private pay is on now: "it was off" says nothing about them any more.
+                    if (lastPay[key]?.off == true) lastPay.remove(key)
+                    emit(lastPay[key] ?: PayRead.Loading)
+                }
                 is RosterPayProfiles.Unavailable -> {
+                    if (!state.phoneOnly) lastPay.remove(key)
                     val cached = engine.personPayProfile(person, state.cached.values.toList())
-                    emit(if (cached == null) PayRead.RulesUnavailable else cached.value?.let { PayRead.Known(it, offline = true) } ?: PayRead.Failed)
+                    emit(when {
+                        cached == null -> PayRead.RulesUnavailable
+                        cached.value != null -> keep(PayRead.Known(cached.value, offline = true))
+                        state.phoneOnly -> unanswered()
+                        else -> PayRead.Failed(offline = false)
+                    })
                 }
                 is RosterPayProfiles.Read -> emitAll(OwnPayProfile(engine, listener, orgId).read(person, state).transformLatest { pay ->
                     when {
                         pay == null -> emit(PayRead.RulesUnavailable)
-                        pay.loaded -> emit(PayRead.Known(pay.profile))
+                        pay.loaded -> emit(keep(PayRead.Known(pay.profile)))
+                        pay.refused -> { lastPay.remove(key); emit(PayRead.Failed(offline = false)) }
                         else -> {
-                            emit(PayRead.Loading)
+                            emit(lastPay[key] ?: PayRead.Loading)
                             delay(offlineWaitMs)
-                            emit(PayRead.Failed)
+                            emit(unanswered())
                         }
                     }
                 })
@@ -624,7 +654,7 @@ class PayData(
             when (read) {
                 PayRead.RulesUnavailable -> flowOf(PayLoad.RulesUnavailable)
                 PayRead.Loading -> flowOf(PayLoad.Loading)
-                PayRead.Failed -> flowOf(PayLoad.Ready(failed, b.offline))
+                is PayRead.Failed -> flowOf(PayLoad.Ready(failed, b.offline))
                 is PayRead.Known -> page(read.profile).map { if (read.offline && it is PayLoad.Ready) it.copy(offline = true) else it }
             }
         }
@@ -802,7 +832,7 @@ class PayData(
             overtimeUsers = flag("users"),
             overtimeLabel = label,
             awaiting = null, signed = null, exported = null,
-            ownPay = if (known != null) null else OwnPayWait(failed = pay == PayRead.Failed, loadingText = loading),
+            ownPay = if (known != null) null else OwnPayWait(failed = pay is PayRead.Failed, loadingText = loading, offline = (pay as? PayRead.Failed)?.offline == true),
         )
         if (!showsUsers) return flowOf(PayLoad.Ready(landing, offline))
         return userTimesheets.map { queue ->

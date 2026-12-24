@@ -490,7 +490,7 @@ private fun OwnPayWaitCard(wait: OwnPayWait) {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(stringResource(R.string.pay_details_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                Text(stringResource(R.string.pay_own_details_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                Text(stringResource(if (wait.offline) R.string.pay_own_details_offline else R.string.pay_own_details_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         }
     }

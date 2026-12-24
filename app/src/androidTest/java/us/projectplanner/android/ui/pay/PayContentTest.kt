@@ -135,6 +135,16 @@ class PayContentTest {
         rule.onNodeWithText("Timesheets unavailable").assertDoesNotExist()
     }
 
+    /** Offline with no copy on the phone: the iPhone's `ownOfflineMessage` (#632). */
+    @Test fun offlineTheLandingAsksForTheInternet() {
+        rule.setContent {
+            TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false).copy(ownPay = OwnPayWait(true, "Loading pay details…", offline = true))), {}, {}, {}, {})
+        }
+        rule.onNodeWithText("Pay details unavailable").assertIsDisplayed()
+        rule.onNodeWithText("Connect to the internet to load your pay details.").assertIsDisplayed()
+        rule.onNodeWithText(ownFailed).assertDoesNotExist()
+    }
+
     @Test fun aManagerWhoseOwnPayIsNotKnownKeepsTheirTeamsTiles() {
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(ownPay = OwnPayWait(true, "Loading pay details…"))), {}, {}, {}, {}) }
         rule.onNodeWithText(ownFailed).assertIsDisplayed()
