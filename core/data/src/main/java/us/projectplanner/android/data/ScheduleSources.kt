@@ -67,6 +67,23 @@ sealed interface DecisionsState {
     }
 }
 
+/**
+ * The rulebook's `WarningDecisions` from the stored approvals: `resolvedWarningKeys` and `approvedWarningKeys` over
+ * `warningResolutionRecords`, and the accepted pairs as stored. `acceptedBookingClashes/{clashPairKey}` holds
+ * `bookingAId` / `bookingBId`: `isClashAccepted` reads the row whole (its id, or its two ids), so the stored fields go in
+ * as they are, with the document id. Null: no answer.
+ */
+internal suspend fun warningDecisions(engine: RulebookEngine, resolutions: List<StoredDocument>, accepted: List<StoredDocument>, zone: String): JsonObject? {
+    val records = engine.warningResolutionRecords(resolutions, zone) ?: return null
+    val resolved = engine.resolvedWarningKeys(records) ?: return null
+    val approved = engine.approvedWarningKeys(records) ?: return null
+    return JsonObject(mapOf(
+        "resolvedKeys" to JsonArray(resolved.map(::JsonPrimitive)),
+        "approvedKeys" to JsonArray(approved.map(::JsonPrimitive)),
+        "acceptedClashes" to JsonArray(accepted.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }),
+    ))
+}
+
 /** One booking priced for a row: `payrollHoursResult` and what the screens show from it. */
 data class PricedBooking(
     /** The reader's row, with `dayKey` added (`dayKeyInOrganizationZone` of its `dateMs`). */
@@ -124,18 +141,8 @@ class ScheduleSources(
         listener.listen(session.organizationId, listOf(PlannedQuery.All("acceptedBookingClashes"))),
     ) { resolutions, accepted ->
         if (resolutions.failedSources > 0 || accepted.failedSources > 0) return@combine DecisionsState.Failed
-        val records = engine.warningResolutionRecords(resolutions.documents, zone) ?: return@combine DecisionsState.RulesUnavailable
-        val resolved = engine.resolvedWarningKeys(records) ?: return@combine DecisionsState.RulesUnavailable
-        val approved = engine.approvedWarningKeys(records) ?: return@combine DecisionsState.RulesUnavailable
-        // `acceptedBookingClashes/{clashPairKey}` with `bookingAId` / `bookingBId`: the rulebook's `isClashAccepted`
-        // reads the row whole (its id, or its two ids), so the stored fields go in as they are, with the document id.
-        val acceptedRows = accepted.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         DecisionsState.Ready(
-            JsonObject(mapOf(
-                "resolvedKeys" to JsonArray(resolved.map(::JsonPrimitive)),
-                "approvedKeys" to JsonArray(approved.map(::JsonPrimitive)),
-                "acceptedClashes" to JsonArray(acceptedRows),
-            )),
+            warningDecisions(engine, resolutions.documents, accepted.documents, zone) ?: return@combine DecisionsState.RulesUnavailable,
             resolutions.documents,
             fromCache = resolutions.fromCache || accepted.fromCache,
         )

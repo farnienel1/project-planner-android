@@ -1,0 +1,248 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.DayKeyRange
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.canOpenWeeklyReport
+import us.projectplanner.android.rulebook.catalogueOperativeSubjects
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.parsePayProfiles
+import us.projectplanner.android.rulebook.payProfileReadPlan
+import us.projectplanner.android.rulebook.payRunsOverlapping
+import us.projectplanner.android.rulebook.reportReadsCheck
+import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.weeklyReportOrganization
+import us.projectplanner.android.rulebook.weeklyReportPersonName
+import us.projectplanner.android.rulebook.weeklyReportTimesheetReads
+import us.projectplanner.android.rulebook.weeklyReportWords
+
+/** What the app already holds live of the report's lists. */
+class WeeklyReportLists(
+    /** The open organisation's document ([ScheduleSources.organizationDocument]). */
+    val organization: Flow<Live>,
+    /** The stored `users` documents. */
+    val users: Flow<PlannedRows>,
+    /** The Operatives list, its documents kept as stored. */
+    val operatives: Flow<Live>,
+    val bookings: Flow<Live?>,
+    val managerBookings: Flow<Live?>,
+    val subcontractorBookings: Flow<Live?>,
+    val subcontractors: Flow<Live>,
+    val jobs: Flow<Live?>,
+    val leave: Flow<Live?>,
+    /** [OrganizationData.downloadStartUnanswered]. */
+    val downloadStartUnanswered: Flow<Boolean>,
+) {
+    constructor(sources: ScheduleSources, listener: PlannedListener, organizationId: String) : this(
+        organization = sources.organizationDocument,
+        users = listener.listenUsers(organizationId),
+        operatives = sources.org.operatives,
+        bookings = sources.org.bookings,
+        managerBookings = sources.org.managerBookings,
+        subcontractorBookings = sources.org.subcontractorBookings,
+        subcontractors = sources.org.subcontractors,
+        jobs = sources.org.jobs,
+        leave = sources.org.leave,
+        downloadStartUnanswered = sources.org.downloadStartUnanswered,
+    )
+}
+
+/**
+ * Generate Report (parity A35, RULEBOOK §7): gathers what the report is worked out from, as web's
+ * `WeeklyReportScreen.handleGenerateReport` and `loadWeeklyReportInputs` do, and hands it to [WeeklyReportBuilder].
+ *
+ * Every list must be the server's whole answer. One that is still the phone's copy, or was refused, stops the report
+ * after [waitMs]: a report never leaves out a figure without saying so. Whose timesheets are read is
+ * `weeklyReportTimesheetReads`, and whether the reads are enough `reportReadsCheck`. Bookings are loaded from the first
+ * pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Writes nothing.
+ *
+ * @param holidays the bank holidays of some years for an organisation's document ([BankHolidays.watch]).
+ * @param needDays asks the booking download to hold these organisation days (`SessionDataViewModel.need`).
+ * @param reads one-off reads from the server.
+ */
+class WeeklyReportGenerator(
+    private val engine: RulebookEngine,
+    private val lists: WeeklyReportLists,
+    private val reads: UserDeleteReads,
+    private val holidays: (organization: JsonObject, years: Set<Int>) -> Flow<BankHolidayYears>,
+    private val platformConfig: Flow<PlatformConfigSnapshot>,
+    private val session: Session,
+    private val needDays: (List<String>) -> Unit,
+    private val waitMs: suspend () -> Long,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val zone = session.timeZone
+    private val orgId = session.organizationId
+    private val builder = WeeklyReportBuilder(engine, zone)
+
+    /** Ends the gathering: there is no report, and this is why. */
+    private class Stop(val result: WeeklyReportResult) : Exception()
+
+    private fun rules(): Nothing = throw Stop(WeeklyReportResult.RulesUnavailable)
+
+    /** Something could not be read: `WEEKLY_REPORT_GENERATE_FAILED_MESSAGE` (web `handleGenerateReport`). */
+    private suspend fun notRead(): Nothing =
+        throw Stop(engine.weeklyReportWords(WeeklyReportWords.GenerateFailed)?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
+
+    suspend fun generate(startDayKey: String, endDayKey: String): WeeklyReportResult = try {
+        when (engine.canOpenWeeklyReport(session.userDocument)) {
+            null -> WeeklyReportResult.RulesUnavailable
+            false -> WeeklyReportResult.Locked
+            true -> gathered(DayKeyRange(startDayKey, endDayKey))
+        }
+    } catch (stop: Stop) {
+        stop.result
+    } finally {
+        needDays(emptyList())
+    }
+
+    private suspend fun gathered(range: DayKeyRange): WeeklyReportResult = coroutineScope {
+        val wait = waitMs()
+        val now = nowMs()
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+
+        val document = whole(wait, lists.organization).items.firstOrNull() ?: notRead()
+        val organization = engine.weeklyReportOrganization(document, now) ?: rules()
+        val invoicing = organization["invoicing"] as? JsonObject ?: rules()
+        val runs = engine.payRunsOverlapping(range, invoicing, zone) ?: rules()
+        val from = runs.firstOrNull()?.startDayKey ?: rules()
+        needDays(listOf(from, range.endDayKey).distinct())
+
+        // Everything held by the app, each whole and from the server, at once.
+        val bookings = async { covering(wait, lists.bookings, from) }
+        val managerBookings = async { covering(wait, lists.managerBookings, from) }
+        val subcontractorBookings = async { covering(wait, lists.subcontractorBookings, from) }
+        val subcontractors = async { whole(wait, lists.subcontractors) }
+        val jobs = async { whole(wait, lists.jobs) }
+        val leave = async { whole(wait, lists.leave) }
+        val operatives = async { whole(wait, lists.operatives) }
+        val users = async { stored(wait, lists.users) }
+        val holidayKeys = async { bankHolidays(wait, document, range) }
+        val people = people(wait, users.await(), operatives.await().stored, document, viewer)
+
+        val timesheetUsers = builder.timesheetUsers(people.users) ?: rules()
+        val wanted = engine.weeklyReportTimesheetReads(JsonObject(mapOf(
+            "users" to JsonArray(timesheetUsers),
+            "range" to JsonObject(mapOf("startDayKey" to JsonPrimitive(range.startDayKey), "endDayKey" to JsonPrimitive(range.endDayKey))),
+            "invoicing" to invoicing,
+            "timeZone" to JsonPrimitive(zone),
+        ))) ?: rules()
+        val timesheets = async { readTimesheetsOf(reads, orgId, wanted) }
+        val history = async { reads.collection(orgId, engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: rules()) }
+        val formerPeople = async { reads.collection(orgId, engine.textConstant("DELETED_PEOPLE_COLLECTION") ?: rules()) }
+        val approvals = async { readClashApprovals(engine, reads, orgId, zone) }
+
+        val sheets = timesheets.await()
+        val usersById = people.users.associateBy { it.text("id") }
+        val decisions = approvals.await()
+        if (decisions is ReportClashDecisions.RulesUnavailable) rules()
+        val check = engine.reportReadsCheck(
+            timesheetsFailedNames = sheets.failedPersonIds.map { engine.weeklyReportPersonName(usersById[it], null) ?: rules() },
+            payRateHistoryFailed = history.await() == null,
+            clashApprovalsFailed = decisions is ReportClashDecisions.Failed,
+        ) ?: rules()
+        if (!check.ready) throw Stop(check.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
+
+        val labour = bookings.await()
+        val site = managerBookings.await()
+        builder.build(
+            range,
+            WeeklyReportSources(
+                viewer = viewer,
+                people = people,
+                organization = organization,
+                bookings = labour.items,
+                managerBookings = site.items,
+                subcontractorBookings = subcontractorBookings.await().items,
+                bookingsCoverFromDayKey = listOf(labour, site).maxOf { coveredFrom(it) ?: rules() },
+                subcontractors = subcontractors.await().items,
+                jobs = jobs.await().items,
+                leave = leave.await().items,
+                bankHolidayDayKeys = holidayKeys.await(),
+                formerPeople = formerPeople.await() ?: notRead(),
+                timesheets = sheets.documents,
+                payRateHistory = history.await() ?: notRead(),
+                decisions = (decisions as? ReportClashDecisions.Read)?.decisions ?: notRead(),
+            ),
+            now,
+        )
+    }
+
+    /** The list once the server has given all of it ([ready] too, when a list has more to say); stops when it does not. */
+    private suspend fun whole(wait: Long, list: Flow<Live?>, ready: suspend (Live.Rows) -> Boolean = { true }): Live.Rows {
+        val answer = withTimeoutOrNull(wait) {
+            list.firstOrNull { it is Live.RulesUnavailable || (it is Live.Rows && !it.fromCache && it.failedSources == 0 && ready(it)) }
+        }
+        return when (answer) {
+            is Live.Rows -> answer
+            Live.RulesUnavailable -> rules()
+            null -> notRead()
+        }
+    }
+
+    /** A booking list whose download holds every day from [from] on. */
+    private suspend fun covering(wait: Long, list: Flow<Live?>, from: String): Live.Rows {
+        val answer = withTimeoutOrNull(wait) {
+            combine(list, lists.downloadStartUnanswered) { rows, unanswered -> rows to unanswered }.firstOrNull { (rows, unanswered) ->
+                unanswered || rows is Live.RulesUnavailable ||
+                    (rows is Live.Rows && !rows.fromCache && rows.failedSources == 0 && (coveredFrom(rows)?.let { it <= from } ?: false))
+            }
+        } ?: notRead()
+        val rows = answer.first as? Live.Rows
+        if (answer.second || rows == null) rules()
+        return rows
+    }
+
+    /** The first organisation day a booking list holds whole: '' for every day; null while its download is not known. */
+    private suspend fun coveredFrom(rows: Live.Rows): String? {
+        val window = rows.window ?: return null
+        val fromMs = window.fromMs ?: return ""
+        return engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(fromMs), zone)
+    }
+
+    private suspend fun stored(wait: Long, rows: Flow<PlannedRows>): List<StoredDocument> =
+        withTimeoutOrNull(wait) { rows.firstOrNull { !it.fromCache && it.failedSources == 0 } }?.documents ?: notRead()
+
+    /** The region's bank holidays of the range's years, so one inside a week of leave is never counted as leave. */
+    private suspend fun bankHolidays(wait: Long, organization: JsonObject, range: DayKeyRange): List<String> {
+        val years = (range.startDayKey.take(4).toInt()..range.endDayKey.take(4).toInt()).toSet()
+        val answer = withTimeoutOrNull(wait) {
+            holidays(organization, years).firstOrNull { it.rulesUnavailable || it.status(years) != HolidayStatus.Loading }
+        } ?: notRead()
+        if (answer.rulesUnavailable) rules()
+        if (answer.status(years) != HolidayStatus.Loaded) notRead()
+        return answer.dayKeys
+    }
+
+    /**
+     * The people with their own pay. The `privatePay` switch must be the server's answer; while it is on, every pay
+     * profile is read whole (`payProfileReadPlan` is `all` for everyone this page opens for). Anything less is "the pay
+     * could not be read", never a rate from a document without its pay.
+     */
+    private suspend fun people(
+        wait: Long, users: List<StoredDocument>, operatives: List<StoredDocument>, organization: JsonObject, viewer: JsonObject,
+    ): WeeklyReportPeople {
+        val config = withTimeoutOrNull(wait) { platformConfig.firstOrNull { !it.failed && !it.fromCache } } ?: throw Stop(builder.payFailed(viewer))
+        val privatePay = engine.securitySwitchOn(config.config, orgId, "privatePay") ?: rules()
+        val asStored = builder.people(users, operatives, null, organization, orgId) ?: rules()
+        if (!privatePay) return asStored
+        val subjects = asStored.users + (engine.catalogueOperativeSubjects(asStored.operatives, asStored.users) ?: rules())
+        val plan = engine.payProfileReadPlan(viewer, subjects, asStored.users) ?: rules()
+        if (plan.text("kind") != "all") throw Stop(builder.payFailed(viewer))
+        val documents = reads.collection(orgId, engine.textConstant("PAY_PROFILES_COLLECTION") ?: rules()) ?: throw Stop(builder.payFailed(viewer))
+        val profiles = (engine.parsePayProfiles(documents) ?: rules()).associateBy { it.text("subjectId").orEmpty() }
+        return builder.people(users, operatives, profiles, organization, orgId) ?: rules()
+    }
+}

@@ -1,0 +1,244 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.DayKeyRange
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.WeeklyReportSection
+import us.projectplanner.android.rulebook.WeeklyReportSheetRow
+import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.overlayPayProfiles
+import us.projectplanner.android.rulebook.parseFormerPeople
+import us.projectplanner.android.rulebook.parseOperatives
+import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
+import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.personPayProfiles
+import us.projectplanner.android.rulebook.rosterPeople
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetSelfSignedAll
+import us.projectplanner.android.rulebook.weeklyReportFigures
+import us.projectplanner.android.rulebook.weeklyReportFileName
+import us.projectplanner.android.rulebook.weeklyReportGenerateCheck
+import us.projectplanner.android.rulebook.weeklyReportGeneratedLabel
+import us.projectplanner.android.rulebook.weeklyReportSectionsJson
+import us.projectplanner.android.rulebook.weeklyReportSectionsOf
+import us.projectplanner.android.rulebook.weeklyReportSheetRows
+import us.projectplanner.android.rulebook.weeklyReportTimesheetInputs
+import us.projectplanner.android.rulebook.weeklyReportWords
+
+/** One finished Weekly report, for the PDF and the Excel file. Every word, figure and row is the rulebook's. */
+data class WeeklyReport(
+    val startDayKey: String,
+    val endDayKey: String,
+    val organizationName: String,
+    /** `weeklyReportFigures.periodText` ("16 – 22 November 2026") and `invoicingPeriodLabel`. */
+    val periodText: String,
+    val invoicingPeriodLabel: String,
+    /** `weeklyReportGeneratedLabel` ("23 Nov 2026 at 09:05"), in the organisation's zone. */
+    val generatedText: String,
+    val sections: List<WeeklyReportSection>,
+    /** `weeklyReportSheetRows`: the whole Excel sheet. */
+    val sheetRows: List<WeeklyReportSheetRow>,
+    /** The files' heading words, and what to say when a file cannot be made. */
+    val words: Map<WeeklyReportWords, String>,
+    /** `weeklyReportFileName`. */
+    val pdfName: String,
+    val excelName: String,
+)
+
+/** What Generate Report came to. */
+sealed interface WeeklyReportResult {
+    data class Ready(val report: WeeklyReport) : WeeklyReportResult
+
+    /** No report, and why in the rulebook's words, with Try again. Never a report from part of what it needs. */
+    data class Stopped(val message: String) : WeeklyReportResult
+
+    /** The engine had no answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : WeeklyReportResult
+
+    /** `canOpenWeeklyReport` is false. */
+    data object Locked : WeeklyReportResult
+}
+
+/**
+ * The people of one report: everyone's own pay laid over their stored document before it is read.
+ *
+ * @property users the roster, one row per person (`rosterPeople`), as `parseUserDocument` reads them.
+ * @property operatives the Operatives list.
+ */
+class WeeklyReportPeople(val users: List<JsonObject>, val operatives: List<JsonObject>, val userIdAliases: JsonObject)
+
+/** Everything read for one report but the timesheets. Lists are the readers' rows ([OrganizationData]). */
+class WeeklyReportSources(
+    /** The signed-in person's `users` document with its `id`, the one the page's gate read. */
+    val viewer: JsonObject,
+    val people: WeeklyReportPeople,
+    /** `weeklyReportOrganization(document, now)`. */
+    val organization: JsonObject,
+    val bookings: List<JsonObject>,
+    val managerBookings: List<JsonObject>,
+    val subcontractorBookings: List<JsonObject>,
+    /** The first organisation day from which the labour and manager bookings are all held ('' = every one). */
+    val bookingsCoverFromDayKey: String,
+    val subcontractors: List<JsonObject>,
+    /** Projects and small works, each with its `collection`. */
+    val jobs: List<JsonObject>,
+    val leave: List<JsonObject>,
+    val bankHolidayDayKeys: List<String>,
+    val formerPeople: List<StoredDocument>,
+    val timesheets: List<StoredDocument>,
+    val payRateHistory: List<StoredDocument>,
+    /** `{ resolvedKeys, approvedKeys, acceptedClashes }` ([warningDecisions]). */
+    val decisions: JsonObject,
+)
+
+/**
+ * Lays the Weekly report's inputs out as web passes them (`lib/weekly-report/weeklyReportData.ts`,
+ * `loadTimesheetFeed.ts`) and reads the answers back: `weeklyReportTimesheetInputs`, `weeklyReportFigures`,
+ * `weeklyReportGenerateCheck`, `weeklyReportSections`, `weeklyReportSheetRows`. No figure, date, name or word is made
+ * here. The iPhone builds its sections in Swift (`WeeklyReportView.buildExportSections`), so it is not the reference for
+ * the figures.
+ */
+class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: String) {
+    private val people = PayrunSnapshotBuilder(engine, zone)
+
+    /**
+     * The people of the report. While `privatePay` is on ([profiles] not null) each stored document has the pay profile
+     * that counts for the person laid over it (`personPayProfile`, `overlayPayProfile`) before the readers read it, as
+     * web's stores do; someone with none reads as stored. The roster is then folded to one row per email (`rosterPeople`,
+     * an admin's login first, as web's). Null: no answer.
+     *
+     * @param organization the stored organisation document. @param profiles `parsePayProfileDocument` rows by `subjectId`.
+     */
+    suspend fun people(
+        users: List<StoredDocument>,
+        operatives: List<StoredDocument>,
+        profiles: Map<String, JsonObject>?,
+        organization: JsonObject,
+        organizationId: String,
+    ): WeeklyReportPeople? {
+        val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
+        val userRows = engine.parseUsers(laid(users, profiles) ?: return null, leaveDefaults, zone) ?: return null
+        val rows = people.people(userRows, null, organizationId, organization.text("creatorUserId"), leaveDefaults) ?: return null
+        val folded = engine.rosterPeople(withAdminMarks(rows)) ?: return null
+        return WeeklyReportPeople(
+            users = folded.people ?: return null,
+            operatives = engine.parseOperatives(laid(operatives, profiles) ?: return null, zone) ?: return null,
+            userIdAliases = folded.userIdAliases ?: return null,
+        )
+    }
+
+    private suspend fun laid(documents: List<StoredDocument>, profiles: Map<String, JsonObject>?): List<StoredDocument>? {
+        if (profiles == null) return documents
+        val ids = documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "formerUserIds" to (it.data["formerUserIds"] ?: JsonNull))) }
+        val chosen = engine.personPayProfiles(ids, profiles) ?: return null
+        val data = engine.overlayPayProfiles(documents.mapIndexed { i, document -> document.data to chosen[i] }) ?: return null
+        return documents.mapIndexed { i, document -> StoredDocument(document.id, data[i]) }
+    }
+
+    /** The roster with whether each person signs their own timesheet, for the timesheet reads and inputs. */
+    suspend fun timesheetUsers(users: List<JsonObject>): List<JsonObject>? {
+        val selfSigned = engine.timesheetSelfSignedAll(users) ?: return null
+        return users.mapIndexed { i, user -> JsonObject(user + ("timesheetSelfSigned" to JsonPrimitive(selfSigned[i]))) }
+    }
+
+    /** The report for [range], or why there is none. */
+    suspend fun build(range: DayKeyRange, sources: WeeklyReportSources, nowMs: Long): WeeklyReportResult {
+        val words = WeeklyReportWords.entries.associateWith { engine.weeklyReportWords(it) ?: return WeeklyReportResult.RulesUnavailable }
+        val organization = sources.organization
+        val users = timesheetUsers(sources.people.users) ?: return WeeklyReportResult.RulesUnavailable
+        val history = JsonArray(engine.parsePayRateHistoryDocuments(sources.payRateHistory, zone) ?: return WeeklyReportResult.RulesUnavailable)
+        val formerPeople = engine.parseFormerPeople(sources.formerPeople) ?: return WeeklyReportResult.RulesUnavailable
+        val bookings = rows(sources.bookings.map { OwnTimesheetLabour.withInstants(it) })
+        val managerBookings = rows(sources.managerBookings.map { OwnTimesheetLabour.withInstants(it) })
+
+        val timesheets = engine.weeklyReportTimesheetInputs(JsonObject(mapOf(
+            "users" to rows(users),
+            "operatives" to rows(sources.people.operatives),
+            "storedSheets" to JsonArray(sources.timesheets.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) }),
+            "bookings" to bookings,
+            "managerSiteBookings" to managerBookings,
+            "jobs" to rows(sources.jobs),
+            "payRateHistory" to history,
+            "policyState" to (organization["payrollTimePolicyState"] ?: return WeeklyReportResult.RulesUnavailable),
+            "invoicing" to (organization["invoicing"] ?: return WeeklyReportResult.RulesUnavailable),
+            "range" to JsonObject(mapOf("startDayKey" to JsonPrimitive(range.startDayKey), "endDayKey" to JsonPrimitive(range.endDayKey))),
+            "timeZone" to JsonPrimitive(zone),
+            "bookingsCoverFromDayKey" to JsonPrimitive(sources.bookingsCoverFromDayKey),
+            "nowMs" to JsonPrimitive(nowMs),
+        ))) ?: return WeeklyReportResult.Stopped(words.getValue(WeeklyReportWords.GenerateFailed))
+
+        val figures = engine.weeklyReportFigures(JsonObject(mapOf(
+            "organizationName" to (organization["name"] ?: return WeeklyReportResult.RulesUnavailable),
+            "startDayKey" to JsonPrimitive(range.startDayKey),
+            "endDayKey" to JsonPrimitive(range.endDayKey),
+            "bookings" to bookings,
+            "managerSiteBookings" to managerBookings,
+            "subcontractorBookings" to rows(sources.subcontractorBookings.map { OwnTimesheetLabour.withInstants(it) }),
+            "subcontractors" to rows(sources.subcontractors),
+            "operatives" to rows(sources.people.operatives),
+            "users" to rows(sources.people.users),
+            "projects" to rows(sources.jobs.filter { it.text("collection") == "projects" }),
+            "smallWorks" to rows(sources.jobs.filter { it.text("collection") == "smallWorks" }),
+            "holidays" to rows(sources.leave),
+            "organization" to organization,
+            "timesheetWeeks" to rows(timesheets.weeks),
+            "timesheetSheets" to rows(timesheets.sheets),
+            "payRateHistory" to history,
+            "userIdAliases" to sources.people.userIdAliases,
+            "warningDecisions" to sources.decisions,
+            "viewer" to sources.viewer,
+            "bankHolidayDayKeys" to JsonArray(sources.bankHolidayDayKeys.map(::JsonPrimitive)),
+            "formerPeople" to rows(formerPeople),
+        )))
+        val sectionsJson = figures?.let { engine.weeklyReportSectionsJson(it) }
+        val sections = sectionsJson?.let(::weeklyReportSectionsOf)
+
+        // Everyone priced has their pay read: the generator goes on only once every pay profile was read whole.
+        val priced = listOf("pricedUserIds", "pricedCatalogueOperativeIds").flatMap { (figures?.get(it) as? JsonArray).orEmpty() }
+        val check = engine.weeklyReportGenerateCheck(checkInput(sources.viewer, payRead = true, buildFailed = sections == null, priced))
+            ?: return WeeklyReportResult.RulesUnavailable
+        if (!check.ready) return WeeklyReportResult.Stopped(check.message ?: words.getValue(WeeklyReportWords.GenerateFailed))
+        if (figures == null || sectionsJson == null || sections == null) return WeeklyReportResult.Stopped(words.getValue(WeeklyReportWords.BuildFailed))
+
+        val unavailable = WeeklyReportResult.RulesUnavailable
+        val name = figures.text("organizationName") ?: return unavailable
+        val period = figures.text("periodText") ?: return unavailable
+        val invoicingPeriod = figures.text("invoicingPeriodLabel") ?: return unavailable
+        val generated = engine.weeklyReportGeneratedLabel(nowMs, zone) ?: return unavailable
+        return WeeklyReportResult.Ready(WeeklyReport(
+            startDayKey = range.startDayKey,
+            endDayKey = range.endDayKey,
+            organizationName = name,
+            periodText = period,
+            invoicingPeriodLabel = invoicingPeriod,
+            generatedText = generated,
+            sections = sections,
+            sheetRows = engine.weeklyReportSheetRows(name, period, invoicingPeriod, generated, sectionsJson) ?: return unavailable,
+            words = words,
+            pdfName = engine.weeklyReportFileName(range.startDayKey, "pdf") ?: return unavailable,
+            excelName = engine.weeklyReportFileName(range.startDayKey, "xlsx") ?: return unavailable,
+        ))
+    }
+
+    /** `weeklyReportGenerateCheck` before anything is worked out: the pay could not be read, in the rulebook's words. */
+    suspend fun payFailed(viewer: JsonObject): WeeklyReportResult {
+        val check = engine.weeklyReportGenerateCheck(checkInput(viewer, payRead = false, buildFailed = false, emptyList()))
+        return check?.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable
+    }
+
+    private fun checkInput(viewer: JsonObject, payRead: Boolean, buildFailed: Boolean, pricedIds: List<JsonElement>) = JsonObject(mapOf(
+        "viewer" to viewer,
+        "periodChosen" to JsonPrimitive(true),
+        "organizationPayStatus" to JsonPrimitive(if (payRead) "ready" else "failed"),
+        "bankHolidaysLoaded" to JsonPrimitive(true),
+        "buildFailed" to JsonPrimitive(buildFailed),
+        "people" to JsonArray(pricedIds.map { JsonObject(mapOf("name" to it, "status" to JsonPrimitive("ready"))) }),
+    ))
+
+    private fun rows(items: List<JsonObject>) = JsonArray(items)
+}
