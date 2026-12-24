@@ -16,6 +16,7 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.paymentRunGlanceLines
+import us.projectplanner.android.rulebook.paymentRunScheduleRows
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.addCalendarDayKeys
@@ -610,6 +611,9 @@ interface OrgSettingsSaves {
     /** A line for each run of the unsaved choices, for "At a glance" (`paymentRunGlanceLines`, iOS `glanceLines`). Null: no answer. */
     suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = null
 
+    /** The run of an unsaved weekly draft in words, under its two days (`paymentRunScheduleRows`, iOS `recurringRunDisplaySummary`). Null: no answer. */
+    suspend fun payRunWeek(draft: PayRunsDraft): String? = null
+
     /**
      * What stops [draft] from being saved, as the page says it while it is changed (iOS `inlineValidationError`):
      * `validateInvoicingSettings`' sentence, or Answered(null) for nothing. Null: no answer.
@@ -820,6 +824,8 @@ class OrganisationSettingsEditor(
     }
 
     override suspend fun payRunGlanceLines(draft: PayRunsDraft): List<String>? = engine.paymentRunGlanceLines(draftSettings(draft))
+
+    override suspend fun payRunWeek(draft: PayRunsDraft): String? = engine.paymentRunScheduleRows(draftSettings(draft))?.singleOrNull()?.text
 
     override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = engine.validateInvoicingSettings(draftSettings(draft))
 

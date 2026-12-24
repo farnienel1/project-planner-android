@@ -736,6 +736,17 @@ class OrganisationSettingsEditorTest {
         assertNull("not a line", editor(CannedEngine(builders + ("paymentRunGlanceLines" to { _ -> JsonArray(listOf(JsonPrimitive(1))) }))).payRunGlanceLines(draft))
     }
 
+    /** P773: a weekly draft's own days in words; more than one row is not a weekly run's answer. */
+    @Test fun aWeeklyDraftSaysItsWeek() = runTest {
+        fun rows(vararg texts: String) = mapOf<String, (JsonArray) -> JsonElement>("paymentRunScheduleRows" to { a ->
+            JsonArray(texts.map { JsonObject(mapOf("label" to JsonPrimitive("Schedule"), "text" to JsonPrimitive("$it ${a[0].jsonObject.getValue("recurringRunStartDay").jsonPrimitive.content}"))) })
+        })
+        val draft = payRuns.copy(runMode = "recurring_timeframe", recurringStart = "tuesday")
+        assertEquals("from tuesday", editor(CannedEngine(builders + rows("from"))).payRunWeek(draft))
+        assertNull(editor(CannedEngine(builders)).payRunWeek(draft))
+        assertNull(editor(CannedEngine(builders + rows("from", "to"))).payRunWeek(draft))
+    }
+
     /** The words and numbers of the page's cards, as the packed rulebook has them (checked on the emulator in OrganisationSettingsRulesTest). */
     private val pageWords = mapOf<String, (JsonArray) -> JsonElement>(
         "LINE_MANAGER_REMINDER_DAYS_OPTIONS" to { _ -> json("""{"days":[1,2,3]}""")["days"]!! },

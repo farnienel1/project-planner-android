@@ -101,6 +101,16 @@ internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
     }
 }
 
+/** A weekly run in words under its two days (iOS `recurringRunDisplaySummary`, footnote on a well). */
+@Composable
+internal fun WeeklyRunNote(text: String, tag: String) {
+    Text(
+        text, style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(SettingsColor.Well)
+            .padding(horizontal = 10.dp, vertical = 6.dp).testTag(tag),
+    )
+}
+
 /** iOS `numberedStep`: the step's number on a brand square, its title and what it is for. */
 @Composable
 internal fun NumberedStep(step: Int, title: String, description: String?, tag: String) {
