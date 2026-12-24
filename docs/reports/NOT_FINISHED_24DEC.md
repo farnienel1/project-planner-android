@@ -43,8 +43,6 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The company logo on the Weekly report PDF: use the iPhone if you need it (592).
 
 ## Health & Safety
-- Downloading a Library talk or the blank template as a PDF: use the iPhone or web app (650).
-- A signed talk as a PDF: use the iPhone or web app (371).
 - Sending a new RAMS out to be signed: use the iPhone (706).
 
 ## Site audits and the map
@@ -72,8 +70,9 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The catalogue's three figures (brands, categories, added today): the list itself is complete; see them on the iPhone or web app (681).
 
 ## Variations
-- Adding or removing photos and files: use the iPhone or web app (510).
+- A photo over 10 MB is refused, not made smaller: use a smaller one (756).
 - Editing a very old variation that is saved only in the old place: save it once on the iPhone or web app (511).
+- The "Half day" and "Day + 2" buttons beside the hours: type the hours (513).
 - The ready-made list of trades, and joining two lines of the same trade: type the trade; use the iPhone or web app to join (512, 517).
 
 ## People, qualifications and sub contractors
