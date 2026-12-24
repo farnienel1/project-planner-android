@@ -6,7 +6,7 @@ it. The few that are none of these are in the section "Still visible but not wor
 The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Differences that are only about looks are left out.
 
 ## Home and the menus
-- The Clients and Job types pages, with their menu rows and Home tiles: use the iPhone or web app (560).
+- The Clients and Job types pages, with their menu rows and Home tiles: use the iPhone or web app; a "New client" notice says so (37, 560).
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
 
 ## Schedule and bookings
@@ -37,6 +37,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Seeing on your own timesheet which lines your line manager changed: use the iPhone or web app; the total is right (403).
 - The status, changes and payment summary cards, and leave lines, on your own timesheet: use the iPhone or web app (401).
 - The list of a timesheet's earlier versions: use the iPhone or web app (623).
+- Signing a timesheet kept under a login you had before: use the iPhone or web app; the page says so (575).
 - Search, sort and filter on Exported timesheets: use the iPhone or web app (623).
 - An admin or manager approving or changing their own overtime directly: use the iPhone or web app (72).
 - Shrinking a big photo on a price work or expense claim: choose a smaller photo, or use the iPhone (71).
@@ -52,6 +53,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - Taking one person off a scheduled talk: use the iPhone, or remove the talk and issue it again (580).
 
 ## Site audits and the map
+- Setting a job's pin on the map: use the iPhone or web app; Android shows whether a pin is set (148).
 - Creating a site audit on a job, and drafts: use the iPhone or web app. Your own audits can be created on Android (25, 78).
 - Site audits on jobs, for operatives: use the iPhone or web app (25, 630).
 - The map itself, with a pin for each job: use the iPhone or web app; Android shows a list (25).
@@ -104,18 +106,13 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 
 ## Still visible but not working
 **On the screen, and nothing explains it**
-1. "Set pin on map" when you create or edit a job: a grey row that can't be pressed and doesn't say why (148).
-2. A "New client" notice: a tap marks it read and opens nothing (37).
-3. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
-4. A timesheet kept under a person's older login: it opens without the button to sign, and doesn't say why (575).
-5. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
-6. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
-7. An open price work or expense claim form can leave the screen for a moment while pay details load again. What was typed is kept, but a
-   photo being added at that moment may have to be added again (632).
+1. Payrun Snapshot: a timesheet whose bookings changed after signing still says "Signed" (70).
+2. Somebody who belongs to two companies and opened the other one last: missing from most pages, with nothing said (594).
+3. Deleted people on old bookings: some pages show "Unknown person" instead of their name (572).
 
 **Works, but somebody is not told, and the screen doesn't say so**
-8. A new or finished task: the people on it get no notice (154).
-9. A material added to a job: its managers get no notice (240).
-10. A decision on leave: the person is told, their other line managers are not (203).
-11. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
-12. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).
+4. A new or finished task: the people on it get no notice (154).
+5. A material added to a job: its managers get no notice (240).
+6. A decision on leave: the person is told, their other line managers are not (203).
+7. A person deleted: their line managers get no notice, and the question before it doesn't say how many bookings go too (381, 384, 460).
+8. A qualification about to run out: Android sends no reminder; only the iPhone app does (156).

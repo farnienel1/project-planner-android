@@ -225,6 +225,21 @@ class PayContentTest {
         rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
     }
 
+    /** Known issue #575: a sheet kept under an older login has no button to sign, and says where to sign it. */
+    @Test fun aSheetUnderAnOlderLoginSaysWhereToSign() {
+        val sheet = SheetDetail(
+            documentId = "timesheet_old_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+            exists = true, bucket = "awaiting", operativeSigned = false, operativeSignedBy = "", operativeSignedDayKey = null,
+            managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+            expenses = emptyList(), labourTotal = null, extrasTotal = null, total = null, managerNote = null, signElsewhere = true,
+        )
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) {
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signElsewhere"))
+            rule.onNodeWithTag("pay.sheet.signElsewhere", useUnmergedTree = true).assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.sign").assertDoesNotExist()
+        }
+    }
+
     /** Review Timesheet (A67): a reviewer of a sheet the person signed, as the rulebook answered it. */
     private fun reviewSheet(canDecide: Boolean = true, managerSigned: Boolean = false, held: Boolean = false) = SheetDetail(
         documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",

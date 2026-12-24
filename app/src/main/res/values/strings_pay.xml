@@ -82,6 +82,7 @@
     <string name="pay_signatures">Signatures</string>
     <string name="pay_signed_by">Signed by %1$s on %2$s</string>
     <string name="pay_operative_not_signed">Operative has not signed this week yet.</string>
+    <string name="pay_sign_elsewhere">This timesheet is kept under a login you had before. To sign it, use the iPhone or web app.</string>
     <string name="pay_manager_signed">Manager: %1$s · %2$s</string>
     <string name="pay_operative_fallback">Operative</string>
     <string name="pay_line_manager_fallback">Line manager</string>

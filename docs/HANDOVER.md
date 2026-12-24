@@ -34,7 +34,7 @@ reviewed branch (#371): confirm them and it is 14.
   P650 to P654 and a few older ones), each with its file in `docs/reports/`. None holds up launch. **P601 is not agreed: do not build it.**
 - **After launch, first:** the list in `docs/reports/NOT_FINISHED_24DEC.md`, starting with "Still visible but not working". The rulebook already
   has the answer for most: Clients and Job types, Add variation, the line manager's changes, task files and notices, sub contractors,
-  phone reminders. Two small faults to fix early: known issues #631 (deadlines) and #632 (the pay pages load again for a moment).
+  phone reminders.
 
 ### What the owner must do
 

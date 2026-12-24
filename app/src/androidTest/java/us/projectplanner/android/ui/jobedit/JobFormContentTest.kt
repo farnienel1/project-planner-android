@@ -139,6 +139,16 @@ class JobFormContentTest {
         show(ready(creating = false, input = filled.copy(usesPin = true, addressLine1 = "", townCity = "", postcode = "", latitude = 51.5, longitude = -0.12)))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.pin"))
         rule.onNodeWithTag("jobForm.pin").assertTextEquals("Pinned at 51.50000, -0.12000")
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.pinElsewhere"))
+        rule.onNodeWithTag("jobForm.pinElsewhere").assertTextEquals("To set or move the pin, use the iPhone or web app.")
+    }
+
+    /** Known issue #148: no map on Android yet, so a new job shows no grey "Set pin on map" row that can't be pressed. */
+    @Test fun createHasNoPinRowWithoutAPin() {
+        show(ready(creating = true))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.timeline"))
+        rule.onNodeWithTag("jobForm.setPin").assertDoesNotExist()
+        rule.onNodeWithText("Set pin on map").assertDoesNotExist()
     }
 
     @Test fun createUnderEachCondition() {

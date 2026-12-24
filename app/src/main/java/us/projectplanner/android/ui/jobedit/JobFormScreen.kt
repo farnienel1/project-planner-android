@@ -290,8 +290,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
                 stringResource(R.string.job_form_postcode_hint), input.postcode, required = true, satisfied = pinSet, postcode = true, tag = "jobForm.postcode", onChange = actions.onPostcode)
         }
     }
-    // The iPhone's "Set pin on map" opens a map; Android has no map yet (known issue #148), so the row is shown greyed.
-    item { SetPinRow(ui.smallWorks, pinSet) }
+    // The iPhone's "Set pin on map" opens a map. Android has no map yet (known issue #148), so the row only says that a pin is set.
+    if (pinSet) item { PinSetRow(ui.smallWorks) }
     item { SectionHeader(stringResource(R.string.job_form_section_timeline), required = true) }
     item { TimelineCard(ui, onPickDay) }
     item { DurationBanner(ui) }
@@ -462,7 +462,7 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
 }
 
 @Composable
-private fun SetPinRow(smallWorks: Boolean, pinSet: Boolean) {
+private fun PinSetRow(smallWorks: Boolean) {
     PPCard(tag = "jobForm.setPin") {
         Row(
             Modifier.fillMaxWidth().padding(12.dp).testTag("jobForm.setPin.row"),
@@ -470,13 +470,7 @@ private fun SetPinRow(smallWorks: Boolean, pinSet: Boolean) {
         ) {
             SmallTile(Icons.Rounded.Map, accentTint(smallWorks), accent(smallWorks).copy(alpha = 0.5f))
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.job_form_set_pin), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
-                Text(
-                    stringResource(if (pinSet) R.string.job_form_pin_set else R.string.job_form_set_pin_hint),
-                    fontSize = 11.sp, color = if (pinSet) PPInk.GreenText else PPInk.Ink2,
-                )
-            }
+            Text(stringResource(R.string.job_form_pin_set), fontSize = 13.sp, color = PPInk.GreenText, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -788,7 +782,7 @@ private fun ColumnScope.AddressFields(input: JobFormInput, actions: JobFormActio
         input.postcode, postcode = true, tag = "jobForm.postcode", onChange = actions.onPostcode)
 }
 
-/** iOS `mapPinLocationCard`: the pin (to 5 places) or "No pin set yet", "Set pin on map" (no map on Android: #148), "Set address". */
+/** iOS `mapPinLocationCard`: the pin (to 5 places) or "No pin set yet", where to set it (no map on Android: #148), "Set address". */
 @Composable
 private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit) {
     FormCard(tag = "jobForm.pinCard") {
@@ -800,11 +794,10 @@ private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit) {
             color = if (pin != null) PPInk.Ink else PPInk.Ink2,
             modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).testTag("jobForm.pin"),
         )
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("jobForm.setPin.row"), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Map, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.job_form_set_pin), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-        }
+        Text(
+            stringResource(R.string.job_form_pin_elsewhere), fontSize = 13.sp, color = PPInk.Ink2,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp).testTag("jobForm.pinElsewhere"),
+        )
         FormDivider()
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSetAddress).padding(vertical = 12.dp).testTag("jobForm.setAddress"),
