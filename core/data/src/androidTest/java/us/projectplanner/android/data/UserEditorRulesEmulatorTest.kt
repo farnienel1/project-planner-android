@@ -1,0 +1,197 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.EditUserSections
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.permissionsWriteMap
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.userProfileWriteFields
+
+/**
+ * Edit user's writes against **web's real security rules** on the Firebase emulator ([WriterRulesRig]), through
+ * [UserEditor] and [us.projectplanner.android.data.write.FirestoreWriter] with the real rulebook:
+ *
+ * - a manager with the Operatives permission turning Materials and Site audit on for an older operative, whose document
+ *   holds few or no toggles (known issue #717). `firestore.rules` lets that manager change a fixed list of keys and
+ *   refuses the save for one key more, so only the toggles that changed may be sent (`permissionsWriteMap`,
+ *   `userProfileWriteFields`; iOS `FirebaseBackend.patchChangedUserPermissions`);
+ * - an admin saving someone else's VAT and UTR: the private document, then the old copies off THAT person's
+ *   `users/{uid}` (known issue #718; iOS `FirebaseBackend.saveSensitiveProfile`).
+ *
+ * Skipped (not failed) when the emulators are not running; see [OwnAccountRulesEmulatorTest] for how to run it.
+ */
+@RunWith(AndroidJUnit4::class)
+class UserEditorRulesEmulatorTest {
+    companion object {
+        private var rig: WriterRulesRig? = null
+        private lateinit var admin: WriterRulesRig.Person
+        /** A manager with the Operatives permission. */
+        private lateinit var manager: WriterRulesRig.Person
+        /** A manager without it. */
+        private lateinit var plain: WriterRulesRig.Person
+
+        @BeforeClass @JvmStatic
+        fun setUp() {
+            if (!WriterRulesRig.emulatorsUp) return
+            runBlocking {
+                val r = WriterRulesRig("edit")
+                r.organisation()
+                r.securitySwitchesOn()
+                admin = r.person("ada", "admin")
+                manager = r.person("mia", "manager", extra = rigObj("operatives" to true))
+                plain = r.person("pip", "manager")
+                rig = r
+            }
+        }
+    }
+
+    private fun rig(): WriterRulesRig {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        return rig!!
+    }
+
+    private val engine get() = TestEngine.engine
+
+    /** No email claims, and no stored row is ever read: these people have no Operatives row to copy onto. */
+    private object NoClaims : LinkedRowReads {
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? = emptyMap()
+        override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = StoredRowRead.Gone
+    }
+
+    private fun editor(who: WriterRulesRig.Person): UserEditor {
+        val writer = rig().writer(who.db)
+        return UserEditor(engine, writer, FirestorePlannedListener(who.db), MutableStateFlow(true), rowCopier = LinkedRowCopier(engine, writer, NoClaims))
+    }
+
+    /** An operative added years ago: no toggle was ever stored, unless [extra] says so. Their document with its `id`. */
+    private fun olderOperative(key: String, vararg extra: Pair<String, Any?>): JsonObject {
+        val r = rig()
+        val id = "$key-${r.run}"
+        val document = JsonObject(rigObj(
+            "firstName" to "Olly", "lastName" to "Older", "email" to "$id@example.test", "role" to "operative", "operativeMode" to true,
+            "organizationId" to r.org, "isActive" to true, "passwordSet" to true,
+            "assignedManagerUserId" to manager.uid, "assignedManagerUserIds" to listOf(manager.uid),
+        ) + rigObj(*extra))
+        r.seed("users", id, document)
+        return JsonObject(document + ("id" to JsonPrimitive(id)))
+    }
+
+    /** Edit user opened on [stored], as far as a save of toggles or VAT / UTR reads it. */
+    private suspend fun opened(stored: JsonObject): EditUserState.Ready {
+        val person = engine.parseUserDocument(stored.text("id")!!, JsonObject(stored - "id"), null, WriterRulesRig.ZONE)!!
+        val roster = rig().roster() + person
+        return EditUserState.Ready(
+            summary = PersonState.Ready(person, "Operative", "", "active", "—", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
+            stored = stored, person = person, roster = roster, storedRoster = listOf(stored), members = null,
+            level = "operative", isSelf = false, viewerIsAdmin = false, ghost = false, superAdmin = false, canEdit = true,
+            sections = EditUserSections(false, true, false, true, false, true, false),
+            canChangeLineManager = false, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
+            selectedLineManagerIds = listOf(manager.uid), hasNoLineManager = false,
+            lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
+            outOfSyncMessage = null, repairLevel = null,
+            allowance = AllowanceToggle("", "", "", on = true), sensitive = SensitiveFields.HeldByAdmin(""), active = true,
+            lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "",
+            onlineOnlyMessage = "", pendingSyncLabel = "", offline = false,
+            linkedRow = LinkedRowInputs(person, roster, rows = emptyList(), privatePay = true),
+        )
+    }
+
+    private suspend fun stored(id: String): JsonObject = rig().stored(admin.db, "users/$id")!!
+    private fun JsonObject.inMap(key: String) = (this["permissions"] as? JsonObject)?.get(key)
+    private val on = JsonPrimitive(true)
+    private val off = JsonPrimitive(false)
+
+    // MARK: - Materials and Site audit for an older operative (#717)
+
+    @Test fun aManagerWithOperativesTurnsMaterialsOnThenSiteAuditOffForAnOlderOperative() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("older")
+        val id = older.text("id")!!
+        val session = r.session(manager)
+        // As the page shows them: Materials is off until it is stored, Site audit is on (`effectivePermissions`, §8).
+        val materials = UserEdit(opened(older), toggles = mapOf("materials" to true, "siteAudit" to true))
+        assertEquals(UserEditSave.Saved(), editor(manager).save(session, materials))
+        val first = stored(id)
+        assertEquals(on, first["materials"])
+        assertEquals(on, first.inMap("materials"))
+        assertEquals(manager.uid, first.text("updatedBy"))
+        assertEquals("android", first.text("updatedFrom"))
+        for (key in listOf("siteAudit", "projects", "smallWorks", "manager", "dailyOverview")) {
+            assertNull("$key was never changed, so it is not stored", first[key])
+            assertNull("permissions.$key", first.inMap(key))
+        }
+
+        val reopened = opened(JsonObject(first + ("id" to JsonPrimitive(id))))
+        assertEquals(UserEditSave.Saved(), editor(manager).save(session, UserEdit(reopened, toggles = mapOf("materials" to false, "siteAudit" to false))))
+        val second = stored(id)
+        assertEquals(off, second["materials"])
+        assertEquals(off, second.inMap("materials"))
+        assertEquals(off, second["siteAudit"])
+        assertEquals(off, second.inMap("siteAudit"))
+    }
+
+    /** Why only the changed ones: every toggle the document lacks, as the app sent before the fix, is refused. */
+    @Test fun everyToggleAtOnceIsRefusedForThatManager() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("every", "permissions" to mapOf("operativeMode" to true))
+        val map = engine.permissionsWriteMap(JsonObject(older + ("materials" to on)), "operative")!!
+        val all = RulebookWrite.fromAnswer(engine.userProfileWriteFields(older, JsonObject(map + ("permissions" to map))))!!
+        assertTrue("it does send toggles outside the list", "projects" in all.set)
+        val result = r.writer(manager.db).update("users/${older.text("id")}", all, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
+        assertEquals("permission-denied", (result as WriteResult.Failed).code)
+    }
+
+    @Test fun aManagerWithoutOperativesIsRefused() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("plain")
+        val out = editor(plain).save(r.session(plain), UserEdit(opened(older), toggles = mapOf("materials" to true, "siteAudit" to false)))
+        assertTrue("$out", out is UserEditSave.Failed)
+        assertNull(stored(older.text("id")!!)["materials"])
+    }
+
+    // MARK: - Someone else's VAT and UTR (#718)
+
+    @Test fun anAdminsSaveTakesTheOldCopiesOffThatPersonsDocument() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("vat", "utrNumber" to "111", "vatNumber" to "GB1")
+        val id = older.text("id")!!
+        assertEquals(UserEditSave.Saved(), editor(admin).save(r.session(admin), UserEdit(opened(older), sensitive = "GB999" to "999")))
+        val private = r.stored(admin.db, engine.sensitiveProfileDocPath(id)!!)!!
+        assertEquals("GB999", private.text("vatNumber"))
+        assertEquals("999", private.text("utrNumber"))
+        val after = stored(id)
+        assertFalse("utrNumber" in after)
+        assertFalse("vatNumber" in after)
+        assertEquals(admin.uid, after.text("updatedBy"))
+    }
+
+    /** The rules let nobody but an admin or the person write the private document: refused, so nothing is taken off. */
+    @Test fun aManagersRefusedSaveLeavesTheOldCopies() = runBlocking<Unit> {
+        val r = rig()
+        val older = olderOperative("keep", "utrNumber" to "111", "vatNumber" to "GB1")
+        val out = editor(manager).save(r.session(manager), UserEdit(opened(older), sensitive = "GB999" to "999"))
+        assertTrue("$out", out is UserEditSave.Failed)
+        val after = stored(older.text("id")!!)
+        assertEquals("GB1", after.text("vatNumber"))
+        assertEquals("111", after.text("utrNumber"))
+        assertTrue(after["updatedBy"].let { it == null || it == JsonNull })
+    }
+}

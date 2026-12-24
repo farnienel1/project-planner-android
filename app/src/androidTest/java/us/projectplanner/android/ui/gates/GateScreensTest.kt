@@ -15,6 +15,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The gates with the iPhone's wording and account actions (iOS gate views and `GateAccountActions`). */
 @RunWith(AndroidJUnit4::class)
@@ -88,5 +91,42 @@ class GateScreensTest {
         rule.onNodeWithTag("forcedUpdate.title").assertIsDisplayed()
         rule.onNodeWithText(text(R.string.update_body)).assertIsDisplayed()
         rule.onNodeWithTag("forcedUpdate.playStore").assertIsDisplayed()
+    }
+
+    /** Largest text, dark mode, a small phone: the words read and every button can be reached and pressed. */
+    @Test fun everyGateStaysUsableUnderEachCondition() {
+        var gate by mutableStateOf("deactivated")
+        var presses = 0
+        val press = { presses++; Unit }
+        rule.showUnderEachCondition(content = {
+            when (gate) {
+                "deactivated" -> AccountDeactivatedGate(true, onSwitch = press, onSignOut = {}, onDelete = press)
+                "lapsed" -> SubscriptionLapsedGate("The organisation's Project Planner subscription has lapsed.", onSwitch = press, onSignOut = {}, onDelete = press)
+                "none" -> NoOrganisationGate(onSwitch = press, onSignOut = {}, onDelete = press)
+                "deleted" -> OrganizationDeletedGate("Acme Build", "This organisation has been deleted.", hasOther = true, onSwitch = press, onSignOut = {})
+                else -> ForcedUpdateScreen()
+            }
+        }) { condition ->
+            for ((name, tag, title) in listOf(
+                Triple("deactivated", "accountDeactivated", "accountDeactivated.title"),
+                Triple("lapsed", "subscriptionLapsed", "subscriptionLapsed.headline"),
+                Triple("none", "noOrganisation", "noOrganisation.title"),
+                Triple("deleted", "organizationDeleted", "organizationDeleted.title"),
+            )) {
+                gate = name
+                rule.waitForIdle()
+                rule.onNodeWithTag(title).assertUsable().also { if (condition.dark) it.assertStandsOutInDark() }
+                presses = 0
+                rule.onNodeWithTag("$tag.switchOrganisation").assertUsable().performClick()
+                rule.onNodeWithTag("$tag.signOut").assertUsable()
+                if (name != "deleted") rule.onNodeWithTag("$tag.deleteMyAccount").assertUsable().performClick()
+                assertEquals(name, if (name == "deleted") 1 else 2, presses)
+            }
+            gate = "update"
+            rule.waitForIdle()
+            rule.onNodeWithTag("forcedUpdate.title").assertUsable()
+            rule.onNodeWithTag("forcedUpdate.body").assertUsable()
+            rule.onNodeWithTag("forcedUpdate.playStore").assertUsable()
+        }
     }
 }

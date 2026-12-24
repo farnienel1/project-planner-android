@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import us.projectplanner.android.crash.CrashReportScrub
@@ -15,16 +17,19 @@ import us.projectplanner.android.data.AppForegrounds
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LastSeenHeartbeat
+import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UnfinishedExports
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackCenter
 import us.projectplanner.android.ui.pay.TimesheetExportFiles
 import us.projectplanner.android.ui.push.PushChannel
+import us.projectplanner.android.ui.reminders.cancelWithTheAccount
 import us.projectplanner.android.ui.report.CacheWeeklyReportFiles
 import java.io.File
 import javax.inject.Inject
@@ -41,6 +46,8 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var lastSeen: LastSeenHeartbeat
     @Inject lateinit var foregrounds: AppForegrounds
     @Inject lateinit var unfinishedExports: UnfinishedExports
+    @Inject lateinit var reminders: LocalReminderSchedule
+    @Inject lateinit var switcher: dagger.Lazy<OrganizationSwitcher>
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -95,6 +102,9 @@ class ProjectPlannerApp : Application() {
         )
         // The channel pushes arrive on (wave 1 slice 6); creating it again changes nothing.
         PushChannel.ensure(this)
+        // The reminders this phone has set (A77) go with the account and the company they were made for.
+        // The switcher is made off the main thread: it reads files, and a launch must not wait for them.
+        reminders.cancelWithTheAccount(appScope, auth.user.map { it?.uid }, flow { emitAll(switcher.get().target) })
         // Exported timesheets' PDFs hold pay: they go with every sign-out, ours or Firebase's, and so does the note of an
         // export that did not finish (A66).
         appScope.launch { TimesheetExportFiles.clearWhenSignedOut(auth.user.map { it?.uid }, cacheDir, unfinishedExports) }

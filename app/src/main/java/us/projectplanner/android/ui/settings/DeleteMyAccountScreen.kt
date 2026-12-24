@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.settings
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -396,7 +397,8 @@ private fun PlainRow(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        // iOS `RoundedBorderTextFieldStyle`: a thin line around the field, corners 5.
+        Box(Modifier.fillMaxWidth().padding(top = 6.dp).border(1.dp, PPInk.Line, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 6.dp)) {
             if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
                 value = value,

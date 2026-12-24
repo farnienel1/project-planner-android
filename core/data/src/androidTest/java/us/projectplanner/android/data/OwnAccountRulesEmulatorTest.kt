@@ -4,8 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -16,6 +18,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -32,6 +35,7 @@ import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
 import us.projectplanner.android.rulebook.userNotificationPreferenceFieldPatch
 import us.projectplanner.android.rulebook.userProfileWriteFields
+import us.projectplanner.android.rulebook.text
 import kotlinx.coroutines.Dispatchers
 
 /**
@@ -44,7 +48,8 @@ import kotlinx.coroutines.Dispatchers
  *   (`myWorksPicksPath` / `myWorksPicksWriteFields`, iOS `FirebaseBackend.writeMyWorksPicks`) and the VAT / UTR
  *   (`sensitiveProfileDocPath` / `sensitiveProfileWriteFields`, iOS `UserStore.updateUserBillingProfile`), which web's
  *   rules allow only WITHOUT the write metadata (`worksListPicks/{uid}`: `projects`, `smallWorks`, `updatedAt`;
- *   `users/{uid}/private/taxIds`: its own four keys), as iOS and web write them;
+ *   `users/{uid}/private/taxIds`: its own four keys), as iOS and web write them; after the VAT / UTR, the old copies
+ *   off `users/{uid}` ([TaxIdsSave], `SENSITIVE_PROFILE_FIELDS`), with the write metadata;
  * - [NotificationReadWriter]: `notificationReadWriteFields` (iOS `FirebaseBackend.markNotificationRead`), `{ isRead }`
  *   only (RULEBOOK §13);
  * - [LinkedRowCopier]: `linkedRosterRowFor` / `linkedRosterRowProfileFields` (iOS `UserStore.linkedRowCopy`), a partial
@@ -85,6 +90,7 @@ class OwnAccountRulesEmulatorTest {
                 val otherOrg = "org-own-other-${r.run}"
                 r.organisation()
                 r.organisation(otherOrg, "Another company")
+                r.securitySwitchesOn()
                 admin = r.person("ada", "admin")
                 manager = r.person("mia", "manager")
                 me = r.person("ollie", "operative")
@@ -217,6 +223,79 @@ class OwnAccountRulesEmulatorTest {
         val mine = (engine.sensitiveProfileWriteFields("1", "2", me.uid) as SensitiveProfileWrite.Fields).fields
         val withMetadata = r.writer(me.db).setDocument(path, mine, me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("updatedAt"))
         assertEquals("permission-denied", (withMetadata as WriteResult.Failed).code)
+    }
+
+    /**
+     * Known issue #718. An older app stored the numbers on `users/{uid}`, which colleagues may read: my save takes them off
+     * after the private document. A colleague's phone sending that removal is refused.
+     */
+    @Test fun theOldCopiesOnMyUserDocumentGoWithMySave() = runBlocking<Unit> {
+        val r = rig()
+        fun older() = r.seed("users", me.uid, JsonObject(me.document + rigObj("utrNumber" to "111", "vatNumber" to "GB1")))
+        older()
+        val byColleague = TaxIdsSave(engine, r.writer(colleague.db), this).removeOldCopies(me.uid, colleague.uid, SyncWriteTrigger.USER_ACTION)
+        assertEquals("permission-denied", (byColleague as WriteResult.Failed).code)
+        assertEquals("GB1", me.db.document("users/${me.uid}").get().await().getString("vatNumber"))
+
+        assertEquals(OwnSave.Saved, ownAccount(me).saveBillingDetails(r.session(me), "GB777", "777"))
+        assertEquals("GB777", me.db.document(engine.sensitiveProfileDocPath(me.uid)!!).get().await().getString("vatNumber"))
+        val user = me.db.document("users/${me.uid}").get().await()
+        assertFalse(user.contains("utrNumber"))
+        assertFalse(user.contains("vatNumber"))
+        assertEquals("the rest of my document stays", me.email, user.getString("email"))
+        assertEquals("android", user.getString("updatedFrom"))
+    }
+
+    /** The same offline: queued whole, then sent by the queue, the private document first. */
+    @Test fun aQueuedSaveTakesTheOldCopiesOffWhenItIsSent() = runBlocking<Unit> {
+        val r = rig()
+        r.seed("users", me.uid, JsonObject(me.document + rigObj("utrNumber" to "111", "vatNumber" to "GB1")))
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.IO)
+        val (writer, sink) = r.recordingWriter(me.db)
+        val offline = OwnAccountWriter(engine, writer, store, MutableStateFlow(false))
+        assertEquals(OwnSave.Queued, offline.saveBillingDetails(r.session(me), "GB888", "888"))
+        assertEquals("GB1", me.db.document("users/${me.uid}").get().await().getString("vatNumber"))
+
+        assertEquals(1, OutboxReplayer(store, writer, engine, this).replay(me.uid).synced)
+        assertEquals("users/${me.uid}" to null, sink.next())
+        assertEquals("GB888", me.db.document(engine.sensitiveProfileDocPath(me.uid)!!).get().await().getString("vatNumber"))
+        assertFalse(me.db.document("users/${me.uid}").get().await().contains("vatNumber"))
+    }
+
+    /**
+     * What the pages' own read says (review of #718): nothing saved yet is the server's "none", my numbers once saved, and
+     * for somebody the rules refuse, not read (never "none": the page would offer blank fields to type over).
+     */
+    @Test fun aRefusedReadOfTheTaxIdsIsNotReadAsNoneSaved() = runBlocking<Unit> {
+        val r = rig()
+        suspend fun read(by: WriterRulesRig.Person, of: WriterRulesRig.Person) = withTimeout(30_000) {
+            taxIdsRead(engine, FirestorePlannedListener(by.db), of.uid).first { it != TaxIdsRead.NotRead(failed = false) }
+        }
+        assertEquals(TaxIdsRead.Read(null), read(colleague, colleague))
+        assertEquals(OwnSave.Saved, ownAccount(me).saveBillingDetails(r.session(me), "GB555", "555"))
+        for (who in listOf(me, admin)) assertEquals("GB555", (read(who, me) as TaxIdsRead.Read).document?.text("vatNumber"))
+        for (who in listOf(colleague, manager, outsider)) assertEquals(who.key, TaxIdsRead.NotRead(failed = true), read(who, me))
+    }
+
+    // MARK: - Inbox: the newest 150
+
+    /**
+     * Known issue #719: the inbox's own query, from the app's own listener, under the security rules. Behind 150 newer
+     * notices an old unread one is not read, so it cannot hold the bell's dot on. Each row's age is its number, in minutes.
+     */
+    @Test fun theInboxListensToMyNewest150() = runBlocking<Unit> {
+        val r = rig()
+        fun note(id: String, minutesOld: Long, isRead: Boolean) = r.seed("organizations/${r.org}/notifications", id, rigObj(
+            "organizationId" to r.org, "userId" to manager.uid, "type" to "booking_created", "title" to id,
+            "message" to "", "isRead" to isRead, "createdAt" to mapOf("__seconds" to 1_799_000_000L - minutesOld * 60),
+        ))
+        (1L..150L).forEach { note("new-$it", it, isRead = true) }
+        note("march", 400_000, isRead = false)
+        val rows = withTimeout(30_000) {
+            FirestorePlannedListener(manager.db).listen(r.org, inboxQuery(manager.uid)).first { !it.fromCache }
+        }
+        assertEquals(0, rows.failedSources)
+        assertEquals((1..150).map { "new-$it" }, rows.documents.map { it.id })
     }
 
     // MARK: - Inbox: mark read

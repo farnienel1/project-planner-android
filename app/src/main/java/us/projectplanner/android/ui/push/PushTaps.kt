@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.notifications.InboxTarget
 import us.projectplanner.android.ui.notifications.inboxTarget
+import us.projectplanner.android.ui.notifications.openNotice
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -171,10 +172,10 @@ internal fun PushTapRouting(key: Any, routes: () -> Flow<PushRoute>) {
             when (val target = route.target) {
                 // Home first, then the page; over an open page's unsaved Settings draft, the page opens on top of it
                 // with no question, so the draft survives and Back returns to it (Q134, known issue #48).
-                is InboxTarget.Open -> nav.openPush(Page(target.route, target.args))
+                is InboxTarget.Open -> nav.openNotice(target)
                 // A main tab cannot open over a page: with a draft open it still asks first (#48); the question and
                 // the tab behind it are saved with the page stack, so a rotation keeps them (Q134).
-                is InboxTarget.Tab -> nav.showTab(target.name)
+                is InboxTarget.Tab -> nav.openNotice(target)
                 null -> nav.openPush(null)
             }
         }

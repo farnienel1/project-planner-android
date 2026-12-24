@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +92,35 @@ class FirebaseAccountDeletionBackend(
         DeletionHttpAnswer.Failed
     }
 
+    /**
+     * iOS `sessionAfterFailedDelete` / `sessionAfterFailure(reload:token:)`: a reload that works means the login is still
+     * there; one that fails for another reason (no connection) is settled by a fresh token.
+     */
+    override suspend fun loginIsGone(): Boolean {
+        val user = auth.currentUser ?: return true
+        return withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+            val reload = failureOf { user.reload().await() }
+            when {
+                auth.currentUser == null -> true
+                reload == null -> false
+                saysLoginIsGone(reload) -> true
+                else -> {
+                    val token = failureOf { user.getIdToken(true).await() }
+                    auth.currentUser == null || (token != null && saysLoginIsGone(token))
+                }
+            }
+        } ?: false
+    }
+
+    private suspend fun failureOf(call: suspend () -> Unit): Exception? = try {
+        call()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e
+    }
+
     /** iOS `authEmail(of:)`: the Firebase user's email, else the email/password provider's; trimmed. */
     private fun authEmail(user: FirebaseUser): String? =
         user.email?.trim()?.ifEmpty { null }
@@ -102,5 +132,15 @@ class FirebaseAccountDeletionBackend(
 
         /** iOS `AccountDeletionClient.requestTimeout` (20 s), for the whole request. */
         const val TIMEOUT_MS = 20_000
+
+        /** The check after an unclear answer never keeps "Deleting…" up for longer than the request itself could. */
+        private const val PROBE_TIMEOUT_MS = 20_000L
+
+        /**
+         * iOS `sessionEnded(authDomain:code:)`: Firebase's answers for a login that is no longer there (user not found,
+         * invalid credential, user token expired). No connection is not one of them.
+         */
+        fun saysLoginIsGone(e: Exception): Boolean =
+            (e as? FirebaseAuthException)?.errorCode in setOf("ERROR_USER_NOT_FOUND", "ERROR_INVALID_CREDENTIAL", "ERROR_USER_TOKEN_EXPIRED")
     }
 }

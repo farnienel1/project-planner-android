@@ -40,7 +40,7 @@ class AndroidPostedNotifications(private val context: Context) : PostedNotificat
  *   already posted are left alone: iOS only zeroes its badge and never removes "Not synced" or any other notification.
  *
  * With no answer for either, a notification is posted without a number (never a guessed one). Every notification the
- * app posts itself uses [withAppIconNumber]: today "Not synced"; wave 4 slice 10's local reminders when they land.
+ * app posts itself uses [withAppIconNumber]: "Not synced" and the phone's own reminders (`AndroidReminderPoster`).
  * Every caller of [sessionStarted], [sessionEnded], [unreadChanged], [clearsOnForegroundRead], [foregroundChanged] and
  * [signedOut] is on the main thread; [numberForPost] is also read from sync passes, so the fields are volatile.
  */

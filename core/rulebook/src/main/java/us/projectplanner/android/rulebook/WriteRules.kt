@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 
 /*
  * The write discipline (RULEBOOK §1 "Writes carry metadata", "Never re-save what you didn't change", "Partial writes
@@ -66,3 +67,17 @@ suspend fun RulebookEngine.replayRefusedIsFinal(code: String?, isCreate: Boolean
         ))),
         memo = true,
     ).valueOrNull().bool()
+
+/**
+ * `LAST_SEEN_TIMINGS` (P390, RULEBOOK §36 "Last active"): `users/{uid}.lastSeenAt` is refreshed every [intervalMillis] while
+ * the app is open and showing, never twice within [minGapMillis] on one phone. iOS: Swift constants in `LastSeenHeartbeat`
+ * and `recordCurrentUserLastSeenIfDue`, the same values.
+ */
+data class LastSeenTimings(val intervalMillis: Long, val minGapMillis: Long)
+
+/** `LAST_SEEN_TIMINGS`; null without an answer or when it does not hold two whole numbers of seconds above 0. */
+suspend fun RulebookEngine.lastSeenTimings(): LastSeenTimings? {
+    val o = constant("LAST_SEEN_TIMINGS").valueOrNull() as? JsonObject ?: return null
+    fun seconds(key: String) = (o[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it > 0 }
+    return LastSeenTimings(intervalMillis = (seconds("intervalSeconds") ?: return null) * 1000, minGapMillis = (seconds("minGapSeconds") ?: return null) * 1000)
+}

@@ -83,7 +83,7 @@ class MaterialRequestSenderTest {
     private val session = Session(
         uid = "u1", email = "ada@org.test", organizationId = "org1", organizationName = "TEST Electrical",
         timeZone = "Europe/London", permissionLevel = "manager",
-        user = JsonObject(mapOf("displayName" to JsonPrimitive("Ada Admin"), "mobileNumber" to JsonPrimitive("07700 900999"))),
+        user = refs["user"]!!.jsonObject,
         userDocument = JsonObject(emptyMap()),
     )
 
@@ -236,7 +236,7 @@ class MaterialRequestSenderTest {
     }
 
     @Test fun noRulebookAnswerSendsNothing() = runTest {
-        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired")) {
+        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired", "materialSendLineQuantityFields", "personSignatureName")) {
             val transport = FakeTransport(sentAnswer)
             val sink = FakeSink()
             assertEquals(fn, MaterialSendResult.RulesUnavailable, sender(engine(setOf(fn)), sink, transport).send(session, input()))
@@ -247,22 +247,65 @@ class MaterialRequestSenderTest {
 
     @Test fun anUnconfirmedEmailKeepsItsRequestIdForSendAgain() = runTest {
         val sink = FakeSink()
-        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, sentAnswer, sentAnswer)
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.Unconfirmed, sentAnswer, sentAnswer)
         val s = sender(engine(), sink, transport)
-        assertEquals(MaterialSendResult.Unconfirmed, s.send(session, input()))
+        assertEquals("tried once more by itself, then said", MaterialSendResult.Unconfirmed, s.send(session, input()))
+        assertEquals(2, transport.sent.size)
         assertTrue("nothing is recorded until it is confirmed", sink.written.isEmpty())
         assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
         // The same email again: the first press's id, so the function answers from that send (iOS `MaterialRequestRetryIds`).
-        assertEquals(transport.sent[0].requestId, transport.sent[1].requestId)
+        assertEquals(List(3) { transport.sent[0].requestId }, transport.sent.map { it.requestId })
         // Confirmed: the next press is a new email with a new id.
         s.send(session, input())
-        assertNotEquals(transport.sent[1].requestId, transport.sent[2].requestId)
+        assertNotEquals(transport.sent[2].requestId, transport.sent[3].requestId)
+    }
+
+    /** `materialSendRetryStep`: two tries more after a dropped connection (0.5 s, then 1.5 s), with one request id. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aDroppedConnectionIsTriedAgainByItself() = runTest {
+        val engine = engine()
+        val transport = FakeTransport(MaterialEmailAnswer.NoConnection, MaterialEmailAnswer.NoConnection, sentAnswer)
+        assertEquals(engine.missed.toString(), MaterialSendResult.Sent(2, 2), sender(engine, FakeSink(), transport).send(session, input()))
+        assertEquals(2_000, currentTime)
+        assertEquals(1, transport.sent.map { it.requestId }.toSet().size)
+
+        val dead = FakeTransport(MaterialEmailAnswer.NoConnection)
+        val sink = FakeSink()
+        assertEquals(MaterialSendResult.OnlineOnly("Connect to the internet to change this"), sender(engine(), sink, dead).send(session, input()))
+        assertEquals("the press and two more", 3, dead.sent.size)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** A refusal, a send still going, and no answer about trying again: one call only. */
+    @Test fun nothingElseIsTriedAgain() = runTest {
+        for ((answer, silent) in listOf(
+            MaterialEmailAnswer.Refused(403, "no") to emptySet(), MaterialEmailAnswer.StillSending to emptySet(),
+            MaterialEmailAnswer.NoConnection to setOf("materialSendRetryStep"),
+        )) {
+            val transport = FakeTransport(answer)
+            sender(engine(silent), FakeSink(), transport).send(session, input())
+            assertEquals("$answer", 1, transport.sent.size)
+        }
+    }
+
+    /** `materialSendLineQuantityFields`: "50 m" goes in the email and the record, for m and mm only. */
+    @Test fun whatIsInOneIsSentAsItsLengthToo() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val transport = FakeTransport(sentAnswer)
+        val result = sender(engine, sink, transport).send(session, input().copy(lines = listOf(refs["drum"]!!.jsonObject)))
+        assertEquals(engine.missed.toString(), MaterialSendResult.Sent(2, 1), result)
+        val line = MaterialRequestEmailPayload.data(transport.sent.single())["materials"]!!.jsonArray.single().jsonObject
+        assertEquals("50 m", line["lengthDisplay"]!!.jsonPrimitive.content)
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        @Suppress("UNCHECKED_CAST")
+        assertEquals("50 m", (sink.sets.single().second["lines"] as List<Map<String, Any?>>).single()["lengthDisplay"])
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun aTransportThatNeverAnswersIsUnconfirmedAndKeepsItsRequestId() = runTest {
         // The send runs where nothing can cancel it, so it has its own limit: a transport that hangs (a token or the
-        // call never coming back) ends as "not confirmed" after SEND_LIMIT_MS, never a spinner for ever (review of #297).
+        // call never coming back) counts as "not confirmed" after SEND_LIMIT_MS, never a spinner for ever (review of #297).
         val sink = FakeSink()
         val answered = FakeTransport(sentAnswer)
         var hung: MaterialEmailRequest? = null
@@ -277,11 +320,10 @@ class MaterialRequestSenderTest {
         }
         val s = sender(engine(), sink, transport)
         val started = currentTime
-        assertEquals(MaterialSendResult.Unconfirmed, s.send(session, input()))
-        assertEquals(MaterialRequestSender.SEND_LIMIT_MS, currentTime - started)
-        assertTrue("nothing is recorded until it is confirmed", sink.written.isEmpty())
+        // The rulebook tries an unconfirmed send once more, 0.5 s later.
         assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
-        assertEquals("Send again reuses the request id, so the function never emails it twice", hung!!.requestId, answered.sent.single().requestId)
+        assertEquals(MaterialRequestSender.SEND_LIMIT_MS + 500, currentTime - started)
+        assertEquals("Trying again reuses the request id, so the function never emails it twice", hung!!.requestId, answered.sent.single().requestId)
     }
 
     @Test fun theFunctionsAnswersReadAsIOSReadsThem() {

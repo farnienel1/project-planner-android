@@ -90,6 +90,12 @@ suspend fun RulebookEngine.signOutCleanupSeconds(): Double? {
  */
 suspend fun RulebookEngine.pushTestNoticeType(): String? = textConstant("PUSH_TEST_NOTICE_TYPE")
 
+/** `PUSH_TEST_NOTICE_TITLE` (P270, §13: "Test notification"). iOS: the same words in Swift (no wrapper). */
+suspend fun RulebookEngine.pushTestNoticeTitle(): String? = textConstant("PUSH_TEST_NOTICE_TITLE")
+
+/** `PUSH_TEST_NOTICE_MESSAGE` (P270, §13). iOS: the same words in Swift (no wrapper). */
+suspend fun RulebookEngine.pushTestNoticeMessage(): String? = textConstant("PUSH_TEST_NOTICE_MESSAGE")
+
 /**
  * `pushTestRecipients(actor)` (1.4.0, §13): who a `push_test` row goes to — the signed-in user only ([actor], the
  * Firebase Auth uid), empty for none. Null without an answer. iOS: `CanonicalBusinessEngine.pushTestRecipients(actor:)`
@@ -97,3 +103,11 @@ suspend fun RulebookEngine.pushTestNoticeType(): String? = textConstant("PUSH_TE
  */
 suspend fun RulebookEngine.pushTestRecipients(actor: String?): List<String>? =
     call("pushTestRecipients", args(str(actor))).valueOrNull().asStrings()
+
+/**
+ * `devicePushAllowed(prefs, type)` (§13): the type sends a device push and the person's toggle for it is on. [prefs] is
+ * `parseUserNotificationPreferences`' answer. iOS: `CanonicalBusinessEngine.devicePushAllowed(prefs:type:)`, which
+ * `NotificationService.foregroundPresentationOptions` asks before showing a push that arrives while the app is open.
+ */
+suspend fun RulebookEngine.devicePushAllowed(prefs: JsonObject, type: String): Boolean? =
+    call("devicePushAllowed", args(prefs, JsonPrimitive(type))).valueOrNull().asBool()

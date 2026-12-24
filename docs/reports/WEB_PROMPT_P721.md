@@ -14,11 +14,11 @@ filed under:
 | | A second people record on the same email, not listed on their own | An Operatives row whose email has a space beside it |
 |---|---|---|
 | Web (`lib/access/readPlan.ts` `ownBookingIdsFor`) | left out, and also left out when it is listed in `sameEmailUserIds`, because web passes `formerUserIds` only: bookings filed under it are missing, and nothing says so | asked for, refused |
-| iPhone (`Rulebook+JobAccess.swift` `updateOwnAccount`) | asked for, refused | asked for, refused |
-| Android (`OrganizationData.buildViewer`) | asked for, refused | asked for, refused |
+| iPhone (`Rulebook+JobAccess.swift` `updateOwnAccount`) | left out, as web: bookings filed under it are missing, and nothing says so | asked for, refused |
+| Android (`OrganizationData.buildViewer`) | left out, as web (asked for until 24 Dec 2026): bookings filed under it are missing, and nothing says so | asked for, refused |
 
-One refused id refuses the whole query (`operativeId in [...]`), so that person sees none of their bookings and can't sign
-their timesheet. Checked on the Firestore emulator with web's rules: `in [login, older login, Operatives row]` is answered,
+One refused id refuses the whole query (`operativeId in [...]`): somebody whose row has the space sees none of their
+bookings and can't sign their timesheet. Somebody with a second record signs a timesheet that lacks its days. Checked on the Firestore emulator with web's rules: `in [login, older login, Operatives row]` is answered,
 `in [login, second record]` is refused.
 
 **Please decide and change, one answer for all three apps:**
@@ -28,8 +28,8 @@ their timesheet. Checked on the Firestore emulator with web's rules: `in [login,
    document's `sameEmailUserIds` to `bookingIdsForAccount` (`aliasIds`), or web still leaves those bookings out of a signed
    timesheet.
 2. Until a record is listed, `bookingQueryPlan` (or a function beside it) should leave out the ids the rules will refuse and
-   say that it did, so an app can tell the person that some bookings could not be read instead of loading none or
-   silently leaving some out.
+   say that it did, so an app can tell the person that some bookings could not be read instead of silently leaving
+   them out.
 3. The rules and `bookingIdsForAccount` should compare emails the same way (trimmed, without case).
 
 ## The same question: a manager moved to operative during a pay run

@@ -107,7 +107,7 @@ class SchedulablePeopleTest {
         }
         val labour = i.getValue("bookings").jsonArray.map { JsonObject(it.jsonObject + ("date" to JsonPrimitive(1L)) + ("notes" to JsonPrimitive("x"))) }
         val users = PlannedRows(stored("users"), fromCache = false, failedSources = 0)
-        val people = ScheduleBookingData.schedulablePeopleOf(engine, users, stored("operatives"), labour, "job-1")
+        val people = ScheduleBookingData.schedulablePeopleOf(engine, users, stored("operatives"), labour, emptyList(), "job-1")
         assertEquals(people("BASE"), people)
 
         var asked = false
@@ -118,7 +118,34 @@ class SchedulablePeopleTest {
             }
         }
         val failed = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
-        assertEquals(emptyList<SchedulablePerson>(), ScheduleBookingData.schedulablePeopleOf(watching, failed, stored("operatives"), labour, "job-1"))
+        assertEquals(emptyList<SchedulablePerson>(), ScheduleBookingData.schedulablePeopleOf(watching, failed, stored("operatives"), labour, emptyList(), "job-1"))
         assertEquals(false, asked)
+    }
+
+    /**
+     * A manager's booking is in `managerSiteBookings`, so "On this job" needs those too: each goes in after the labour
+     * ones as the person it is for (`userId`) and the job `bookingJobId` names, which is asked once per place. Max's
+     * booking on job-1 is given here as a manager schedule booking, and the call is the pack's recorded one.
+     */
+    @Test
+    fun aManagersBookingCountsForOnThisJob() = runTest {
+        val i = input("BASE")
+        fun stored(key: String) = i.getValue(key).jsonArray.map {
+            val row = it.jsonObject
+            StoredDocument(row.getValue("id").jsonPrimitive.content, JsonObject(row - "id"))
+        }
+        val bookings = i.getValue("bookings").jsonArray.map { it.jsonObject }
+        val max = bookings.last()
+        assertEquals("U-2", max.getValue("operativeId").jsonPrimitive.content)
+        val schedule = listOf(JsonObject(mapOf(
+            "id" to JsonPrimitive("M-1"), "userId" to max.getValue("operativeId"), "locationType" to JsonPrimitive("project"),
+            "locationId" to max.getValue("projectId"), "status" to max.getValue("status"), "timeSlot" to JsonPrimitive("FULL DAY"),
+        )))
+        val users = PlannedRows(stored("users"), fromCache = false, failedSources = 0)
+        val place = """bookingJobId [{"collection":"managerSiteBookings","locationType":"project","locationId":"job-1"}]"""
+        val withPlace = Canned(SCHEDULABLE_PEOPLE_ANSWERS + (place to "\"job-1\""))
+        assertEquals(people("BASE"), ScheduleBookingData.schedulablePeopleOf(withPlace, users, stored("operatives"), bookings.dropLast(1), schedule, "job-1"))
+        // No answer for which job it is on: nobody is listed on a guess.
+        assertNull(ScheduleBookingData.schedulablePeopleOf(engine, users, stored("operatives"), bookings.dropLast(1), schedule, "job-1"))
     }
 }

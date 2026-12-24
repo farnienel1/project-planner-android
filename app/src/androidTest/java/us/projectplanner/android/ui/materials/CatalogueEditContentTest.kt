@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -10,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,7 +22,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.CatalogueItemInput
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * The catalogue editor's screens (parity A50): the admin's buttons, the item's Edit and Remove, the editor sheet and its
@@ -43,7 +49,7 @@ class CatalogueEditContentTest {
         var uploads = 0
         var adds = 0
         rule.setContent {
-            MaterialCatalogueContent(catalogue, "", onBack = {}, onSearch = {}, onItem = {}, manage = CatalogueManage.Allowed(null), onUploadDownload = { uploads++ }, onAdd = { adds++ })
+            MaterialCatalogueContent(catalogue, "", onBack = {}, onSearch = {}, onItem = {}, manage = CatalogueManage.Allowed(null), loaded = true, onUploadDownload = { uploads++ }, onAdd = { adds++ })
         }
         rule.onNodeWithText("Upload / Download").assertIsDisplayed()
         rule.onNodeWithTag("catalogue.addItem").assertIsEnabled().performClick()
@@ -54,10 +60,52 @@ class CatalogueEditContentTest {
     }
 
     @Test fun offlineAddItemIsGreyedOutWithTheRulebooksWords() {
-        rule.setContent { MaterialCatalogueContent(catalogue, "", onBack = {}, onSearch = {}, onItem = {}, manage = CatalogueManage.Allowed(offline)) }
+        rule.setContent { MaterialCatalogueContent(catalogue, "", onBack = {}, onSearch = {}, onItem = {}, manage = CatalogueManage.Allowed(offline), loaded = true) }
         rule.onNodeWithTag("catalogue.addItem").assertIsNotEnabled()
         rule.onNodeWithTag("catalogue.uploadDownload").assertIsEnabled()
         rule.onNodeWithTag("catalogue.offline").assertTextEquals(offline)
+    }
+
+    /** RULEBOOK §28: nothing is added to a catalogue that did not load, so "Add item" waits for the server's list. */
+    @Test fun addItemIsOffUntilTheServersCatalogueIsHere() {
+        var adds = 0
+        var loaded by mutableStateOf(false)
+        rule.setContent {
+            MaterialCatalogueContent(catalogue, "", onBack = {}, onSearch = {}, onItem = {}, manage = CatalogueManage.Allowed(null), loaded = loaded, onAdd = { adds++ })
+        }
+        rule.onNodeWithTag("catalogue.addItem").assertIsNotEnabled()
+        rule.onNodeWithTag("catalogue.uploadDownload").assertIsEnabled()
+        rule.runOnIdle { loaded = true }
+        rule.onNodeWithTag("catalogue.addItem").assertIsEnabled().performClick()
+        assertEquals(1, adds)
+    }
+
+    @Test fun aDuplicateAsksFirst() {
+        var anyway = 0
+        var cancelled = 0
+        rule.setContent {
+            CatalogueAlertDialog(CatalogueAlert.Duplicate("\"Cable\" with code \"C1\" is already in your catalogue. Add anyway?"), onDismiss = { cancelled++ }, onRetry = {}, onAddAnyway = { anyway++ })
+        }
+        rule.onNodeWithText("Duplicate material").assertIsDisplayed()
+        rule.onNodeWithTag("material.duplicate.message").assertTextEquals("\"Cable\" with code \"C1\" is already in your catalogue. Add anyway?")
+        rule.onNodeWithTag("material.duplicate.addAnyway").assertTextEquals("Add anyway").performClick()
+        rule.onNodeWithTag("material.duplicate.cancel").assertTextEquals("Cancel").performClick()
+        assertEquals(1, anyway)
+        assertEquals(1, cancelled)
+    }
+
+    @Test fun aSuggestedCategoryFillsTheField() {
+        val typed = mutableListOf<CatalogueItemInput>()
+        rule.showUnderEachCondition(content = {
+            CatalogueEditorContent(
+                CatalogueEditorUi(null, cable.copy(category = ""), opened = null, units = units, categoryChips = listOf("Electrical", "Fixings")),
+                onCancel = {}, onSave = {}, onChange = { typed += it }, onUnit = {}, onMeasure = {}, onRetryUnits = {},
+            )
+        }) {
+            rule.onNodeWithTag("catalogueEditor.page").performScrollToNode(hasTestTag("catalogueEditor.chips"))
+            rule.onNodeWithTag("catalogueEditor.chips.Fixings").performScrollTo().assertTextNotCut().performClick()
+        }
+        assertEquals("Fixings", typed.last().category)
     }
 
     @Test fun someoneElseSeesTheCatalogueReadOnly() {

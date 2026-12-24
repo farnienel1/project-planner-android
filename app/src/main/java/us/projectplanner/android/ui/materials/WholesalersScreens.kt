@@ -9,6 +9,11 @@ import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -121,6 +126,8 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val totals by viewModel.totals.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
     // "+" and "Add wholesaler" only for whom `canManageWholesalers` allows ([WholesalerEditFlags] switches the editor off).
@@ -129,6 +136,7 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
             ui, onBack, onWholesaler,
             onAdd = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.Allowed) c::openNew else null,
             onRetryManage = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.RulesUnavailable) viewModel::retryManage else null,
+            query = query, onSearch = viewModel::search, totals = totals,
         )
     }
 }
@@ -157,8 +165,8 @@ internal fun wholesalerEditorHost(c: WholesalerEditorController): Boolean {
 
 /**
  * "+" and the "Add wholesaler" row open Add Wholesaler ([onAdd]; null leaves both out). [onRetryManage] non-null: no
- * rulebook answer for who may, so "Couldn't load the rules — try again" stands where the row would be. No search or city
- * yet (P24).
+ * rulebook answer for who may, so "Couldn't load the rules — try again" stands where the row would be. The search is
+ * `wholesalerList` ([ui] holds what it found); [totals] counts every wholesaler, whatever is searched for.
  */
 @Composable
 internal fun WholesalersContent(
@@ -167,21 +175,23 @@ internal fun WholesalersContent(
     onWholesaler: (String) -> Unit,
     onAdd: (() -> Unit)? = null,
     onRetryManage: (() -> Unit)? = null,
+    query: String = "",
+    onSearch: (String) -> Unit = {},
+    totals: WholesalerTotals? = (ui as? PageState.Ready)?.value?.let { list -> WholesalerTotals(list.size, list.sumOf { it.contacts.size }) },
 ) {
-    val list = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.wholesalers_title),
         tag = "wholesalers",
         onBack = onBack,
         actions = { onAdd?.let { WholesalerAddAction(it) } },
         header = {
-            if (list != null) {
+            if (totals != null) {
                 Spacer(Modifier.height(14.dp))
                 Text(stringResource(R.string.wholesalers_eyebrow), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
                 Spacer(Modifier.height(10.dp))
-                val contacts = list.sumOf { it.contacts.size }
+                val contacts = totals.contacts
                 Row {
-                    HeroStat("${list.size}", stringResource(if (list.size == 1) R.string.wholesalers_one else R.string.wholesalers_many), "wholesalers.count")
+                    HeroStat("${totals.wholesalers}", stringResource(if (totals.wholesalers == 1) R.string.wholesalers_one else R.string.wholesalers_many), "wholesalers.count")
                     Spacer(Modifier.width(24.dp))
                     HeroStat("$contacts", stringResource(if (contacts == 1) R.string.wholesalers_contact_one else R.string.wholesalers_contact_many), "wholesalers.contacts")
                 }
@@ -197,6 +207,7 @@ internal fun WholesalersContent(
                 }
             }
             if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
+            item { SearchField(query, stringResource(R.string.wholesalers_search), "wholesalers.search", onSearch) }
             if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {
@@ -206,6 +217,15 @@ internal fun WholesalersContent(
                             Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                             Spacer(Modifier.height(6.dp))
                             Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                            // iOS: the brand capsule "+ Add Wholesaler".
+                            if (onAdd != null) {
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    stringResource(R.string.wholesalers_empty_add), fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().clip(CircleShape).background(PPInk.BrandFill).clickable(role = Role.Button, onClick = onAdd)
+                                        .padding(vertical = 14.dp).testTag("wholesalers.empty.add"),
+                                )
+                            }
                         }
                     }
                 }
@@ -234,10 +254,16 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(w.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     w.trade?.let {
                         Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PPInk.AmberText, modifier = Modifier.clip(CircleShape).background(WholesalersColors.AmberTint).padding(horizontal = 10.dp, vertical = 3.dp))
-                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (w.city.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("wholesalers.row.${w.id}.city")) {
+                            Icon(Icons.Rounded.Place, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(w.city, fontSize = 11.5.sp, color = PPInk.Ink2)
+                        }
                     }
                     Text(contactsText(w.contacts.size), fontSize = 11.5.sp, color = PPInk.Ink2, modifier = Modifier.testTag("wholesalers.row.${w.id}.contacts"))
                 }
@@ -280,6 +306,8 @@ fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val activity by viewModel.activity.collectAsStateWithLifecycle()
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
     val deleted by c.deleted.collectAsState()
@@ -289,10 +317,21 @@ fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: 
         val w = (ui as? PageState.Ready)?.value
         // Edit (and the sheet's Delete) only for whom `canManageWholesalers` allows.
         val enabled = WholesalerEditFlags.ENABLED
+        val sent = activity
+        if (showHistory && w != null && sent is WholesalerActivityUi.Shown) {
+            val history by viewModel.history.collectAsStateWithLifecycle()
+            val today by viewModel.today.collectAsStateWithLifecycle()
+            BackHandler { showHistory = false }
+            WholesalerHistoryContent(w.name, sent, history, today, onClose = { showHistory = false }, onFilter = viewModel::filterHistory)
+            return
+        }
         WholesalerContent(
             ui, onBack,
             onEdit = w?.takeIf { enabled && manage == WholesalerManage.Allowed }?.let { row -> { c.openEdit(row) } },
             onRetryManage = if (enabled && w != null && manage == WholesalerManage.RulesUnavailable) viewModel::retryManage else null,
+            activity = activity,
+            onHistory = { viewModel.openHistory(); showHistory = true },
+            onRetryActivity = viewModel::retryActivity,
         )
     }
 }
@@ -300,11 +339,19 @@ fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: 
 /**
  * iOS `WholesalerDetailView`: Edit in the bar ([onEdit]; null leaves it out) opens Edit Wholesaler. [onRetryManage]
  * non-null: no rulebook answer for who may edit, so "Couldn't load the rules — try again" shows above the contacts.
- * Left out: Total orders / Last order, Recent activity and the Quote & order history row (iOS matches sends to a
- * wholesaler in Swift, P24), the city and the tidied address (Swift, P23/P24).
+ * [activity]: Total orders, Last order, "Recent activity" and the "Quote & order history" row ([onHistory]), for whom the
+ * rulebook lets see them.
  */
 @Composable
-internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit, onEdit: (() -> Unit)? = null, onRetryManage: (() -> Unit)? = null) {
+internal fun WholesalerContent(
+    ui: PageState<WholesalerUi?>,
+    onBack: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onRetryManage: (() -> Unit)? = null,
+    activity: WholesalerActivityUi = WholesalerActivityUi.Hidden,
+    onHistory: () -> Unit = {},
+    onRetryActivity: () -> Unit = {},
+) {
     val w = (ui as? PageState.Ready)?.value
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -323,11 +370,19 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit,
                     Column {
                         // iOS `PPNavyPageTitle(title: wholesaler.name)` (WholesalersRevampViews.swift:440): rounded bold.
                         Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
-                        Text(w.trade ?: stringResource(R.string.wholesaler_title), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+                        // iOS `subtitleLine`: "Electrical · Leeds", else "Wholesaler".
+                        val subtitle = listOfNotNull(w.trade, w.city.ifEmpty { null }).joinToString(" · ")
+                        Text(subtitle.ifEmpty { stringResource(R.string.wholesaler_title) }, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("wholesaler.subtitle"))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                HeroStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts")
+                val sent = activity as? WholesalerActivityUi.Shown
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // "—" until the server's sends are read, or without a rulebook answer (the page then says so).
+                    if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.totalOrders?.toString() ?: "—", stringResource(R.string.wholesaler_total_orders), "wholesaler.totalOrders")
+                    WholesalerStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts")
+                    if (activity != WholesalerActivityUi.Hidden) WholesalerStat(sent?.lastOrder?.let { sentText(it) } ?: "—", stringResource(R.string.wholesaler_last_order), "wholesaler.lastOrder")
+                }
             }
         },
     ) {
@@ -337,6 +392,11 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit,
                 return@stateItems
             }
             if (onRetryManage != null) item { RulesRetry("wholesaler.actions", onRetryManage) }
+            when (activity) {
+                is WholesalerActivityUi.Shown -> item { Column(Modifier.padding(top = 12.dp)) { WholesalerHistoryRow(onHistory) } }
+                WholesalerActivityUi.RulesUnavailable -> item { RulesRetry("wholesaler.activity", onRetryActivity) }
+                WholesalerActivityUi.Loading, WholesalerActivityUi.Hidden -> Unit
+            }
             item { GroupTitle(stringResource(R.string.wholesaler_contacts_header, row.contacts.size)) }
             item {
                 PPCard(tag = "wholesaler.contactList") {
@@ -358,15 +418,17 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit,
                                 }
                                 Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink2)
                             }
-                            if (c.email.isNotEmpty()) {
+                            run {
+                                val mails = c.email.isNotEmpty()
                                 val label = stringResource(R.string.wholesaler_email, c.name)
                                 // Opens the phone's mail app (iOS `mailto:`); nothing is written or sent by this app. The address is
                                 // one URI part, never joined into a string. The rulebook has no address check to gate this on
-                                // (no `looksLikeEmail` export; known issue P27), so it shows for any stored address, as before.
+                                // (no `looksLikeEmail` export; known issue P27), so it is on for any stored address, as before.
                                 Icon(
-                                    Icons.Rounded.Email, contentDescription = null, tint = PPColor.Brand,
-                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.Brand.copy(alpha = 0.12f))
-                                        .clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
+                                    Icons.Rounded.Email, contentDescription = null, tint = if (mails) PPColor.Brand else PPInk.Ink3,
+                                    // Greyed out for a contact with no email (iOS `.disabled`).
+                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(if (mails) PPColor.Brand.copy(alpha = 0.12f) else PPInk.SlateTint)
+                                        .clickable(enabled = mails, role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
                                         .semantics { contentDescription = label }.padding(7.dp).testTag("wholesaler.contact.${c.id}.email"),
                                 )
                             }
@@ -409,6 +471,11 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit,
                         }
                     }
                 }
+            }
+            val recent = (activity as? WholesalerActivityUi.Shown)?.recent.orEmpty()
+            if (recent.isNotEmpty()) {
+                item { GroupTitle(stringResource(R.string.wholesaler_recent)) }
+                item { WholesalerRecentCard(recent) }
             }
         }
     }

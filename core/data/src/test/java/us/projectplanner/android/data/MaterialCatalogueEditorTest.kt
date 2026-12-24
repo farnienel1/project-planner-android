@@ -114,7 +114,7 @@ class MaterialCatalogueEditorTest {
     @Test fun aNewItemIsTheRulebooksFieldsWithTheWriteMetadata() = runTest {
         val engine = engine()
         val sink = FakeSink()
-        val result = editor(engine, sink).create(session(), cable)
+        val result = editor(engine, sink).create(session(), cable, emptyList())
         assertEquals(engine.missed.toString(), CatalogueSave.Saved, result)
         val (writtenPath, fields, merge) = sink.sets.single()
         assertEquals(path, writtenPath)
@@ -133,9 +133,33 @@ class MaterialCatalogueEditorTest {
 
     @Test fun whatIsInOneTheRulebookRefusesIsNotSaved() = runTest {
         val sink = FakeSink()
-        val result = editor(engine(), sink).create(session(), cable.copy(contentAmount = "12,5"))
+        val result = editor(engine(), sink).create(session(), cable.copy(contentAmount = "12,5"), emptyList())
         assertEquals(CatalogueSave.Invalid("Enter what is in one as a number above 0, or leave it blank."), result)
         assertTrue(sink.written.isEmpty())
+    }
+
+    /** RULEBOOK §28: nothing is added to a catalogue that did not load; the CSV upload refuses with the same words. */
+    @Test fun nothingIsAddedToACatalogueThatDidNotLoad() = runTest {
+        val sink = FakeSink()
+        val engine = engine()
+        val expected = CatalogueSave.Failed("Your catalogue could not be read, so nothing was changed. Check your connection and try again.")
+        assertEquals(expected, editor(engine, sink).create(session(), cable, catalogue = null))
+        assertEquals("nor with Add anyway", expected, editor(engine, sink).create(session(), cable, catalogue = null, addAnyway = true))
+        assertTrue(sink.written.isEmpty())
+        assertFalse("a duplicate is never asked about without it", "materialCatalogueDuplicate" in engine.asked)
+    }
+
+    @Test fun aSecondOfTheSameMaterialAsksFirst() = runTest {
+        val held = canned["refs"]!!.jsonObject["catalogue"]!!.jsonArray.map { it.jsonObject }
+        val sink = FakeSink()
+        val e = editor(engine(), sink)
+        assertEquals(
+            CatalogueSave.Duplicate("\"Cable\" with code \"\" is already in your catalogue. Add anyway?"),
+            e.create(session(), cable, held),
+        )
+        assertTrue(sink.written.isEmpty())
+        assertEquals(CatalogueSave.Saved, e.create(session(), cable, held, addAnyway = true))
+        assertEquals(path, sink.sets.single().first)
     }
 
     @Test fun aManagerMayNotChangeTheCatalogue() = runTest {
@@ -143,7 +167,7 @@ class MaterialCatalogueEditorTest {
         val reader = FakeReader(DocumentRead.Missing)
         val e = editor(engine(), sink, reader)
         assertEquals(false, e.mayManage(session(managerDocument)))
-        assertEquals(CatalogueSave.NotAllowed, e.create(session(managerDocument), cable))
+        assertEquals(CatalogueSave.NotAllowed, e.create(session(managerDocument), cable, emptyList()))
         assertEquals(CatalogueSave.NotAllowed, e.update(session(managerDocument), "id1", cable, cable))
         assertEquals(CatalogueSave.NotAllowed, e.delete(session(managerDocument), "id1"))
         assertTrue(sink.written.isEmpty())
@@ -156,7 +180,7 @@ class MaterialCatalogueEditorTest {
         val e = editor(engine(), sink, online = false)
         val expected = CatalogueSave.OnlineOnly("Connect to the internet to change this")
         assertEquals(expected, e.blocked())
-        assertEquals(expected, e.create(session(), cable))
+        assertEquals(expected, e.create(session(), cable, emptyList()))
         assertEquals(expected, e.delete(session(), "id1"))
         assertTrue(sink.written.isEmpty())
         assertTrue(sink.committed.isEmpty())
@@ -212,10 +236,10 @@ class MaterialCatalogueEditorTest {
     }
 
     @Test fun withoutTheRulesNothingIsWritten() = runTest {
-        for (silent in listOf("taskViewerRole", "canManageMaterialCatalogue", "offlineAvailability", "rosterPersonName", "materialCatalogueItemFields", "materialCatalogueItemWriteFields")) {
+        for (silent in listOf("taskViewerRole", "canManageMaterialCatalogue", "offlineAvailability", "rosterPersonName", "materialCatalogueDuplicate", "materialCatalogueItemFields", "materialCatalogueItemWriteFields")) {
             val sink = FakeSink()
             val e = editor(engine(setOf(silent)), sink)
-            assertEquals(silent, CatalogueSave.RulesUnavailable, e.create(session(), cable))
+            assertEquals(silent, CatalogueSave.RulesUnavailable, e.create(session(), cable, emptyList()))
             assertTrue(silent, sink.written.isEmpty())
         }
         val sink = FakeSink()
@@ -237,7 +261,7 @@ class MaterialCatalogueEditorTest {
         // iOS awaits setData / updateData: a server that has not answered yet is still waited for, never "Pending sync".
         val sink = FakeSink().apply { answerAtOnce = null }
         val e = editor(engine(), sink)
-        val result = async { e.create(session(), cable) }
+        val result = async { e.create(session(), cable, emptyList()) }
         advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         assertFalse(result.isCompleted)
@@ -249,11 +273,11 @@ class MaterialCatalogueEditorTest {
     @Test fun aSaveTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val e = editor(engine(), sink)
-        val waiting = e.create(session(), cable) as CatalogueSave.WaitingForServer
+        val waiting = e.create(session(), cable, emptyList()) as CatalogueSave.WaitingForServer
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
         sink.finish!!.invoke(null)
         assertEquals(CatalogueSave.Saved, waiting.confirmation.outcome())
-        val refused = e.create(session(), cable) as CatalogueSave.WaitingForServer
+        val refused = e.create(session(), cable, emptyList()) as CatalogueSave.WaitingForServer
         sink.finish!!.invoke(us.projectplanner.android.data.write.Refusal("permission-denied"))
         // The canned rulebook has no `editOfMissingDocumentIsRefused` answer: whatever it is, a late refusal is never saved.
         val late = refused.confirmation.outcome()

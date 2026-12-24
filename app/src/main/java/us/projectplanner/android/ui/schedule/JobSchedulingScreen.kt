@@ -83,6 +83,8 @@ fun JobSchedulingScreen(
     viewModel: JobSchedulingViewModel,
     jobId: String,
     kind: String?,
+    /** The day a booking notice names: the grid opens on its week. Null, or not a day: this week. */
+    startDay: String? = null,
     onClose: () -> Unit,
     /** "Book people": Schedule booking for this job (S5). */
     onBookPeople: () -> Unit = {},
@@ -91,7 +93,7 @@ fun JobSchedulingScreen(
 ) {
     // This visit of the page (kept across rotation and pages above it, new when the page is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, startDay) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's grid: never show it.

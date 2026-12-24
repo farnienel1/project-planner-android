@@ -96,7 +96,7 @@ class SessionListsReplayReads(
     private val managers: Flow<Live>,
     profile: () -> Flow<AccountLoad<MyProfile>>,
     private val waitMillis: Long = WAIT_MILLIS,
-    /** The organisation's users list (`OrganizationData.users`), or null when not given. */
+    /** The organisation's users list (`OrganizationData.wholeRoster`), or null when not given. */
     private val users: Flow<Live>? = null,
     /** The person's own leave records ([us.projectplanner.android.data.OwnLeave]); null when not given or no answer. */
     private val ownLeave: (suspend () -> List<JsonObject>?)? = null,

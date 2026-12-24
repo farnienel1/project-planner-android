@@ -52,6 +52,11 @@
     <string name="profile_photo_upload_failed_plain">Could not upload profile photo.</string>
     <string name="profile_photo_uploading">Uploading profile photo</string>
     <string name="profile_photo_no_camera">No app on this phone can take photos.</string>
+    <!-- The square chosen from a picked photo: iOS's own picker words (`allowsEditing`). -->
+    <string name="profile_photo_crop_title">Move and Scale</string>
+    <string name="profile_photo_crop_picture">Your photo. Drag to move it and pinch to make it larger.</string>
+    <string name="profile_photo_crop_cancel">Cancel</string>
+    <string name="profile_photo_crop_choose">Choose</string>
     <string name="profile_name">Name</string>
     <string name="profile_email">Email</string>
     <string name="profile_mobile">Mobile number</string>
@@ -88,6 +93,8 @@
     <string name="notifications_check_saved_yes">Yes</string>
     <string name="notifications_check_saved_no">No</string>
     <string name="notifications_check_saved_no_error">No: %1$s</string>
+    <string name="notifications_check_last_saved">Last saved</string>
+    <string name="notifications_check_not_this_session">Not this session</string>
     <string name="notifications_check_no_token_yet">No phone token yet</string>
     <string name="notifications_check_cant_check_offline">Can\'t check while offline</string>
     <string name="notifications_check_again">Check again</string>
@@ -107,6 +114,9 @@
 
     <!-- Notifications inbox (iOS NotificationsView) -->
     <string name="inbox_title">Notifications</string>
+    <string name="inbox_done">Done</string>
+    <!-- The moment between a notice and its job. -->
+    <string name="notice_job_title">Notification</string>
     <string name="inbox_empty_title">No Notifications</string>
     <string name="inbox_empty_body">You\'re all caught up!</string>
     <string name="inbox_show_more">Show more</string>
@@ -234,7 +244,7 @@
     <string name="org_cut_off_toggle_subtitle">Email all managers</string>
     <string name="org_cut_off_section">Daily cut-off</string>
     <string name="org_cut_off_time">Cut-off time</string>
-    <string name="org_cut_off_footer_on">The iPhone app reminds managers daily at %1$s; Android does not yet. The time is changed on the iPhone or web app.</string>
+    <string name="org_cut_off_footer_on">Managers are reminded daily at %1$s. The time is changed on the iPhone or web app.</string>
     <string name="org_cut_off_footer_off">Turn on the notification here, then set its time on the iPhone or web app.</string>
     <string name="org_cut_off_saturday">Include Saturday</string>
     <string name="org_cut_off_sunday">Include Sunday</string>
@@ -326,12 +336,12 @@
         <item>Use the \'Active\' and \'Inactive\' toggle at the top to filter operatives by their status.</item>
         <item>Tap the + button in the top right, then fill in first name, last name, email, phone, start date, and trade type.</item>
         <item>Tap on an operative card, then tap the settings cog icon to edit their information and day rate.</item>
-        <item>See them under Qualifications in the main menu (or Manage Users → Qualifications). Templates, expiry dates and certificates are changed on the iPhone or web app.</item>
-        <item>Qualifications are added on the iPhone or web app, with issue dates and expiry dates. The app tracks which qualifications are expired.</item>
+        <item>See the organisation\'s list under Qualifications in the main menu. To change what someone holds, open them from Manage Users, tap Edit, then Qualifications. New templates are added on the iPhone or web app.</item>
+        <item>Tap Add qualifications, pick from the organisation\'s list, then set an expiry date and upload the certificate. The app tracks which qualifications are expired.</item>
         <item>From the edit view, tap the delete button to remove an operative. This action cannot be undone.</item>
     </string-array>
     <string-array name="help_topic_operatives_tips">
-        <item>Keep qualification templates up to date on the iPhone or web app, so staff can assign them there</item>
+        <item>Keep qualification templates up to date on the iPhone or web app, so staff can assign them</item>
         <item>Track qualification expiry dates to ensure compliance</item>
         <item>Set hourly rates for accurate cost tracking</item>
         <item>Deactivate operatives instead of deleting them to preserve history</item>
@@ -430,7 +440,7 @@
         <item>Projects and Small Works are separate collections. Small Works are typically smaller jobs that you want to track separately. Both function similarly but are stored in different Firebase collections for better organization.</item>
         <item>Open the project details page, tap \'Schedule Operative\' (located below the week navigation), select one or more operatives, choose dates, and select time slots (AM, PM, or Full Day).</item>
         <item>First, check that you\'re logged in and online. Then close the app and open it again. If something is still missing, ask your admin whether you should see it, or contact support.</item>
-        <item>Qualifications, expiry dates, certificates and the organisation\'s templates are added on the iPhone or web app. To see them here, open the person from Manage Users and tap Qualifications, or use Qualifications → My Qualifications for your own.</item>
+        <item>For your own, open My Qualifications and tap Add qualifications. For someone else, open them from Manage Users, tap Edit, then Qualifications. Set the expiry date and upload the certificate there, then tap Save. The organisation\'s templates are added on the iPhone or web app.</item>
         <item>Projects and small works can\'t be deleted on Android. For operatives, use the delete button in the edit view, but be careful as deletion is permanent. Consider deactivating instead of deleting to preserve history.</item>
         <item>Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show \'N/A\'. Changing job type does not move the item between Projects and Small Works - those are determined by which collection it was created in.</item>
         <item>This usually means the manager ID wasn\'t properly linked. Edit the project and select a manager from the dropdown. The manager\'s name should then appear correctly on the card.</item>

@@ -287,7 +287,7 @@ suspend fun RulebookEngine.visibleSortedInboxNotifications(rows: List<JsonObject
         })),
         sortWith = true,
     )
-    // In trips of READ_EACH_PER_TRIP (known issue #125): the inbox query is every notification of the person, unbounded.
+    // In trips of READ_EACH_PER_TRIP (known issue #125): the newest 150, or every one while the inbox index is missing.
     // The sort is the last call, so it rides in the last trip with the whole list, as before.
     val answers = batchInTrips(rows.map { RuleCall("inboxNotificationVisibleToUser", inboxVisibleArgs(it, ids, nowMs)) } + sort)
     if (answers.size != rows.size + 1) return null
