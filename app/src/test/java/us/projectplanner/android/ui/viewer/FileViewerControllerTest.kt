@@ -29,13 +29,14 @@ class FileViewerControllerTest {
 
     private val pdfBytes = "%PDF-1.4\n".toByteArray()
     private val zipBytes = "PK\u0003\u0004".toByteArray()
+    private val oleBytes = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte())
     private val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
     private class Inspector(var pages: Int? = 2, var image: Boolean = true) : FileInspector {
         override fun pdfPages(file: File): Int? = pages
         override fun isImage(file: File): Boolean = image
-        override fun typeOf(extension: String): String? = if (extension == "docx") WORD else null
-        override fun extensionOf(mimeType: String): String? = if (mimeType == "text/plain") "txt" else null
+        override fun typeOf(extension: String): String? = mapOf("docx" to WORD, "doc" to OLD_WORD)[extension]
+        override fun extensionOf(mimeType: String): String? = mapOf("text/plain" to "txt", WORD to "docx")[mimeType]
     }
 
     private fun file(name: String, bytes: ByteArray) = File(temp.root, name).apply { writeBytes(bytes) }
@@ -105,7 +106,7 @@ class FileViewerControllerTest {
     }
 
     @Test fun aWordDocumentCanBeSharedThoughNotShown() = runTest {
-        val c = controller(document, Inspector(image = false)) { _, _ -> FetchOutcome.Fetched(file("view-d", zipBytes), "rams.docx", null, "application/zip") }
+        val c = controller(document, Inspector(image = false)) { _, _ -> FetchOutcome.Fetched(file("view-d", zipBytes), "rams.docx", "application/zip", "application/zip") }
         c.load()
         advanceUntilIdle()
         val failed = c.phase.value as ViewerPhase.Failed
@@ -119,9 +120,14 @@ class FileViewerControllerTest {
     /** iOS Quick Look shows any kind of attachment: one the app can't draw is for the phone's own app, named and typed for it. */
     @Test fun anotherKindOfAttachmentIsForThePhonesOwnApp() = runTest {
         val cases = listOf(
-            // The name's ending says more than the server's "zip".
-            Triple(FetchOutcome.Fetched(file("view-w", zipBytes), "plan.docx", null, "application/zip"), WORD, "view-w.docx"),
-            // No ending in the link: what the file server said it is.
+            // A Word file's first bytes read "zip" (new) or "ole" (old) in the rulebook: its name's ending says which app opens it.
+            Triple(FetchOutcome.Fetched(file("view-w", zipBytes), "plan.docx", "application/zip", "application/zip"), WORD, "view-w.docx"),
+            Triple(FetchOutcome.Fetched(file("view-q", oleBytes), "plan.doc", "application/x-ole-storage", "application/octet-stream"), OLD_WORD, "view-q.doc"),
+            // No ending in the link, or one the phone does not know: what the file server said it is, not "zip".
+            Triple(FetchOutcome.Fetched(file("view-s", zipBytes), "plan", "application/zip", WORD), WORD, "view-s.docx"),
+            Triple(FetchOutcome.Fetched(file("view-k", zipBytes), "plan.v2", "application/zip", WORD), WORD, "view-k.v2"),
+            // The server's "some file" says nothing: the first bytes do.
+            Triple(FetchOutcome.Fetched(file("view-z", zipBytes), "plan", "application/zip", "application/octet-stream"), "application/zip", "view-z"),
             Triple(FetchOutcome.Fetched(file("view-n", "hours".toByteArray()), "notes", null, "text/plain"), "text/plain", "view-n.txt"),
             // An image the rulebook knows by its first bytes and this phone can't draw.
             Triple(FetchOutcome.Fetched(file("view-h", byteArrayOf(1, 2)), "photo.heic", "image/heic", "image/heic"), "image/heic", "view-h.heic"),
@@ -290,5 +296,6 @@ class FileViewerControllerTest {
 
     private companion object {
         const val WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        const val OLD_WORD = "application/msword"
     }
 }
