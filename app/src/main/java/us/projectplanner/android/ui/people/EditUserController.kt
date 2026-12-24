@@ -388,6 +388,7 @@ class EditUserController(
             carriesOver = change.carriesOver ?: stored.carriesOver,
             yearError = (rules.leaveYearError(start, end) ?: return null).value,
             startDate = if (mayDate) StartDateUi(day, day?.let { rules.dayText(it) ?: return null }.orEmpty()) else null,
+            daysEdited = change.daysText != null,
         )
     }
 
