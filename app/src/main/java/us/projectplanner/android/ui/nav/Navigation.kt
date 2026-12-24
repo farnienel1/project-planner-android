@@ -17,6 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -212,7 +214,10 @@ fun PageHost(
             // The tabs keep their saved state (selected tab, scroll) while a page covers them.
             holder.SaveableStateProvider("tabs") { tabs(topPage) }
         } else {
-            topPage()
+            // The app draws edge to edge, so Android no longer makes room for the keyboard by itself: without this it
+            // covers the lower half of the page, the box being typed in and Save included (iOS moves both above it).
+            // A page that already made room pads no more: this space is taken.
+            Box(Modifier.imePadding(), propagateMinConstraints = true) { topPage() }
         }
         navigator.pendingTab?.let { DiscardDraftsAlert(onKeep = navigator::keepEditing, onDiscard = navigator::discardAndShowTab) }
     }

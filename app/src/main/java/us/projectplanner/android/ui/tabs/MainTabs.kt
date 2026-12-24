@@ -22,17 +22,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -247,13 +246,10 @@ fun MainTabs(
             )
         },
     ) { padding ->
-        // The bar already sits above the system navigation bar, so the tab's own Scaffold must not pad for it again.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(bottom = padding.calculateBottomPadding())
-                .consumeWindowInsets(if (barShown) WindowInsets.navigationBars.only(WindowInsetsSides.Bottom) else WindowInsets(0)),
-        ) {
+        // The space under the tab (the bar, or the system navigation bar while the keyboard hides ours) is taken once: the
+        // tab's own screens must not pad for it again, and the keyboard needs only what it covers above it (see `PageHost`).
+        val under = padding.calculateBottomPadding()
+        Box(Modifier.fillMaxSize().padding(bottom = under).consumeWindowInsets(PaddingValues(bottom = under)).imePadding()) {
             // Each tab keeps its scroll and saved state while another tab is shown.
             // Home's "Main Menu" link opens the Main Menu sheet (iOS `home.mainMenu` → `showingQuickMenu`).
             // Remembered: a static local re-composes every reader when its value changes. `editing` and `openSheet` are
