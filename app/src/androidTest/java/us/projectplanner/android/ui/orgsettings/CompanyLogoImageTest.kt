@@ -139,7 +139,7 @@ class CompanyLogoImageTest {
         val turn = ExifInterface(logo.source.file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
         assertEquals("the turn is drawn in, not carried", ExifInterface.ORIENTATION_UNDEFINED, turn)
         assertUpright("logo", BitmapFactory.decodeFile(logo.source.file.path))
-        val profile = ProfilePhotoJpeg.redraw(picked)!!
+        val profile = ProfilePhotoJpeg.redraw(picked, maxDimension = 2560)!!
         assertUpright("profile photo", profile)
         profile.recycle()
     }

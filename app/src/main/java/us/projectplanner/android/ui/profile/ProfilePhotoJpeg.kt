@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.exifinterface.media.ExifInterface
+import us.projectplanner.android.rulebook.PhotoRedraw
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.max
@@ -14,18 +15,18 @@ import kotlin.math.roundToInt
 
 /**
  * The phone's redraw of a picked or taken profile photo (iOS `StorageUploadPolicy.prepareImage(family: .profilePhoto)`):
- * decoded at most [ProfilePhotoFit.MAX_PIXEL_DIMENSION] px on its long edge, turned upright from its EXIF orientation,
+ * decoded at most [PhotoRedraw.maxLongEdge] px on its long edge, turned upright from its EXIF orientation,
  * drawn on white (no transparency turns black) into a new bitmap, so no EXIF or GPS goes with it, then JPEG-encoded
  * under the cap by [ProfilePhotoFit.fit]. Device work, not a rule. Runs on the caller's thread: call it off the main one.
  */
 internal object ProfilePhotoJpeg {
     /**
-     * [source] redrawn as JPEG under [maxBytes]. [ProfilePhotoFit.Result.EncodeFailed] also when the file cannot be
-     * decoded or the phone runs out of memory. Only [square] of it when one was chosen ([ProfilePhotoCropDialog]).
+     * [source] redrawn as JPEG under [maxBytes] with [numbers]. [ProfilePhotoFit.Result.EncodeFailed] also when the file
+     * cannot be decoded or the phone runs out of memory. Only [square] of it when one was chosen ([ProfilePhotoCropDialog]).
      */
-    fun prepare(source: File, maxBytes: Long, square: PhotoSquare? = null): ProfilePhotoFit.Result {
+    fun prepare(source: File, maxBytes: Long, numbers: PhotoRedraw, square: PhotoSquare? = null): ProfilePhotoFit.Result {
         val base = try {
-            redraw(source)?.let { if (square == null) it else cut(it, square) }
+            redraw(source, numbers.maxLongEdge)?.let { if (square == null) it else cut(it, square) }
         } catch (e: Exception) {
             null
         } catch (e: OutOfMemoryError) {
@@ -33,7 +34,7 @@ internal object ProfilePhotoJpeg {
         } ?: return ProfilePhotoFit.Result.EncodeFailed
         return try {
             val longest = max(base.width, base.height)
-            ProfilePhotoFit.fit(longest, maxBytes) { maxDimension, quality -> encode(base, longest, maxDimension, quality) }
+            ProfilePhotoFit.fit(longest, maxBytes, numbers) { maxDimension, quality -> encode(base, longest, maxDimension, quality) }
         } catch (e: OutOfMemoryError) {
             ProfilePhotoFit.Result.EncodeFailed
         } finally {
@@ -54,7 +55,7 @@ internal object ProfilePhotoJpeg {
      * new bitmap (so no EXIF or GPS goes with it): on white when [opaque] (for a JPEG), else with its transparency kept
      * (for a PNG, the company logo). Null when it cannot be decoded. May throw [OutOfMemoryError].
      */
-    internal fun redraw(source: File, opaque: Boolean = true, maxDimension: Int = ProfilePhotoFit.MAX_PIXEL_DIMENSION): Bitmap? {
+    internal fun redraw(source: File, maxDimension: Int, opaque: Boolean = true): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(source.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

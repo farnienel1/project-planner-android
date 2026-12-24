@@ -42,12 +42,12 @@ class LinkedRowCopierTest {
     }
 
     private class FakeReads(
-        var claims: Map<String, String>? = mapOf("jo@example.test" to "uid-jo"),
+        var claims: LinkedRowClaims = LinkedRowClaims.Read(mapOf("jo@example.test" to "uid-jo")),
         var row: StoredRowRead = StoredRowRead.Found(JsonObject(mapOf("phone" to JsonPrimitive("0700"), "email" to JsonPrimitive("jo@example.test")))),
     ) : LinkedRowReads {
         val claimReads = mutableListOf<List<String>>()
         val rowReads = mutableListOf<String>()
-        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? {
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims {
             claimReads += emails
             return claims
         }
@@ -205,6 +205,15 @@ class LinkedRowCopierTest {
     @Test fun noRulebookAnswerWritesNothing() = runTest {
         assertEquals(LinkedRowCopyResult.RulesUnavailable, copier(engine(row = null)).copyOwnMobile(session, inputs(), "0712"))
         assertEquals(LinkedRowCopyResult.RulesUnavailable, copier(engine(withFields = false)).copyOwnMobile(session, inputs(), "0712"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** No answer about the claims is not "no claims": the row could be somebody else's. */
+    @Test fun noAnswerAboutTheClaimIsNoCopy() = runTest {
+        reads.claims = LinkedRowClaims.RulesUnavailable
+        val e = engine()
+        assertEquals(LinkedRowCopyResult.RulesUnavailable, copier(e).copyOwnMobile(session, inputs(), "0712"))
+        assertTrue(e.calls.none { it.function == "linkedRosterRowFor" })
         assertTrue(sink.written.isEmpty())
     }
 

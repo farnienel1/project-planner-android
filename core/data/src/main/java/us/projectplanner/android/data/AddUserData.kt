@@ -433,10 +433,8 @@ class UserAdder(
         }
 
         // 6. Who already has this email (`resolveInviteEmailClaim`, read from the server).
-        val claim = when (val read = claimInput(organizationId, emailLower)) {
-            null -> return AddUserResult.Refused(claimUnreadMessage(emailLower))
-            else -> engine.resolveInviteEmailClaim(emailLower, read.first, read.second) ?: return rules
-        }
+        val claimed = claimInput(organizationId, emailLower) ?: return AddUserResult.Refused(claimUnreadMessage(emailLower))
+        val claim = engine.resolveInviteEmailClaim(emailLower, claimed.users, claimed.pointer) ?: return rules
         if (claim.action != ALLOW) return AddUserResult.Refused(emailTakenMessage(emailLower))
         val userId = claim.reuseUserId ?: newId()
         if (engine.userCreateRequiresAgeConfirmation(session.uid, userId) ?: return rules) return AddUserResult.Refused(PLACEHOLDER_MESSAGE)
@@ -466,7 +464,7 @@ class UserAdder(
         val batch = listOf(
             BatchWrite.SetDocument("$INVITATIONS/$invitationId", invitation, withMetadata = false, serverTimeFields = listOf(CREATED_AT)),
             BatchWrite.SetDocument(plan.path, shared, withMetadata = plan.withWriteMetadata, serverTimeFields = plan.serverTimeFields),
-            BatchWrite.SetDocument("organizations/$organizationId/$CLAIMS/$emailLower", JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
+            BatchWrite.SetDocument(claimed.path, JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
         )
         failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return it }
         // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
@@ -513,7 +511,7 @@ class UserAdder(
         val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, email) ?: return rules
         if (organizationId.isEmpty() || emailLower.isEmpty()) return AppAccessResult.Refused(LOOKUP_MESSAGE)
         val read = claimInput(organizationId, emailLower) ?: return AppAccessResult.Refused(claimUnreadMessage(emailLower))
-        val claim = engine.resolveInviteEmailClaim(emailLower, read.first, read.second) ?: return rules
+        val claim = engine.resolveInviteEmailClaim(emailLower, read.users, read.pointer) ?: return rules
         if (claim.action != ALLOW) return AppAccessResult.Refused(emailTakenMessage(emailLower))
 
         val invitationId = newId()
@@ -580,20 +578,23 @@ class UserAdder(
         return if (confirmed || people.isEmpty()) null else AddUserResult.SameName(people)
     }
 
+    /** What `resolveInviteEmailClaim` is asked about an email ([claimInput]), and [path], its `userEmails` document. */
+    private class ClaimRead(val path: String, val users: List<JsonObject>, val pointer: JsonObject?)
+
     /**
      * iOS `inviteEmailClaimInput` / web `loadInviteClaimState`: the organisation's users with this email, the
      * `userEmails/{email}` pointer and the user it points at, each the server's first answer. A pointer that could not
      * be read is null (the rulebook then keeps the claim). Null (the invite is refused) when the users, or the user a
      * pointer names, could not be read in time.
      */
-    private suspend fun claimInput(organizationId: String, email: String): Pair<List<JsonObject>, JsonObject?>? {
+    private suspend fun claimInput(organizationId: String, email: String): ClaimRead? {
+        val path = "organizations/$organizationId/$CLAIMS/$email"
         val users = serverRead(listener.listenUsers(organizationId)) ?: return null
         val existing = users.documents
             .filter { (it.data["email"] as? JsonPrimitive)?.content == email && (it.data["organizationId"] as? JsonPrimitive)?.content == organizationId }
             .map { claimUser(it.id, it.data) }
             .toMutableList()
-        val pointerRows = serverRead(listener.listenDocument("organizations/$organizationId/$CLAIMS/$email"))
-            ?: return existing to null
+        val pointerRows = serverRead(listener.listenDocument(path)) ?: return ClaimRead(path, existing, null)
         val pointerDoc = pointerRows.documents.firstOrNull()
         val pointedId = (pointerDoc?.data?.get("userId") as? JsonPrimitive)?.content?.trim().orEmpty()
         // A pointer to a user that could not be read refuses the invite (web `loadInviteClaimState`): nothing is guessed.
@@ -609,7 +610,7 @@ class UserAdder(
                 put("pointedUser", pointedUser ?: JsonNull)
             },
         )
-        return existing to pointer
+        return ClaimRead(path, existing, pointer)
     }
 
     private suspend fun serverRead(rows: Flow<PlannedRows>): PlannedRows? =

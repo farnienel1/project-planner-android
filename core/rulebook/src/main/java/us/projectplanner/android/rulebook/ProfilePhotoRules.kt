@@ -69,3 +69,20 @@ suspend fun RulebookEngine.uploadMaxBytes(kind: String): Long? {
     val row = types[kind] as? JsonObject ?: return null
     return (row["maxBytes"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
 }
+
+/**
+ * How a phone makes a photo smaller before the upload (web `PROFILE_PHOTO_PHONE_REDRAW`'s shape; iOS `StorageUploadPolicy`):
+ * at most [maxLongEdge] px on the long edge (never enlarged), as JPEG at [firstQuality], then at each of [lowerQualities];
+ * still over [targetBytes]: [firstShrinkFactor] of that size, then [shrinkFactor] of the one before, at most [shrinkSteps]
+ * sizes and none under [minLongEdge] px, each at every quality. Qualities and factors are fractions of 1.
+ */
+data class PhotoRedraw(
+    val maxLongEdge: Int,
+    val targetBytes: Long,
+    val firstQuality: Double,
+    val lowerQualities: List<Double>,
+    val firstShrinkFactor: Double,
+    val shrinkFactor: Double,
+    val shrinkSteps: Int,
+    val minLongEdge: Int,
+)
