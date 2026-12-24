@@ -251,7 +251,8 @@ class ManagerTimesheetSaver(
         val change = engine.signedTimesheetChangeForPeriod(ManagerSheetBuilder.changeInput(prepared.lines.input, sheet, selfSigned)) ?: noAnswer()
         val standing = engine.reviewStanding(stored, change, request.who) ?: noAnswer()
         // What may be done is asked of the sheet as it is now; what is done is done to the one the reviewer was looking at. Nobody
-        // decides anything when the signed copy is built again: that is made on the sheet as it is stored now.
+        // presses anything when the signed copy is built again, so that is made on the sheet as it is stored now: late extras as they
+        // stand now, and on an old sheet with no stored review `timesheetSavePlan` stores today's decisions under this reviewer.
         val shown = if (action == ManagerAction.RebuildSignedCopy) sheet else request.shown
 
         val next: JsonObject = when (action) {

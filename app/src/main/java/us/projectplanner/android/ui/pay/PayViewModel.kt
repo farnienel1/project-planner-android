@@ -370,6 +370,7 @@ class PayViewModel @Inject constructor(
         val signing = action is ManagerAction.SignOff
         reviewSaves.save(request.documentId, key, onDone) {
             val outcome = managerSaver.save(session, request, action)
+            if (isLeftUnsaid(action, outcome)) return@save ReviewAnswer(null, feedback = null)
             val message = managerWords(
                 outcome,
                 notNow = when (action) {

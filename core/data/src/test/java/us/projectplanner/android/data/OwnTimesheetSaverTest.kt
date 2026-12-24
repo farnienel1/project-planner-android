@@ -302,6 +302,21 @@ class OwnTimesheetSaverTest {
         assertTrue(r.told.sheets.isEmpty())
     }
 
+    /** The rule makes no signed copy of a sheet that is no longer fully signed: the empty one goes, and nothing else changes. */
+    @Test fun aCopyTheRuleNoLongerMakesIsCleared() = runTest {
+        val r = rig(rebuilding(
+            "timesheetSignedSnapshot" to JsonNull,
+            "timesheetSavePlan" to json("""{"action":"update","update":{"weeklyReportOverride":null},"deleteKeys":[],"timestampFields":[],"serverTimestampFields":["updatedAt"],
+                "withWriteMetadata":true,"refusal":null,"signatureRemoved":false,"entryReviews":null}"""),
+        ), stored = frozen)
+        assertNull(r.saver.rebuildSignedCopy(session, request()))
+        assertEquals(JsonNull, input("timesheetSavePlan")["next"]!!.jsonObject["weeklyReportOverride"])
+        val written = r.sink.committedUpdates.single().second
+        assertEquals(setOf("weeklyReportOverride", "updatedAt", "updatedBy", "updatedFrom"), written.keys)
+        assertNull("cleared", written["weeklyReportOverride"])
+        assertTrue(r.told.sheets.isEmpty())
+    }
+
     @Test fun aCopyThatIsNotTheirsToBuildAgainIsLeftAlone() = runTest {
         for ((why, rules) in listOf(
             "their line manager's visit saves it" to rebuilding("timesheetSelfSigned" to JsonPrimitive(false)),

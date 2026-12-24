@@ -16,6 +16,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.EntryReviewRequest
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetReview
 import us.projectplanner.android.data.SheetReviewer
@@ -46,6 +48,17 @@ class ReviewSavesTest {
         saves.save(sheet, key, onDone) { taken = true; answer }
         runCurrent()
         return taken
+    }
+
+    /** The reviewer pressed nothing: a signed copy built again whose answer was lost says nothing. Every other outcome, and every press, still does. */
+    @Test fun aSignedCopyBuiltAgainWithoutAnAnswerIsLeftUnsaid() {
+        assertTrue(isLeftUnsaid(ManagerAction.RebuildSignedCopy, ManagerSaveOutcome.Unconfirmed))
+        for (told in listOf(ManagerSaveOutcome.Saved, ManagerSaveOutcome.RulesUnavailable, ManagerSaveOutcome.Offline("offline"), ManagerSaveOutcome.Failed("no"))) {
+            assertFalse("$told", isLeftUnsaid(ManagerAction.RebuildSignedCopy, told))
+        }
+        for (pressed in listOf(ManagerAction.SignOff("png"), ManagerAction.ApproveLine("op-b1-normal"))) {
+            assertFalse("$pressed", isLeftUnsaid(pressed, ManagerSaveOutcome.Unconfirmed))
+        }
     }
 
     /** Failed before: the buttons came back at once, and a quick second press was compared with a page from before the first. */

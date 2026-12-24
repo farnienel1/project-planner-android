@@ -358,7 +358,8 @@ class OwnTimesheetSaver(
         if (!(engine.signedCopyNeedsRebuild(stored, frozen, prepared.lines) ?: noAnswer())) return Step.NotNow
         val sheet = engine.timesheetLoadedSheet(stored, request.documentId, session.timeZone, request.ownerUserIds, at) ?: noAnswer()
         val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
-        // Nobody signs or decides anything here, so the copy is made on the sheet as it is stored now, not as the page had it.
+        // Nobody signs or decides anything here, so the copy is made on the sheet as it is stored now, not as the page had it: late
+        // extras, and an entry declined at signing and approved since, count as they stand now.
         val next = withSignedCopy(session, request, prepared, sheet, TimesheetSnapshotActions.SAVE, reopened = false, exportedAtStored, at)
         savePlanned(session, request, prepared, stored, sheet, next, bookingsShown = null, at)?.let { return it }
         runs.sent++

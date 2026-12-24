@@ -142,7 +142,6 @@ class TimesheetCounterSignRulesTest {
         assertEquals(listOf("E1", "L1"), counted(exported = null, of = signedOff(""","exportedAt":{"seconds":1797300000,"nanoseconds":0}""")))
     }
 
-    /** RULEBOOK §13: the person, and nobody when they signed it themselves. */
     /**
      * Known issue #885. The contract has no case of `timesheetSnapshotNeedsRebuild`; these are web's own (`canonical.test.ts` 1.43.0,
      * `timesheet154.test.ts`), with the live lines read by `timesheetSignedLiveLines` from `timesheetPayrollLines`' as the app does.
@@ -174,6 +173,7 @@ class TimesheetCounterSignRulesTest {
         )) assertEquals(why, false, answer)
     }
 
+    /** RULEBOOK §13: the person, and nobody when they signed it themselves. */
     @Test fun theSignedNoticeGoesToThePerson() = runTest {
         val sam = json("""{"id":"u1","firstName":"Sam","surname":"Self","email":"sam@example.test","role":"operative","operativeMode":true,"isActive":true}""")
         val pat = json("""{"id":"m1","firstName":"Pat","surname":"Lee","email":"pat@example.test","role":"manager","manager":true,"isActive":true}""")

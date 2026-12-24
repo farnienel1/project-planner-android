@@ -166,14 +166,18 @@ class OwnTimesheetSignRulesEmulatorTest {
     private suspend fun page(who: WriterRulesRig.Person, request: OwnSignRequest) = engine.shownNow(who.db, path(request.documentId), request)
 
     /** [who] signs as the app does, and the notice has been sent (or refused) by the time this returns. */
-    private suspend fun sign(who: WriterRulesRig.Person, request: OwnSignRequest, drawing: String = "bmV3", replyLost: Boolean = false, shown: SignShown? = null): SignOutcome {
+    private suspend fun sign(who: WriterRulesRig.Person, request: OwnSignRequest, drawing: String = "bmV3", replyLost: Boolean = false, shown: SignShown? = null): SignOutcome =
+        saving(who, replyLost) { saver -> saver.sign(rig().session(who), request, shown ?: page(who, request), drawing) }
+
+    /** [save] with the app's own saver as [who]; what it sends has been sent (or refused) by the time this returns. */
+    private suspend fun <T> saving(who: WriterRulesRig.Person, replyLost: Boolean = false, save: suspend (OwnTimesheetSaver) -> T): T {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val rosters = NoticeRosterSource { roster() }
         val writer = rig().writer(who.db)
         val signer = if (replyLost) FirestoreWriter(engine, LostReply(FirestoreWriteSink(who.db)), PendingWrites()) else writer
         val rows = BookingLeaveNotices(engine, writer, FirestoreDocumentReader(who.db), rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
         val saver = OwnTimesheetSaver(engine, signer, OfflineGate(engine), MutableStateFlow(true), scope, TimesheetSubmittedNotifier(engine, rosters, rows, scope))
-        val outcome = saver.sign(rig().session(who), request, shown ?: page(who, request), drawing)
+        val outcome = save(saver)
         scope.coroutineContext.job.children.toList().joinAll()
         return outcome
     }
@@ -308,6 +312,36 @@ class OwnTimesheetSignRulesEmulatorTest {
         assertEquals(255.0, (copy["lines"]!!.jsonArray.single().jsonObject["amount"] as JsonPrimitive).doubleOrNull!!, 0.0)
         val told = ada.db.collection("organizations/${rig().org}/notifications").whereEqualTo("actorUserId", ada.uid).get().await()
         assertTrue("nobody else signs it, so nobody is told", told.isEmpty)
+    }
+
+    /**
+     * Known issue #885 (RULEBOOK §8 1.43.0): signed before their bookings had loaded, so their signed copy holds no labour. Their
+     * own visit saves it built again, once; the signature stays as it is, and nobody is told.
+     */
+    @Test fun aSelfSignedCopyWithoutItsLabourIsBuiltAgainByTheirOwnVisit() = runBlocking<Unit> {
+        rig()
+        val person = adaUser()
+        val written = Instant.parse("2026-11-02T08:00:00Z").toEpochMilli()
+        val booked = JsonObject(booking(person, "2026-11-03") + mapOf("createdAtMs" to JsonPrimitive(written), "updatedAtMs" to JsonPrimitive(written)))
+        val request = request(ada, person, "2026-11-01", "2026-11-15", listOf(booked))
+        assertEquals(SignOutcome.Signed, sign(ada, request))
+        val signed = rig().stored(ada.db, path(request.documentId))!!
+        val empty = JsonObject(asSeed(signed["weeklyReportOverride"]!!.jsonObject) + ("lines" to JsonArray(emptyList())))
+        rig().seed("organizations/${rig().org}/settings", request.documentId, JsonObject(asSeed(signed) + ("weeklyReportOverride" to empty)))
+        val before = fields(ada, request.documentId)
+
+        assertNull(saving(ada) { it.rebuildSignedCopy(rig().session(ada), request) })
+        val after = fields(ada, request.documentId)
+        val copy = rig().stored(ada.db, path(request.documentId))!!["weeklyReportOverride"]!!.jsonObject
+        assertEquals(255.0, (copy["lines"]!!.jsonArray.single().jsonObject["amount"] as JsonPrimitive).doubleOrNull!!, 0.0)
+        for (kept in listOf("operativeSignedAt", "operativeSignedByName", "operativeSignatureImageBase64", "operativeSignedBookings")) assertEquals(kept, before[kept], after[kept])
+        val copies = listOf(before, after).map { it["weeklyReportOverride"] as Map<*, *> }
+        for (kept in listOf("approvedAt", "approvedByName", "selfSigned")) assertEquals(kept, copies[0][kept], copies[1][kept])
+        val told = ada.db.collection("organizations/${rig().org}/notifications").whereEqualTo("actorUserId", ada.uid).get().await()
+        assertTrue("nobody is told", told.isEmpty)
+
+        assertNull("once is enough", saving(ada) { it.rebuildSignedCopy(rig().session(ada), request) })
+        assertEquals("nothing written", after, fields(ada, request.documentId))
     }
 
     /**
