@@ -7,8 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -25,6 +23,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.Collections
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -77,7 +76,7 @@ class PayrunSnapshotDataTest {
 
     /** Runs a plan's queries over [stored], honouring `field in values` and document ids as Firestore would. */
     private class Listener(
-        private val stored: Map<String, List<StoredDocument>>,
+        val stored: Map<String, List<StoredDocument>>,
         private val fromCache: Boolean = false,
         /** Collections whose snapshot is the phone's cache even when the rest is the server's. */
         private val cached: Set<String> = emptySet(),
@@ -100,11 +99,27 @@ class PayrunSnapshotDataTest {
             flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
     }
 
+    /** The server's answers from [stored]; a collection in [failing], or `settings/{userId}`, cannot be read. */
+    private class Server(private val stored: Map<String, List<StoredDocument>>, val failing: MutableSet<String> = mutableSetOf()) : UserDeleteReads {
+        val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        override suspend fun document(path: String): ServerRead<JsonObject?> = error("not used")
+        override suspend fun query(
+            collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?,
+        ): ServerRead<List<StoredDocument>> {
+            val name = collectionPath.removePrefix("organizations/orgA/")
+            val key = name + equals.joinToString("") { "/${it.second}" }
+            asked += key
+            if (key in failing) return ServerRead.Failed("unavailable", "The server cannot be reached.")
+            return ServerRead.Found(stored[name].orEmpty().filter { doc -> equals.all { (field, value) -> (doc.data[field] as? JsonPrimitive)?.content == value } })
+        }
+    }
+
     private suspend fun snapshot(
         uid: String,
         listener: Listener = Listener(stored),
         config: JsonObject? = null,
         raw: JsonObject = stored.getValue("users").first { it.id == uid }.data,
+        server: Server = Server(listener.stored),
     ): PayrunSnapshotData {
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -115,7 +130,7 @@ class PayrunSnapshotDataTest {
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
         val pay = PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
         // [config] null: no platform switch stored, so privatePay is off.
-        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), waitMs = 200)
+        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), server, waitMs = 200)
     }
 
     private suspend fun ready(data: PayrunSnapshotData): PayrunSnapshotLoad.Ready {
@@ -163,11 +178,32 @@ class PayrunSnapshotDataTest {
         assertEquals(listOf("noItems", "No items", "neutral", "users:pat"), cells(thisWeek.first { it.row.personId == "pat" })[3])
     }
 
-    @Test fun theSheetsAreReadUnderEveryRosterId() = runTest(timeout = 120.seconds) {
-        val listener = Listener(stored)
-        ready(snapshot("ada", listener))
-        val sheets = listener.asked.filterIsInstance<PlannedQuery.Where>().filter { it.collection == "settings" }
-        assertEquals(listOf("ada", "mia", "ollie", "pat"), sheets.flatMap { it.values }.sorted())
+    @Test fun theSheetsAreReadUnderEveryRosterIdAndTheRecordsOnce() = runTest(timeout = 120.seconds) {
+        val server = Server(stored)
+        ready(snapshot("ada", server = server))
+        assertEquals(
+            listOf("expenseItems", "overtimeReports", "overtimeRequests", "overtimeReviews", "payeClaimReports", "priceWorkItems", "settings/ada", "settings/mia", "settings/ollie", "settings/pat"),
+            server.asked.sorted(),
+        )
+    }
+
+    /** RULEBOOK §7 "Built only from complete reads" (known issue #570): who or what is missing is said, and nothing is shown. */
+    @Test fun aReadThatFailsStopsTheSnapshotAndSaysWhose() = runTest(timeout = 120.seconds) {
+        val sheet = Server(stored, failing = mutableSetOf("settings/ollie"))
+        assertEquals(
+            PayrunSnapshotLoad.Stopped("Could not load timesheets for Ollie Op, so this report cannot be built yet. Try again."),
+            snapshot("ada", server = sheet).load.first { it !is PayrunSnapshotLoad.Loading },
+        )
+        for (collection in listOf("overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWorkItems", "expenseItems")) {
+            assertEquals(
+                collection,
+                PayrunSnapshotLoad.Stopped("Could not load overtime, price work and expense records, so this report cannot be built yet. Try again."),
+                snapshot("ada", server = Server(stored, failing = mutableSetOf(collection))).load.first { it !is PayrunSnapshotLoad.Loading },
+            )
+        }
+        // Try again reads everything again.
+        sheet.failing.clear()
+        ready(snapshot("ada", server = sheet))
     }
 
     @Test fun anOperativeIsTurnedAway() = runTest(timeout = 120.seconds) {
@@ -242,19 +278,22 @@ class PayrunSnapshotDataTest {
         assertEquals(listOf("reportOutOfDate", "Report generated: No (out of date)", "warn", "users:pip"), overtime(withBooking = true))
     }
 
-    /** Any read served from the phone's cache shows "Last updated", bookings included, as the other pages' `fromCache`. */
+    /** Bookings, jobs or the people served from the phone's cache show "Last updated", as the other pages' `fromCache`. */
     @Test fun aCachedReadShowsLastUpdated() = runTest(timeout = 120.seconds) {
         assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("bookings")))).offline)
-        assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("overtimeRequests")))).offline)
         assertEquals(true, ready(snapshot("ada", Listener(stored, fromCache = true))).offline)
     }
 
-    /** Offline with a collection never cached: the page waits for the server, then shows what it has, marked offline. */
-    @Test fun aCacheOnlyEmptyReadWaitsThenShowsOffline() = runTest(timeout = 120.seconds) {
-        val docs = stored - "priceWorkItems"
-        val loads = snapshot("ada", Listener(docs, cached = setOf("priceWorkItems"))).load.take(2).toList()
-        assertEquals(PayrunSnapshotLoad.Loading, loads[0])
-        assertEquals(true, (loads[1] as PayrunSnapshotLoad.Ready).offline)
+    /**
+     * Offline: the timesheets and records are asked from the server, so there is no Snapshot from the phone's copy, which
+     * could be too low (known issue #570; it used to be shown, marked offline).
+     */
+    @Test fun offlineThereIsNoSnapshotFromThePhonesCopy() = runTest(timeout = 120.seconds) {
+        val offline = Server(stored, failing = mutableSetOf(
+            "settings/ada", "settings/mia", "settings/ollie", "settings/pat", "overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWorkItems", "expenseItems",
+        ))
+        val load = snapshot("ada", Listener(stored, fromCache = true), server = offline).load.first { it !is PayrunSnapshotLoad.Loading }
+        assertTrue("got $load", load is PayrunSnapshotLoad.Stopped)
     }
 
     /** iOS passes `displayUser`: a signed-in admin the roster does not list is the viewer from their own document. */

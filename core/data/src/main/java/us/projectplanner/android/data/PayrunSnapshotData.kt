@@ -1,39 +1,44 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PayrunPeriods
 import us.projectplanner.android.rulebook.PayrunSnapshotTexts
-import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.WeeklyReportTimesheetRead
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
 import us.projectplanner.android.rulebook.payrunSnapshotPeriods
 import us.projectplanner.android.rulebook.payrunSnapshotTexts
+import us.projectplanner.android.rulebook.personIdSets
+import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userTimesheetSubjects
+import us.projectplanner.android.rulebook.weeklyReportPersonName
 
 /**
  * The Payrun Snapshot (A36, read only): Weekly report → Payrun. iOS `PayrunSnapshotView`, web
- * `components/weekly-report/PayrunSnapshot.tsx`. Opens only for `canOpenWeeklyReport` (admins). Reads, live:
- * every overtime request, review and report, every claim report, price work and expense item (whole collections, as
- * iOS `loadAllOvertimeRecords` / `loadPayrunSnapshotClaims`), the timesheets (`settings`) of everyone on the roster under
- * their id and former ids (as iOS `loadPayrunSnapshotSheetsWithDrafts`), and, while `privatePay` is on, the pay
- * profiles `payProfileReadPlan` names ([RosterPayOverlay]). Bookings and jobs are this phone's loaded ones (`OrganizationData`), as iOS passes
- * its stores' bookings. Writes nothing.
+ * `components/weekly-report/PayrunSnapshot.tsx`. Opens only for `canOpenWeeklyReport` (admins). Reads once each time it
+ * opens, from the server (web `loadPayrunSnapshot.ts`, [readPayrunRecords]): every overtime request, review and report,
+ * every claim report, price work and expense item, and the timesheets of everyone on the roster. When any of them could
+ * not be read there is no Snapshot, and `reportReadsCheck` says whose or what (RULEBOOK §7, known issue #570). While
+ * `privatePay` is on the pay profiles `payProfileReadPlan` names are read too ([RosterPayOverlay]). Bookings and jobs are
+ * this phone's loaded ones (`OrganizationData`), as iOS passes its stores' bookings. Writes nothing.
  *
+ * @param reads one-off reads from the server.
  * @param platformConfig `platformConfig/app` with where it came from, for the `privatePay` switch (as [PeopleData]).
  * @param waitMs how long a cache-only answer waits for the server before it counts as offline.
  */
@@ -45,15 +50,13 @@ class PayrunSnapshotData(
     private val listener: PlannedListener,
     private val session: Session,
     private val platformConfig: Flow<PlatformConfigSnapshot>,
+    private val reads: UserDeleteReads,
     private val waitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
     val builder = PayrunSnapshotBuilder(engine, zone)
     private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
-
-    /** Nothing from the server yet and nothing cached: may only mean "offline", never "none". */
-    private fun cacheOnlyEmpty(rows: PlannedRows) = rows.fromCache && rows.documents.isEmpty() && rows.failedSources == 0
 
     val load: Flow<PayrunSnapshotLoad> = flow {
         when (engine.canOpenWeeklyReport(session.userDocument)) {
@@ -63,15 +66,21 @@ class PayrunSnapshotData(
         }
     }.distinctUntilChanged()
 
-    private fun open(): Flow<PayrunSnapshotLoad> = pay.base.flatMapLatest { load ->
-        when (load) {
-            PayLoad.Loading -> flowOf(PayrunSnapshotLoad.Loading)
-            PayLoad.RulesUnavailable -> flowOf(PayrunSnapshotLoad.RulesUnavailable)
-            is PayLoad.Ready -> flow { emitAll(withBase(load.value)) }
-        }
+    /** What was read for these people, kept while the page is open, so a new day or another live change reads nothing again. */
+    private class Kept(val people: List<PayrunSnapshotPerson>, val records: PayrunSnapshotBuilder.Stored)
+
+    private fun open(): Flow<PayrunSnapshotLoad> = flow {
+        val kept = MutableStateFlow<Kept?>(null)
+        emitAll(pay.base.flatMapLatest { load ->
+            when (load) {
+                PayLoad.Loading -> flowOf(PayrunSnapshotLoad.Loading)
+                PayLoad.RulesUnavailable -> flowOf(PayrunSnapshotLoad.RulesUnavailable)
+                is PayLoad.Ready -> flow { emitAll(withBase(load.value, kept)) }
+            }
+        })
     }
 
-    private suspend fun withBase(b: PayData.Base): Flow<PayrunSnapshotLoad> {
+    private suspend fun withBase(b: PayData.Base, kept: MutableStateFlow<Kept?>): Flow<PayrunSnapshotLoad> {
         // The payruns and payment runs come from the organisation's settings: never the defaults of an unread document.
         if (!b.organizationLoaded) return flowOf(PayrunSnapshotLoad.RulesUnavailable)
         val unavailable = flowOf<PayrunSnapshotLoad>(PayrunSnapshotLoad.RulesUnavailable)
@@ -79,43 +88,35 @@ class PayrunSnapshotData(
         val organization = builder.organization(b.organization, b.invoicing)
         val periods = engine.payrunSnapshotPeriods(organization, b.today, zone) ?: return unavailable
         val subjects = engine.userTimesheetSubjects(JsonObject(mapOf("viewer" to b.timesheetViewer, "members" to JsonArray(b.members)))) ?: return unavailable
-        val collections = listOf(
-            "OVERTIME_REQUESTS_COLLECTION", "OVERTIME_REVIEWS_COLLECTION", "OVERTIME_REPORTS_COLLECTION",
-            "PAYE_CLAIM_REPORTS_COLLECTION", "PRICE_WORK_ITEMS_COLLECTION", "EXPENSE_ITEMS_COLLECTION",
-        ).map { engine.textConstant(it) ?: return unavailable }
-        // Every id a roster person's sheets are filed under (iOS: `users.flatMap { [$0.id] + $0.formerUserIds }`).
-        val ids = b.users.flatMap { u ->
-            listOfNotNull(u.text("id")) + ((u["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
-        }.map(String::trim).filter(String::isNotEmpty).distinct()
-        val sheets = if (ids.isEmpty()) flowOf(PlannedRows(emptyList(), false, 0))
-        else listener.listen(orgId, ids.chunked(10).map { PlannedQuery.Where("settings", "userId", "in", it) })
-        val reads: List<Flow<PlannedRows>> = listOf(sheets) + collections.map { listener.listen(orgId, listOf(PlannedQuery.All(it))) }
-        val stored: Flow<List<PlannedRows>> = combine(reads.map { it.distinctUntilChanged() }) { it.toList() }
-        val loaded: Flow<List<Any?>> = combine(listOf(stored, profiles(b), org.bookings, org.managerBookings, org.jobs)) { it.toList() }
-        return loaded.transformLatest { values ->
-            @Suppress("UNCHECKED_CAST")
-            val rows = values[0] as List<PlannedRows>
-            if (rows.any(::cacheOnlyEmpty)) {
-                emit(PayrunSnapshotLoad.Loading)
-                delay(waitMs)
-                emit(build(b, values, texts, periods, organization, subjects, offline = true))
-            } else {
-                emit(build(b, values, texts, periods, organization, subjects, offline = rows.any { it.failedSources > 0 }))
-            }
+        val people = builder.people(b.users, null, orgId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization)) ?: return unavailable
+        val owners = engine.payrunSnapshotPeople(people) ?: return unavailable
+        val records: Flow<PayrunRecords?> = flow {
+            val held = kept.value?.takeIf { it.people == owners }?.records
+            if (held != null) return@flow emit(PayrunRecords.Read(held))
+            emit(null)
+            val answer = readPayrunRecords(engine, reads, orgId, owners)
+            if (answer is PayrunRecords.Read) kept.value = Kept(owners, answer.stored)
+            emit(answer)
         }
+        return combine(listOf(records, profiles(b), org.bookings, org.managerBookings, org.jobs)) { it.toList() }
+            .mapLatest { values -> build(b, values, texts, periods, organization, subjects) }
     }
 
     private suspend fun build(
         b: PayData.Base, values: List<Any?>, texts: PayrunSnapshotTexts, periods: PayrunPeriods,
-        organization: JsonObject, subjects: List<String>, offline: Boolean,
+        organization: JsonObject, subjects: List<String>,
     ): PayrunSnapshotLoad {
-        @Suppress("UNCHECKED_CAST")
-        val rows = values[0] as List<PlannedRows>
+        val stored = when (val records = values[0] as PayrunRecords?) {
+            null -> return PayrunSnapshotLoad.Loading
+            PayrunRecords.RulesUnavailable -> return PayrunSnapshotLoad.RulesUnavailable
+            is PayrunRecords.Stopped -> return PayrunSnapshotLoad.Stopped(records.message)
+            is PayrunRecords.Read -> records.stored
+        }
         val profiles = values[1] as RosterPayProfiles
         val lists = values.subList(2, 5).map { it as Live? }
         if (profiles is RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return PayrunSnapshotLoad.RulesUnavailable
         if (profiles is RosterPayProfiles.Loading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
-        if (profiles is RosterPayProfiles.Unavailable) return PayrunSnapshotLoad.PayUnavailable(profiles.offline || b.offline || offline)
+        if (profiles is RosterPayProfiles.Unavailable) return PayrunSnapshotLoad.PayUnavailable(profiles.offline || b.offline)
         val (labour, site, jobs) = lists.map { it as Live.Rows }
         val bySubject = (profiles as? RosterPayProfiles.Read)?.bySubject
         val creator = b.organization.text("creatorUserId")
@@ -127,24 +128,59 @@ class PayrunSnapshotData(
         val viewer = people.firstOrNull { it.text("id") == session.uid }
             ?: builder.people(listOf(session.user), bySubject, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return PayrunSnapshotLoad.RulesUnavailable
-        val stored = PayrunSnapshotBuilder.Stored(
-            sheets = rows[0].documents,
-            overtimeRequests = rows[1].documents,
-            overtimeReviews = rows[2].documents,
-            overtimeReports = rows[3].documents,
-            payeClaimReports = rows[4].documents,
-            priceWork = rows[5].documents,
-            expenses = rows[6].documents,
-        )
         val input = builder.input(organization, people, viewer, subjects, stored, labour.items, site.items, jobs.items, b.operatives, orgId)
             ?: return PayrunSnapshotLoad.RulesUnavailable
-        // "Last updated" whenever any read is not the server's answer yet: a failed source, or a snapshot served from
-        // the phone's cache (the sheets, the six collections, bookings or jobs), as the other pages' `fromCache`.
-        val lists3 = listOf(labour, site, jobs)
-        val cached = rows.any { it.fromCache || it.failedSources > 0 } || lists3.any { it.fromCache || it.failedSources > 0 }
-        return PayrunSnapshotLoad.Ready(PayrunSnapshot(texts, periods, b.today, input), offline = b.offline || offline || cached)
+        // "Last updated" while the bookings or jobs are not the server's answer yet, as the other pages' `fromCache`.
+        val cached = listOf(labour, site, jobs).any { it.fromCache || it.failedSources > 0 }
+        return PayrunSnapshotLoad.Ready(PayrunSnapshot(texts, periods, b.today, input), offline = b.offline || cached)
     }
 
     /** The roster's pay profiles while `privatePay` is on ([RosterPayOverlay], shared with Manage Users). */
     private fun profiles(b: PayData.Base): Flow<RosterPayProfiles> = overlay.profiles(b.users, b.organization)
+}
+
+/** One person as their timesheets are read: every id they go by and the name a failure is said with. */
+internal data class PayrunSnapshotPerson(val id: String, val name: String, val userIds: List<String>)
+
+/** Everyone on the roster (`personIdSet`, `weeklyReportPersonName`), as web's `loadPayrunSnapshotInputs`. Null: no answer. */
+internal suspend fun RulebookEngine.payrunSnapshotPeople(people: List<JsonObject>): List<PayrunSnapshotPerson>? {
+    val ids = personIdSets(people, people) ?: return null
+    return people.mapIndexed { i, person ->
+        PayrunSnapshotPerson(person.text("id") ?: return null, weeklyReportPersonName(person, null) ?: return null, ids[i].map(String::trim).filter(String::isNotEmpty))
+    }
+}
+
+/** What the Snapshot could read. */
+internal sealed interface PayrunRecords {
+    class Read(val stored: PayrunSnapshotBuilder.Stored) : PayrunRecords
+
+    /** Something could not be read: `reportReadsCheck`'s message. */
+    data class Stopped(val message: String) : PayrunRecords
+    data object RulesUnavailable : PayrunRecords
+}
+
+/**
+ * The Snapshot's reads, all of them or none (web `loadPayrunSnapshotInputs`): the timesheets of everyone on the roster and
+ * the six collections, from the server. `reportReadsCheck` decides whether they are enough and what to say when not.
+ */
+internal suspend fun readPayrunRecords(engine: RulebookEngine, reads: UserDeleteReads, organizationId: String, people: List<PayrunSnapshotPerson>): PayrunRecords = coroutineScope {
+    val unavailable = PayrunRecords.RulesUnavailable
+    val names = listOf(
+        "OVERTIME_REQUESTS_COLLECTION", "OVERTIME_REVIEWS_COLLECTION", "OVERTIME_REPORTS_COLLECTION",
+        "PAYE_CLAIM_REPORTS_COLLECTION", "PRICE_WORK_ITEMS_COLLECTION", "EXPENSE_ITEMS_COLLECTION",
+    ).map { engine.textConstant(it) ?: return@coroutineScope unavailable }
+    val sheets = async { readTimesheetsOf(reads, organizationId, people.map { WeeklyReportTimesheetRead(it.id, it.userIds, limit = 0) }) }
+    val records = names.map { async { reads.collection(organizationId, it) } }.awaitAll()
+    val timesheets = sheets.await()
+    val nameOf = people.associate { it.id to it.name }
+    val check = engine.reportReadsCheck(
+        timesheetsFailedNames = timesheets.failedPersonIds.map(nameOf::getValue),
+        payrunRecordsFailed = records.any { it == null },
+    ) ?: return@coroutineScope unavailable
+    val read = records.map { it ?: return@coroutineScope check.message?.let(PayrunRecords::Stopped) ?: unavailable }
+    if (!check.ready) return@coroutineScope check.message?.let(PayrunRecords::Stopped) ?: unavailable
+    PayrunRecords.Read(PayrunSnapshotBuilder.Stored(
+        sheets = timesheets.documents, overtimeRequests = read[0], overtimeReviews = read[1], overtimeReports = read[2],
+        payeClaimReports = read[3], priceWork = read[4], expenses = read[5],
+    ))
 }

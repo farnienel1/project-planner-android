@@ -16,6 +16,7 @@ import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayrunSnapshotData
 import us.projectplanner.android.data.PayrunSnapshotLoad
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -26,7 +27,7 @@ import javax.inject.Inject
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class PayrunSnapshotViewModel @Inject constructor() : ViewModel() {
+class PayrunSnapshotViewModel @Inject constructor(private val reads: UserDeleteReads) : ViewModel() {
     private data class Source(val engine: RulebookEngine, val data: PayrunSnapshotData)
 
     private var opened: Pair<Session, SessionDataViewModel>? = null
@@ -44,6 +45,7 @@ class PayrunSnapshotViewModel @Inject constructor() : ViewModel() {
                 PayrunSnapshotLoad.RulesUnavailable -> PayrunSnapshotUiState.RulesUnavailable
                 PayrunSnapshotLoad.Locked -> PayrunSnapshotUiState.Locked
                 is PayrunSnapshotLoad.PayUnavailable -> PayrunSnapshotUiState.PayUnavailable(load.offline)
+                is PayrunSnapshotLoad.Stopped -> PayrunSnapshotUiState.Stopped(load.message)
                 is PayrunSnapshotLoad.Ready -> PayrunSnapshotPresent.present(s.engine, s.data.builder, load.snapshot, k, c)
                     ?.let { PayrunSnapshotUiState.Ready(it, load.offline) } ?: PayrunSnapshotUiState.RulesUnavailable
             }
@@ -61,7 +63,7 @@ class PayrunSnapshotViewModel @Inject constructor() : ViewModel() {
     private fun start(session: Session, shared: SessionDataViewModel) {
         val org = shared.organization(session)
         val pay = PayData(shared.engine, org, shared.listener, session, viewModelScope)
-        source.value = Source(shared.engine, PayrunSnapshotData(shared.engine, pay, org, shared.listener, session, shared.platformConfigSnapshots))
+        source.value = Source(shared.engine, PayrunSnapshotData(shared.engine, pay, org, shared.listener, session, shared.platformConfigSnapshots, reads))
     }
 
     /** "Try again": everything is read and asked again. The period picked stays. */

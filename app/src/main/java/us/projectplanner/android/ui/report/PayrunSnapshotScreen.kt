@@ -102,6 +102,13 @@ internal fun PayrunSnapshotContent(
                     Button(onClick = onRetry, modifier = Modifier.testTag("payrunSnapshot.payRetry")) { Text(stringResource(R.string.try_again)) }
                 }
             }
+            is PayrunSnapshotUiState.Stopped -> item {
+                Column(Modifier.padding(24.dp)) {
+                    Text(state.message, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("payrunSnapshot.stopped"))
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = onRetry, modifier = Modifier.testTag("payrunSnapshot.stoppedRetry")) { Text(stringResource(R.string.try_again)) }
+                }
+            }
             is PayrunSnapshotUiState.Ready -> {
                 val ui = state.ui
                 if (state.offline) item {
