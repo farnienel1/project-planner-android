@@ -1,0 +1,312 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.ManagerAction
+import us.projectplanner.android.data.ManagerLabourLine
+import us.projectplanner.android.data.ManagerLateExtra
+import us.projectplanner.android.data.ManagerSheet
+import us.projectplanner.android.data.ManagerSheetRequest
+import us.projectplanner.android.data.ManagerSignOff
+import us.projectplanner.android.data.ManagerTotals
+import us.projectplanner.android.data.ManagerWait
+import us.projectplanner.android.data.OwnLabourInputs
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetNotice
+import us.projectplanner.android.data.SheetReview
+import us.projectplanner.android.data.SheetReviewer
+import us.projectplanner.android.rulebook.TimesheetAmountEditLists
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/**
+ * Review Timesheet for a line manager (A67, iOS `OperativeTimesheetReviewView`): the labour lines and figures, ✓ on a line,
+ * the late extras, "Sign off & finalise" and the Sign Off page, and the phone conditions check.
+ */
+@RunWith(AndroidJUnit4::class)
+class ManagerReviewContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
+    private val request = ManagerSheetRequest(
+        "timesheet_ollie_1", "ollie", listOf("ollie"), "2026-11-30", "2026-12-06",
+        OwnLabourInputs(
+            person = JsonObject(emptyMap()), payProfile = null, aliasUserIds = null, roster = emptyList(), bookings = emptyList(), managerSiteBookings = emptyList(),
+            operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = JsonObject(emptyMap()), bookingsLoaded = true,
+            bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
+        ),
+        who, "2026-12-07T09:00:00.000Z",
+    )
+    private val monday = ManagerLabourLine(
+        "op-b1-normal", "2026-11-30", "J-1 · Station Road refurbishment", "Full day 07:30–16:00", "", overlapping = false, removed = false, decision = "",
+        amount = "£255.00", amountWas = null, canApprove = true, canRemoveBooking = true,
+    )
+    private val overtime = monday.copy(
+        id = "op-b1-ot", title = "J-1 · Station Road refurbishment (Overtime)", times = "16:00–19:00", calculation = "3h × 2 = 6h · 6h × £31.88/h = £191.25", overlapping = true,
+        removed = true, decision = "declined", amount = "£0.00", amountWas = "£191.25",
+    )
+    private val tolls = ManagerLateExtra(
+        SheetEntry("l1", "Tolls", "", "2026-12-04", "£9.00", "pending", kind = "expense", jobNumber = "J-1", editAmount = 9.0, editAmountText = "£9.00"),
+        reviewable = true, label = null,
+    )
+    private val wall = ManagerLateExtra(
+        SheetEntry("l2", "Extra wall", "", "2026-12-05", "£100.00", "declined", kind = "priceWork", jobNumber = "J-2", agreedManagerName = "Mia"),
+        reviewable = false, label = "Can't be reviewed — same reference as a signed item",
+    )
+    private val open = ManagerSignOff.Open(again = false, enabled = true, decisionsPending = false)
+    private val managed = ManagerSheet(
+        wait = null, lines = listOf(monday, overtime),
+        totals = ManagerTotals(5, "42.50", "£1,275.00", "£191.25", "£1,466.25", "£100.00", "£12.50", "£1,578.75", 0),
+        notices = listOf(SheetNotice("overlap", "Two bookings overlap. Both are paid.")), canReview = true, lateExtras = emptyList(), lateExtrasNote = null,
+        signOff = open, signerName = "Pat Lee", currency = "GBP", request = request,
+    )
+    private val parking = SheetEntry(
+        "e1", "Parking", "NCP", "2026-12-05", "£12.50", "approved", kind = "expense", jobNumber = "J-1", decidedAmount = "£12.50", editAmount = 12.5, editAmountText = "£12.50",
+    )
+
+    private fun sheet(managed: ManagerSheet = this.managed, managerSigned: Boolean = false) = SheetDetail(
+        documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+        exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+        managerSigned = managerSigned, managerSignedBy = if (managerSigned) "Pat Lee" else "", managerSignedDayKey = if (managerSigned) "2026-12-08" else null, payVisible = true,
+        priceWork = emptyList(), expenses = listOf(parking), labourTotal = null, extrasTotal = null, total = null, managerNote = "Two sites on Monday",
+        review = SheetReview(who, canDecide = managed.canReview, heldForBookingCheck = false), currencySymbol = "£", manager = managed,
+    )
+
+    private val saves = mutableListOf<Pair<String, ManagerAction>>()
+
+    private fun show(sheet: SheetDetail, ui: SheetReviewUi = SheetReviewUi()) = rule.setContent {
+        SheetContent(PageState.Ready(sheet), onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(onSave = { _, key, action, _ -> saves += key to action }))
+    }
+
+    private fun onSheet(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+    private fun onSign(tag: String) = rule.onNodeWithTag("pay.managerSign.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+    private fun draw() = onSign("pay.sign.pad").performTouchInput { swipe(Offset(width * 0.2f, height * 0.5f), Offset(width * 0.8f, height * 0.4f)) }
+    private fun words(tag: String, text: String) = rule.onNode(hasText(text) and (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))), useUnmergedTree = true).assertExists()
+
+    @Test fun theLabourLinesAndFiguresShowWhatTheSignatureWillPay() {
+        show(sheet())
+        onSheet("pay.manager.line.op-b1-normal")
+        words("pay.manager.line.op-b1-normal", "J-1 · Station Road refurbishment")
+        words("pay.manager.line.op-b1-normal", "Full day 07:30–16:00")
+        words("pay.manager.line.op-b1-normal", "£255.00")
+        rule.onNodeWithTag("pay.manager.line.op-b1-normal.was").assertDoesNotExist()
+        onSheet("pay.manager.line.op-b1-ot")
+        words("pay.manager.line.op-b1-ot", "3h × 2 = 6h · 6h × £31.88/h = £191.25")
+        words("pay.manager.line.op-b1-ot", "£0.00")
+        words("pay.manager.line.op-b1-ot", "£191.25")
+        for ((tag, figures) in listOf(
+            "hours" to listOf("Hours · 5 shifts (42.50h)", "£1,275.00"), "overtime" to listOf("Overtime", "£191.25"), "priceWork" to listOf("Price work · 0", "£100.00"),
+            "expenses" to listOf("Expenses · 1", "£12.50"), "total" to listOf("Total", "£1,578.75"),
+        )) {
+            onSheet("pay.manager.$tag")
+            figures.forEach { words("pay.manager.$tag", it) }
+        }
+        onSheet("pay.sheet.note")
+        words("pay.sheet.note", "Two sites on Monday")
+        onSheet("pay.review.expenses.e1")
+        rule.onNodeWithTag("pay.sheet.labourNotShown").assertDoesNotExist()
+        rule.onNodeWithTag("pay.review.heldForBookingCheck").assertDoesNotExist()
+    }
+
+    @Test fun aTickApprovesThatLine() {
+        show(sheet())
+        onSheet("pay.manager.line.op-b1-normal.approve").assertIsEnabled().performClick()
+        assertEquals(listOf<Pair<String, ManagerAction>>("line:op-b1-normal" to ManagerAction.ApproveLine("op-b1-normal")), saves)
+    }
+
+    @Test fun nothingIsPressedTwiceWhileASaveRunsAndItsWordsShow() {
+        var ui by mutableStateOf(SheetReviewUi(documentId = "timesheet_ollie_1", busy = "line:op-b1-normal"))
+        rule.setContent { SheetContent(PageState.Ready(sheet()), onBack = {}, review = SheetReviewActions(ui = ui)) }
+        onSheet("pay.manager.line.op-b1-normal.approve").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.manager.line.op-b1-normal.saving").assertTextEquals("Saving…")
+        onSheet("pay.manager.signOff").assertIsNotEnabled()
+        ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = "Connect to the internet to change this", entryKey = "line:op-b1-normal")
+        onSheet("pay.review.message").assertTextEquals("Connect to the internet to change this")
+        onSheet("pay.manager.signOff").assertIsEnabled()
+    }
+
+    @Test fun beforeTheBookingsAreInTheCardSaysSoAndNothingMayBePressed() {
+        show(sheet(managed.copy(
+            wait = ManagerWait("Loading bookings…", failed = false), lines = emptyList(), totals = null, notices = emptyList(), canReview = false,
+            signOff = ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false),
+        )))
+        onSheet("pay.manager.waiting").assertTextEquals("Loading bookings…")
+        rule.onNodeWithTag("pay.manager.noBookings").assertDoesNotExist()
+        rule.onNodeWithTag("pay.manager.total").assertDoesNotExist()
+        rule.onNodeWithTag("pay.review.help").assertDoesNotExist()
+        onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").assertIsNotEnabled()
+    }
+
+    @Test fun aLateExtraIsApprovedDeclinedOrGivenAnotherAmount() {
+        var editing by mutableStateOf<String?>(null)
+        val late = managed.copy(
+            canReview = false, lateExtras = listOf(tolls, wall), lateExtrasNote = "Approve or decline each one — only what you approve is paid.", signOff = ManagerSignOff.None,
+            totals = managed.totals!!.copy(latePending = 1),
+        )
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(late, managerSigned = true)), onBack = {}, manager = ManagerReviewActions(
+                editing = editing, onEditing = { editing = it }, onSave = { _, key, action, onSaved -> saves += key to action; onSaved() },
+            ))
+        }
+        onSheet("pay.manager.latePending").assertTextEquals("1 added after sign-off waiting for a decision (not in the total)")
+        words("pay.manager.total", "Approved total")
+        onSheet("pay.manager.late.note").assertTextEquals("Approve or decline each one — only what you approve is paid.")
+        onSheet("pay.manager.late.0")
+        words("pay.manager.late.0", "Expense · 4 Dec 2026 · J-1")
+        onSheet("pay.manager.late.0.approve").performClick()
+        onSheet("pay.manager.late.0.decline").performClick()
+        onSheet("pay.manager.late.0.edit").performClick()
+        assertEquals("late:l1", editing)
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("9.00").performTextReplacement("5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        val list = TimesheetAmountEditLists.LATE_EXTRAS
+        assertEquals(
+            listOf(ManagerAction.Decide(list, "l1", "approved"), ManagerAction.Decide(list, "l1", "declined"), ManagerAction.Amount(list, "l1", "5")).map { "late:l1" to it }, saves,
+        )
+        assertEquals("the box closes once it is saved", null, editing)
+        // One nobody may decide says why, and offers nothing.
+        onSheet("pay.manager.late.1.label").assertTextEquals("Can't be reviewed — same reference as a signed item")
+        rule.onNodeWithTag("pay.manager.late.1.approve").assertDoesNotExist()
+        // Only late extras wait: there is no second signature.
+        rule.onNodeWithTag("pay.manager.signOff").assertDoesNotExist()
+    }
+
+    @Test fun somethingStillToDecideIsAskedForInsteadOfTheSignature() {
+        var opened = 0
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet(managed.copy(signOff = open.copy(decisionsPending = true)))), onBack = {}, manager = ManagerReviewActions(onSignOpen = { opened++ }))
+        }
+        onSheet("pay.review.pending").assertIsDisplayed()
+        onSheet("pay.manager.signOff").performClick()
+        rule.onNodeWithText("Please approve, decline or edit each expense and price-work item using the buttons provided.").assertIsDisplayed()
+        rule.onNodeWithTag("pay.manager.reviewRequired.ok").performClick()
+        rule.onNodeWithTag("pay.manager.reviewRequired").assertDoesNotExist()
+        assertEquals(0, opened)
+    }
+
+    @Test fun signingOffNeedsADrawingAndClosesOnceItIsSaved() {
+        var signing by mutableStateOf(false)
+        rule.setContent {
+            SheetContent(PageState.Ready(sheet()), onBack = {}, manager = ManagerReviewActions(
+                signOpen = signing, onSignOpen = { signing = it }, onSave = { asked, key, action, onSaved -> assertEquals(request, asked); saves += key to action; onSaved() },
+            ))
+        }
+        onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").performClick()
+        onSign("pay.managerSign.as").assertTextEquals("Sign as Pat Lee to finalise this timesheet.")
+        onSign("pay.managerSign.confirm").assertIsNotEnabled()
+        draw()
+        onSign("pay.managerSign.confirm").assertIsEnabled().performClick()
+        val (key, action) = saves.single()
+        assertEquals("sign", key)
+        assertTrue("a base64 PNG", (action as ManagerAction.SignOff).signaturePngBase64.startsWith("iVBOR"))
+        assertEquals(false, signing)
+    }
+
+    @Test fun aRefusedSignOffKeepsThePageAndItsDrawing() {
+        var ui by mutableStateOf(SheetReviewUi())
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(sheet()))
+        rule.setContent { SheetContent(state, onBack = {}, review = SheetReviewActions(ui = ui), manager = ManagerReviewActions(signOpen = true)) }
+        draw()
+        ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = "sign")
+        onSign("pay.managerSign.confirm").assertTextContains("Saving…").assertIsNotEnabled()
+        ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = "Connect to the internet to change this", entryKey = "sign")
+        onSign("pay.managerSign.message").assertTextEquals("Connect to the internet to change this")
+        onSign("pay.managerSign.confirm").assertIsEnabled()
+        // The signal goes: the page waits, says why, and goes on where it was.
+        state = PageState.Ready(sheet(managed.copy(wait = ManagerWait("Loading bookings…", false), totals = null, signOff = open.copy(enabled = false))))
+        onSign("pay.managerSign.held").assertTextEquals("Loading bookings…")
+        onSign("pay.managerSign.confirm").assertIsNotEnabled()
+        state = PageState.Ready(sheet())
+        onSign("pay.managerSign.confirm").assertIsEnabled()
+        // Other figures, or another signature of the person: the drawing was not made for them.
+        state = PageState.Ready(sheet(managed.copy(totals = managed.totals!!.copy(total = "£1,323.75"))))
+        onSign("pay.managerSign.confirm").assertIsNotEnabled()
+    }
+
+    @Test fun thePageGoesWhenTheSheetMayNoLongerBeSigned() {
+        var signing by mutableStateOf(true)
+        var state by mutableStateOf(sheet())
+        rule.setContent { SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(signOpen = signing, onSignOpen = { signing = it })) }
+        onSign("pay.managerSign.confirm")
+        state = sheet(managed.copy(signOff = ManagerSignOff.None, canReview = false))
+        rule.waitForIdle()
+        assertEquals(false, signing)
+        rule.onNodeWithTag("pay.managerSign.page").assertDoesNotExist()
+        rule.onNodeWithTag("pay.manager.signOff").assertDoesNotExist()
+    }
+
+    @Test fun aSheetSignedBeforeIsCounterSignedAgainAndADoneOneSaysSo() {
+        var state by mutableStateOf(sheet(managed.copy(signOff = open.copy(again = true)), managerSigned = true))
+        rule.setContent { SheetContent(PageState.Ready(state), onBack = {}) }
+        onSheet("pay.manager.signOff").assertTextContains("Counter-sign again").assertIsEnabled()
+        state = sheet(managed.copy(signOff = ManagerSignOff.Done, canReview = false), managerSigned = true)
+        rule.onNodeWithTag("pay.manager.signOff").assertDoesNotExist()
+        onSheet("pay.review.signedOff")
+    }
+
+    /** The largest text, dark mode and a small phone: every word whole, every button pressable. */
+    @Test fun thePageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val late = managed.copy(lateExtras = listOf(tolls, wall), lateExtrasNote = "Approve or decline each one — only what you approve is paid.")
+        rule.showUnderEachCondition(content = {
+            SheetContent(PageState.Ready(sheet(late)), onBack = {}, manager = ManagerReviewActions(onSave = { _, key, action, _ -> saves += key to action }))
+        }) { condition ->
+            for (tag in listOf("pay.manager.line.op-b1-normal", "pay.manager.line.op-b1-ot", "pay.manager.hours", "pay.manager.expenses", "pay.manager.total", "pay.manager.late.0", "pay.manager.late.1")) {
+                onSheet(tag)
+                rule.assertTextsNotCut(tag)
+            }
+            onSheet("pay.manager.line.op-b1-normal.approve").assertUsable().performClick()
+            onSheet("pay.manager.late.0.edit").assertUsable()
+            onSheet("pay.manager.signOff").assertUsable()
+            rule.assertTextsNotCut("pay.manager.signOff")
+            if (condition.dark) {
+                onSheet("pay.manager.total")
+                rule.onNode(hasText("£1,578.75"), useUnmergedTree = true).assertStandsOutInDark()
+            }
+        }
+        assertEquals(PhoneCondition.entries.size, saves.size)
+    }
+
+    @Test fun theSignOffPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }) { condition ->
+            onSign("pay.managerSign.as")
+            rule.assertTextsNotCut("pay.managerSign.card")
+            onSign("pay.managerSign.confirm").assertUsable()
+            rule.assertTextsNotCut("pay.managerSign.confirm")
+            if (condition.dark) {
+                onSign("pay.managerSign.as")
+                rule.onNode(hasText("Manager sign-off"), useUnmergedTree = true).assertStandsOutInDark()
+            }
+        }
+    }
+}
