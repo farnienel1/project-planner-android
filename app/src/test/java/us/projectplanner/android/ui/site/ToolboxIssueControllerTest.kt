@@ -53,7 +53,7 @@ class ToolboxIssueControllerTest {
         it["function"]!!.jsonPrimitive.content == function && it["name"]!!.jsonPrimitive.content.startsWith(name)
     }["expected"]!!
 
-    private inner class Canned(private val silent: Set<String> = emptySet()) : RulebookEngine {
+    private inner class Canned(var silent: Set<String> = emptySet()) : RulebookEngine {
         val asked = mutableListOf<Pair<String, JsonObject>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -80,6 +80,7 @@ class ToolboxIssueControllerTest {
                 "toolboxRecipientsSelectedText" -> JsonPrimitive(args[0].jsonPrimitive.int.let { if (it == 0) "Select at least one recipient." else "$it selected" })
                 "toolboxScheduleDefaults" -> Json.parseToJsonElement("""{"dayKey":"2026-12-25","time":"08:00"}""")
                 "toolboxScheduleTime" -> sample(function, if (word("time") == "08:00") "a coming day" else "a time that has passed")
+                "toolboxTalkNotNotifiedText" -> JsonPrimitive("${args[0]} not told, ${args[1].jsonObject["scheduled"]}")
                 "taskDateText", "dayKeyText" -> JsonPrimitive("25 Dec 2026")
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             })
@@ -202,7 +203,7 @@ class ToolboxIssueControllerTest {
         assertEquals(roster, request.roster)
         assertEquals(ToolboxJob("p1", false, "Station Road"), request.job)
         assertNull(c.form.value)
-        assertNull(c.outcome.value)
+        assertNull(c.outcome.value?.outcome)
         assertNull(opened)
     }
 
@@ -227,7 +228,7 @@ class ToolboxIssueControllerTest {
         c.edit { it.copy(talk = ladders, chosen = listOf("U-1")) }
         answer = { ToolboxIssueOutcome.Failed("No connection.") }
         c.send { }
-        assertEquals(ToolboxIssueOutcome.Failed("No connection."), c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.Failed("No connection."), c.outcome.value?.outcome)
         assertEquals(listOf("U-1"), c.form.value?.chosen)
         c.dismissOutcome()
         c.togglePerson("U-2")
@@ -235,7 +236,7 @@ class ToolboxIssueControllerTest {
         c.send { }
         assertEquals(listOf("ID-1", "ID-1"), issued.map { it.issueId })
         // The talk is saved, and the page still says somebody could not be told.
-        assertEquals(ToolboxIssueOutcome.Saved("ID-1", notTold = 1), c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.Saved("ID-1", notTold = 1), c.outcome.value?.outcome)
         assertNull(c.form.value)
         c.openIssue()
         assertEquals("ID-2", c.form.value?.issueId)
@@ -252,7 +253,7 @@ class ToolboxIssueControllerTest {
         c.send { opened = it }
         assertEquals("ID-1", opened)
         assertNull(c.form.value)
-        assertEquals(ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false), c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false), c.outcome.value?.outcome)
     }
 
     /** The earlier press had sent another talk: this one stays picked, under an id of its own, so the next press sends it. */
@@ -262,13 +263,13 @@ class ToolboxIssueControllerTest {
         c.edit { it.copy(talk = ladders, chosen = listOf("U-1")) }
         answer = { ToolboxIssueOutcome.Unconfirmed }
         c.send { }
-        assertEquals(ToolboxIssueOutcome.Unconfirmed, c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, c.outcome.value?.outcome)
         assertEquals("ID-1", c.form.value?.issueId)
         answer = { ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false, sameTalk = false) }
         var opened: String? = "untouched"
         c.send { opened = it }
         assertEquals("nothing opens over the page", "untouched", opened)
-        assertEquals(ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false, sameTalk = false), c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = false, sameTalk = false), c.outcome.value?.outcome)
         assertEquals(ladders, c.form.value?.talk)
         answer = { ToolboxIssueOutcome.Saved("ID-2") }
         c.send { opened = it }
@@ -309,13 +310,41 @@ class ToolboxIssueControllerTest {
         assertEquals("Ladders", added.single().talkTitle)
         assertTrue(issued.isEmpty())
         // Nothing was sent: the page stays, and says so.
-        assertEquals(ToolboxIssueOutcome.NobodyNew, c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.NobodyNew, c.outcome.value?.outcome)
         assertEquals("I1", c.form.value?.issueId)
         c.close()
         assertNull(c.form.value)
         // A new talk opened next never shows the add page's people list.
         c.openIssue()
         assertEquals("5 talks", c.ready().library?.countText)
+    }
+
+    /** What a press came to is said in the rulebook's own sentences (1.166.0); without them the page says so, never its own. */
+    @Test fun everyOutcomeIsWordedByTheRulebook() = runTest(UnconfinedTestDispatcher()) {
+        fun said(outcome: ToolboxIssueOutcome, missing: Set<String> = emptySet()): List<String>? {
+            val engine = Canned()
+            val c = controller(engine)
+            c.openIssue()
+            c.edit { it.copy(talk = ladders, chosen = listOf("U-1")) }
+            // The page is loaded; only the sentences are missing once the press is answered.
+            answer = { outcome.also { engine.silent = missing } }
+            c.send { }
+            return c.outcome.value!!.words
+        }
+        fun already(added: Boolean = false, same: Boolean = true, scheduled: Boolean = false, notTold: Int = 0) =
+            ToolboxIssueOutcome.AlreadySent("ID-1", addedNow = added, sameTalk = same, scheduled = scheduled, notTold = notTold)
+        assertEquals(listOf("ALREADY SENT"), said(already()))
+        assertEquals(listOf("ALREADY SENT, ADDED"), said(already(added = true)))
+        assertEquals(listOf("ALREADY SCHEDULED"), said(already(scheduled = true)))
+        assertEquals(listOf("ALREADY SCHEDULED, ADDED", "2 not told, true"), said(already(added = true, scheduled = true, notTold = 2)))
+        assertEquals(listOf("OTHER TALK"), said(already(same = false, scheduled = true)))
+        assertEquals(listOf("NOBODY NEW"), said(ToolboxIssueOutcome.NobodyNew))
+        assertEquals(listOf("NOT CONFIRMED"), said(ToolboxIssueOutcome.Unconfirmed))
+        assertEquals(listOf("1 not told, false"), said(ToolboxIssueOutcome.Saved("ID-1", notTold = 1)))
+        assertEquals(emptyList<String>(), said(ToolboxIssueOutcome.Refused("Choose a toolbox talk.")))
+        for (function in listOf("TOOLBOX_ISSUE_COPY", "toolboxTalkNotNotifiedText")) {
+            assertNull(function, said(already(notTold = 1), missing = setOf(function)))
+        }
     }
 
     @Test fun withoutTheRulesThereIsNoPageAndNoSend() = runTest(UnconfinedTestDispatcher()) {
@@ -335,7 +364,7 @@ class ToolboxIssueControllerTest {
         answer = { ToolboxIssueOutcome.Refused("Choose a toolbox talk.") }
         c.send { }
         assertNull(issued.single().talk)
-        assertEquals(ToolboxIssueOutcome.Refused("Choose a toolbox talk."), c.outcome.value)
+        assertEquals(ToolboxIssueOutcome.Refused("Choose a toolbox talk."), c.outcome.value?.outcome)
     }
 
     @Test fun thePageWaitsForThePeople() = runTest(UnconfinedTestDispatcher()) {
@@ -353,11 +382,13 @@ class ToolboxIssueControllerTest {
                 .jsonObject["ruleCalls"]!!.jsonArray.map { it.jsonObject }
         }
 
-        /** `TOOLBOX_ISSUE_COPY` as packed (core/rulebook ToolboxIssueRulesTest reads the real one). */
+        /** `TOOLBOX_ISSUE_COPY` as packed, its sentences shortened (core/rulebook ToolboxIssueRulesTest reads the real one). */
         val COPY: JsonElement = Json.parseToJsonElement(
             """{"issueTitle":"Issue toolbox talk","scheduleTitle":"Schedule toolbox talk","issueNow":"Issue now","scheduleTalk":"Schedule talk",
             "addTitle":"Send to further operatives","addHeading":"People who have not received this talk yet","addRecipients":"Add recipients",
-            "signAsIssuer":"Sign as issuer","searchPeople":"Search people or trade","selectAll":"Select all","clearGroup":"Clear"}""",
+            "signAsIssuer":"Sign as issuer","searchPeople":"Search people or trade","selectAll":"Select all","clearGroup":"Clear",
+            "alreadySent":"ALREADY SENT","alreadySentAdded":"ALREADY SENT, ADDED","alreadyScheduled":"ALREADY SCHEDULED","alreadyScheduledAdded":"ALREADY SCHEDULED, ADDED",
+            "nobodyNew":"NOBODY NEW","otherTalkSent":"OTHER TALK","notConfirmed":"NOT CONFIRMED"}""",
         )
     }
 }
