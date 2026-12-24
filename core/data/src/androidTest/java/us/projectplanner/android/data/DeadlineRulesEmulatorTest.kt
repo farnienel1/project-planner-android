@@ -278,6 +278,30 @@ class DeadlineRulesEmulatorTest {
         assertEquals("and no second line", lines.map { it.first }, listOf("deadline_reminder", "deadline_due").map { type -> noticesOn(site.job, type).single().first })
     }
 
+    /**
+     * No line for a deadline that is finished, or for somebody taken off it, before anybody opened the page. Lines already
+     * written stay as they are when it finishes later, and it gets no more (§13, as on the iPhone).
+     */
+    @Test fun aFinishedDeadlineOrSomebodyTakenOffItGetsNoLine() = runBlocking<Unit> {
+        rig()
+        val site = site(manager)
+        val types = listOf("deadline_reminder", "deadline_due")
+        suspend fun lines() = types.flatMap { noticesOn(site.job, it) }
+        val (finished, handedOver) = newId() to newId()
+        assertEquals(DeadlineSave.Saved(finished), site.editor.create(site.session, site.job, finished, draft()))
+        assertEquals(DeadlineSave.Saved(finished), site.editor.complete(site.session, site.job, site.read().single()))
+        assertEquals(DeadlineSave.Saved(handedOver), site.editor.create(site.session, site.job, handedOver, draft("Second fix")))
+        val theirs = draft("Second fix").copy(people = listOf(DeadlinePerson(manager.uid, "Mia Manager")))
+        assertEquals(DeadlineSave.Saved(handedOver), site.editor.edit(site.session, site.job, site.read().last(), theirs))
+        site.openPage()
+        val written = lines()
+        assertEquals(types.map { Triple(it, handedOver, manager.uid) }, written.map { (_, line) -> Triple(line.text("type"), line.text("relatedId"), line.text("userId")) })
+
+        assertEquals(DeadlineSave.Saved(handedOver), site.editor.complete(site.session, site.job, site.read().last()))
+        site.openPage()
+        assertEquals(written, lines())
+    }
+
     /** The deadline notices of [type] naming [job], by id, read as the admin, who may read them all. */
     private suspend fun noticesOn(job: DeadlineJob, type: String = "deadline_assigned"): List<Pair<String, JsonObject>> =
         admin.db.collection("organizations/${rig().org}/notifications").whereEqualTo("type", type).get().await().documents
