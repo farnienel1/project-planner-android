@@ -28,11 +28,14 @@ class FileViewerControllerTest {
     @get:Rule val temp = TemporaryFolder()
 
     private val pdfBytes = "%PDF-1.4\n".toByteArray()
+    private val zipBytes = "PK\u0003\u0004".toByteArray()
     private val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
     private class Inspector(var pages: Int? = 2, var image: Boolean = true) : FileInspector {
         override fun pdfPages(file: File): Int? = pages
         override fun isImage(file: File): Boolean = image
+        override fun typeOf(extension: String): String? = if (extension == "docx") WORD else null
+        override fun extensionOf(mimeType: String): String? = if (mimeType == "text/plain") "txt" else null
     }
 
     private fun file(name: String, bytes: ByteArray) = File(temp.root, name).apply { writeBytes(bytes) }
@@ -66,7 +69,11 @@ class FileViewerControllerTest {
         val c = controller(document, Inspector(pages = null)) { _, _ -> FetchOutcome.Fetched(file("view-2", pdfBytes), "x.pdf", null) }
         c.load()
         advanceUntilIdle()
-        assertEquals(ViewerPhase.Failed(ViewerProblem.UnreadablePdf), c.phase.value)
+        val failed = c.phase.value as ViewerPhase.Failed
+        assertEquals(ViewerProblem.UnreadablePdf, failed.problem)
+        // iOS keeps Share up: the file came, it just can't be shown here.
+        assertEquals("application/pdf", failed.mimeType)
+        assertTrue(failed.file!!.name.endsWith(".pdf"))
     }
 
     @Test fun anImageShowsWithItsType() = runTest {
@@ -90,8 +97,69 @@ class FileViewerControllerTest {
             val c = controller(document, Inspector(image = false)) { _, _ -> outcome }
             c.load()
             advanceUntilIdle()
-            assertEquals(ViewerPhase.Failed(problem), c.phase.value)
+            val failed = c.phase.value as ViewerPhase.Failed
+            assertEquals(problem, failed.problem)
+            // Share stays for a file that came and can't be shown, never for one that is empty or didn't come (iOS).
+            assertEquals(problem == ViewerProblem.Unsupported, failed.file != null)
         }
+    }
+
+    @Test fun aWordDocumentCanBeSharedThoughNotShown() = runTest {
+        val c = controller(document, Inspector(image = false)) { _, _ -> FetchOutcome.Fetched(file("view-d", zipBytes), "rams.docx", null, "application/zip") }
+        c.load()
+        advanceUntilIdle()
+        val failed = c.phase.value as ViewerPhase.Failed
+        assertEquals(ViewerProblem.Unsupported, failed.problem)
+        assertEquals(WORD, failed.mimeType)
+        assertEquals("view-d.docx", failed.file!!.name)
+        c.close()
+        assertTrue(temp.root.listFiles()!!.isEmpty())
+    }
+
+    /** iOS Quick Look shows any kind of attachment: one the app can't draw is for the phone's own app, named and typed for it. */
+    @Test fun anotherKindOfAttachmentIsForThePhonesOwnApp() = runTest {
+        val cases = listOf(
+            // The name's ending says more than the server's "zip".
+            Triple(FetchOutcome.Fetched(file("view-w", zipBytes), "plan.docx", null, "application/zip"), WORD, "view-w.docx"),
+            // No ending in the link: what the file server said it is.
+            Triple(FetchOutcome.Fetched(file("view-n", "hours".toByteArray()), "notes", null, "text/plain"), "text/plain", "view-n.txt"),
+            // An image the rulebook knows by its first bytes and this phone can't draw.
+            Triple(FetchOutcome.Fetched(file("view-h", byteArrayOf(1, 2)), "photo.heic", "image/heic", "image/heic"), "image/heic", "view-h.heic"),
+            // Nothing known about it.
+            Triple(FetchOutcome.Fetched(file("view-u", byteArrayOf(1, 2)), "notes", null), "application/octet-stream", "view-u"),
+        )
+        for ((fetched, type, name) in cases) {
+            val c = controller(attachment, Inspector(image = false)) { _, _ -> fetched }
+            c.load()
+            advanceUntilIdle()
+            val other = c.phase.value as ViewerPhase.OtherApp
+            assertEquals(type, other.mimeType)
+            assertEquals(name, other.file.name)
+            assertTrue(other.file.exists())
+            // No app took it: nothing is left behind.
+            c.close()
+            assertFalse(name, other.file.exists())
+        }
+        assertTrue(temp.root.listFiles()!!.isEmpty())
+    }
+
+    @Test fun aLockedPdfAttachmentIsForThePhonesOwnPdfApp() = runTest {
+        val c = controller(attachment, Inspector(pages = null)) { _, _ -> FetchOutcome.Fetched(file("view-l", pdfBytes), "locked.pdf", "application/pdf") }
+        c.load()
+        advanceUntilIdle()
+        val other = c.phase.value as ViewerPhase.OtherApp
+        assertEquals("application/pdf" to "view-l.pdf", other.mimeType to other.file.name)
+    }
+
+    @Test fun aFileAnotherAppOpenedIsKeptOnClose() = runTest {
+        val c = controller(attachment, Inspector(image = false)) { _, _ -> FetchOutcome.Fetched(file("view-o", zipBytes), "plan.docx", null) }
+        c.load()
+        advanceUntilIdle()
+        val opened = (c.phase.value as ViewerPhase.OtherApp).file
+        c.shared()
+        c.close()
+        // The other app may still be reading it; the fetcher's one-hour sweep removes it.
+        assertTrue(opened.exists())
     }
 
     @Test fun theAttachmentViewerHasOneFailureAndTryAgain() = runTest {
@@ -218,5 +286,9 @@ class FileViewerControllerTest {
         assertEquals("application/pdf", ViewerFiles.shareType(null, pdf = true))
         assertEquals("jpg", ViewerFiles.imageExtension("cert"))
         assertEquals("heic", ViewerFiles.imageExtension("IMG_1.HEIC"))
+    }
+
+    private companion object {
+        const val WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     }
 }
