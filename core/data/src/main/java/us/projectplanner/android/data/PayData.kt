@@ -1833,7 +1833,7 @@ class PayData(
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
                         managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
-                        decisions = decisions,
+                        decisions = decisions, documentId = documentId,
                     ) ?: return unavailable
                 }
             }
