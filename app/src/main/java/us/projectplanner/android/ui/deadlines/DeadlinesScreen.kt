@@ -202,7 +202,7 @@ fun DeadlineDetailScreen(
     kind: String,
     deadlineId: String,
     onBack: () -> Unit,
-    onOpenAudit: (auditId: String) -> Unit = {},
+    onOpenAudit: ((auditId: String) -> Unit)? = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -253,7 +253,7 @@ internal fun DeadlineDetailContent(
     onBack: () -> Unit,
     onOpenFile: (FileViewerRequest) -> Unit = {},
     onReportFile: (FileReportTarget) -> Unit = {},
-    onOpenAudit: (auditId: String) -> Unit = {},
+    onOpenAudit: ((auditId: String) -> Unit)? = {},
     actions: DeadlineDetailActions? = null,
 ) {
     val card = (ui as? DeadlinesUi.Ready)?.all?.firstOrNull { it.id == deadlineId }
@@ -393,7 +393,7 @@ private fun AttachedCard(
     card: DeadlineCardUi,
     onOpenFile: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit,
-    onOpenAudit: (String) -> Unit,
+    onOpenAudit: ((String) -> Unit)?,
 ) {
     PPCard(tag = "deadline.attached") {
         if (card.hasFile) {
@@ -417,8 +417,8 @@ private fun AttachedCard(
             AttachedRow(
                 Icons.AutoMirrored.Rounded.Assignment, PPColor.Brand, stringResource(R.string.deadline_site_audit),
                 card.siteAuditTitle ?: stringResource(R.string.deadline_attached_site_audit),
-                chevron = true, tag = "deadline.siteAudit", menu = null,
-                onClick = { onOpenAudit(auditId) },
+                chevron = onOpenAudit != null, tag = "deadline.siteAudit", menu = null,
+                onClick = onOpenAudit?.let { open -> { open(auditId) } },
             )
         }
     }

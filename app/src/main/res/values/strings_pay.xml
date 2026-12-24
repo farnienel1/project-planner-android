@@ -102,7 +102,7 @@
     <string name="pay_review_manager_signature">Manager signature</string>
     <string name="pay_review_operative_signature_image">Operative signature</string>
     <string name="pay_review_pending_lines">Approve, decline or edit every expense and price-work line before signing off.</string>
-    <string name="pay_review_sign_off_not_ready">Signing off is not on Android yet: it needs the week\'s hours, which Android cannot work out yet. Sign off from the iPhone or the web app.</string>
+    <string name="pay_review_sign_off_not_ready">Signing off is not on Android yet. Sign off from the iPhone or the web app.</string>
     <string name="pay_review_signed_off">Signed off</string>
     <string name="pay_review_signed_off_note">Signed off. Once exported it never changes; a later correction is made as a revision.</string>
     <string name="pay_review_exported_note">Exported timesheets never change. A correction is made as a revision (REV 1, REV 2 …), signed again by the person and you.</string>
