@@ -206,7 +206,7 @@ sealed interface MenuTarget {
     /** "Edit main menu bar": the bar's icons jiggle and can be dragged (iOS `.mainMenuEditTabBar`). */
     data object EditTabBar : MenuTarget
 
-    /** "Reset password": Firebase Auth's reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
+    /** "Reset password": the reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
     data object ResetPassword : MenuTarget
 
     /** "Sign out": the app's sign-out question (iOS `.mainMenuSignOut`). */
