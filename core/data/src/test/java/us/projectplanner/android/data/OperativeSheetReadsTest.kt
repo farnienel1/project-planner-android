@@ -277,6 +277,12 @@ class OperativeSheetReadsTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
+    /** [reads], with the sheet [id] stored. */
+    private class HasSheet(private val reads: PlannedListener, private val id: String, private val data: JsonObject) : PlannedListener by reads {
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            if (path.endsWith("/settings/$id")) flowOf(PlannedRows(listOf(StoredDocument(id, data)), fromCache = false, failedSources = 0)) else reads.listenDocument(path)
+    }
+
     /** [reads], with the collection or document [failing] ends with not readable until somebody asks again ([ReadRetries]). */
     private class FailsUntilAsked(private val reads: PlannedListener, private val failing: String, retries: ReadRetries) : PlannedListener by reads {
         private val failed = MutableStateFlow(true)
@@ -469,10 +475,10 @@ class OperativeSheetReadsTest {
     /** What a save of an entry is compared with (RULEBOOK §8 1.171.0): the sheet this page shows, or null when nothing was stored for it. */
     @Test fun anEntrysSaveIsGivenTheSheetThePageShows() = runTest(UnconfinedTestDispatcher()) {
         val answers = rules + mapOf<String, (JsonArray) -> JsonElement>("timesheetLoadedSheet" to { a -> JsonObject(a[0].jsonObject.filterKeys { it == "userId" } + ("read" to JsonPrimitive(true))) })
-        val open = ownSheet(pages("sam", Rules("sam", true), true, answers), "sam").value
+        val open = ownSheet(pages("sam", HasSheet(Rules("sam", true), "timesheet_sam_1", json("""{"userId":"sam","managerNote":"Late"}""")), true, answers), "sam").value
         assertEquals(json("""{"userId":"sam","read":true}"""), open.ownEntries!!.request.shown)
         assertEquals("the note's too", open.ownEntries!!.request.shown, open.note!!.request.shown)
-        val none = ownSheet(pages("sam", Rules("sam", true, data = stored + ("settings" to emptyList())), true, answers), "sam").value
+        val none = ownSheet(pages("sam", Rules("sam", true), true, answers), "sam").value
         assertNull("nothing stored is said as nothing, never as an empty sheet", none.ownEntries!!.request.shown)
         assertNull(none.shownToReviewer)
     }
@@ -617,7 +623,7 @@ class OperativeSheetReadsTest {
     /** The labour page and the page without labour both hand the reviewer's save the sheet they show; a box keeps the one it opened with. */
     @Test fun aReviewersSaveIsGivenTheSheetThePageShows() = runTest(UnconfinedTestDispatcher()) {
         val answers = reviewing + ("timesheetLoadedSheet" to { a: JsonArray -> JsonObject(a[0].jsonObject.filterKeys { it == "userId" } + ("exportedAtStored" to JsonPrimitive(false))) })
-        val sheet = settled(pages("mia", Rules("mia", enforced = true), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        val sheet = settled(pages("mia", HasSheet(Rules("mia", enforced = true), "timesheet_sam_1", json("""{"userId":"sam","managerNote":"Late"}""")), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
         val shown = json("""{"userId":"sam","exportedAtStored":false}""")
         assertEquals(shown, sheet.manager!!.request.shown)
         assertEquals(shown, sheet.shownToReviewer)
